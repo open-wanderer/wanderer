@@ -9,6 +9,7 @@
   "Walking": "Spazieren",
   "about": "Über",
   "account-delete-confirm": "Du bist dabei, dein Konto zu löschen. Alle deine Routen werden ebenfalls gelöscht. Möchtest du fortfahren?",
+  "account-delete-photo-handover": "Fotos, die du zu Routen, Wegpunkten oder Gipfelbuch-Einträgen anderer beigetragen hast, können dort erhalten bleiben und den Eigentümer wechseln. Wenn du das nicht möchtest, entferne sie vor der Kontolöschung.",
   "account-privacy": "Privatsphäre des Kontos",
   "activity": "{n, plural, =1 {Aktivität} other {Aktivitäten}}",
   "add-bio": "Bio hinzufügen",
