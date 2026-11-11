@@ -9,6 +9,7 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/provider/trail/trail_save_provider.dart';
 import 'package:wanderer/provider/waypoint/waypoint_provider.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
@@ -184,6 +185,26 @@ void main() {
       expect(await jobs(), isEmpty);
     });
   }
+
+  test(
+    'queued waypoint receipts remain until the database acknowledgement',
+    () async {
+      await container
+          .read(waypointSaveProvider.notifier)
+          .saveQueuedWaypoint(
+            waypoint().copyWith(id: '', localPhotos: [photo.path]),
+            authorId: actor,
+            trailId: trail().id,
+            mode: PhotoApiMode.assets,
+          );
+      expect(await jobs(), hasLength(1));
+      await service.pruneCompleted(
+        const PhotoTarget.waypoint('waypoint0000001'),
+        actor,
+      );
+      expect(await jobs(), isEmpty);
+    },
+  );
 
   test(
     'a server switch between child saves prevents the next child write',

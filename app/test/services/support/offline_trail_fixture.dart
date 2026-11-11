@@ -129,7 +129,8 @@ class OfflineTrailFixture {
   TrailDownloadService get service =>
       TrailDownloadService(store, api, photoApi: api);
   TrailEntity get stored => store.box<TrailEntity>().getAll().single;
-  List<String> waypointCopies(WaypointEntity waypoint) => waypoint.localPhotos;
+  List<String> waypointCopies(WaypointEntity waypoint) =>
+      waypoint.downloadedPhotos;
 
   void selectAccount(String id) {
     store.box<UserEntity>()

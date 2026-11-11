@@ -34,6 +34,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:wanderer/util/local/id.dart';
+import 'package:wanderer/store/app_photo_paths.dart';
 
 /// Root of all unsynced-trail photo storage: `<appDocsPath>/unsynced`.
 String unsyncedPhotoRoot(String appDocsPath) {
@@ -273,6 +274,26 @@ List<String> photosNotYetOnServer({
   return pickedPaths.where((path) => !p.isWithin(unsyncedDir, path)).toList();
 }
 
+/// Cleans removed waypoint sources without reaching outside this capture.
+Future<void> deleteUnsyncedPhotoFiles(
+  String accountId,
+  String localId,
+  Iterable<String> paths,
+) async {
+  final documents = (await getApplicationDocumentsDirectory()).path;
+  final directory = unsyncedTrailPhotoDir(documents, accountId, localId);
+  for (final path in paths) {
+    final resolved = resolvePhotoPath(documents, path);
+    if (!p.isWithin(directory, resolved)) continue;
+    try {
+      final file = File(resolved);
+      if (await file.exists()) await file.delete();
+    } catch (_) {
+      // Best-effort, like whole-capture cleanup after retirement.
+    }
+  }
+}
+
 /// Deletes [accountId]'s [localId] unsynced photo directory (and its
 /// `waypoints/` subtree) recursively, if present. Used both on a successful
 /// drain and on an unsynced-trail delete.
@@ -291,13 +312,9 @@ List<String> photosNotYetOnServer({
 /// were actually A's), this function recursively deleted account A's
 /// un-uploaded photos and reported success. The account segment makes that
 /// directory structurally unreachable across accounts.
-Future<void> deleteUnsyncedPhotoDir(
-  String accountId,
-  String localId, {
-  String? documentsPath,
-}) async {
-  final root = documentsPath ?? (await getApplicationDocumentsDirectory()).path;
-  final dir = Directory(unsyncedTrailPhotoDir(root, accountId, localId));
+Future<void> deleteUnsyncedPhotoDir(String accountId, String localId) async {
+  final appDir = await getApplicationDocumentsDirectory();
+  final dir = Directory(unsyncedTrailPhotoDir(appDir.path, accountId, localId));
   try {
     if (await dir.exists()) {
       await dir.delete(recursive: true);

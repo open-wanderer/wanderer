@@ -32,7 +32,7 @@ final class AuthProvider extends $AsyncNotifierProvider<Auth, UserEntity?> {
   Auth create() => Auth();
 }
 
-String _$authHash() => r'a4e1f6a9d987f2ec6271de09e590d6131c53a1a0';
+String _$authHash() => r'b6207d76c4795dcba8abad16c422c502c391c20d';
 
 abstract class _$Auth extends $AsyncNotifier<UserEntity?> {
   FutureOr<UserEntity?> build();

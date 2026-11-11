@@ -18,6 +18,7 @@ import 'package:wanderer/models/oauth_provider.dart';
 import 'package:wanderer/models/user.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
+import 'package:wanderer/provider/server_capabilities_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/settings_provider.dart';
@@ -88,6 +89,7 @@ class Auth extends _$Auth {
       return null;
     }
 
+    ref.read(serverCapabilitiesProvider).newSession();
     unawaited(_validateInBackground(savedUserEntity));
     return savedUserEntity;
   }
@@ -183,6 +185,7 @@ class Auth extends _$Auth {
     final persisted = deferred.mark(user);
     if (first) {
       ref.read(apiProvider.notifier).cancelPendingRequests();
+      ref.read(serverCapabilitiesProvider).endSession();
       var locale =
           ref.read(localeProvider) ?? PlatformDispatcher.instance.locale;
       if (!AppLocalizations.supportedLocales.any(
@@ -369,6 +372,7 @@ class Auth extends _$Auth {
     final userEntity = await _updateUserEntity(authData.record.id);
     if (userEntity != null) {
       await _clearDeferredSession();
+      ref.read(serverCapabilitiesProvider).newSession();
     }
     _recordLastUsedServer();
     return userEntity;
@@ -471,6 +475,7 @@ class Auth extends _$Auth {
       final userEntity = await _updateUserEntity(authData.record.id);
       if (userEntity != null) {
         await _clearDeferredSession();
+        ref.read(serverCapabilitiesProvider).newSession();
       }
       _recordLastUsedServer();
       return userEntity;
@@ -522,6 +527,7 @@ class Auth extends _$Auth {
     // into the jar right after `jar.deleteAll()` runs. See
     // Api.cancelPendingRequests and .planning/debug/app-relogin-after-logout.md.
     ref.read(apiProvider.notifier).cancelPendingRequests();
+    ref.read(serverCapabilitiesProvider).endSession();
     if (purgePhotoJobs) await _purgePhotoJobs(previous);
     ref.invalidate(photoMutationServiceProvider);
     final jar = ref.read(cookieJarProvider);

@@ -11,6 +11,7 @@ import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
@@ -44,7 +45,7 @@ class _ThrowingDrain extends PhotoMutationService {
 
   int calls = 0;
   @override
-  Future<PhotoMutationResult> drain(String actorId) async {
+  Future<PhotoMutationResult> drain(String actorId, {PhotoApiMode? mode}) async {
     calls++;
     throw StateError('Photo journal unavailable');
   }
