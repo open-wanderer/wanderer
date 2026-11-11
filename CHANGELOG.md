@@ -4,6 +4,10 @@
 
 - Search and reverse geocoding now run on `db`. Before upgrading, move any private `NOMINATIM_URL` (or legacy `PUBLIC_NOMINATIM_URL`) set only on `web` to `NOMINATIM_URL` on `db`. With the old web-only setting, requests that would go to public Nominatim return HTTP 502 instead of exposing search terms or coordinates. See the [environment configuration](https://wanderer.to/run/environment-configuration#geocoding--routing).
 
+## Mobile app
+
+- App releases up to and including `app-v0.1.0-beta.25` cannot show or upload photos on servers with the asset API; the first app release after `app-v0.1.0-beta.25` supports those photos, keeps pending changes durably and continues to use the previous requests on older app-compatible servers.
+
 # 0.21.2
 
 ## Breaking Changes
