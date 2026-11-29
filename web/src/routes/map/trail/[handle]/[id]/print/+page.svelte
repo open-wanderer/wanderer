@@ -3,7 +3,6 @@
     import "#lib/assets/fonts/IBMPlexSans-Regular-normal.js";
     import "#lib/assets/fonts/IBMPlexSans-SemiBold-bold.js";
     import "#lib/assets/fonts/fa-solid-900-normal.js";
-    import Button from "#lib/components/base/button.svelte";
     import Select from "#lib/components/base/select.svelte";
     import LogoText from "#lib/components/logo/logo_text.svelte";
     import MapWithElevationMaplibre from "#lib/components/trail/map_with_elevation_maplibre.svelte";
@@ -555,6 +554,11 @@
                 try {
                     map.resize();
                     if ($trail.expand?.gpx_data || $trail.expand?.gpx) {
+                        // The bounds fit assumes a flat map. A retained pitch
+                        // can push trail points outside the new paper size.
+                        if (map.getPitch() !== 0) {
+                            map.setPitch(0);
+                        }
                         mapWithElevation?.fitToBounds();
                     }
                 } finally {
@@ -723,12 +727,20 @@
             >
         </div>
 
-        <Button
-            loading={printLoading}
-            extraClasses="mt-2"
-            primary={true}
-            onclick={print}>{$_("print")}!</Button
+        <!-- Keep focus and the accessible label while print() guards re-entry. -->
+        <button
+            type="button"
+            class="relative mt-2 flex items-center justify-center btn-primary"
+            class:btn-disabled={printLoading}
+            aria-disabled={printLoading}
+            aria-busy={printLoading}
+            onclick={print}
         >
+            <span class:opacity-0={printLoading}>{$_("print")}!</span>
+            {#if printLoading}
+                <span class="absolute aspect-square spinner" aria-hidden="true"></span>
+            {/if}
+        </button>
     </div>
 
     <div class="paper-container overflow-scroll">
