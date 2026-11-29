@@ -7,6 +7,7 @@
     import Select from "#lib/components/base/select.svelte";
     import LogoText from "#lib/components/logo/logo_text.svelte";
     import MapWithElevationMaplibre from "#lib/components/trail/map_with_elevation_maplibre.svelte";
+    import { haversineDistance } from "#lib/models/gpx/utils.ts";
     import type { Settings } from "#lib/models/settings.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { trail } from "#lib/stores/trail_store.ts";
@@ -16,11 +17,6 @@
         formatHTMLAsText,
         formatTimeHHMM,
     } from "#lib/util/format_util.ts";
-    import {
-        calculatePixelPerMeter,
-        calculateScaleFactor,
-    } from "#lib/util/maplibre_util.ts";
-
     import { createRect, createText } from "#lib/util/svg_util.ts";
     import QrCodeWithLogo from "#lib/vendor/qr-code-with-logos/index.js";
     import { jsPDF } from "jspdf";
@@ -29,6 +25,8 @@
     import { _ } from "svelte-i18n";
 
     let map: M.Map | undefined = $state();
+    let mapWithElevation: MapWithElevationMaplibre | undefined = $state();
+    let pendingMapLayout: Promise<void> | undefined;
     let showGrid: boolean = $state(true);
 
     const settings: Settings = page.data.settings;
@@ -131,55 +129,110 @@
         );
     }
 
+    function waitForMapToSettle(map: M.Map) {
+        return new Promise<void>((resolve) => {
+            let quietTimeout: ReturnType<typeof setTimeout> | undefined;
+            const activityEvents = [
+                "sourcedata",
+                "sourcedataloading",
+                "movestart",
+                "move",
+                "resize",
+            ] as const;
+
+            function cancelQuietPeriod() {
+                clearTimeout(quietTimeout);
+                quietTimeout = undefined;
+            }
+
+            function startQuietPeriod() {
+                // An idle frame can precede the replacement tiles for the grid.
+                quietTimeout ??= setTimeout(finish, 150);
+            }
+
+            function finish() {
+                clearTimeout(deadline);
+                cancelQuietPeriod();
+                map.off("idle", startQuietPeriod);
+                for (const event of activityEvents) {
+                    map.off(event, cancelQuietPeriod);
+                }
+                map.off("remove", finish);
+                resolve();
+            }
+
+            // A slow map source should not block PDF export indefinitely.
+            const deadline = setTimeout(finish, 2000);
+            map.on("idle", startQuietPeriod);
+            for (const event of activityEvents) {
+                map.on(event, cancelQuietPeriod);
+            }
+            map.on("remove", finish);
+            map.triggerRepaint();
+        });
+    }
+
     async function print() {
-        if (!map) {
+        const mapToPrint = map;
+        if (!mapToPrint || printLoading) {
             return;
         }
         printLoading = true;
-        const doc = new jsPDF(selectedOrientation, "mm", [
-            paperDimensions[selectedPaperSize].pdf[
-                selectedOrientation == "portrait" ? "width" : "height"
-            ],
-            paperDimensions[selectedPaperSize].pdf[
-                selectedOrientation == "portrait" ? "height" : "width"
-            ],
-        ]);
-        doc.setFont("IBMPlexSans-Regular", "normal");
-        var width = doc.internal.pageSize.getWidth();
-        var height = doc.internal.pageSize.getHeight();
-        let currentHeight = 0;
-        const rulerElement = document.getElementById("ruler") as HTMLElement;
-        const rulerSegments = rulerElement.getElementsByTagName("rect");
-        const rulerLabels = rulerElement.getElementsByTagName("text");
-
-        const pageWidth = document
-            .getElementById("paper")
-            ?.getBoundingClientRect().width;
-
         try {
-            var img = document.createElement("img");
-            let dimensions = map.getCanvas().getBoundingClientRect();
-            img.width = dimensions.width;
-            img.height = dimensions.height;
-            let ratio = img.height / img.width;
-            img.src = map.getCanvas().toDataURL();
+            await pendingMapLayout;
+            const mapCanvas = mapToPrint.getCanvas();
+            if (mapCanvas.isConnected) {
+                await waitForMapToSettle(mapToPrint);
+            }
+            if (!mapCanvas.isConnected) {
+                return;
+            }
+            // Capture the current view, including any manual changes after fitting.
+            mapToPrint.redraw();
+            updateScale(mapToPrint);
 
-            const imgPadding = 8;
-            const docImgWidth = width - 2 * imgPadding;
-            const docImgHeight = docImgWidth * ratio;
+            const doc = new jsPDF(selectedOrientation, "mm", [
+                paperDimensions[selectedPaperSize].pdf[
+                    selectedOrientation == "portrait" ? "width" : "height"
+                ],
+                paperDimensions[selectedPaperSize].pdf[
+                    selectedOrientation == "portrait" ? "height" : "width"
+                ],
+            ]);
+            doc.setFont("IBMPlexSans-Regular", "normal");
+            var width = doc.internal.pageSize.getWidth();
+            var height = doc.internal.pageSize.getHeight();
+            let currentHeight = 0;
+            const rulerElement = document.getElementById("ruler") as HTMLElement;
+            const rulerSegments = rulerElement.getElementsByTagName("rect");
+            const rulerLabels = rulerElement.getElementsByTagName("text");
+
+            const pageWidth = document
+                .getElementById("paper")
+                ?.getBoundingClientRect().width;
+            if (!pageWidth || !Number.isFinite(pageWidth)) {
+                throw new Error("Invalid print preview width");
+            }
+            const mmPerCssPixel = width / pageWidth;
+
+            const mapDimensions = mapCanvas.getBoundingClientRect();
+            const docImgWidth = mapDimensions.width * mmPerCssPixel;
+            const docImgHeight = mapDimensions.height * mmPerCssPixel;
+            const mapLeft = (width - docImgWidth) / 2;
+            const mapTop = 8;
             doc.addImage(
-                img.src,
+                mapCanvas.toDataURL(),
                 "png",
-                imgPadding,
-                imgPadding,
-                0,
+                mapLeft,
+                mapTop,
+                docImgWidth,
                 docImgHeight,
             );
             currentHeight += docImgHeight + 11;
             const elevationProfileHeight = currentHeight + 6 - 11;
 
             // Waypoints
-            const canvasContainer = map.getCanvasContainer();
+            const canvasContainer = mapToPrint.getCanvasContainer();
             const marker =
                 canvasContainer.getElementsByClassName("maplibregl-marker");
             for (const m of marker) {
@@ -188,8 +241,8 @@
                 }
                 const markerStyle = window.getComputedStyle(m);
                 const matrix = new DOMMatrixReadOnly(markerStyle.transform);
-                const percentX = matrix.m41 / dimensions.width;
-                const percentY = matrix.m42 / dimensions.height;
+                const percentX = matrix.m41 / mapDimensions.width;
+                const percentY = matrix.m42 / mapDimensions.height;
 
                 const markerIcon = m.querySelector("i") as HTMLElement;
                 const iconContent = window
@@ -197,8 +250,8 @@
                     .getPropertyValue("content");
                 const iconText = iconContent.replaceAll('"', "");
 
-                const iconPositionX = docImgWidth * percentX + imgPadding;
-                const iconPositionY = docImgHeight * percentY + imgPadding;
+                const iconPositionX = docImgWidth * percentX + mapLeft;
+                const iconPositionY = docImgHeight * percentY + mapTop;
                 const circleRadius = 3;
 
                 doc.setFillColor(107, 114, 128);
@@ -294,8 +347,7 @@
                 const segment = rulerSegments[i];
                 const label = rulerLabels[i].textContent ?? "";
                 const segmentWidth = segment.getBoundingClientRect().width;
-                const segmentWidthPercent = segmentWidth / (pageWidth ?? 0);
-                const segmentPDFWidth = width * segmentWidthPercent;
+                const segmentPDFWidth = segmentWidth * mmPerCssPixel;
                 let textWidth = doc.getTextWidth(label);
 
                 if (i % 2 == 0) {
@@ -337,10 +389,11 @@
             const elevationChartCanvas = document.getElementById(
                 "elevation-profile-chart",
             ) as HTMLCanvasElement;
-            dimensions = elevationChartCanvas.getBoundingClientRect();
+            const img = document.createElement("img");
+            const dimensions = elevationChartCanvas.getBoundingClientRect();
             img.width = dimensions.width;
             img.height = dimensions.height;
-            ratio = img.height / img.width;
+            const ratio = img.height / img.width;
             img.src = elevationChartCanvas.toDataURL();
 
             doc.addImage(
@@ -481,7 +534,6 @@
             addLogo();
 
             doc.save($trail.name + ".pdf");
-            printLoading = false;
         } catch (e) {
             console.error(e);
             show_toast({
@@ -489,34 +541,63 @@
                 type: "error",
                 text: $_("error-printing-map"),
             });
+        } finally {
             printLoading = false;
         }
     }
 
-    async function updateMapSize() {
-        if (!map) {
-            return;
-        }
-        await tick();
-        updateScale(map);
+    function updateMapSize() {
+        pendingMapLayout = tick()
+            .then(() => {
+                if (!map) {
+                    return;
+                }
+                try {
+                    map.resize();
+                    if ($trail.expand?.gpx_data || $trail.expand?.gpx) {
+                        mapWithElevation?.fitToBounds();
+                    }
+                } finally {
+                    updateScale(map);
+                }
+            })
+            .catch((error) => {
+                console.warn("Unable to update the print map", error);
+            });
     }
 
-    async function updateScale(map: M.Map) {
+    function updateScale(map: M.Map) {
         const svg = document.getElementById("ruler") as HTMLElement;
         if (!svg) {
             return;
         }
+
+        // Use the same canvas-local distance for the ruler and the numeric scale.
+        const { clientWidth, clientHeight } = map.getCanvas();
+        const centerX = clientWidth / 2;
+        const centerY = clientHeight / 2;
+        const halfSample = Math.min(50, centerX);
+        if (!halfSample || !centerY) {
+            return;
+        }
+        const left = map.unproject([centerX - halfSample, centerY]);
+        const right = map.unproject([centerX + halfSample, centerY]);
+        const metersPerPixel =
+            haversineDistance(left.lat, left.lng, right.lat, right.lng) /
+            (2 * halfSample);
+        if (!Number.isFinite(metersPerPixel) || metersPerPixel <= 0) {
+            return;
+        }
+
         const svgRect = svg.getBoundingClientRect();
         const height = svgRect.height;
         const width = svgRect.width;
 
         svg.replaceChildren();
 
-        let oneUnitInPixels = calculatePixelPerMeter(
-            map,
-            settings && settings.unit == "imperial" ? 1609.34 : 1000,
-        );
-        let unitsInRuler = width / oneUnitInPixels;
+        const imperial = settings?.unit === "imperial";
+        const oneUnitInPixels = (imperial ? 1609.34 : 1000) / metersPerPixel;
+        const unitsInRuler = width / oneUnitInPixels;
 
         function createRulerSegment(
             x: number,
@@ -569,13 +650,14 @@
 
         svg.appendChild(
             createText(
-                settings && settings.unit == "imperial" ? "MI" : "KM",
+                imperial ? "MI" : "KM",
                 segmentCount * multiplier * oneUnitInPixels - 20,
                 height / 2 - 7,
             ),
         );
 
-        scale = calculateScaleFactor(map);
+        // CSS defines 96 pixels per inch.
+        scale = metersPerPixel / (0.0254 / 96);
     }
 
     function toggleGrid() {
@@ -602,12 +684,14 @@
             bind:value={selectedPaperSize}
             items={paperSizes}
             label={$_("paper-size")}
+            disabled={printLoading}
             onchange={updateMapSize}
         ></Select>
         <Select
             bind:value={selectedOrientation}
             items={orientations}
             label={$_("orientation")}
+            disabled={printLoading}
             onchange={updateMapSize}
         ></Select>
         <Select
@@ -663,7 +747,9 @@
                     waypoints={$trail.expand?.waypoints_via_trail}
                     activeTrail={0}
                     onzoom={updateScale}
+                    onmoveend={updateScale}
                     bind:map
+                    bind:this={mapWithElevation}
                     {showGrid}
                     elevationProfileContainer="elevation-profile"
                     mapOptions={{ canvasContextAttributes: { preserveDrawingBuffer: true } }}
