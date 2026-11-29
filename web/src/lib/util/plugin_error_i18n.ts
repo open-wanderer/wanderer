@@ -37,6 +37,9 @@ export function translatePluginError(code?: string, message?: string): string {
     if (normalizedCode === "sync_timeout") {
         return get(_)("plugin-error-sync-timeout");
     }
+    if (normalizedCode === "sync_incomplete") {
+        return get(_)("plugin-error-sync-incomplete");
+    }
 
     if (normalizedCode && credentialErrorCodes.has(normalizedCode)) {
         return get(_)("wrong-username-or-password");

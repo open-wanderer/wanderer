@@ -338,7 +338,8 @@
         if (!code && !message) {
             return "";
         }
-        return translatePluginError(code, message);
+        // The card displays this text; use translations, not raw diagnostics.
+        return translatePluginError(code);
     }
 
     function instanceForPlugin(plugin: PluginProvider) {
@@ -502,11 +503,8 @@
         plugin: PluginProvider,
         instance: PluginInstance | undefined,
     ) {
-        if (plugin.status === "error") {
-            return pluginSetupError(plugin);
-        }
         if (plugin.status !== "available") {
-            return plugin.error ?? "";
+            return plugin.status === "error" || plugin.error ? $_("plugin-setup-error") : "";
         }
         return instanceError(instance);
     }

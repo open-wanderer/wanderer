@@ -4,7 +4,7 @@ import de from "#lib/i18n/locales/de.json";
 import en from "#lib/i18n/locales/en.json";
 import { pluginSetupErrorKey, translatePluginError } from "./plugin_error_i18n";
 
-describe("sync item limit error", () => {
+describe("sync status messages", () => {
     beforeAll(() => {
         addMessages("en", en);
         addMessages("de", de);
@@ -14,9 +14,13 @@ describe("sync item limit error", () => {
     it.each(["en", "de"])("translates the instance status in %s", (language) => {
         locale.set(language);
         const messages = language === "de" ? de : en;
-        expect(translatePluginError("sync_item_limit_exceeded", "backend fallback")).toBe(
-            messages["plugin-error-sync-item-limit-exceeded"],
-        );
+        for (const [code, key] of [
+            ["sync_item_limit_exceeded", "plugin-error-sync-item-limit-exceeded"],
+            ["sync_timeout", "plugin-error-sync-timeout"],
+            ["sync_incomplete", "plugin-error-sync-incomplete"],
+        ] as const) {
+            expect(translatePluginError(code, "backend fallback")).toBe(messages[key]);
+        }
     });
 });
 
