@@ -3,11 +3,25 @@ package util
 import (
 	"fmt"
 	"io"
+	"math"
 
 	"github.com/pocketbase/pocketbase/core"
 )
 
 func ReadTrailGPX(app core.App, trail *core.Record) ([]byte, error) {
+	return readTrailGPX(app, trail, 0)
+}
+
+// ReadTrailGPXWithLimit reads the same stored track as ReadTrailGPX, but
+// rejects a file larger than maxBytes without loading the entire file.
+func ReadTrailGPXWithLimit(app core.App, trail *core.Record, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 || maxBytes == math.MaxInt64 {
+		return nil, fmt.Errorf("invalid GPX read limit")
+	}
+	return readTrailGPX(app, trail, maxBytes)
+}
+
+func readTrailGPX(app core.App, trail *core.Record, maxBytes int64) ([]byte, error) {
 	if trail == nil {
 		return nil, nil
 	}
@@ -29,9 +43,16 @@ func ReadTrailGPX(app core.App, trail *core.Record) ([]byte, error) {
 	}
 	defer reader.Close()
 
-	content, err := io.ReadAll(reader)
+	var source io.Reader = reader
+	if maxBytes > 0 {
+		source = io.LimitReader(source, maxBytes+1)
+	}
+	content, err := io.ReadAll(source)
 	if err != nil {
 		return nil, fmt.Errorf("read gpx file %q: %w", path, err)
+	}
+	if maxBytes > 0 && int64(len(content)) > maxBytes {
+		return nil, fmt.Errorf("GPX exceeds maximum size")
 	}
 	return content, nil
 }

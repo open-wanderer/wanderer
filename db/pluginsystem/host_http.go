@@ -28,6 +28,8 @@ type hostHTTPResponse struct {
 
 type HostRequestOptions struct {
 	Trail []byte
+	// AllowNoContent permits a bodyless 204/205 without a Content-Type.
+	AllowNoContent bool
 }
 
 type HostResponse struct {
@@ -244,7 +246,9 @@ func ExecuteHostRequest(ctx context.Context, manifest Manifest, policy RequestPo
 	}
 	defer resp.Body.Close()
 
-	if err := validateHostHTTPResponse(manifest, spec, resp); err != nil {
+	allowNoContent := options.AllowNoContent && resp.ContentLength <= 0 && resp.Header.Get("Content-Type") == "" &&
+		(resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusResetContent)
+	if err := validateHostHTTPResponse(manifest, spec, resp, allowNoContent); err != nil {
 		return HostResponse{}, err
 	}
 	maxBytes := effectiveResponseMaxBytes(manifest, spec)
@@ -261,6 +265,9 @@ func ExecuteHostRequest(ctx context.Context, manifest Manifest, policy RequestPo
 	}
 	if maxBytes <= 0 && int64(len(bodyBytes)) > limit {
 		return HostResponse{}, fmt.Errorf("provider response exceeds default maximum size")
+	}
+	if allowNoContent && len(bodyBytes) != 0 {
+		return HostResponse{}, fmt.Errorf("provider sent a body for a no-content response")
 	}
 
 	headerValues := map[string][]string{}
@@ -369,9 +376,9 @@ func validateHostRequestUpload(manifest Manifest, spec HostRequestSpec, contentT
 	return fmt.Errorf("host request upload content type %q is not allowed", mediaType)
 }
 
-func validateHostHTTPResponse(manifest Manifest, spec HostRequestSpec, resp *http.Response) error {
+func validateHostHTTPResponse(manifest Manifest, spec HostRequestSpec, resp *http.Response, allowNoContent bool) error {
 	allowedContentTypes := effectiveResponseContentTypes(manifest, spec)
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && len(allowedContentTypes) > 0 {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 && !allowNoContent && len(allowedContentTypes) > 0 {
 		contentType := resp.Header.Get("Content-Type")
 		mediaType, _, err := mime.ParseMediaType(contentType)
 		if err != nil || mediaType == "" {
