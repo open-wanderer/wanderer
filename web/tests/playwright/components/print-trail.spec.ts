@@ -1,7 +1,7 @@
 import { expect, test, type Download, type Page, type Request } from '@playwright/test';
 import { detailTilePath, ink, openPrintTrail, startPrintTrailFixture } from './print-trail-fixture';
 import {
-    cameraCues, expectFullTrack, findInk, fingerprint, mapCanvas, previewRaster, readPdfMap, type Raster,
+    cameraCues, expectFullTrack, findInk, fingerprint, mapCanvas, observeMapEncodings, readMapRaster, readPdfMap, type Raster,
 } from './print-trail-raster';
 
 test.use({
@@ -19,6 +19,7 @@ test.afterAll(async () => { await fixture?.close(); });
 
 const paperSize = (page: Page) => page.locator('.print-details select:has(option[value="a4"])');
 const orientation = (page: Page) => page.locator('.print-details select:has(option[value="portrait"])');
+const mapResolution = (page: Page) => page.getByLabel('Map resolution', { exact: true });
 const description = (page: Page) => page.locator('#description-checkbox');
 const printButton = (page: Page) => page.getByRole('button', { name: 'Print!', exact: true });
 const profileChart = (page: Page) => page.locator('#elevation-profile-chart');
@@ -26,6 +27,7 @@ const endMarker = (page: Page) => page.locator('#paper .maplibregl-marker .fa-fl
 const a4 = [210, 297] as const;
 const a4Landscape = [297, 210] as const;
 const letter = [215.9, 279.4] as const;
+const rasterSize = ({ width, height }: Raster) => `${width}x${height}`;
 
 async function expectPreviewSize(page: Page, paperMm: readonly [number, number]) {
     await expect.poll(() => page.locator('#paper').evaluate(paper => [paper.clientWidth, paper.clientHeight]))
@@ -44,7 +46,7 @@ async function expectPreviewSize(page: Page, paperMm: readonly [number, number])
 async function waitForRaster(page: Page, message: string, ready: (raster: Raster) => boolean) {
     let raster: Raster;
     await expect.poll(async () => {
-        raster = await previewRaster(page);
+        raster = await readMapRaster(page);
         return ready(raster);
     }, { message, timeout: 8_000 }).toBe(true);
     return raster!;
@@ -57,7 +59,7 @@ function waitForTrailInk(page: Page, visible: boolean) {
 
 async function paintedPreview(page: Page) {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    return previewRaster(page);
+    return readMapRaster(page);
 }
 
 async function holdDetailTile(page: Page) {
@@ -126,39 +128,58 @@ async function chooseCamera(page: Page, zoomIn = false) {
     await page.keyboard.press('Shift+ArrowRight');
     await waitForCues(page, 'rotation turns the axis between the landmarks',
         cues => Math.abs(cues.angle - panned.angle) > 8);
-    return previewRaster(page);
+    return readMapRaster(page);
 }
 
-async function observeMapEncodings(page: Page) {
-    const canvas = mapCanvas(page);
-    await canvas.evaluate((element: HTMLCanvasElement) => {
-        const encode = element.toDataURL;
-        const dimensions: string[] = [];
-        // Observe only this DOM canvas's encodes. Return the native PNG unchanged.
-        element.toDataURL = function (this: HTMLCanvasElement, ...args) {
-            const png = encode.apply(this, args);
-            dimensions.push(`${this.width}x${this.height}`);
-            this.dataset.fixtureMapEncodes = dimensions.join(',');
-            return png;
-        };
-    });
-    return canvas;
+function expectSameLandmarks(image: Raster, reference: Raster) {
+    // Compare positions and extents in the reference frame's pixels, not
+    // bitmap hashes: antialiasing and tile detail can change with DPR.
+    const sx = reference.width / image.width, sy = reference.height / image.height;
+    for (const name of ['north', 'south', 'start', 'middle', 'end'] as const) {
+        const actual = findInk(image, ink[name]);
+        const expected = findInk(reference, ink[name]);
+        if (!actual || !expected) throw new Error(`Missing ${name} landmark in map comparison`);
+        const delta = Math.max(
+            Math.abs(actual.left * sx - expected.left),
+            Math.abs((actual.right + 1) * sx - (expected.right + 1)),
+            Math.abs(actual.top * sy - expected.top),
+            Math.abs((actual.bottom + 1) * sy - (expected.bottom + 1)),
+        );
+        expect(delta, `${name} landmark bounds in reference pixels`).toBeLessThanOrEqual(2);
+    }
 }
 
-function expectSameRaster(actual: Raster, expected: Raster) {
-    expect([actual.width, actual.height]).toEqual([expected.width, expected.height]);
-    expect(fingerprint(actual), 'painted PDF raster agrees with the settled preview').toBe(fingerprint(expected));
+type PdfMap = Awaited<ReturnType<typeof readPdfMap>>;
+
+function expectPrintScale({ raster, mmPerPixel }: PdfMap, preview: Raster) {
+    const pixelsPerCssPixel = raster.width / preview.width;
+    expect(raster.width, 'PDF embeds the 300 ppi map').toBe(Math.round(raster.width * mmPerPixel.x * 300 / 25.4));
+    expect(pixelsPerCssPixel, 'print encoding is wider than the preview').toBeGreaterThan(1);
+    expect(mmPerPixel.x * pixelsPerCssPixel).toBeCloseTo(25.4 / 96, 3);
+    expect(mmPerPixel.y * raster.height / preview.height).toBeCloseTo(25.4 / 96, 3);
+    return pixelsPerCssPixel;
 }
 
-async function expectRefittedPdf(download: Download, paperMm: readonly [number, number]) {
-    const pdf = await readPdfMap(download, paperMm);
-    const { raster, mmPerPixel, margins } = pdf;
-    // The rectangles span the same longitudes. Allow one pixel of rounding
-    // in the flat DPR 1 raster, not the narrowing seen with retained pitch.
-    expect(cameraCues(raster)?.widthDifference, 'equal-width landmarks in the flat PDF map (px)').toBeLessThanOrEqual(1);
-    const { stroke, references } = expectFullTrack(raster);
-    expect(mmPerPixel.x).toBeCloseTo(25.4 / 96, 3);
-    expect(mmPerPixel.y).toBeCloseTo(25.4 / 96, 3);
+async function expectEncodedScene(page: Page, index: number, preview: Raster, embedded: Raster) {
+    const backup = await readMapRaster(page, index);
+    const print = await readMapRaster(page, index + 1);
+    expect([rasterSize(backup), rasterSize(print)], 'native preview and high-resolution PNG dimensions')
+        .toEqual([rasterSize(preview), rasterSize(embedded)]);
+    expectSameLandmarks(backup, preview);
+    expectSameLandmarks(print, preview);
+    // These two are the same DPR: the lossless FAST stream must hold the
+    // native high-resolution RGB samples, not a resized preview.
+    expect(embedded.rgb.equals(print.rgb), 'PDF embeds the native high-resolution PNG').toBe(true);
+}
+
+function expectRefittedMap({ raster, mmPerPixel, margins }: PdfMap, pixelsPerCssPixel: number) {
+    const cues = cameraCues(raster);
+    if (!cues) throw new Error('Missing north or south landmark in refitted PDF map');
+    // The rectangles span the same longitudes. Allow one CSS pixel of
+    // rounding, even though the PDF contains the high-resolution bitmap.
+    expect(cues.widthDifference / pixelsPerCssPixel, 'equal-width landmarks in the flat PDF map (CSS px)')
+        .toBeLessThanOrEqual(1);
+    const { stroke, references } = expectFullTrack(raster, pixelsPerCssPixel);
     const inset = (left: number, top: number, right: number, bottom: number) => [
         left * mmPerPixel.x, top * mmPerPixel.y,
         (raster.width - 1 - right) * mmPerPixel.x, (raster.height - 1 - bottom) * mmPerPixel.y,
@@ -171,7 +192,6 @@ async function expectRefittedPdf(download: Download, paperMm: readonly [number, 
     expect(Math.min(...trackInset), 'blue ink inset within printed map (mm)').toBeGreaterThanOrEqual(3.25);
     const paperInset = [margins.left, margins.top, margins.right, margins.bottom];
     expect(Math.min(...trackInset.map((value, i) => value + paperInset[i])), 'track inset from paper edges (mm)').toBeGreaterThan(11);
-    return raster;
 }
 
 test('refits the cropped trail before exporting immediate orientation and paper-size changes', async ({ page }) => {
@@ -189,8 +209,11 @@ test('refits the cropped trail before exporting immediate orientation and paper-
         const fitted = await waitForRaster(page, 'the trail and its references are rendered in the fitted preview',
             raster => (['trail', ink.start, ink.middle, ink.end] as const).every(color => !!findInk(raster, color)));
         expectFullTrack(fitted);
-        const pitched = await pitchWithKeyboard(page);
         const fromLandscape = value === 'portrait';
+        if (!fromLandscape) {
+            expect(cameraCues(fitted)?.widthDifference, 'flat portrait precondition at DPR 1').toBeLessThanOrEqual(1);
+        }
+        const pitched = await pitchWithKeyboard(page);
         if (fromLandscape) {
             // In the tight fit, the pitched endpoint disk touches the edge.
             // Zoom out for the full pitched view, then zoom in twice to crop.
@@ -198,7 +221,7 @@ test('refits the cropped trail before exporting immediate orientation and paper-
             const wider = await waitForCues(page, 'the pitched landscape trail is zoomed out',
                 cues => cues.span < pitched.span * 0.7);
             expect(wider.perspective, 'the wider landscape view is still pitched').toBeLessThan(1);
-            expectFullTrack(await previewRaster(page));
+            expectFullTrack(await readMapRaster(page));
         }
         await page.keyboard.press(fromLandscape ? 'Shift+=' : '=');
         await waitForRaster(page, 'zoomed view visibly cuts off the trail at the canvas edge', raster => {
@@ -207,7 +230,10 @@ test('refits the cropped trail before exporting immediate orientation and paper-
                 (!findInk(raster, ink.start) || !findInk(raster, ink.end));
         });
 
-        await description(page).focus();
+        // Settings are disabled and the preview is inert during capture. Only
+        // the print button is meant to keep focus through the export.
+        const button = printButton(page);
+        await button.focus();
         const [download] = await Promise.all([
             page.waitForEvent('download', { timeout: 12_000 }),
             select.evaluate((element: HTMLSelectElement, value) => {
@@ -219,88 +245,18 @@ test('refits the cropped trail before exporting immediate orientation and paper-
             }, value),
         ]);
         await expect(select).toHaveValue(value);
-        await expect(description(page)).toBeFocused();
+        await expect(button).toBeFocused();
+        await expect(description(page)).toBeEnabled();
         await expectPreviewSize(page, paper);
-        const raster = await expectRefittedPdf(download, paper);
-        expectSameRaster(raster, await previewRaster(page));
-        sizes.push(`${raster.width}x${raster.height}`);
+        const pdf = await readPdfMap(download, paper, 'fast');
+        const preview = await waitForRaster(page, 'refitted preview is painted at live DPR',
+            raster => !!findInk(raster, ink.middle));
+        expectRefittedMap(pdf, expectPrintScale(pdf, preview));
+        const encodeIndex = sizes.length;
+        sizes.push(rasterSize(preview), rasterSize(pdf.raster));
         await expect(encodings).toHaveAttribute('data-fixture-map-encodes', sizes.join(','));
+        await expectEncodedScene(page, encodeIndex, preview, pdf.raster);
     }
-});
-
-test('keeps keyboard focus and the chosen camera while exporting only once', async ({ page }) => {
-    await openPrintTrail(page, fixture.origin);
-    const tileUrl = fixture.origin + detailTilePath;
-    let requested = false;
-    const release = Promise.withResolvers<void>();
-    await page.route(tileUrl, async route => {
-        requested = true;
-        await release.promise;
-        await route.fallback(); // the normal local PNG response
-    });
-
-    const downloads: Download[] = [];
-    page.on('download', download => downloads.push(download));
-    let chosen: Raster;
-    try {
-        chosen = await chooseCamera(page);
-        await expect.poll(() => requested, { message: 'MapLibre requested the held tile' }).toBe(true);
-        expect(findInk(chosen, ink.detail), 'the requested tile is still withheld').toBeUndefined();
-
-        const button = printButton(page);
-        const encodings = await observeMapEncodings(page);
-        await description(page).focus();
-        await page.keyboard.press('Tab');
-        await expect(page.locator('#waypoints-checkbox')).toBeFocused();
-        await page.keyboard.press('Tab');
-        await expect(button).toBeFocused();
-        await button.evaluate(element => element.addEventListener('click', event => {
-            if (event instanceof MouseEvent && event.isTrusted && event.detail === 0) {
-                element.dataset.fixtureKeyClicks = String(Number(element.dataset.fixtureKeyClicks ?? '0') + 1);
-            }
-        }));
-
-        await page.keyboard.press('Enter');
-        await expect(paperSize(page)).toBeDisabled();
-        await expect(orientation(page)).toBeDisabled();
-        // A newly disabled native element may not lose focus until paint.
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        await expect(button).toBeFocused();
-        await expect(button).toHaveAccessibleName('Print!');
-        await expect(button).toHaveAttribute('aria-busy', 'true');
-        await expect(button).toHaveAttribute('aria-disabled', 'true');
-        await expect(button).toHaveAttribute('type', 'button');
-        await expect(button).toHaveJSProperty('disabled', false);
-
-        // Real keyboard input reaches the focused native button even while
-        // Playwright's locator click would be blocked by aria-disabled.
-        await page.keyboard.press('Space');
-        await expect(button).toHaveAttribute('data-fixture-key-clicks', '2');
-        await expect(button).toHaveAttribute('aria-busy', 'true');
-        expect(downloads).toHaveLength(0);
-        await expect(encodings).not.toHaveAttribute('data-fixture-map-encodes', /.+/);
-    } finally {
-        release.resolve();
-    }
-
-    await expect.poll(() => downloads.length, { timeout: 12_000 }).toBe(1);
-    const button = printButton(page);
-    await expect(button).toBeEnabled();
-    await expect(button).toHaveAttribute('aria-busy', 'false');
-    await expect(button).toHaveAttribute('aria-disabled', 'false');
-    await expect(button).toBeFocused();
-    await expect(button).toHaveAccessibleName('Print!');
-
-    const { raster } = await readPdfMap(downloads[0], a4);
-    expectFullTrack(raster);
-    expect(findInk(raster, ink.detail), 'the released tile is painted in the PDF').toBeDefined();
-    const after = await previewRaster(page);
-    expect(cameraCues(after), 'camera cues before and after export').toEqual(cameraCues(chosen!));
-    expectSameRaster(raster, after);
-    // Keep listening for a second export through the bounded map wait.
-    await expect(page.waitForEvent('download', { timeout: 2500 })).rejects.toThrow(/Timeout/);
-    expect(downloads).toHaveLength(1);
-    await expect(mapCanvas(page)).toHaveAttribute('data-fixture-map-encodes', `${raster.width}x${raster.height}`);
 });
 
 test('ignores map shortcuts started during export, including releases after download', async ({ page }) => {
@@ -313,8 +269,8 @@ test('ignores map shortcuts started during export, including releases after down
 
     try {
         await zoomOutToHeldTile(page, tile.requested);
-        // Identity of the marker tells us whether an unmatched m release
-        // rebuilt the trail layers even if the raster stayed the same.
+        // An unmatched m release must not rebuild the trail even if the map
+        // would look identical after the rebuild.
         await endMarker(page).evaluate(marker => { marker.dataset.fixtureOriginal = 'true'; });
         await button.focus();
         await page.keyboard.press('Enter');
@@ -340,10 +296,14 @@ test('ignores map shortcuts started during export, including releases after down
     await page.keyboard.up('p');
     expect.soft(await profileChart(page).isVisible(), 'held p must not toggle on release after export').toBe(true);
 
-    const { raster } = await readPdfMap(downloads[0], a4);
-    expectFullTrack(raster);
-    expect(findInk(raster, ink.detail), 'the PDF map includes the released tile').toBeDefined();
-    await expect(encodings).toHaveAttribute('data-fixture-map-encodes', `${raster.width}x${raster.height}`);
+    await expectPreviewSize(page, a4);
+    const preview = await waitForRaster(page, 'the restored preview is painted with the released tile',
+        raster => !!findInk(raster, ink.detail) && !!cameraCues(raster));
+    const pdf = await readPdfMap(downloads[0], a4, 'fast');
+    expectFullTrack(pdf.raster, expectPrintScale(pdf, preview));
+    expect(findInk(pdf.raster, ink.detail), 'the PDF map includes the released tile').toBeDefined();
+    await expect(encodings).toHaveAttribute('data-fixture-map-encodes', `${rasterSize(preview)},${rasterSize(pdf.raster)}`);
+    await expectEncodedScene(page, 0, preview, pdf.raster);
     await expect(endMarker(page)).toHaveAttribute('data-fixture-original', 'true');
     await expectShortcutsWork(page);
     expect(downloads).toHaveLength(1);
@@ -381,7 +341,7 @@ test('ignores key events without a key from a print form control', async ({ page
         const record = (event: ErrorEvent) => { errors.push(event.message); };
         window.addEventListener('error', record);
         try {
-            // Some browser-generated events named keydown/keyup have no key.
+            // A plain Event can reach the window handler without a key.
             element.dispatchEvent(new Event('keydown', { bubbles: true }));
             element.dispatchEvent(new Event('keyup', { bubbles: true }));
             return errors;
@@ -400,7 +360,9 @@ test('restores a held trail before capture and resumes shortcuts after a failed 
     const chart = profileChart(page);
     const paper = page.locator('#paper');
     const downloads: Download[] = [];
+    const pageErrors: string[] = [];
     page.on('download', download => downloads.push(download));
+    page.on('pageerror', error => pageErrors.push(error.message));
 
     try {
         await zoomOutToHeldTile(page, tile.requested);
@@ -425,8 +387,8 @@ test('restores a held trail before capture and resumes shortcuts after a failed 
         expect.soft(await chart.isVisible(), 'p released during export must not hide the profile').toBe(true);
         await waitForTrailInk(page, true);
         await expect(button).toHaveAttribute('aria-busy', 'true');
-        // Make the preview unmeasurable so the real export takes its error path.
-        await paper.evaluate(element => { element.style.display = 'none'; });
+        // Make the preview unavailable to export without resizing the live map.
+        await paper.evaluate(element => { element.id = 'fixture-unavailable-paper'; });
     } finally {
         tile.release();
     }
@@ -435,31 +397,126 @@ test('restores a held trail before capture and resumes shortcuts after a failed 
         await expect(page.getByText('Error printing map', { exact: true })).toBeVisible();
         await expect(button).toHaveAttribute('aria-busy', 'false');
     } finally {
-        await paper.evaluate(element => { element.style.removeProperty('display'); });
+        await page.locator('#fixture-unavailable-paper').evaluate(element => { element.id = 'paper'; });
     }
     await waitForTrailInk(page, true);
     await expect(chart).toBeVisible();
     await expectShortcutsWork(page);
     expect(downloads).toHaveLength(0);
+    expect(pageErrors).toEqual([]);
+});
+
+test('keeps keyboard focus and the chosen camera while exporting only once', async ({ page }) => {
+    await openPrintTrail(page, fixture.origin);
+    const tileUrl = fixture.origin + detailTilePath;
+    let requested = false;
+    const release = Promise.withResolvers<void>();
+    await page.route(tileUrl, async route => {
+        requested = true;
+        await release.promise;
+        await route.fallback(); // allow the tile request to reach the local fixture server
+    });
+
+    const downloads: Download[] = [];
+    page.on('download', download => downloads.push(download));
+    const printErrors: string[] = [];
+    page.on('pageerror', error => printErrors.push(error.message));
+    page.on('console', message => {
+        if (message.type() === 'error' && /\/print\/(?:\+|%2B)page\.svelte(?:[?#]|$)/i.test(message.location().url)) {
+            printErrors.push(message.text());
+        }
+    });
+    let chosen: Raster;
+    try {
+        chosen = await chooseCamera(page);
+        await expect.poll(() => requested, { message: 'MapLibre requested the held tile' }).toBe(true);
+        expect(findInk(chosen, ink.detail), 'the requested tile is still withheld').toBeUndefined();
+
+        const button = printButton(page);
+        const encodings = await observeMapEncodings(page);
+        await expect(mapResolution(page)).toHaveValue('print-quality');
+        await description(page).focus();
+        await page.keyboard.press('Tab');
+        await expect(page.locator('#waypoints-checkbox')).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(button).toBeFocused();
+        await button.evaluate(element => element.addEventListener('click', event => {
+            if (event instanceof MouseEvent && event.isTrusted && event.detail === 0) {
+                element.dataset.fixtureKeyClicks = String(Number(element.dataset.fixtureKeyClicks ?? '0') + 1);
+            }
+        }));
+
+        await page.keyboard.press('Enter');
+        await expect(paperSize(page)).toBeDisabled();
+        await expect(orientation(page)).toBeDisabled();
+        await expect(mapResolution(page)).toBeDisabled();
+        await expect(page.locator('#paper')).toHaveJSProperty('inert', true);
+        // A newly disabled native element may not lose focus until paint.
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await expect(button).toBeFocused();
+        await expect(button).toHaveAccessibleName('Print!');
+        await expect(button).toHaveAttribute('aria-busy', 'true');
+        await expect(button).toHaveAttribute('aria-disabled', 'true');
+        await expect(button).toHaveAttribute('type', 'button');
+        await expect(button).toHaveJSProperty('disabled', false);
+
+        // Real keyboard input reaches the focused native button even while
+        // Playwright's locator click would be blocked by aria-disabled.
+        await page.keyboard.press('Space');
+        await expect(button).toHaveAttribute('data-fixture-key-clicks', '2');
+        await expect(button).toHaveAttribute('aria-busy', 'true');
+        expect(downloads).toHaveLength(0);
+        await expect(encodings).not.toHaveAttribute('data-fixture-map-encodes', /.+/);
+    } finally {
+        release.resolve();
+    }
+
+    await expect.poll(() => downloads.length, { timeout: 12_000 }).toBe(1);
+    const button = printButton(page);
+    await expect(button).toBeEnabled();
+    await expect(button).toHaveAttribute('aria-busy', 'false');
+    await expect(button).toHaveAttribute('aria-disabled', 'false');
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAccessibleName('Print!');
+    await expect(mapResolution(page)).toBeEnabled();
+    await expect(mapResolution(page)).not.toHaveAttribute('aria-describedby');
+    await expect(page.locator('#paper')).toHaveJSProperty('inert', false);
+
+    await expectPreviewSize(page, a4);
+    const pdf = await readPdfMap(downloads[0], a4, 'fast');
+    const after = await waitForRaster(page, 'restored preview is painted with the released tile',
+        raster => !!findInk(raster, ink.detail) && !!cameraCues(raster));
+    expectFullTrack(pdf.raster, expectPrintScale(pdf, after));
+    expect(findInk(pdf.raster, ink.detail), 'the released tile is painted in the PDF').toBeDefined();
+    expect(cameraCues(after), 'camera cues before and after export').toEqual(cameraCues(chosen));
+    // Keep listening for a second export through the bounded capture waits.
+    await expect(page.waitForEvent('download', { timeout: 4500 })).rejects.toThrow(/Timeout/);
+    expect(downloads).toHaveLength(1);
+    expect(printErrors).toEqual([]);
+    await expect(mapCanvas(page), 'exactly one preview PNG and one wider print PNG')
+        .toHaveAttribute('data-fixture-map-encodes', `${rasterSize(after)},${rasterSize(pdf.raster)}`);
+    await expectEncodedScene(page, 0, chosen, pdf.raster);
 });
 
 test('resizes a print preview without GPX without changing its pitched camera', async ({ page }) => {
     const pendingTiles = new Set<Request>();
     const tilePrefix = `${fixture.origin}/fixture-tiles/base/`;
+    let previous: string | undefined;
     page.on('request', request => {
         if (request.url().startsWith(tilePrefix)) pendingTiles.add(request);
     });
-    const finishTile = (request: Request) => { pendingTiles.delete(request); };
+    const finishTile = (request: Request) => {
+        if (pendingTiles.delete(request)) previous = undefined;
+    };
     page.on('requestfinished', finishTile);
     page.on('requestfailed', finishTile);
 
     await openPrintTrail(page, fixture.origin, false);
     await chooseCamera(page, true);
-    // The camera landmarks can settle before the basemap tiles or grid.
-    // Anchor the exact round-trip hash to matching renders after local tile I/O.
-    let previous: string | undefined;
+    // Camera landmarks can settle before the basemap tiles or grid. Anchor
+    // the round-trip hash to two matching renders after local tile I/O.
     const chosen = await waitForRaster(page, 'the chosen raster settles after its base tiles finish', raster => {
-        const current = pendingTiles.size === 0 ? fingerprint(raster) : undefined;
+        const current = pendingTiles.size === 0 && cameraCues(raster) ? fingerprint(raster) : undefined;
         const settled = current !== undefined && current === previous;
         previous = current;
         return settled;
@@ -479,5 +536,5 @@ test('resizes a print preview without GPX without changing its pitched camera', 
 
     await orientation(page).selectOption('portrait');
     await expectPreviewSize(page, a4);
-    await expect.poll(async () => fingerprint(await previewRaster(page))).toBe(fingerprint(chosen));
+    await expect.poll(async () => fingerprint(await readMapRaster(page))).toBe(fingerprint(chosen));
 });

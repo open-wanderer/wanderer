@@ -47,7 +47,10 @@ async function listen(server: Server) {
 export async function startPrintTrailFixture() {
     let vite: ViteDevServer | undefined;
     const web = createHttpServer((req, res) => {
-        if (vite) vite.middlewares(req, res);
+        const path = req.url?.split('?')[0];
+        if (path?.startsWith('/fixture-tiles/')) {
+            res.writeHead(200, { 'content-type': 'image/png' }).end(path === detailTilePath ? detailTile : baseTile);
+        } else if (vite) vite.middlewares(req, res);
         else res.writeHead(503).end();
     });
     const backend = createHttpServer((req, res) => {
@@ -94,7 +97,8 @@ export async function startPrintTrailFixture() {
         vite = await createViteServer({
             root: fileURLToPath(new URL('../../../', import.meta.url)),
             logLevel: 'error',
-            server: { middlewareMode: true, hmr: false, ws: false },
+            // Keep Vite's dev-client socket on this fixture's loopback port.
+            server: { middlewareMode: true, hmr: false, ws: { server: web } },
         });
         return { origin, close };
     } catch (error) {
@@ -193,9 +197,6 @@ export async function openPrintTrail(page: Page, origin: string, hasGpx = true) 
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort('blockedbyclient');
         if (url.pathname === '/styles/ofm.json') return route.fulfill({ json: style });
-        if (url.pathname.startsWith('/fixture-tiles/')) {
-            return route.fulfill({ contentType: 'image/png', body: url.pathname === detailTilePath ? detailTile : baseTile });
-        }
         if (url.pathname.startsWith('/fixture-glyphs/')) {
             return route.fulfill({ contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
         }
