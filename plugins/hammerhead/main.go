@@ -175,6 +175,28 @@ func prepareTrailSendV1() int32 {
 	return 0
 }
 
+//export prepare_trail_send_v2
+func prepareTrailSendV2() int32 {
+	var input sdk.TrailSendV2Input
+	if err := pdk.InputJSON(&input); err != nil {
+		return fail("invalid_request", "invalid prepare_trail_send input")
+	}
+	// The host prepares session authentication before the first planning call.
+	// Do not log in here: planning exports cannot issue HTTP requests.
+	userID, err := userIDFromSession()
+	if err != nil {
+		return fail("auth_failed", "session identity is unavailable")
+	}
+	output, err := prepareHammerheadTrailSendV2(input, userID)
+	if err != nil {
+		return fail("invalid_request", err.Error())
+	}
+	if err := pdk.OutputJSON(output); err != nil {
+		return fail("internal_error", "cannot encode send output")
+	}
+	return 0
+}
+
 func fail(code string, message string) int32 {
 	data, err := json.Marshal(pluginError{Code: code, Message: message})
 	if err != nil {
