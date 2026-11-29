@@ -1038,7 +1038,7 @@
                 visible: false,
                 ...(printElevationProfile
                     ? {
-                          profileBackgroundColor: "#66ccff22",
+                          profileFillFollowsLine: true,
                           profileLineHighContrast: true,
                           labelColor: "#000c",
                           elevationGridColor: "#0002",

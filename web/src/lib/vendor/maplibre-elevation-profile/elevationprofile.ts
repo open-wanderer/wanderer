@@ -208,6 +208,11 @@ export type ElevationProfileOptions = {
      */
     profileBackgroundColor?: string | null;
     /**
+     * At creation, fill below the line with its slope colors at 0x22 alpha.
+     * Overrides profileBackgroundColor.
+     */
+    profileFillFollowsLine?: boolean;
+    /**
      * Display the tooltip folowing the pointer.
      *
      * Default: `true`
@@ -423,7 +428,7 @@ export class ElevationProfile {
 
     private width?: number
     private height?: number
-    private gradient?: CanvasGradient;
+    private gradients?: { stroke: CanvasGradient; fill?: CanvasGradient };
 
 
     constructor(
@@ -471,13 +476,12 @@ export class ElevationProfile {
                         yAxisID: "y",
                         data: [],
                         pointRadius: 0,
-                        fill: !!this.settings.profileBackgroundColor,
-                        borderColor: (context) => {
-                            const chart = context.chart;
-                            return this.gradientFromElevation(chart)
-                        },
+                        fill: !!(this.settings.profileFillFollowsLine || this.settings.profileBackgroundColor),
+                        borderColor: ({ chart }) => this.gradientsFromElevation(chart)?.stroke,
                         // borderColor: this.settings.profileLineColor ?? "#0000",
-                        backgroundColor: this.settings.profileBackgroundColor ?? "#0000",
+                        backgroundColor: this.settings.profileFillFollowsLine
+                            ? ({ chart }) => this.gradientsFromElevation(chart)?.fill ?? "#0000"
+                            : this.settings.profileBackgroundColor ?? "#0000",
                         tension: 0.1,
                         spanGaps: true,
 
@@ -818,7 +822,7 @@ export class ElevationProfile {
         return null;
     }
 
-    gradientFromElevation(chart: Chart, force: boolean = false) {
+    private gradientsFromElevation(chart: Chart, force: boolean = false) {
         const ctx = chart.ctx;
         const chartArea = chart.chartArea;
 
@@ -833,14 +837,21 @@ export class ElevationProfile {
             return;
         }
 
-        if (!this.gradient || this.width !== chartWidth || this.height !== chartHeight || force) {
+        if (!this.gradients || this.width !== chartWidth || this.height !== chartHeight || force) {
             this.width = chartWidth;
             this.height = chartHeight;
 
             const gradeColors = this.settings.profileLineHighContrast ? highContrastGradeColors : this.gradeColor;
-            this.gradient = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0) as CanvasGradient;
+            const stroke = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0);
+            const fill = this.settings.profileFillFollowsLine
+                ? ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0)
+                : undefined;
+            const addStop = (offset: number, color: string) => {
+                stroke.addColorStop(offset, color);
+                fill?.addColorStop(offset, `${color}22`);
+            };
 
-            this.gradient.addColorStop(0, gradeColors[0])
+            addStop(0, gradeColors[0]);
 
             let prevColor = gradeColors[0];
             for (let i = 0; i < this.grade.length; i++) {
@@ -859,14 +870,15 @@ export class ElevationProfile {
 
                 if (color !== prevColor) {
                     const percentDone = this.cumulatedDistance[i] / this.cumulatedDistance[this.cumulatedDistance.length - 1]
-                    this.gradient.addColorStop(percentDone, color);
+                    addStop(percentDone, color);
 
                     prevColor = color;
                 }
 
             }
+            this.gradients = { stroke, fill };
         }
-        return this.gradient;
+        return this.gradients;
     }
 
     createWindowExtractLineString(): LineString {
@@ -915,7 +927,9 @@ export class ElevationProfile {
             ...this.settings,
             ...options,
         };
-        this.chart.data.datasets[0].backgroundColor = this.settings.profileBackgroundColor ?? "#0000";
+        if (!this.settings.profileFillFollowsLine) {
+            this.chart.data.datasets[0].backgroundColor = this.settings.profileBackgroundColor ?? "#0000";
+        }
         this.chart.options.scales!.x!.ticks!.color = this.settings.labelColor;
 
         this.chart.options.scales!.y!.grid!.color = this.settings.elevationGridColor;
@@ -1076,13 +1090,13 @@ export class ElevationProfile {
             (pos) => pos[2]
         );
 
-        if (this.settings.profileLineHighContrast) {
-            // Keep the scriptable border so it uses the new chart area on data updates and resize.
-            this.gradient = undefined;
+        if (this.settings.profileLineHighContrast || this.settings.profileFillFollowsLine) {
+            // Keep the scriptable colors so they use the new chart area on data updates and resize.
+            this.gradients = undefined;
         } else {
-            const gradient = this.gradientFromElevation(this.chart, true);
-            if (gradient) {
-                this.chart.data.datasets[0].borderColor = gradient
+            const stroke = this.gradientsFromElevation(this.chart, true)?.stroke;
+            if (stroke) {
+                this.chart.data.datasets[0].borderColor = stroke
             }
         }
 
