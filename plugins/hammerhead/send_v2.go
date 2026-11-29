@@ -429,8 +429,11 @@ func sendPOIID(routeID, localID string) string {
 
 func sendPOIType(icon string) (string, string) {
 	switch icon {
-	case "water", "droplet", "faucet", "faucet-drip", "bottle-water":
+	case "droplet", "faucet", "faucet-drip", "bottle-water", "glass-water", "glass-water-droplet", "bottle-droplet":
 		return "water", ""
+	case "water":
+		// Wanderer uses the waves icon for natural water too, not just drinking water.
+		return "generic", "waypoint_icon_generic"
 	case "coffee", "mug-saucer", "mug-hot":
 		return "coffee", ""
 	case "first_aid", "suitcase-medical", "kit-medical", "briefcase-medical", "star-of-life":

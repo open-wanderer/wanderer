@@ -20,6 +20,9 @@ The PUT uses an editable-field allowlist and preserves opaque values within
 those fields. Unknown icons use the generic POI type with a warning. Points
 more than approximately 120 metres off the route are sent without a cue hint.
 Waypoint elevation has no native field and produces a warning.
+Drinking/refill symbols such as the faucet, glass and bottle use native
+`water`; Wanderer's waves icon (`water`, also used for natural bodies of
+water) uses a generic POI with a warning rather than implying drinking water.
 
 The matching web client defaults to **Route only** using v2, which removes
 source GPX waypoints from the temporary upload. **Route with waypoints** adds

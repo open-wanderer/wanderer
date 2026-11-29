@@ -69,11 +69,12 @@ Testcontainer (`docker stop "$SEARCH"`) beenden.
    beim Kopieren unverändert lassen.
    Bei beiden im Editor `Quelle löschen` **löschen**, `Wasser alt` in
    **Wasser umbenannt** umbenennen und nahe dem Trackende einen neuen Wegpunkt
-   **Wasser neu** mit Wassersymbol setzen (ca. `48.14500, 11.57850`).
-   Für beide aktuellen Punkte das Wassersymbol prüfen.
+   **Wasser neu** setzen (ca. `48.14500, 11.57850`). Für beide aktuellen Punkte
+   den **Wasserhahn** (`faucet`, nicht das Wellensymbol) auswählen; erwartet ist
+   der native POI-Typ `water`.
    Speichern, die Route erneut öffnen und beide aktuellen Namen prüfen.
-   Die Quell-GPX nicht neu hochladen: Ihr alter `wpt`-Eintrag soll gerade trotz
-   gelöschtem Datensatz im Ausgangsmaterial bleiben.
+   Trackgeometrie nicht bearbeiten und die Quell-GPX nicht ersetzen oder erneut
+   hochladen: Die alten `wpt`-Einträge sollen in der gespeicherten GPX bleiben.
 3. Route A unter **Senden an … → Hammerhead** einmal mit der Voreinstellung
    **Nur Route** senden. Route B einmal mit **Route mit Wegpunkten** senden.
    Im Dashboard die beiden richtigen neuen Routen öffnen. Erwartung: A enthält
@@ -95,6 +96,10 @@ Testcontainer (`docker stop "$SEARCH"`) beenden.
    geprüft wurde**; sonst kann eine zweite Route entstehen. Keine Test-Fehler
    durch wiederholtes Hochladen provozieren. Danach nur die entbehrlichen
    Testdaten löschen.
+
+Die Meldung zur belegten Plugin-Verbindung lässt sich separat und ohne
+echte Kontoanfragen in den lokalen Tests prüfen. Nicht durch erneutes Senden
+von A oder B versuchen, den Konflikt auszulösen.
 
 Die automatisierten Prüfungen verwenden synthetische Dashboard-Antworten.
 Dieser Ablauf ist noch kein Nachweis für eine reale Dashboard- oder

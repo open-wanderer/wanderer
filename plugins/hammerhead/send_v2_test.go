@@ -300,3 +300,16 @@ func TestSendV2RouteOnlyAndReducedSymbol(t *testing.T) {
 		t.Fatalf("missing warnings: %s", warnings)
 	}
 }
+
+func TestSendV2WaterIconMapping(t *testing.T) {
+	for _, icon := range []string{"faucet", "faucet-drip", "bottle-water", "glass-water", "glass-water-droplet", "bottle-droplet"} {
+		t.Run(icon, func(t *testing.T) {
+			if got, warning := sendPOIType(icon); got != "water" || warning != "" {
+				t.Fatalf("drinking/refill icon mapped to %q with warning %q", got, warning)
+			}
+		})
+	}
+	if got, warning := sendPOIType("water"); got != "generic" || warning != "waypoint_icon_generic" {
+		t.Fatalf("waves icon must not imply drinking water: %q, %q", got, warning)
+	}
+}
