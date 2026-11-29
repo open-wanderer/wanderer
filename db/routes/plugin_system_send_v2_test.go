@@ -13,6 +13,7 @@ import (
 
 	"github.com/pocketbase/pocketbase/core"
 	pbtests "github.com/pocketbase/pocketbase/tests"
+	"github.com/pocketbase/pocketbase/tools/filesystem"
 	"github.com/pocketbase/pocketbase/tools/router"
 
 	"pocketbase/pluginsystem"
@@ -200,7 +201,7 @@ func TestTrailSendV2PreflightRejectsUnsupportedAndUnauthorisedRequests(t *testin
 		t.Fatal(err)
 	}
 	trails := core.NewBaseCollection("trails")
-	trails.Fields.Add(&core.BoolField{Name: "public"}, &core.TextField{Name: "author"})
+	trails.Fields.Add(&core.BoolField{Name: "public"}, &core.TextField{Name: "author"}, &core.FileField{Name: "gpx", MaxSelect: 1})
 	if err := app.Save(trails); err != nil {
 		t.Fatal(err)
 	}
@@ -253,9 +254,59 @@ func TestTrailSendV2PreflightRejectsUnsupportedAndUnauthorisedRequests(t *testin
 	if err := app.Save(pluginRecord); err != nil {
 		t.Fatal(err)
 	}
-	if got := request(input, owner); got.Status != 400 || !strings.Contains(strings.ToLower(got.Message), "send auth context is ambiguous") {
-		t.Fatalf("ambiguous auth was not rejected: %+v", got)
+	ambiguous := request(input, owner)
+	if ambiguous.Status != 400 || !strings.Contains(strings.ToLower(ambiguous.Message), "send auth context is ambiguous") {
+		t.Fatalf("ambiguous auth was not rejected: %+v", ambiguous)
 	}
+
+	expectPreflightCode := func(got *router.ApiError, want string) {
+		t.Helper()
+		operation, _ := got.Data["operation"].(map[string]any)
+		if got.Status != 400 || operation["code"] != want {
+			t.Fatalf("expected stable preflight code %q, got %+v (data %v)", want, got, got.Data)
+		}
+	}
+	expectPreflightCode(ambiguous, "send_auth_unavailable")
+
+	manifest.Auth.Contexts = nil
+	manifest.Capabilities = append(manifest.Capabilities, pluginsystem.CapabilityManifest{
+		Name: "prepare_trail_send", Version: "v1", Export: "prepare_trail_send_v1",
+	})
+	pluginRecord.Set("manifest", manifest)
+	if err := app.Save(pluginRecord); err != nil {
+		t.Fatal(err)
+	}
+	privateTrail.Set("public", true)
+	if err := app.Save(privateTrail); err != nil {
+		t.Fatal(err)
+	}
+	delete(input, "includeWaypoints")
+	expectPreflightCode(request(input, owner), "send_gpx_unusable")
+	delete(input, "protocol")
+	expectPreflightCode(request(input, owner), "send_gpx_unusable")
+
+	gpx, err := filesystem.NewFileFromBytes([]byte(`<gpx><trk><trkseg><trkpt lat="47" lon="8"/></trkseg></trk></gpx>`), "fixture.gpx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateTrail.Set("gpx", gpx)
+	if err := app.Save(privateTrail); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("POCKETBASE_ENCRYPTION_KEY", "")
+	instance.Set("auth", map[string]string{"token": "local-fixture"})
+	if err := app.Save(instance); err != nil {
+		t.Fatal(err)
+	}
+	input["protocol"] = "v2"
+	expectPreflightCode(request(input, owner), "send_auth_unavailable")
+	instance.Set("enabled", false)
+	if err := app.Save(instance); err != nil {
+		t.Fatal(err)
+	}
+	expectPreflightCode(request(input, owner), "plugin_instance_unavailable")
+	delete(input, "protocol")
+	expectPreflightCode(request(input, owner), "plugin_instance_unavailable")
 }
 
 func TestTrailSendWaypointsReadCurrentRouteRecords(t *testing.T) {

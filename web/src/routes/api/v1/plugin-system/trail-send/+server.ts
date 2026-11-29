@@ -109,7 +109,7 @@ import type { RequestEvent } from "@sveltejs/kit";
  *                         type: string
  *                       description: Normalized warning codes; contains no provider response bodies.
  *       400:
- *         description: Bad Request
+ *         description: Bad request. Known preflight conditions may include a stable code in data.operation.code. An uncoded v1 error does not confirm that there was no upload.
  *       401:
  *         description: Unauthorized
  *       403:

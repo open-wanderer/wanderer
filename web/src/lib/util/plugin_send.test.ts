@@ -56,6 +56,34 @@ describe("trail send protocol", () => {
         expect((await sendTrailToPlugin(legacyRequest, f)).status).toBe("unknown");
     });
 
+    it.each([
+        "send_gpx_unusable", "send_input_changed", "send_auth_unavailable",
+        "send_runtime_unavailable", "plugin_instance_unavailable",
+    ])("recognizes a coded preflight error (%s) without passing provider text through", async (code) => {
+        const response = () => Promise.resolve(Response.json({
+            message: "untrusted error text", data: { operation: { code, message: "untrusted error text" } },
+        }, { status: 400 }));
+        const outcome = await sendTrailToPlugin(request, response);
+        expect(outcome.status).toBe("failed");
+        expect(outcome.route).toEqual({ status: "not_transferred", reason: code });
+        expect(JSON.stringify(outcome)).not.toContain("untrusted error text");
+    });
+
+    it("does not mistake a late or uncoded legacy error for a preflight failure", async () => {
+        for (const [status, code, want] of [
+            [400, "plugin_instance_unavailable", "failed"],
+            [400, "provider_request_rejected", "unknown"],
+            [409, "plugin_instance_unavailable", "unknown"],
+            [502, "plugin_instance_unavailable", "unknown"],
+        ] as const) {
+            const outcome = await sendTrailToPlugin(legacyRequest, async () => Response.json({
+                data: { operation: { code } },
+            }, { status }));
+            expect(outcome.status).toBe(want);
+            expect(outcome.route.reason).toBe(want === "failed" ? code : undefined);
+        }
+    });
+
     it.each([request, legacyRequest])("maps the exact PocketBase busy code for $pluginId and does not retry", async (input) => {
         const f = vi.fn().mockResolvedValue(Response.json({
             status: 409, message: "plugin instance is busy",

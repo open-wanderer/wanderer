@@ -62,7 +62,7 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 		dbx.Params{"user": e.Auth.Id, "plugin_id": data.PluginID},
 	)
 	if err != nil {
-		return apis.NewBadRequestError("no enabled plugin instance configured for this plugin", nil)
+		return trailSendPreflightError("plugin_instance_unavailable", "no enabled plugin instance configured for this plugin")
 	}
 	version := data.Protocol
 	if version == "" {
@@ -74,7 +74,7 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	}
 	if version == "v2" {
 		if len(plugin.Manifest.Auth.Contexts) > 1 {
-			return apis.NewBadRequestError("send auth context is ambiguous", nil)
+			return trailSendPreflightError("send_auth_unavailable", "send auth context is ambiguous")
 		}
 		if data.IncludeWaypoints && (capability.Supports == nil || capability.Supports.Waypoints == nil) {
 			return apis.NewBadRequestError("feature_not_supported", nil)
@@ -102,7 +102,7 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	// took the lock. Read the latest config and credentials before any export.
 	instance, err = e.App.FindRecordById("plugin_instances", instance.Id)
 	if err != nil || !instance.GetBool("enabled") || instance.GetString("user") != e.Auth.Id || instance.GetString("plugin_id") != plugin.Manifest.ID {
-		return apis.NewBadRequestError("no enabled plugin instance configured for this plugin", nil)
+		return trailSendPreflightError("plugin_instance_unavailable", "no enabled plugin instance configured for this plugin")
 	}
 	if version == "v2" {
 		return pluginSystemTrailSendV2(e, data, instance, trail, plugin, capability)
@@ -113,7 +113,7 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 		return err
 	}
 	if len(gpx) == 0 {
-		return apis.NewBadRequestError("trail has no GPX track", nil)
+		return trailSendPreflightError("send_gpx_unusable", "trail has no GPX track")
 	}
 
 	auth, err := decryptedInstanceAuth(instance)
@@ -190,6 +190,12 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	}
 
 	return e.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+// Only use this before any export can send the route. In particular, v1 also
+// reports provider HTTP failures as 400, which must not carry these codes.
+func trailSendPreflightError(code, message string) error {
+	return apis.NewBadRequestError(message, validation.Errors{"operation": validation.NewError(code, message)})
 }
 
 // executeHostRequest runs a plugin send plan through the shared host request

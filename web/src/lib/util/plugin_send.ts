@@ -76,9 +76,16 @@ function routeOnlyResult(status: "complete" | "failed" | "unknown", reason?: str
     };
 }
 
-const busyError = z.object({
-    data: z.object({ operation: z.object({ code: z.literal("plugin_instance_busy") }) }),
+const sendErrorSchema = z.object({
+    data: z.object({ operation: z.object({ code: z.string() }) }),
 });
+const preflightCodes = new Set([
+    "plugin_instance_unavailable",
+    "send_gpx_unusable",
+    "send_auth_unavailable",
+    "send_runtime_unavailable",
+    "send_input_changed",
+]);
 const sendEnvelope = z.object({ ok: z.boolean(), result: z.unknown().optional() });
 
 export async function sendTrailToPlugin(
@@ -93,8 +100,14 @@ export async function sendTrailToPlugin(
             redirect: "error",
         });
         if (!response.ok) {
-            if (response.status === 409 && busyError.safeParse(await response.json()).success) {
-                return routeOnlyResult("failed", "plugin_instance_busy");
+            if (response.status === 400 || response.status === 409) {
+                const parsed = sendErrorSchema.safeParse(await response.json().catch(() => undefined));
+                if (parsed.success) {
+                    const { code } = parsed.data.data.operation;
+                    if (response.status === 409 ? code === "plugin_instance_busy" : preflightCodes.has(code)) {
+                        return routeOnlyResult("failed", code);
+                    }
+                }
             }
             // Only known preflight errors prove no upload. In particular, v1
             // also uses 400 for provider errors, including possible mutations.
