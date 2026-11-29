@@ -16,6 +16,7 @@
         formatHTMLAsText,
         formatTimeHHMM,
     } from "#lib/util/format_util.ts";
+    import { observePrintMap } from "#lib/util/print_map_capture.ts";
     import { createRect, createText } from "#lib/util/svg_util.ts";
     import QrCodeWithLogo from "#lib/vendor/qr-code-with-logos/index.js";
     import { jsPDF } from "jspdf";
@@ -24,6 +25,7 @@
     import { _ } from "svelte-i18n";
 
     let map: M.Map | undefined = $state();
+    let printMap: ReturnType<typeof observePrintMap> | undefined;
     let mapWithElevation: MapWithElevationMaplibre | undefined = $state();
     let pendingMapLayout: Promise<void> | undefined;
     let showGrid: boolean = $state(true);
@@ -65,6 +67,18 @@
     ];
     let selectedOrientation: "portrait" | "landscape" = $state(
         orientations[0].value,
+    );
+
+    const mapResolutionPresets = {
+        "print-quality": { ppi: 300, label: "print-map-resolution-quality" },
+        compact: { ppi: 150, label: "print-map-resolution-compact" },
+    } as const;
+    let selectedMapResolution = $state<keyof typeof mapResolutionPresets>("print-quality");
+    const mapResolutionOptions = $derived(
+        Object.entries(mapResolutionPresets).map(([value, { label, ppi }]) => ({
+            text: $_(label, { values: { ppi } }),
+            value,
+        })),
     );
 
     const gridOptions = [
@@ -171,24 +185,31 @@
         });
     }
 
+    function bindPrintMap(next: M.Map | null | undefined) {
+        if ((next ?? undefined) === map) return;
+        printMap?.dispose();
+        // The binding setter runs at the child map assignment, before layout
+        // can change or MapLibre can paint its first frame.
+        printMap = next ? observePrintMap(next) : undefined;
+        map = next ?? undefined;
+    }
+
     async function print() {
         const mapToPrint = map;
-        if (!mapToPrint || printLoading) {
+        const captureMap = printMap;
+        if (!mapToPrint || !captureMap || printLoading) {
             return;
         }
         printLoading = true;
         try {
             await pendingMapLayout;
             const mapCanvas = mapToPrint.getCanvas();
-            if (mapCanvas.isConnected) {
-                await waitForMapToSettle(mapToPrint);
-            }
-            if (!mapCanvas.isConnected) {
-                return;
-            }
-            // Capture the current view, including any manual changes after fitting.
-            mapToPrint.redraw();
-            updateScale(mapToPrint);
+            if (mapToPrint !== map || !mapCanvas.isConnected) return;
+            await waitForMapToSettle(mapToPrint);
+            if (mapToPrint !== map || !mapCanvas.isConnected) return;
+            // Use the refitted/current camera; the capture helper waits for
+            // live frames and restores preview DPR after its temporary resize.
+            mapToPrint.stop();
 
             const doc = new jsPDF(selectedOrientation, "mm", [
                 paperDimensions[selectedPaperSize].pdf[
@@ -199,9 +220,8 @@
                 ],
             ]);
             doc.setFont("IBMPlexSans-Regular", "normal");
-            var width = doc.internal.pageSize.getWidth();
-            var height = doc.internal.pageSize.getHeight();
-            let currentHeight = 0;
+            const width = doc.internal.pageSize.getWidth();
+            const height = doc.internal.pageSize.getHeight();
             const rulerElement = document.getElementById("ruler") as HTMLElement;
             const rulerSegments = rulerElement.getElementsByTagName("rect");
             const rulerLabels = rulerElement.getElementsByTagName("text");
@@ -219,15 +239,24 @@
             const docImgHeight = mapDimensions.height * mmPerCssPixel;
             const mapLeft = (width - docImgWidth) / 2;
             const mapTop = 8;
+            const capture = await captureMap.capture(
+                docImgWidth,
+                mapResolutionPresets[selectedMapResolution].ppi,
+                ($trail.expand?.gpx || $trail.expand?.gpx_data) ? $trail.id : undefined,
+            );
+            if (mapToPrint !== map || !mapCanvas.isConnected) return;
+            updateScale(mapToPrint);
             doc.addImage(
-                mapCanvas.toDataURL(),
+                capture.image,
                 "png",
                 mapLeft,
                 mapTop,
                 docImgWidth,
                 docImgHeight,
+                undefined,
+                "FAST",
             );
-            currentHeight += docImgHeight + 11;
+            let currentHeight = docImgHeight + 11;
             const elevationProfileHeight = currentHeight + 6 - 11;
 
             // Waypoints
@@ -388,12 +417,8 @@
             const elevationChartCanvas = document.getElementById(
                 "elevation-profile-chart",
             ) as HTMLCanvasElement;
-            const img = document.createElement("img");
             const dimensions = elevationChartCanvas.getBoundingClientRect();
-            img.width = dimensions.width;
-            img.height = dimensions.height;
-            const ratio = img.height / img.width;
-            img.src = elevationChartCanvas.toDataURL();
+            const ratio = dimensions.height / dimensions.width;
 
             doc.addImage(
                 elevationChartCanvas.toDataURL("image/png"),
@@ -534,6 +559,7 @@
 
             doc.save($trail.name + ".pdf");
         } catch (e) {
+            if (mapToPrint !== map || !mapToPrint.getCanvas().isConnected) return;
             console.error(e);
             show_toast({
                 icon: "close",
@@ -685,6 +711,7 @@
     >
         <h1 class="text-4xl font-bold">Print Trail</h1>
         <Select
+            id="print-paper-size"
             bind:value={selectedPaperSize}
             items={paperSizes}
             label={$_("paper-size")}
@@ -692,23 +719,37 @@
             onchange={updateMapSize}
         ></Select>
         <Select
+            id="print-orientation"
             bind:value={selectedOrientation}
             items={orientations}
             label={$_("orientation")}
             disabled={printLoading}
             onchange={updateMapSize}
         ></Select>
+        <div>
+            <Select
+                id="print-map-resolution"
+                name="print-map-resolution"
+                bind:value={selectedMapResolution}
+                items={mapResolutionOptions}
+                label={$_("print-map-resolution")}
+                disabled={printLoading}
+            ></Select>
+        </div>
         <Select
+            id="print-grid"
             bind:value={selectedGrid}
             items={gridOptions}
             label={$_("grid")}
             onchange={toggleGrid}
+            disabled={printLoading}
         ></Select>
         <div>
             <input
                 id="description-checkbox"
                 type="checkbox"
                 bind:checked={includeDescription}
+                disabled={printLoading}
                 class="w-4 h-4 bg-input-background accent-primary border-input-border focus:ring-input-ring focus:ring-2"
             />
             <label for="description-checkbox" class="ms-2 text-sm"
@@ -720,6 +761,7 @@
                 id="waypoints-checkbox"
                 type="checkbox"
                 bind:checked={includeWaypoints}
+                disabled={printLoading}
                 class="w-4 h-4 bg-input-background accent-primary border-input-border focus:ring-input-ring focus:ring-2"
             />
             <label for="waypoints-checkbox" class="ms-2 text-sm"
@@ -732,6 +774,7 @@
             type="button"
             class="relative mt-2 flex items-center justify-center btn-primary"
             class:btn-disabled={printLoading}
+            disabled={!map}
             aria-disabled={printLoading}
             aria-busy={printLoading}
             onclick={print}
@@ -747,6 +790,7 @@
         <div
             id="paper"
             class="flex flex-col mx-auto shadow-xl mb-8 p-8 bg-white"
+            inert={printLoading}
             style="width: {paperDimensions[selectedPaperSize].css[
                 selectedOrientation == 'portrait' ? 'width' : 'height'
             ]}; height: {paperDimensions[selectedPaperSize].css[
@@ -761,7 +805,7 @@
                     shortcutsPaused={printLoading}
                     onzoom={updateScale}
                     onmoveend={updateScale}
-                    bind:map
+                    bind:map={() => map, bindPrintMap}
                     bind:this={mapWithElevation}
                     {showGrid}
                     elevationProfileContainer="elevation-profile"
