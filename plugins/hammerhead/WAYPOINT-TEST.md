@@ -83,8 +83,12 @@ Testcontainer (`docker stop "$SEARCH"`) beenden.
    das Testergebnis als unbestätigt notieren.
 4. Den Karoo 3 mit dem Testkonto synchronisieren und **beide** Routen auf dem
    Gerät öffnen. Präsenz und tatsächliche angezeigte Namen mit dem Dashboard
-   vergleichen. Dashboard- und Gerätestand getrennt notieren (inkl. Firmware);
-   ein erfolgreicher Web-Status beweist keinen Geräteempfang.
+   vergleichen. Vor einem etwaigen erneuten Senden für A und B getrennt
+   protokollieren: Status in wanderer, Wegpunktzahlen (angefordert, übertragen,
+   nicht übertragen, unbestätigt) und Ziel-Link bzw. Ziel-ID, soweit angezeigt.
+   Daneben die tatsächlich sichtbaren Punkte und Namen im Dashboard und auf dem
+   Karoo notieren (inkl. Firmware). Ein erfolgreicher Web-Status beweist keinen
+   Geräteempfang.
 5. Bei **teilweise übertragen** oder **unklar** Dashboard-Route, Punkte und
    gegebenenfalls die verlinkte Zielroute prüfen. Sie kann bereits existieren,
    auch wenn Wegpunkte fehlen. **Nicht erneut senden, bevor der Zielzustand
