@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { svelte, vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
+import { readJsPdf } from '../../jspdf-fixture-reader';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const origin = 'https://print-elevation.test';
@@ -30,11 +31,16 @@ async function buildFixture() {
                 if (id.startsWith('fixture:') || id === '$app/state' || id === '$app/env') return `\0${id}`;
             },
             load(id) {
-                if (id === '\0$app/state') return 'export const page = { url: new URL(location.href), data: { settings: { unit: "metric" } } };';
+                if (id === '\0$app/state') return `
+                    const url = new URL(location.href);
+                    export const page = { url, data: { settings: { unit: url.searchParams.get('unit') ?? 'metric' } } };
+                `;
                 if (id === '\0$app/env') return 'export const browser = true;';
                 if (id === '\0fixture:trail') return `
                     import { writable } from 'svelte/store';
-                    export const trail = writable(${JSON.stringify(trail)});
+                    const fixture = ${JSON.stringify(trail)};
+                    if (new URL(location.href).searchParams.has('noTrack')) delete fixture.expand.gpx_data;
+                    export const trail = writable(fixture);
                 `;
                 if (id === '\0fixture:entry') return `
                     import { mount, tick } from 'svelte';
@@ -105,6 +111,55 @@ async function buildFixture() {
                                 return { stroke: pixel(0), interior: [pixel(0.25), pixel(0.65)] };
                             });
                         },
+                        geometry() {
+                            const chart = Chart.getChart('elevation-profile-chart');
+                            const line = chart?.getDatasetMeta(0).dataset;
+                            if (!line?.points.length) return;
+                            const { ctx, currentDevicePixelRatio: dpr } = chart;
+                            const { width, height } = chart.canvas.getBoundingClientRect();
+                            // Ask the line element which path it actually passes to Path2D.
+                            const curve = [];
+                            line.path({
+                                moveTo: (...coords) => curve.push({ op: 'm', coords }),
+                                lineTo: (...coords) => curve.push({ op: 'l', coords }),
+                                bezierCurveTo: (...coords) => curve.push({ op: 'c', coords }),
+                            });
+
+                            // Observe the real Canvas scale drawing independently of the export.
+                            const grid = [], labels = [], undo = [];
+                            let path = [];
+                            const observe = (method, record) => {
+                                const actual = ctx[method];
+                                ctx[method] = function (...args) {
+                                    record(...args);
+                                    return actual.apply(ctx, args);
+                                };
+                                undo.push(() => { delete ctx[method]; });
+                            };
+                            observe('beginPath', () => { path = []; });
+                            observe('moveTo', (x, y) => path.push([x, y]));
+                            observe('lineTo', (x, y) => path.push([x, y]));
+                            observe('stroke', (shape) => {
+                                if (!shape && path.length === 2) grid.push({
+                                    points: path.flat(), dash: ctx.getLineDash(), width: ctx.lineWidth,
+                                });
+                            });
+                            observe('fillText', (text, x, y) => {
+                                const transform = ctx.getTransform();
+                                const metrics = ctx.measureText(text);
+                                const align = ctx.textAlign === 'center' ? .5 : ctx.textAlign === 'right' ? 1 : 0;
+                                labels.push({
+                                    text: String(text),
+                                    x: x + transform.e / dpr - align * metrics.width,
+                                    y: y + transform.f / dpr - metrics.alphabeticBaseline,
+                                    fontSize: Number(ctx.font.match(/([\\d.]+)px/)[1]),
+                                });
+                            });
+                            try { chart.draw(); } finally { undo.forEach(restore => restore()); }
+                            return { curve, grid, labels, width: chart.width, height: chart.height,
+                                aspectRatio: Math.trunc(height) / Math.trunc(width), base: chart.scales.y.getBasePixel(),
+                                plotTop: chart.chartArea.top, stroke: gradients.get(line.options.borderColor) };
+                        },
                     };
                 `;
             },
@@ -143,19 +198,31 @@ type RenderedProfile = {
     plotWidth: number;
     borderWidth: number;
 };
+type RenderedGeometry = {
+    curve: { op: string; coords: number[] }[];
+    grid: { points: number[]; dash: number[]; width: number }[];
+    labels: { text: string; x: number; y: number; fontSize: number }[];
+    width: number;
+    height: number;
+    aspectRatio: number;
+    base: number;
+    plotTop: number;
+    stroke: Gradient;
+};
 type FixtureWindow = Window & {
     elevationFixture?: {
         toggleTheme: () => Promise<void>;
         setTrack: (gpx: string) => void;
         profile: () => RenderedProfile | undefined;
         fillPixels: () => { stroke: number[]; interior: number[][] }[];
+        geometry: () => RenderedGeometry | undefined;
     };
 };
 
 let assets: Awaited<ReturnType<typeof buildFixture>>;
 test.beforeAll(async () => { assets = await buildFixture(); });
 
-async function openFixture(page: Page, theme: Theme, print: boolean) {
+async function openFixture(page: Page, theme: Theme, print: boolean, query = '') {
     page.on('pageerror', error => { throw error; });
     await page.route('**/*', async route => {
         const url = new URL(route.request().url());
@@ -183,7 +250,7 @@ async function openFixture(page: Page, theme: Theme, print: boolean) {
         }
         return route.fulfill({ status: 404 });
     });
-    await page.goto(`${origin}/map/trail/fixture/${trail.id}${print ? '/print' : ''}`);
+    await page.goto(`${origin}/map/trail/fixture/${trail.id}${print ? '/print' : ''}${query}`);
 }
 
 function expectGradientFill({ fill, stroke, plotWidth }: RenderedProfile) {
@@ -208,6 +275,122 @@ async function expectFillPixels(page: Page) {
             }
         }
     }
+}
+
+const profileWidthMm = 79.3;
+const pointsPerMm = 72 / 25.4;
+const numbers = (text: string) => text.trim() ? text.trim().split(/\s+/).map(Number) : [];
+const previewGeometry = (page: Page) => page.evaluate(() => (window as FixtureWindow).elevationFixture?.geometry());
+
+async function downloadPdf(page: Page, file: string, print = () => page.getByRole('button', { name: 'Print!', exact: true }).click()) {
+    await expect(page.locator('#paper .maplibregl-canvas')).toBeVisible();
+    await expect.poll(() => page.locator('#qrcode').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+    const chart = page.locator('#paper #elevation-profile-chart');
+    if (await chart.count()) {
+        // The other images (in particular the map canvas) still use their existing path.
+        await chart.evaluate((canvas: HTMLCanvasElement) => {
+            canvas.toDataURL = () => { throw new Error('Profile canvas must not be rasterized for PDF'); };
+        });
+    }
+    const download = page.waitForEvent('download');
+    await print();
+    await (await download).saveAs(file);
+    return readJsPdf(await readFile(file));
+}
+
+function expectExistingImages(pdf: ReturnType<typeof readJsPdf>) {
+    const { content, page } = pdf.pageStreams[0];
+    const ids = [...content.matchAll(/^\/(I\d+) Do$/gm)].map(([, id]) => id);
+    expect(ids).toHaveLength(3); // Map, QR code and Wanderer logo only.
+    const resources = pdf.get(pdf.reference(page, 'Resources'));
+    const images = ids.map(name => pdf.get(pdf.reference(resources, name)));
+    expect(images[2]).toMatch(/\/Width 212\n\/Height 64/);
+    const masks = images.filter(image => image.includes('/SMask'));
+    expect([...pdf.objects.values()].filter(body => /\/Subtype \/Image\b/.test(body))).toHaveLength(3 + masks.length);
+    return resources;
+}
+
+function expectVectorProfile(pdf: ReturnType<typeof readJsPdf>, preview: RenderedGeometry, units: [string, string]) {
+    const resources = expectExistingImages(pdf);
+    expect(pdf.version).toBe('1.4');
+    expect(pdf.pageStreams).toHaveLength(1);
+    const { content, page } = pdf.pageStreams[0];
+    const [, , pageWidth, pageHeight] = numbers(page.match(/\/MediaBox \[([^\]]+)\]/)![1]);
+    const mapMatrix = numbers(content.match(/^([-\d. ]+) cm\n\/I0 Do$/m)![1]);
+    const plotPrefix = content.match(/ cm\nq\n([-\d. ]+) re\nW\nn\n/)!;
+    const [left, top, width, height] = numbers(plotPrefix[1]);
+    expect(left).toBeCloseTo(pageWidth / pointsPerMm - profileWidthMm - 8, 8);
+    expect(top).toBeCloseTo(mapMatrix[3] / pointsPerMm + 6, 8);
+    expect(width).toBeCloseTo(profileWidthMm, 8);
+    expect(height).toBeCloseTo(width * preview.aspectRatio, 8);
+    const sx = width / preview.width;
+    const sy = height / preview.height;
+    const x = (px: number) => left + px * sx;
+    const y = (px: number) => top + px * sy;
+    const expectCoords = (actual: number[], expected: number[]) => {
+        expect(actual).toHaveLength(expected.length);
+        // Canvas transform readback can use float32; 0.0001 mm is still well
+        // below one pixel even at high printer resolutions.
+        actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 4));
+    };
+
+    const shadeId = pdf.reference(resources, 'ElevationShading');
+    const shading = pdf.get(shadeId);
+    expect(shading).toContain('/ShadingType 2 /ColorSpace /DeviceRGB');
+    expect(shading).toContain('/Extend [true true]');
+    expect(shading).toContain('/Function << /FunctionType 3');
+    const pattern = pdf.get(pdf.reference(resources, 'ElevationStroke'));
+    expect(pattern).toContain(`/PatternType 2 /Shading ${shadeId} 0 R`);
+    expectCoords(numbers(pattern.match(/\/Matrix \[([^\]]+)\]/)![1]), [pointsPerMm, 0, 0, -pointsPerMm, 0, pageHeight]);
+    const stops = preview.stroke.stops;
+    expectCoords(numbers(shading.match(/\/Coords \[([^\]]+)\]/)![1]), [x(preview.stroke.axis[0]), 0, x(preview.stroke.axis[2]), 0]);
+    const offsets = [...new Set([0, ...stops.map(stop => stop.offset), 1])];
+    expect(numbers(shading.match(/\/Bounds \[([^\]]*)\]/)![1])).toEqual(offsets.slice(1, -1));
+    const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const intervalColors = [...shading.matchAll(/\/C0 \[([^\]]+)\] \/C1 \[([^\]]+)\]/g)];
+    expect(intervalColors).toHaveLength(offsets.length - 1);
+    intervalColors.forEach(([, from, to], i) => {
+        const start = stops.findLast(stop => stop.offset === offsets[i])!;
+        const end = stops.find(stop => stop.offset === offsets[i + 1]) ?? stops.at(-1)!;
+        expect(numbers(from)).toEqual(rgb(start.color));
+        expect(numbers(to)).toEqual(rgb(end.color));
+    });
+
+    const plot = content.slice(plotPrefix.index!);
+    const fill = plot.match(/\/(\w+) gs\n[-\d. ]+ re\nW\nn\n((?:[-\d. ]+ [mlc]\n)+)h\nW\nn\n\/ElevationShading sh/)!;
+    const alpha = pdf.get(pdf.reference(resources, fill[1]));
+    expect(Number(alpha.match(/\/ca ([\d.]+)/)![1])).toBe(0x22 / 255);
+    const getPath = (ops: string) => [...ops.matchAll(/^([-\d. ]+) ([mlc])$/gm)]
+        .map(([, c, op]) => ({ op, coords: numbers(c) }));
+    const curve = getPath(plot.match(/\/Pattern CS\n\/ElevationStroke SCN\n([^]*?)\nS\n/)![1]);
+    expect(curve.some(({ op }) => op === 'c')).toBe(true);
+    expect(curve.map(p => p.op)).toEqual(preview.curve.map(p => p.op));
+    curve.forEach((command, i) => expectCoords(command.coords,
+        preview.curve[i].coords.map((p, j) => j % 2 ? y(p) : x(p))));
+    const fillPath = getPath(fill[2]);
+    expect(fillPath.slice(0, -2)).toEqual(curve);
+    const last = curve.at(-1)!.coords;
+    expectCoords(fillPath.at(-2)!.coords, [last[last.length - 2], y(preview.base)]);
+    expectCoords(fillPath.at(-1)!.coords, [curve[0].coords[0], y(preview.base)]);
+
+    const axis = plot.slice(0, plot.indexOf('/ElevationShading sh'));
+    const grid = [...axis.matchAll(/^([-\d.]+) w\n0 J\n0 j\n10 M\n\[([^\]]*)\] [\d.]+ d\n[^\n]+ RG\n([-\d. ]+) m\n([-\d. ]+) l\nS$/gm)];
+    expect(grid).toHaveLength(preview.grid.length);
+    grid.forEach(([, width, dash, from, to], i) => {
+        const line = preview.grid[i];
+        const vertical = line.points[0] === line.points[2];
+        expectCoords([...numbers(from), ...numbers(to)], line.points.map((p, j) => j % 2 ? y(p) : x(p)));
+        expect(Number(width)).toBeCloseTo(line.width * (vertical ? sx : sy), 7);
+        expectCoords(numbers(dash), line.dash.map(d => d * (vertical ? sy : sx)));
+    });
+    const labels = [...axis.matchAll(/\/F\d+ ([-\d.]+) Tf\n[^]*?^([-\d. ]+) Tm\n\(([^)]+)\) Tj$/gm)];
+    expect(labels.map(([, , , text]) => text)).toEqual(preview.labels.map(label => label.text));
+    labels.forEach(([, fontSize, matrix], i) => {
+        const label = preview.labels[i];
+        expectCoords(numbers(matrix), [1, 0, 0, -1, x(label.x), y(label.y)]);
+        expect(Number(fontSize)).toBeCloseTo(label.fontSize * sy, 7);
+    });
+    for (const unit of units) expect(preview.labels.some(label => label.text.endsWith(` ${unit}`))).toBe(true);
 }
 
 for (const initialTheme of ['light', 'dark'] as const) {
@@ -238,12 +421,11 @@ for (const initialTheme of ['light', 'dark'] as const) {
             if (print) {
                 expectGradientFill(initial);
                 await expect(page.locator('#paper')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-                await expect.poll(() => page.locator('#qrcode').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
                 const png = await chart.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
                 await writeFile(testInfo.outputPath('preview-chart.png'), Buffer.from(png.split(',')[1], 'base64'));
-                const download = page.waitForEvent('download');
-                await page.getByRole('button', { name: 'Print!', exact: true }).click();
-                await (await download).saveAs(testInfo.outputPath('trail.pdf'));
+                const preview = (await previewGeometry(page))!;
+                const pdf = await downloadPdf(page, testInfo.outputPath('trail.pdf'));
+                expectVectorProfile(pdf, preview, ['km', 'm']);
             }
 
             await page.evaluate(() => (window as FixtureWindow).elevationFixture!.toggleTheme());
@@ -275,3 +457,60 @@ for (const initialTheme of ['light', 'dark'] as const) {
         });
     }
 }
+
+test('exports the resized landscape chart in imperial units after replacing its route', async ({ page }, testInfo) => {
+    await openFixture(page, 'dark', true, '?unit=imperial');
+    const profile = () => page.evaluate(() => (window as FixtureWindow).elevationFixture?.profile());
+    await expect.poll(profile).toBeDefined();
+    const initial = (await profile())!;
+    const belowSeaLevel = trail.expand.gpx_data
+        .replace(/<ele>(\d+)<\/ele>/g, (_, n) => `<ele>${Number(n) - 800}</ele>`)
+        .replace('<ele>-360</ele>', '<ele>-450</ele>');
+    // Make both changes and click before the preview's resize observer runs.
+    const pdf = await downloadPdf(page, testInfo.outputPath('trail-landscape.pdf'), () =>
+        page.getByRole('button', { name: 'Print!', exact: true }).evaluate((button: HTMLButtonElement, gpx) => {
+            (window as FixtureWindow).elevationFixture!.setTrack(gpx);
+            const orientation = document.querySelector<HTMLOptionElement>('option[value="landscape"]')!.parentElement as HTMLSelectElement;
+            orientation.value = 'landscape';
+            orientation.dispatchEvent(new Event('change', { bubbles: true }));
+            button.click();
+        }, belowSeaLevel));
+    await expect.poll(async () => (await profile())?.plotWidth).toBeGreaterThan(initial.plotWidth);
+    await expect.poll(async () => (await profile())?.stroke.stops).not.toEqual(initial.stroke.stops);
+    const preview = (await previewGeometry(page))!;
+    expect(preview.base).toBeCloseTo(preview.plotTop, 7); // All negative: fill extends upward to the origin.
+    expect(preview.labels.some(({ text }) => /^-\d.* ft$/.test(text))).toBe(true);
+    expectVectorProfile(pdf, preview, ['mi', 'ft']);
+});
+
+test('preserves a short profile and the axes-only preview when the elevations are missing', async ({ page }, testInfo) => {
+    await openFixture(page, 'light', true);
+    await expect.poll(() => previewGeometry(page)).toBeDefined();
+    const gpx = (first: string, second: string) => `<gpx version="1.1"><trk><trkseg><trkpt lat="47" lon="8">${first}</trkpt><trkpt lat="47.0001" lon="8.0001">${second}</trkpt></trkseg></trk></gpx>`;
+    const setTrack = (gpx: string) => page.evaluate(gpx => (window as FixtureWindow).elevationFixture!.setTrack(gpx), gpx);
+    await setTrack(gpx('<ele>7</ele>', '<ele>10</ele>'));
+    await expect.poll(async () => (await previewGeometry(page))?.curve.length).toBe(2);
+    const preview = (await previewGeometry(page))!;
+    expect(preview.stroke.stops).toHaveLength(1);
+    const pdf = await downloadPdf(page, testInfo.outputPath('trail-short.pdf'));
+    expectVectorProfile(pdf, preview, ['km', 'm']);
+
+    await setTrack(gpx('', ''));
+    await expect.poll(async () => (await previewGeometry(page))?.curve.length).toBe(0);
+    const flat = (await previewGeometry(page))!;
+    const flatPdf = await downloadPdf(page, testInfo.outputPath('trail-flat.pdf'));
+    expectExistingImages(flatPdf);
+    const { content } = flatPdf.pageStreams[0];
+    expect(content).not.toContain('/ElevationStroke');
+    expect(content).not.toContain('/ElevationShading');
+    expect(flat.labels.length).toBeGreaterThan(0);
+    expect([...content.matchAll(/ Tm\n\(([^)]+)\) Tj/g)].map(([, text]) => text))
+        .toEqual(flat.labels.map(label => label.text));
+});
+
+test('keeps exporting a map when no elevation preview is available', async ({ page }, testInfo) => {
+    await openFixture(page, 'light', true, '?noTrack');
+    const pdf = await downloadPdf(page, testInfo.outputPath('trail-no-track.pdf'));
+    expectExistingImages(pdf);
+    expect(pdf.pageStreams[0].content).not.toContain('/Elevation');
+});

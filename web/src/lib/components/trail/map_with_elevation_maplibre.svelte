@@ -393,6 +393,13 @@
         }
     }
 
+    export function getPrintElevationProfile() {
+        const activeId = activeTrail !== null ? trails[activeTrail]?.id : undefined;
+        if (printElevationProfile && activeId && gpxDataMap[activeId]) {
+            return epc?.getPrintProfile();
+        }
+    }
+
     function syncElevationProfileVisibility() {
         if (
             showElevation &&

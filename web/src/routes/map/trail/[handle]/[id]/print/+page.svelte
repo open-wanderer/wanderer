@@ -20,6 +20,7 @@
         calculatePixelPerMeter,
         calculateScaleFactor,
     } from "#lib/util/maplibre_util.ts";
+    import { drawPrintElevationProfile } from "#lib/util/print-elevation-pdf.ts";
 
     import { createRect, createText } from "#lib/util/svg_util.ts";
     import QrCodeWithLogo from "#lib/vendor/qr-code-with-logos/index.js";
@@ -29,6 +30,7 @@
     import { _ } from "svelte-i18n";
 
     let map: M.Map | undefined = $state();
+    let mapWithElevation: MapWithElevationMaplibre | undefined = $state();
     let showGrid: boolean = $state(true);
 
     const settings: Settings = page.data.settings;
@@ -132,36 +134,44 @@
     }
 
     async function print() {
-        if (!map) {
+        if (!map || printLoading) {
             return;
         }
         printLoading = true;
-        const doc = new jsPDF(selectedOrientation, "mm", [
-            paperDimensions[selectedPaperSize].pdf[
-                selectedOrientation == "portrait" ? "width" : "height"
-            ],
-            paperDimensions[selectedPaperSize].pdf[
-                selectedOrientation == "portrait" ? "height" : "width"
-            ],
-        ]);
-        doc.setFont("IBMPlexSans-Regular", "normal");
-        var width = doc.internal.pageSize.getWidth();
-        var height = doc.internal.pageSize.getHeight();
-        let currentHeight = 0;
-        const rulerElement = document.getElementById("ruler") as HTMLElement;
-        const rulerSegments = rulerElement.getElementsByTagName("rect");
-        const rulerLabels = rulerElement.getElementsByTagName("text");
-
-        const pageWidth = document
-            .getElementById("paper")
-            ?.getBoundingClientRect().width;
-
         try {
+            await tick();
+            // A paper-size/orientation change resizes the preview via
+            // ResizeObserver; Chart.js handles it on the following frame.
+            if (document.visibilityState === "visible") {
+                await new Promise<void>(resolve => {
+                    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)));
+                });
+            }
+            if (!map) return;
+            const doc = new jsPDF(selectedOrientation, "mm", [
+                paperDimensions[selectedPaperSize].pdf[
+                    selectedOrientation == "portrait" ? "width" : "height"
+                ],
+                paperDimensions[selectedPaperSize].pdf[
+                    selectedOrientation == "portrait" ? "height" : "width"
+                ],
+            ]);
+            doc.setFont("IBMPlexSans-Regular", "normal");
+            const width = doc.internal.pageSize.getWidth();
+            const height = doc.internal.pageSize.getHeight();
+            let currentHeight = 0;
+            const rulerElement = document.getElementById("ruler") as HTMLElement;
+            const rulerSegments = rulerElement.getElementsByTagName("rect");
+            const rulerLabels = rulerElement.getElementsByTagName("text");
+            const pageWidth = document
+                .getElementById("paper")
+                ?.getBoundingClientRect().width;
+
             var img = document.createElement("img");
-            let dimensions = map.getCanvas().getBoundingClientRect();
+            const dimensions = map.getCanvas().getBoundingClientRect();
             img.width = dimensions.width;
             img.height = dimensions.height;
-            let ratio = img.height / img.width;
+            const ratio = img.height / img.width;
             img.src = map.getCanvas().toDataURL();
 
             const imgPadding = 8;
@@ -334,22 +344,11 @@
             );
 
             // Elevation profile
-            const elevationChartCanvas = document.getElementById(
-                "elevation-profile-chart",
-            ) as HTMLCanvasElement;
-            dimensions = elevationChartCanvas.getBoundingClientRect();
-            img.width = dimensions.width;
-            img.height = dimensions.height;
-            ratio = img.height / img.width;
-            img.src = elevationChartCanvas.toDataURL();
-
-            doc.addImage(
-                elevationChartCanvas.toDataURL("image/png"),
-                width - 79.3 - 8,
-                elevationProfileHeight,
-                79.3,
-                79.3 * ratio,
-            );
+            const profile = mapWithElevation?.getPrintElevationProfile();
+            if (profile) {
+                const profileWidth = 79.3;
+                drawPrintElevationProfile(doc, profile, width - profileWidth - 8, elevationProfileHeight, profileWidth);
+            }
 
             // Separator
             currentHeight += 5;
@@ -481,7 +480,6 @@
             addLogo();
 
             doc.save($trail.name + ".pdf");
-            printLoading = false;
         } catch (e) {
             console.error(e);
             show_toast({
@@ -489,6 +487,7 @@
                 type: "error",
                 text: $_("error-printing-map"),
             });
+        } finally {
             printLoading = false;
         }
     }
@@ -659,6 +658,7 @@
         >
             <div class="basis-full">
                 <MapWithElevationMaplibre
+                    bind:this={mapWithElevation}
                     trails={[$trail]}
                     waypoints={$trail.expand?.waypoints_via_trail}
                     activeTrail={0}

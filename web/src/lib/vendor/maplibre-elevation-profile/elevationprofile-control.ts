@@ -85,6 +85,10 @@ export class ElevationProfileControl implements IControl {
         return this.profileContainer;
     }
 
+    getPrintProfile() {
+        if (this.isProfileShown) return this.elevationProfileChart?.getPrintProfile();
+    }
+
     onAdd(map: M.Map): HTMLElement {
         this.map = map;
 

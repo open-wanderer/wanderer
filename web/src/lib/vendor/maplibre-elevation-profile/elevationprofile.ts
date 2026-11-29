@@ -15,6 +15,7 @@ import { CrosshairPlugin } from "chartjs-plugin-crosshair";
 
 import type { Waypoint } from "#lib/models/waypoint.ts";
 import { formatTimeHHMM } from "#lib/util/format_util.ts";
+import { snapshotPrintProfile, type ElevationGradient } from "./print-profile";
 import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, smoothElevations, waypointTrackIndex } from "./tools";
 
 // The crosshair plugin only initializes `chart.crosshair` for charts with a
@@ -390,6 +391,7 @@ const highContrastGradeColors = [
     "#0d0887", "#3e049c", "#6300a7", "#8606a6", "#a62098", "#c03a83",
     "#c24c64", "#bc5b49", "#b36732", "#a67221", "#977e16", "#838812",
 ];
+const printFillAlpha = 0x22;
 
 /**
  * Elevation profile chart
@@ -429,7 +431,9 @@ export class ElevationProfile {
     private width?: number
     private height?: number
     private gradients?: { stroke: CanvasGradient; fill?: CanvasGradient };
-
+    private printPaints = new WeakMap<CanvasGradient, {
+        gradient: ElevationGradient; fill: CanvasGradient; fillOpacity: number;
+    }>();
 
     constructor(
         /**
@@ -822,6 +826,10 @@ export class ElevationProfile {
         return null;
     }
 
+    getPrintProfile() {
+        return snapshotPrintProfile(this.chart, this.printPaints);
+    }
+
     private gradientsFromElevation(chart: Chart, force: boolean = false) {
         const ctx = chart.ctx;
         const chartArea = chart.chartArea;
@@ -846,9 +854,13 @@ export class ElevationProfile {
             const fill = this.settings.profileFillFollowsLine
                 ? ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0)
                 : undefined;
+            const stops: { offset: number; color: string }[] = [];
             const addStop = (offset: number, color: string) => {
                 stroke.addColorStop(offset, color);
-                fill?.addColorStop(offset, `${color}22`);
+                if (fill) {
+                    fill.addColorStop(offset, `${color}${printFillAlpha.toString(16)}`);
+                    stops.push({ offset, color });
+                }
             };
 
             addStop(0, gradeColors[0]);
@@ -877,6 +889,15 @@ export class ElevationProfile {
 
             }
             this.gradients = { stroke, fill };
+            if (fill) {
+                // Key by the resolved CanvasGradient so export uses exactly what
+                // Chart.js is drawing, including its axis and duplicate stops.
+                this.printPaints.set(stroke, {
+                    gradient: { left: chartArea.left, right: chartArea.right, stops },
+                    fill,
+                    fillOpacity: printFillAlpha / 255,
+                });
+            }
         }
         return this.gradients;
     }
