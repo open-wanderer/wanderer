@@ -18,12 +18,18 @@ export function readJsPdf(bytes: Buffer) {
     };
     const stream = (id: number) => {
         const body = get(id);
-        const start = body.indexOf('\nstream\n') + '\nstream\n'.length;
-        const header = body.slice(0, start);
-        const length = Number(header.match(/\/Length (\d+)\b/)?.[1]);
-        if (start < 8 || !Number.isFinite(length)) throw new Error(`Invalid jsPDF stream ${id}`);
-        const data = Buffer.from(body.slice(start, start + length), 'latin1');
-        return (header.includes('/FlateDecode') ? inflateSync(data) : data).toString('latin1');
+        const delimiter = '\nstream\n';
+        const headerEnd = body.indexOf(delimiter);
+        const header = body.slice(0, headerEnd);
+        const start = headerEnd + delimiter.length;
+        const storedBytes = Number(header.match(/\/Length (\d+)\b/)?.[1]);
+        if (headerEnd < 0 || !Number.isFinite(storedBytes) || !body.startsWith('\nendstream', start + storedBytes)) {
+            throw new Error(`Invalid jsPDF stream ${id}`);
+        }
+        const filter = header.match(/\/Filter \/(\w+)\b/)?.[1];
+        const data = Buffer.from(body.slice(start, start + storedBytes), 'latin1');
+        const content = (filter === 'FlateDecode' ? inflateSync(data) : data).toString('latin1');
+        return { content, filter, storedBytes };
     };
     return {
         version: raw.match(/^%PDF-([\d.]+)/)?.[1],
@@ -31,6 +37,6 @@ export function readJsPdf(bytes: Buffer) {
         get,
         reference,
         pageStreams: [...objects.values()].filter(body => /^<<\s*\/Type \/Page\b/.test(body))
-            .map(page => ({ page, content: stream(reference(page, 'Contents')) })),
+            .map(page => ({ page, ...stream(reference(page, 'Contents')) })),
     };
 }

@@ -15,8 +15,32 @@ const track = [140, 160, 180, 310, 440, 570, 700, 700, 620, 575, 505, 435]
 const trail = {
     id: 'trail0000000001', name: 'Fixture trail', location: 'Fixture valley',
     lat: 47, lon: 8, distance: 4200, duration: 3600, elevation_gain: 560, elevation_loss: 265,
+    description: '<p>Fixture optional description on page two.</p>',
     expand: { gpx_data: `<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>${track}</trkseg></trk></gpx>` },
 };
+
+function denseTrack(count: number) {
+    const peak = Math.floor(count * .307), valley = Math.floor(count * .712);
+    const repeat = Math.floor(count * .53), repeatEnd = repeat + 34;
+    const bump = (i: number, center: number) => Math.max(0, 1 - Math.abs(i - center) / 14);
+    const points = Array.from({ length: count }, (_, i) => {
+        const t = i / (count - 1);
+        // Include GPS gaps and repeated coordinates with changing elevation.
+        const progress = (Math.min(i, repeat) + Math.max(0, i - repeatEnd)) / (count - 1);
+        const lat = 47 + .007 * Math.sin(8 * progress);
+        const lon = 8 + progress * .17 + (i >= repeat ? .007 : 0) + (i > repeatEnd ? .003 : 0);
+        const elevation = 450 + 105 * Math.sin(15 * t) + 55 * Math.sin(46 * t) + 15 * Math.sin(233 * t)
+            + 420 * bump(i, peak) - 530 * bump(i, valley) + 160 * bump(i, repeat + 1);
+        return `<trkpt lat="${lat.toFixed(9)}" lon="${lon.toFixed(9)}"><ele>${elevation.toFixed(3)}</ele></trkpt>`;
+    });
+    // The loader spreads each segment's timestamps into push(). Stay below
+    // the browser's argument limit without dropping any points.
+    const segments = [];
+    for (let i = 0; i < count; i += 25_000) {
+        segments.push(`<trkseg>${points.slice(i, i + 25_000).join('')}</trkseg>`);
+    }
+    return `<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk>${segments.join('')}</trk></gpx>`;
+}
 
 // Mount the actual print page and map independently of SvelteKit's data loading.
 // The chart, theme store, map engine and PDF export are not stubbed.
@@ -81,7 +105,8 @@ async function buildFixture() {
                         },
                         profile() {
                             const chart = Chart.getChart('elevation-profile-chart');
-                            const options = chart?.getDatasetMeta(0).dataset?.options;
+                            const meta = chart?.getDatasetMeta(0);
+                            const options = meta?.dataset?.options;
                             const stroke = gradients.get(options?.borderColor);
                             if (!stroke || chart.data.labels.length < 5) return;
                             const { x, y } = chart.options.scales;
@@ -96,6 +121,7 @@ async function buildFixture() {
                                 grade: 100 * (data[4] - data[3]) / (1000 * (labels[4] - labels[3])),
                                 plotWidth: chart.chartArea.width,
                                 borderWidth: options.borderWidth,
+                                pointCount: meta.data.length,
                             };
                         },
                         fillPixels() {
@@ -197,6 +223,7 @@ type RenderedProfile = {
     grade: number;
     plotWidth: number;
     borderWidth: number;
+    pointCount: number;
 };
 type RenderedGeometry = {
     curve: { op: string; coords: number[] }[];
@@ -280,7 +307,20 @@ async function expectFillPixels(page: Page) {
 const profileWidthMm = 79.3;
 const pointsPerMm = 72 / 25.4;
 const numbers = (text: string) => text.trim() ? text.trim().split(/\s+/).map(Number) : [];
-const previewGeometry = (page: Page) => page.evaluate(() => (window as FixtureWindow).elevationFixture?.geometry());
+async function previewGeometry(page: Page): Promise<RenderedGeometry | undefined> {
+    // Send a string instead of a separate Playwright descriptor for every point.
+    const geometry = await page.evaluate(() => {
+        const geometry = (window as FixtureWindow).elevationFixture?.geometry();
+        return geometry && JSON.stringify(geometry);
+    });
+    return geometry === undefined ? undefined : JSON.parse(geometry);
+}
+
+async function replaceTrack(page: Page, gpx: string, count: number) {
+    await page.evaluate(data => (window as FixtureWindow).elevationFixture!.setTrack(data), gpx);
+    await expect.poll(() => page.evaluate(() => (window as FixtureWindow).elevationFixture?.profile()?.pointCount),
+        { timeout: 20_000 }).toBe(count);
+}
 
 async function downloadPdf(page: Page, file: string, print = () => page.getByRole('button', { name: 'Print!', exact: true }).click()) {
     await expect(page.locator('#paper .maplibregl-canvas')).toBeVisible();
@@ -295,7 +335,9 @@ async function downloadPdf(page: Page, file: string, print = () => page.getByRol
     const download = page.waitForEvent('download');
     await print();
     await (await download).saveAs(file);
-    return readJsPdf(await readFile(file));
+    const pdf = readJsPdf(await readFile(file));
+    for (const { filter } of pdf.pageStreams) expect(filter).toBe('FlateDecode');
+    return pdf;
 }
 
 function expectExistingImages(pdf: ReturnType<typeof readJsPdf>) {
@@ -303,10 +345,19 @@ function expectExistingImages(pdf: ReturnType<typeof readJsPdf>) {
     const ids = [...content.matchAll(/^\/(I\d+) Do$/gm)].map(([, id]) => id);
     expect(ids).toHaveLength(3); // Map, QR code and Wanderer logo only.
     const resources = pdf.get(pdf.reference(page, 'Resources'));
-    const images = ids.map(name => pdf.get(pdf.reference(resources, name)));
+    const header = (body: string) => {
+        const end = body.indexOf('\nstream\n');
+        return end === -1 ? body : body.slice(0, end);
+    };
+    const images = ids.map(name => header(pdf.get(pdf.reference(resources, name))));
     expect(images[2]).toMatch(/\/Width 212\n\/Height 64/);
-    const masks = images.filter(image => image.includes('/SMask'));
-    expect([...pdf.objects.values()].filter(body => /\/Subtype \/Image\b/.test(body))).toHaveLength(3 + masks.length);
+    const masks = images.filter(image => image.includes('/SMask'))
+        .map(image => header(pdf.get(pdf.reference(image, 'SMask'))));
+    for (const image of [...images, ...masks]) {
+        expect(image).toMatch(/\/Subtype \/Image\b/);
+        expect(image).not.toContain('/Filter'); // Keep the draft PNG embedding, not jsPDF's SLOW default.
+    }
+    expect([...pdf.objects.values()].filter(body => /\/Subtype \/Image\b/.test(header(body)))).toHaveLength(3 + masks.length);
     return resources;
 }
 
@@ -357,21 +408,43 @@ function expectVectorProfile(pdf: ReturnType<typeof readJsPdf>, preview: Rendere
     });
 
     const plot = content.slice(plotPrefix.index!);
-    const fill = plot.match(/\/(\w+) gs\n[-\d. ]+ re\nW\nn\n((?:[-\d. ]+ [mlc]\n)+)h\nW\nn\n\/ElevationShading sh/)!;
+    const fillEnd = plot.indexOf('\nh\nW\nn\n/ElevationShading sh');
+    const fillStart = plot.lastIndexOf('\nq\n', fillEnd);
+    const fill = /^\nq\n\/(\w+) gs\n[-\d. ]+ re\nW\nn\n/.exec(plot.slice(fillStart, fillEnd));
+    if (!fill) throw new Error('Missing clipped elevation fill');
     const alpha = pdf.get(pdf.reference(resources, fill[1]));
     expect(Number(alpha.match(/\/ca ([\d.]+)/)![1])).toBe(0x22 / 255);
-    const getPath = (ops: string) => [...ops.matchAll(/^([-\d. ]+) ([mlc])$/gm)]
-        .map(([, c, op]) => ({ op, coords: numbers(c) }));
-    const curve = getPath(plot.match(/\/Pattern CS\n\/ElevationStroke SCN\n([^]*?)\nS\n/)![1]);
-    expect(curve.some(({ op }) => op === 'c')).toBe(true);
-    expect(curve.map(p => p.op)).toEqual(preview.curve.map(p => p.op));
-    curve.forEach((command, i) => expectCoords(command.coords,
-        preview.curve[i].coords.map((p, j) => j % 2 ? y(p) : x(p))));
-    const fillPath = getPath(fill[2]);
-    expect(fillPath.slice(0, -2)).toEqual(curve);
-    const last = curve.at(-1)!.coords;
-    expectCoords(fillPath.at(-2)!.coords, [last[last.length - 2], y(preview.base)]);
-    expectCoords(fillPath.at(-1)!.coords, [curve[0].coords[0], y(preview.base)]);
+
+    const strokeStyle = '0 J\n0 j\n10 M\n[] 0 d\n/Pattern CS\n/ElevationStroke SCN\n';
+    const styleStart = plot.indexOf(`\n${strokeStyle}`, fillEnd);
+    if (styleStart < 0) throw new Error('Missing elevation stroke with miter joins and limit 10');
+    const strokeStart = styleStart + 1 + strokeStyle.length;
+    const strokeEnd = plot.indexOf('\nS\n', strokeStart);
+    if (strokeEnd < 0) throw new Error('Missing elevation stroke operator');
+    const strokePath = plot.slice(strokeStart, strokeEnd);
+    const commands = strokePath.split('\n');
+    expect(preview.curve.some(({ op }) => op === 'c')).toBe(true);
+    expect(commands.length).toBe(preview.curve.length);
+    // Compare every original Chart.js operator and coordinate. Allow only
+    // the existing five-decimal mm quantization, not curve simplification.
+    for (const [i, { op, coords }] of preview.curve.entries()) {
+        const command = commands[i];
+        const actual = numbers(command.slice(0, -2));
+        if (!command.endsWith(` ${op}`) || actual.length !== coords.length) {
+            throw new Error(`Elevation path operator changed at command ${i}`);
+        }
+        for (const [j, p] of coords.entries()) {
+            const expected = j % 2 ? y(p) : x(p);
+            if (!(Math.abs(actual[j] - expected) <= 0.00000501)) {
+                throw new Error(`Elevation path coordinate changed at command ${i}, operand ${j}: ${actual[j]} vs ${expected}`);
+            }
+        }
+    }
+    const fillPath = plot.slice(fillStart + fill[0].length, fillEnd);
+    const closure = /^\n([-\d. ]+) l\n([-\d. ]+) l$/.exec(fillPath.slice(strokePath.length));
+    if (!fillPath.startsWith(strokePath) || !closure) throw new Error('Elevation fill did not replay the exact stroke path');
+    expectCoords(numbers(closure[1]), [x(preview.curve.at(-1)!.coords.at(-2)!), y(preview.base)]);
+    expectCoords(numbers(closure[2]), [x(preview.curve[0].coords[0]), y(preview.base)]);
 
     const axis = plot.slice(0, plot.indexOf('/ElevationShading sh'));
     const grid = [...axis.matchAll(/^([-\d.]+) w\n0 J\n0 j\n10 M\n\[([^\]]*)\] [\d.]+ d\n[^\n]+ RG\n([-\d. ]+) m\n([-\d. ]+) l\nS$/gm)];
@@ -391,6 +464,7 @@ function expectVectorProfile(pdf: ReturnType<typeof readJsPdf>, preview: Rendere
         expect(Number(fontSize)).toBeCloseTo(label.fontSize * sy, 7);
     });
     for (const unit of units) expect(preview.labels.some(label => label.text.endsWith(` ${unit}`))).toBe(true);
+    return [pageWidth / pointsPerMm, pageHeight / pointsPerMm];
 }
 
 for (const initialTheme of ['light', 'dark'] as const) {
@@ -513,4 +587,65 @@ test('keeps exporting a map when no elevation preview is available', async ({ pa
     const pdf = await downloadPdf(page, testInfo.outputPath('trail-no-track.pdf'));
     expectExistingImages(pdf);
     expect(pdf.pageStreams[0].content).not.toContain('/Elevation');
+});
+
+test('compresses both pages and reuses the existing footer image when adding the description', async ({ page }, testInfo) => {
+    await openFixture(page, 'light', true);
+    await expect.poll(() => previewGeometry(page)).toBeDefined();
+    await page.locator('#description-checkbox').check();
+    const pdf = await downloadPdf(page, testInfo.outputPath('trail-description.pdf'));
+    expectExistingImages(pdf);
+    expect(pdf.pageStreams).toHaveLength(2);
+    const [map, description] = pdf.pageStreams;
+    expect(description.content).toMatch(/BT\n[\s\S]*? Tj\nET/);
+    expect(description.content.match(/^\/I\d+ Do$/gm)).toEqual(['/I2 Do']);
+    expect(pdf.reference(description.page, 'Resources')).toBe(pdf.reference(map.page, 'Resources'));
+});
+
+for (const count of [50_000, 150_000]) {
+    test(`compresses the A4 vector profile without dropping any of ${count} GPX points`, async ({ page }, testInfo) => {
+        test.setTimeout(60_000);
+        await openFixture(page, 'light', true);
+        await replaceTrack(page, denseTrack(count), count);
+        const preview = (await previewGeometry(page))!;
+        expect(preview.curve.length).toBe(count);
+        expect(preview.curve[0].op).toBe('m');
+        expect(preview.curve.every(({ op }, i) => i === 0 || op === 'c')).toBe(true);
+
+        const pdf = await downloadPdf(page, testInfo.outputPath('trail-dense.pdf'));
+        const [width, height] = expectVectorProfile(pdf, preview, ['km', 'm']);
+        expect(width).toBeCloseTo(210, 8);
+        expect(height).toBeCloseTo(297, 8);
+        const { storedBytes, content } = pdf.pageStreams[0];
+        // Compare the actual compressed payload to the same decoded stream.
+        // This is a ratio for these fixtures, not a limit on export size.
+        expect(storedBytes / Buffer.byteLength(content, 'latin1')).toBeLessThan(0.5);
+    });
+}
+
+test('preserves a sharp source miter across coincident track points', async ({ page }, testInfo) => {
+    await openFixture(page, 'light', true);
+    const points = [
+        [8, 380], [8.04, 400], [8.081, 420], [8.09, 585], [8.09, 585], [8.09, 585],
+        [8.099, 420], [8.14, 400], [8.18, 380],
+    ];
+    const track = points.map(([lon, ele]) => `<trkpt lat="47" lon="${lon}"><ele>${ele}</ele></trkpt>`).join('');
+    await replaceTrack(page, `<gpx version="1.1"><trk><trkseg>${track}</trkseg></trk></gpx>`, points.length);
+    const preview = (await previewGeometry(page))!;
+    const [incoming, repeatedA, repeatedB, outgoing] = preview.curve.slice(3, 7);
+    const vertex = incoming.coords.slice(-2);
+    for (const command of [repeatedA, repeatedB]) {
+        expect(command).toEqual({ op: 'c', coords: [...vertex, ...vertex, ...vertex] });
+    }
+    const [ax, ay] = vertex.map((p, i) => p - incoming.coords[i + 2]);
+    const [bx, by] = vertex.map((p, i) => outgoing.coords[i] - p);
+    // Check the end tangents on either side of the stationary cubics, not
+    // angles between sampled points on a smooth curve.
+    const cosine = (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by));
+    const miterRatio = Math.sqrt(2 / (1 + cosine));
+    expect(miterRatio).toBeGreaterThan(1.5);
+    expect(miterRatio).toBeLessThan(10);
+
+    const pdf = await downloadPdf(page, testInfo.outputPath('trail-miter.pdf'));
+    expectVectorProfile(pdf, preview, ['km', 'm']);
 });

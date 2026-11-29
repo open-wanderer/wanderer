@@ -148,14 +148,19 @@
                 });
             }
             if (!map) return;
-            const doc = new jsPDF(selectedOrientation, "mm", [
-                paperDimensions[selectedPaperSize].pdf[
-                    selectedOrientation == "portrait" ? "width" : "height"
+            const doc = new jsPDF({
+                orientation: selectedOrientation,
+                unit: "mm",
+                format: [
+                    paperDimensions[selectedPaperSize].pdf[
+                        selectedOrientation == "portrait" ? "width" : "height"
+                    ],
+                    paperDimensions[selectedPaperSize].pdf[
+                        selectedOrientation == "portrait" ? "height" : "width"
+                    ],
                 ],
-                paperDimensions[selectedPaperSize].pdf[
-                    selectedOrientation == "portrait" ? "height" : "width"
-                ],
-            ]);
+                compress: true,
+            });
             doc.setFont("IBMPlexSans-Regular", "normal");
             const width = doc.internal.pageSize.getWidth();
             const height = doc.internal.pageSize.getHeight();
@@ -177,6 +182,8 @@
             const imgPadding = 8;
             const docImgWidth = width - 2 * imgPadding;
             const docImgHeight = docImgWidth * ratio;
+            // Compress PDF streams, but keep the existing PNG embedding:
+            // jsPDF would otherwise default these addImage calls to "SLOW".
             doc.addImage(
                 img.src,
                 "png",
@@ -184,6 +191,8 @@
                 imgPadding,
                 0,
                 docImgHeight,
+                undefined,
+                "NONE",
             );
             currentHeight += docImgHeight + 11;
             const elevationProfileHeight = currentHeight + 6 - 11;
@@ -240,6 +249,8 @@
                 currentHeight,
                 24,
                 24,
+                undefined,
+                "NONE",
             );
 
             // Distance
@@ -383,6 +394,8 @@
                     height - 4 - logoHeight,
                     logoWidth,
                     logoHeight,
+                    undefined,
+                    "NONE",
                 );
             }
 
