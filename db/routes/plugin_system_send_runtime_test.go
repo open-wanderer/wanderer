@@ -254,9 +254,9 @@ func (f *trailSendWASMFixture) account(t *testing.T, name, mode string) trailSen
 	return trailSendAccount{token: token, actor: actor, instance: instance}
 }
 
-func (f *trailSendWASMFixture) trail(t *testing.T, author *core.Record, public bool) *core.Record {
+func (f *trailSendWASMFixture) trail(t *testing.T, author *core.Record, public bool, storedGPX string) *core.Record {
 	t.Helper()
-	gpx, err := filesystem.NewFileFromBytes([]byte(sendFixtureStoredGPX), "route.gpx")
+	gpx, err := filesystem.NewFileFromBytes([]byte(storedGPX), "route.gpx")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,18 +322,26 @@ func assertTrailSendUpload(t *testing.T, r *http.Request, track, instanceID stri
 func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 	for _, test := range []struct {
 		name, protocol, mode, result string
-		include                      bool
+		include, latin1              bool
 		uploadStatus, updateStatus   int
 	}{
 		{name: "implicit-legacy", uploadStatus: 201},
-		{name: "explicit-legacy", protocol: "v1", uploadStatus: 201},
+		{name: "explicit-legacy", protocol: "v1", uploadStatus: 201, latin1: true},
 		{name: "route-only", protocol: "v2", uploadStatus: 201, result: "complete"},
 		{name: "current-waypoints", protocol: "v2", uploadStatus: 201, updateStatus: 204, include: true, result: "complete"},
+		{name: "latin1-waypoints", protocol: "v2", uploadStatus: 201, updateStatus: 204, include: true, latin1: true, result: "complete"},
 		{name: "failure-after-upload", protocol: "v2", uploadStatus: 201, updateStatus: 422, include: true, result: "partial"},
 		{name: "worker-trap-after-upload", protocol: "v2", mode: "trap_after_upload", uploadStatus: 201, include: true, result: "unknown"},
 		{name: "no-mutation-redirect", protocol: "v2", uploadStatus: 307, include: true, result: "unknown"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			storedGPX, sendGPX := sendFixtureStoredGPX, sendFixtureTrack
+			if test.latin1 {
+				storedGPX, sendGPX = sendLatin1StoredGPX, sendLatin1WaypointlessGPX
+			}
+			if test.protocol != "v2" {
+				sendGPX = storedGPX
+			}
 			var account trailSendAccount
 			var point *core.Record
 			var mu sync.Mutex
@@ -350,11 +358,7 @@ func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 				case "/v1/session":
 					trailSendFixtureSession(t, w, r)
 				case "/v1/routes", "/v1/legacy-routes":
-					track := sendFixtureTrack
-					if test.protocol != "v2" {
-						track = sendFixtureStoredGPX
-					}
-					assertTrailSendUpload(t, r, track, account.instance.Id)
+					assertTrailSendUpload(t, r, sendGPX, account.instance.Id)
 					if test.uploadStatus == http.StatusTemporaryRedirect {
 						w.Header().Set("Location", "/v1/redirected")
 					}
@@ -386,7 +390,7 @@ func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 			})
 			fixture := newTrailSendWASMFixture(t, wasm, provider)
 			account = fixture.account(t, "owner", test.mode)
-			trail := fixture.trail(t, account.actor, false)
+			trail := fixture.trail(t, account.actor, false, storedGPX)
 			deleted := saveRemoteChildRecord(t, fixture.app, "waypoints", map[string]any{"trail": trail.Id, "author": account.actor.Id, "name": "Deleted in Wanderer", "lat": 45, "lon": 7})
 			point = saveRemoteChildRecord(t, fixture.app, "waypoints", map[string]any{"trail": trail.Id, "author": account.actor.Id, "name": "Old name", "lat": 46, "lon": 7})
 			if err := fixture.app.Delete(deleted); err != nil {
@@ -439,7 +443,7 @@ func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 			if !slices.Equal(got, want) {
 				t.Fatalf("provider calls = %v, want %v", got, want)
 			}
-			if stored, err := util.ReadTrailGPX(fixture.app, trail); err != nil || string(stored) != sendFixtureStoredGPX {
+			if stored, err := util.ReadTrailGPX(fixture.app, trail); err != nil || string(stored) != storedGPX {
 				t.Fatalf("stored GPX was changed: %v", err)
 			}
 			assertTrailSendInstanceUnchanged(t, fixture, account)
@@ -535,7 +539,7 @@ func testTrailSendWASMAdmission(t *testing.T, wasm, scenario string) {
 	syncing = fixture.account(t, "syncing", "sync-only")
 	sending = fixture.account(t, "sending", "")
 	queued := fixture.account(t, "queued", "")
-	trail := fixture.trail(t, syncing.actor, true)
+	trail := fixture.trail(t, syncing.actor, true, sendFixtureStoredGPX)
 	plugin, err := localPlugin(fixture.app, sendFixtureID)
 	if err != nil {
 		t.Fatal(err)

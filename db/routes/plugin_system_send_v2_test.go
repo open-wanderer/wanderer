@@ -45,6 +45,55 @@ func TestStripSendGPXWaypointsPreservesTrackAndUnknownExtensions(t *testing.T) {
 	}
 }
 
+const (
+	sendLatin1Declaration = "<?xml version='1.0' encoding='ISO-8859-1'?>"
+	sendLatin1Prefix      = sendLatin1Declaration + "\r\n" +
+		`<gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:x="urn:extension">` +
+		"<metadata><name>Caf\xe9 &amp; Montagne</name></metadata>\r\n"
+	sendLatin1Between = "<!-- Apr\xe8s le point -->\r\n"
+	sendLatin1Track   = "<trk><name>Cr\xeate &#x1f6b2;</name><trkseg><trkpt lat='47.000' lon='8'>" +
+		"<extensions><x:wpt>keep \xe7a</x:wpt></extensions></trkpt></trkseg></trk></gpx>"
+	sendLatin1StoredGPX = sendLatin1Prefix + "<wpt lat='45' lon='7'><name>Obsol\xe8te</name></wpt>" +
+		sendLatin1Between + "<wpt xmlns='' lat='46' lon='8' note='d\xe9suet'/>" + sendLatin1Track
+	sendLatin1WaypointlessGPX = sendLatin1Prefix + sendLatin1Between + sendLatin1Track
+)
+
+func TestStripSendGPXWaypointsPreservesLatin1(t *testing.T) {
+	input := []byte(sendLatin1StoredGPX)
+	got, err := stripSendGPXWaypoints(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != sendLatin1WaypointlessGPX {
+		t.Fatalf("non-waypoint bytes changed: got %q, want %q", got, sendLatin1WaypointlessGPX)
+	}
+	if string(input) != sendLatin1StoredGPX {
+		t.Fatal("stored GPX buffer was modified")
+	}
+	unchanged, err := stripSendGPXWaypoints(got)
+	if err != nil || !bytes.Equal(got, unchanged) {
+		t.Fatalf("stripping again changed the waypoint-free GPX: %q, %v", unchanged, err)
+	}
+}
+
+func TestStripSendGPXWaypointsRejectsInvalidEncodingOrEntity(t *testing.T) {
+	for _, test := range []struct{ name, gpx, wantError string }{
+		{"unsupported", `<?xml version="1.0" encoding="windows-1252"?><gpx/>`, "unsupported GPX encoding"},
+		{"late", `<gpx>` + sendLatin1Declaration + `<wpt/></gpx>`, "not at the start"},
+		{
+			"declared entity",
+			sendLatin1Declaration + `<!DOCTYPE gpx [<!ENTITY note "not resolved">]><gpx><wpt><name>&note;</name></wpt></gpx>`,
+			"invalid character entity",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if output, err := stripSendGPXWaypoints([]byte(test.gpx)); err == nil || !strings.Contains(err.Error(), test.wantError) {
+				t.Fatalf("got %q, %v; want error containing %q", output, err, test.wantError)
+			}
+		})
+	}
+}
+
 func TestTrailSendV2PreflightRejectsUnsupportedAndUnauthorisedRequests(t *testing.T) {
 	app, err := pbtests.NewTestApp(t.TempDir())
 	if err != nil {

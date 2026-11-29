@@ -11,10 +11,12 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
+	"golang.org/x/text/encoding/charmap"
 
 	"pocketbase/pluginsystem"
 	"pocketbase/services/pluginhost"
@@ -228,12 +230,53 @@ func trailSendWaypoints(app core.App, trailID string, include bool) ([]pluginsys
 // Remove only GPX-level waypoints using byte offsets, so namespace prefixes,
 // extension payloads, metadata and every track byte remain unchanged.
 func stripSendGPXWaypoints(data []byte) ([]byte, error) {
-	decoder := xml.NewDecoder(bytes.NewReader(data))
+	source := bytes.NewReader(data)
+	decoder := xml.NewDecoder(source)
+	var tokenStart, decodedCursor int64
+	rawCursor := 0
+	latin1 := false
+	decoder.CharsetReader = func(charset string, input io.Reader) (io.Reader, error) {
+		if !strings.EqualFold(charset, "ISO-8859-1") {
+			return nil, fmt.Errorf("unsupported GPX encoding %q", charset)
+		}
+		if tokenStart != 0 || latin1 {
+			return nil, fmt.Errorf("GPX encoding declaration is not at the start of the file")
+		}
+		// xml reads the closing ?> before switching readers, without
+		// buffering ahead for a bytes.Reader. InputOffset counts raw
+		// bytes up to here, then bytes from the UTF-8 decoder.
+		rawCursor = len(data) - source.Len()
+		decodedCursor = decoder.InputOffset()
+		if int64(rawCursor) != decodedCursor {
+			return nil, fmt.Errorf("GPX encoding declaration offset mismatch")
+		}
+		latin1 = true
+		return charmap.ISO8859_1.NewDecoder().Reader(input), nil
+	}
+	rawOffset := func(offset int64) (int, error) {
+		if !latin1 {
+			return int(offset), nil
+		}
+		// Never use read-ahead or the converted offset to slice the
+		// original bytes. Walk forward from the last mapped boundary:
+		// each Latin-1 byte yields one UTF-8 byte for ASCII, two otherwise.
+		for decodedCursor < offset && rawCursor < len(data) {
+			decodedCursor++
+			if data[rawCursor] >= utf8.RuneSelf {
+				decodedCursor++
+			}
+			rawCursor++
+		}
+		if decodedCursor != offset {
+			return 0, fmt.Errorf("invalid GPX waypoint byte offset")
+		}
+		return rawCursor, nil
+	}
 	depth, last := 0, 0
 	rootSeen, rootClosed := false, false
 	var result []byte
 	for {
-		start := int(decoder.InputOffset())
+		tokenStart = decoder.InputOffset()
 		token, err := decoder.Token()
 		if err == io.EOF {
 			break
@@ -252,11 +295,19 @@ func stripSendGPXWaypoints(data []byte) ([]byte, error) {
 			// Some GPX readers match only the local name. Strip root wpt
 			// elements regardless of namespace; nested extensions stay intact.
 			if depth == 1 && item.Name.Local == "wpt" {
-				result = append(result, data[last:start]...)
+				start, err := rawOffset(tokenStart)
+				if err != nil {
+					return nil, err
+				}
 				if err := decoder.Skip(); err != nil {
 					return nil, err
 				}
-				last = int(decoder.InputOffset())
+				end, err := rawOffset(decoder.InputOffset())
+				if err != nil {
+					return nil, err
+				}
+				result = append(result, data[last:start]...)
+				last = end
 				continue
 			}
 			depth++
