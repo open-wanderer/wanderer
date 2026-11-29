@@ -63,6 +63,15 @@ func verifySettings() {
 }
 
 func main() {
+	checkPhotos, err := commands.PhotoMigrationCheckRequested(os.LookupEnv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if checkPhotos {
+		os.Exit(commands.RunPhotoMigrationCheck(context.Background(), pocketbase.New(), os.Args[1:], os.Stdout, os.Stderr))
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "plugin-worker" {
 		os.Exit(pluginsystem.RunPluginWorker(context.Background(), os.Stdin, os.Stdout, os.Stderr))
 	}

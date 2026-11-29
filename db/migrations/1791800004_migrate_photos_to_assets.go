@@ -3,6 +3,7 @@ package migrations
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -190,6 +191,10 @@ func migrateExistingPhotosToAssets(app core.App, assetCollection *core.Collectio
 	if txInfo == nil {
 		return errors.New("the photo migration must run inside a transaction")
 	}
+	ignoreMissing, err := util.PhotoMigrationIgnoreMissing(os.Getenv(util.PhotoMigrationMissingEnv))
+	if err != nil {
+		return err
+	}
 	if err := ensurePhotoMigrationCleanupQueue(app); err != nil {
 		return err
 	}
@@ -201,9 +206,12 @@ func migrateExistingPhotosToAssets(app core.App, assetCollection *core.Collectio
 	if err != nil {
 		return err
 	}
-	files := &migratedPhotoFiles{legacyItems: make(map[string]photoMigrationCleanupItem)}
+	files := &migratedPhotoFiles{ignoreMissing: ignoreMissing, legacyItems: make(map[string]photoMigrationCleanupItem)}
 	txInfo.OnComplete(func(txErr error) error {
 		defer storage.Close()
+		if txErr == nil && files.skipped > 0 {
+			fmt.Printf("Photo migration: %d legacy photo references skipped because PocketBase reported \"not found\"; see _photo_migration_missing in data.db.\n", files.skipped)
+		}
 		files.cleanup(committedDB, storage, txErr)
 		return nil
 	})
@@ -250,8 +258,11 @@ func migrateExistingPhotosToAssets(app core.App, assetCollection *core.Collectio
 			lastID = records[len(records)-1].Id
 		}
 	}
+	if files.skipped > 0 && files.verified == 0 {
+		return errors.New("PHOTO_MIGRATION_MISSING=ignore cannot skip all eligible legacy photos: no original was copied, verified and linked; check the matching media storage")
+	}
 	if total > 0 {
-		fmt.Printf("Photo migration complete: %d of %d photos migrated.\n", len(files.legacyItems), total)
+		fmt.Printf("Photo copy phase complete: %d of %d legacy photos prepared.\n", len(files.legacyItems), total)
 	}
 
 	return nil
@@ -512,9 +523,12 @@ func migrationPhotoHash(fsys *filesystem.System, key string) (string, error) {
 // from and to.
 type migratedPhotoFiles struct {
 	sync.Mutex
-	assetDirs   []string
-	legacyItems map[string]photoMigrationCleanupItem
-	copyStats   photoMigrationCopyStats
+	ignoreMissing bool
+	skipped       int
+	verified      int
+	assetDirs     []string
+	legacyItems   map[string]photoMigrationCleanupItem
+	copyStats     photoMigrationCopyStats
 }
 
 // The migration runner owns an auxiliary transaction. PocketBase's logger
@@ -608,18 +622,25 @@ func migrateRecordPhotosToAssets(app core.App, storage photoMigrationStorage, fi
 		return err
 	}
 
-	rawAuthor := source.GetString("author")
+	var author string
 	if cfg.Collection == "waypoints" {
-		if trail, err := app.FindRecordById("trails", source.GetString("trail")); err == nil {
-			if owner, err := resolveAssetAuthor(app, trail.GetString("author")); err == nil && owner != "" {
-				rawAuthor = owner
+		trailID := source.GetString("trail")
+		trail, err := app.FindRecordById("trails", trailID)
+		switch {
+		case err == nil:
+			author, err = resolveAssetAuthor(app, trail.GetString("author"))
+			if err != nil {
+				return fmt.Errorf("resolve photo owner on parent trail %q for waypoint %q: %w", trailID, source.Id, err)
 			}
+		case !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("find parent trail %q for waypoint %q photo migration: %w", trailID, source.Id, err)
 		}
 	}
-	author, err := resolveAssetAuthor(app, rawAuthor)
-	if err != nil {
-		photoMigrationWarning("skipping legacy photos with unresolved author during asset migration", "collection", cfg.Collection, "record", source.Id, "author", source.GetString("author"), "error", err)
-		return nil
+	if author == "" {
+		author, err = resolveAssetAuthor(app, source.GetString("author"))
+		if err != nil {
+			return fmt.Errorf("resolve legacy photo owner in %s record %q: %w", cfg.Collection, source.Id, err)
+		}
 	}
 	if author == "" {
 		photoMigrationWarning("skipping legacy photos with missing author during asset migration", "collection", cfg.Collection, "record", source.Id)
@@ -635,34 +656,38 @@ func migrateRecordPhotosToAssets(app core.App, storage photoMigrationStorage, fi
 			photoMigrationWarning("skipping invalid legacy photo during asset migration", "collection", cfg.Collection, "record", source.Id, "photo", photo)
 			continue
 		}
+		legacyFile := source.BaseFilesPath() + "/" + photo
+		cover := cfg.Collection == "trails" && i == thumbnailIndex
+		if files.ignoreMissing {
+			// Only PocketBase's result from opening the original can cause a
+			// skip. It is not proof that the store or provider is correct.
+			reader, err := storage.GetReader(legacyFile)
+			if errors.Is(err, filesystem.ErrNotFound) {
+				if err := files.recordMissingOriginal(app, cfg.Collection, source.Id, legacyFile, i, cover); err != nil {
+					return fmt.Errorf("record skipped legacy photo %q: %w", legacyFile, err)
+				}
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("failed to open legacy photo %q: %w", legacyFile, err)
+			}
+			if err := reader.Close(); err != nil {
+				return fmt.Errorf("failed to close legacy photo %q: %w", legacyFile, err)
+			}
+		}
 		createdAt := migratedAt.Add(time.Duration(i) * time.Millisecond)
 
 		asset := core.NewRecord(assetCollection)
 		asset.Id = core.GenerateDefaultRandomId()
-		legacyFile := source.BaseFilesPath() + "/" + photo
 		assetFile := asset.BaseFilesPath() + "/" + photo
 		// Registered before copying so that a rollback also removes a partial copy.
 		files.Lock()
 		files.assetDirs = append(files.assetDirs, asset.BaseFilesPath())
 		files.Unlock()
 		if err := copyLegacyPhotoFile(storage, legacyFile, assetFile, &files.copyStats); err != nil {
-			// Only a missing legacy file may be skipped. Skipping any other
-			// failure, such as a full disk or a failed S3 request, would detach
-			// the photo for good once the photos column is dropped.
-			if errors.Is(err, filesystem.ErrNotFound) {
-				_, sourceErr := storage.Attributes(legacyFile)
-				if errors.Is(sourceErr, filesystem.ErrNotFound) {
-					sourceErr = confirmMissingLegacyPhoto(storage.System, legacyFile)
-					if sourceErr == nil {
-						photoMigrationWarning("skipping missing legacy photo during asset migration", "collection", cfg.Collection, "record", source.Id, "photo", photo, "error", err)
-						continue
-					}
-				}
-				if sourceErr != nil {
-					err = errors.Join(err, fmt.Errorf("check legacy original: %w", sourceErr))
-				}
-			}
-			return fmt.Errorf("failed to copy legacy photo %s: %w", legacyFile, err)
+			// A missing original is also fatal: committing would drop its
+			// reference even if the matching media becomes available later.
+			return fmt.Errorf("failed to copy legacy photo %q; check that the matching legacy media is in use and the original is present and readable: %w", legacyFile, err)
 		}
 		hash, err := checkedLegacyPhotoHash(storage, legacyFile, assetFile)
 		if err != nil {
@@ -727,9 +752,12 @@ func migrateRecordPhotosToAssets(app core.App, storage photoMigrationStorage, fi
 			asset.Set("lon", source.GetFloat(cfg.LonField))
 		}
 		if cfg.TrailCoordinateLink {
-			if trail, err := app.FindRecordById("trails", source.GetString("trail")); err == nil && trail.GetString("author") == author {
+			trail, err := app.FindRecordById("trails", source.GetString("trail"))
+			if err == nil && trail.GetString("author") == author {
 				asset.Set("lat", trail.GetFloat("lat"))
 				asset.Set("lon", trail.GetFloat("lon"))
+			} else if files.ignoreMissing && err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("find coordinate trail for summit-log photo %q: %w", legacyFile, err)
 			}
 		}
 
@@ -743,7 +771,7 @@ func migrateRecordPhotosToAssets(app core.App, storage photoMigrationStorage, fi
 		link.Set(cfg.LinkField, source.Id)
 		link.SetRaw("created", createdAt)
 		link.SetRaw("updated", createdAt)
-		if cfg.Collection == "trails" && i == thumbnailIndex {
+		if cover {
 			link.Set("is_thumbnail", true)
 		}
 		if err := insertMigratedPhotoRecord(app, link); err != nil {
@@ -754,16 +782,42 @@ func migrateRecordPhotosToAssets(app core.App, storage photoMigrationStorage, fi
 			return err
 		}
 		files.Lock()
+		if files.ignoreMissing {
+			files.verified++
+		}
 		// Like the durable queue's UPSERT, keep only the last item for
 		// a repeated legacy key.
 		files.legacyItems[legacyFile] = item
 		if len(files.legacyItems)%100 == 0 {
-			fmt.Printf("Photo migration: %d photos migrated.\n", len(files.legacyItems))
+			fmt.Printf("Photo migration: %d photo copies prepared.\n", len(files.legacyItems))
 		}
 		files.Unlock()
 	}
 
 	// The photos column itself is dropped by removeLegacyPhotoFields.
+	return nil
+}
+
+// The audit is private SQL data, not a collection or part of the cleanup queue.
+func (f *migratedPhotoFiles) recordMissingOriginal(app core.App, sourceType, sourceID, legacyKey string, order int, cover bool) error {
+	f.Lock()
+	defer f.Unlock()
+	if f.skipped == 0 {
+		if _, err := app.DB().NewQuery(`CREATE TABLE _photo_migration_missing (
+			source_type TEXT NOT NULL, source_id TEXT NOT NULL, legacy_key TEXT NOT NULL,
+			original_order INTEGER NOT NULL, was_cover INTEGER NOT NULL,
+			PRIMARY KEY (source_type, source_id, original_order)
+		)`).Execute(); err != nil {
+			return err
+		}
+	}
+	if _, err := app.DB().Insert("_photo_migration_missing", dbx.Params{
+		"source_type": sourceType, "source_id": sourceID, "legacy_key": legacyKey,
+		"original_order": order, "was_cover": cover,
+	}).Execute(); err != nil {
+		return err
+	}
+	f.skipped++
 	return nil
 }
 
@@ -913,10 +967,15 @@ func resolveAssetAuthor(app core.App, rawAuthor string) (string, error) {
 	}
 	if _, err := app.FindRecordById("activitypub_actors", rawAuthor); err == nil {
 		return rawAuthor, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("find actor %q by ID: %w", rawAuthor, err)
 	}
 	actor, err := app.FindFirstRecordByData("activitypub_actors", "user", rawAuthor)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("find actor for legacy user %q: %w", rawAuthor, err)
 	}
 	return actor.Id, nil
 }
