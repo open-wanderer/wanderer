@@ -84,6 +84,7 @@ func prepareTrailSendV2() int32 {
 			return fail(err)
 		}
 	}
+	mode := input.Config["mode"]
 	switch state.Step {
 	case 0:
 		// This real guest call must be refused by the parent worker's context.
@@ -95,10 +96,19 @@ func prepareTrailSendV2() int32 {
 		}
 		nextState, _ := json.Marshal(sendState{Step: 1})
 		request := upload("/v1/routes")
+		if mode == "reject_upload_locally" {
+			request.Target.Path = "/outside-scope"
+		}
 		request.Headers = map[string]string{"authorization": "must be replaced by host auth"}
 		request.FollowRedirects = sdk.Bool(true)
 		return output(sdk.TrailSendV2Output{State: nextState, NextRequest: &request})
 	case 1:
+		if mode == "reject_upload_locally" {
+			if input.PreviousResponse != nil || input.PreviousError == nil || input.PreviousError.Execution != "not_sent" {
+				return fail(fmt.Errorf("local rejection was not reported as unsent"))
+			}
+			return output(sdk.TrailSendV2Output{Result: failed(input)})
+		}
 		if input.PreviousResponse != nil && input.PreviousResponse.Status == 307 {
 			// A mistaken second upload after an unsuccessful HTTP step must not run.
 			replay := upload("/v1/routes")
@@ -107,7 +117,7 @@ func prepareTrailSendV2() int32 {
 		if input.PreviousResponse == nil || input.PreviousResponse.Status != 201 {
 			return fail(fmt.Errorf("missing upload response"))
 		}
-		if input.Config["mode"] == "trap_after_upload" {
+		if mode == "trap_after_upload" {
 			panic("fixture runtime trap after successful upload")
 		}
 		if len(input.PreviousResponse.HeaderValues["Set-Cookie"]) != 0 {
@@ -142,6 +152,15 @@ func prepareTrailSendV2() int32 {
 		if input.PreviousResponse.Status == 204 {
 			return output(sdk.TrailSendV2Output{Result: result(input, state.RouteID, "complete", "transferred")})
 		}
+		if input.PreviousResponse.Status == 422 {
+			switch mode {
+			case "contradict_rejected_update":
+				return output(sdk.TrailSendV2Output{Result: failed(input)})
+			case "retry_rejected_update":
+				replay := upload("/v1/routes")
+				return output(sdk.TrailSendV2Output{NextRequest: &replay, Progress: result(input, state.RouteID, "complete", "transferred")})
+			}
+		}
 		return output(sdk.TrailSendV2Output{Result: result(input, state.RouteID, "partial", "not_transferred")})
 	default:
 		return fail(fmt.Errorf("unexpected state"))
@@ -160,6 +179,13 @@ func result(input sdk.TrailSendV2Input, routeID, status, pointStatus string) *sd
 	for _, waypoint := range input.Waypoints {
 		value.WaypointResults = append(value.WaypointResults, sdk.TrailSendWaypointResult{ID: waypoint.ID, Status: pointStatus})
 	}
+	return value
+}
+
+func failed(input sdk.TrailSendV2Input) *sdk.TrailSendResult {
+	value := result(input, "", "failed", "not_transferred")
+	value.Route.Status = "not_transferred"
+	value.RemoteResource = nil
 	return value
 }
 

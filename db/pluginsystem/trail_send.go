@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,15 +32,14 @@ type TrailSendRunner struct {
 }
 
 // Run executes one synchronous transfer. It never resumes or retries an HTTP
-// request. Once a response is unsuccessful, the plugin gets one final chance
-// to explain the outcome; it may not issue another request.
+// request. After an error or non-2xx response, the plugin gets only one final
+// chance to explain the outcome; it may not issue another request.
 func (r TrailSendRunner) Run(ctx context.Context, input TrailSendV2Input) TrailSendResult {
 	ctx, cancel := context.WithTimeout(ctx, TrailSendTimeout)
 	defer cancel()
 	progress := TrailSendResult{Route: TrailSendComponentResult{Status: "not_transferred"}}
 	mutationPossible, uncertain, terminalOnly := false, false, false
 	pendingMutation := false
-	responses := 0
 	fallback := func(reason string) TrailSendResult {
 		result := progress
 		result.Warnings = []string{reason}
@@ -102,21 +102,22 @@ func (r TrailSendRunner) Run(ctx context.Context, input TrailSendV2Input) TrailS
 		if (plan.NextRequest == nil) == (plan.Result == nil) || len(plan.State) > TrailSendMaxStateBytes {
 			return fallback("invalid_plugin_response")
 		}
+		if terminalOnly && plan.NextRequest != nil {
+			return fallback("transfer_stopped")
+		}
+		// Only a successful provider step can support new confirmations.
+		// Keep the last valid snapshot if any part of this output contradicts it.
+		canConfirm := step > 0 && !terminalOnly
+		nextProgress := progress
 		if plan.Progress != nil {
-			if responses == 0 || ValidateTrailSendResult(plan.Progress, input.Waypoints) != nil {
+			if !canConfirm || validateTrailSendUpdate(progress, plan.Progress, input.Waypoints, canConfirm) != nil {
 				return fallback("invalid_plugin_response")
 			}
-			progress = *plan.Progress
-			pendingMutation = false
+			nextProgress = *plan.Progress
 		}
 		if plan.Result != nil {
-			if ValidateTrailSendResult(plan.Result, input.Waypoints) != nil {
-				return fallback("invalid_plugin_response")
-			}
-			if responses == 0 && (plan.Result.Status == "complete" || plan.Result.Route.Status == "transferred") {
-				return fallback("invalid_plugin_response")
-			}
-			if terminalOnly && plan.Result.Status == "complete" {
+			if (terminalOnly && plan.Result.Status == "complete") ||
+				validateTrailSendUpdate(nextProgress, plan.Result, input.Waypoints, canConfirm) != nil {
 				return fallback("invalid_plugin_response")
 			}
 			if uncertain {
@@ -133,7 +134,11 @@ func (r TrailSendRunner) Run(ctx context.Context, input TrailSendV2Input) TrailS
 			}
 			return *plan.Result
 		}
-		if terminalOnly || step == TrailSendMaxSteps {
+		if plan.Progress != nil {
+			progress = nextProgress
+			pendingMutation = false
+		}
+		if step == TrailSendMaxSteps {
 			return fallback("transfer_stopped")
 		}
 		if r.BeforeRequest != nil {
@@ -146,29 +151,30 @@ func (r TrailSendRunner) Run(ctx context.Context, input TrailSendV2Input) TrailS
 			spec.Expect.MaxBytes = TrailSendMaxResponseBytes
 		}
 		mutating := !isReadOnlyTrailRequest(spec.Method)
-		// Execute includes validation and auth; treating an error conservatively
-		// as potentially sent avoids retrying a mutation after a lost response.
 		if mutating {
-			mutationPossible = true
-			pendingMutation = true
 			// In particular, 307/308 can replay an already-sent upload.
 			followRedirects := false
 			spec.FollowRedirects = &followRedirects
 		}
 		response, err := r.Execute(ctx, spec)
+		var notSent HostRequestNotSentError
+		rejectedLocally := errors.As(err, &notSent)
+		if mutating && !rejectedLocally {
+			mutationPossible, pendingMutation = true, true
+		}
 		input.State = plan.State
 		input.PreviousResponse, input.PreviousError = nil, nil
 		if err != nil {
-			uncertain = uncertain || mutating
 			terminalOnly = true
-			execution := "not_sent"
-			if mutating {
-				execution = "unknown"
+			execution := "unknown"
+			if rejectedLocally {
+				execution = "not_sent"
+			} else if mutating {
+				uncertain = true
 			}
 			input.PreviousError = &TrailSendStepError{Code: "provider_request_failed", Execution: execution}
 			continue
 		}
-		responses++
 		if len(response.Body) > int(TrailSendMaxResponseBytes) {
 			return fallback("transfer_limit_exceeded")
 		}
@@ -184,6 +190,57 @@ func (r TrailSendRunner) Run(ctx context.Context, input TrailSendV2Input) TrailS
 		}
 	}
 	return fallback("transfer_limit_exceeded")
+}
+
+func validateTrailSendUpdate(previous TrailSendResult, next *TrailSendResult, points []TrailSendWaypoint, canConfirm bool) error {
+	if err := ValidateTrailSendResult(next, points); err != nil {
+		return err
+	}
+	consistentStatus := func(confirmed bool, status string) bool {
+		if confirmed {
+			return status == "transferred"
+		}
+		return canConfirm || status != "transferred"
+	}
+	if !consistentStatus(previous.Route.Status == "transferred", next.Route.Status) {
+		return fmt.Errorf("inconsistent route confirmation")
+	}
+	confirmed := make(map[string]bool, len(previous.WaypointResults))
+	for _, point := range previous.WaypointResults {
+		confirmed[point.ID] = point.Status == "transferred"
+	}
+	for _, point := range next.WaypointResults {
+		if !consistentStatus(confirmed[point.ID], point.Status) {
+			return fmt.Errorf("inconsistent waypoint confirmation")
+		}
+	}
+
+	if previous.RemoteResource == nil && next.RemoteResource == nil {
+		return nil
+	}
+	var destination TrailSendRemoteResource
+	if previous.RemoteResource != nil {
+		destination = *previous.RemoteResource
+	}
+	if next.RemoteResource != nil {
+		// A later acknowledgement can omit the known destination but cannot
+		// replace it, or add a new detail on the strength of a failed step.
+		current := *next.RemoteResource
+		if current.ID != "" {
+			if current.ID != destination.ID && (destination.ID != "" || !canConfirm) {
+				return fmt.Errorf("inconsistent destination ID")
+			}
+			destination.ID = current.ID
+		}
+		if current.URL != "" {
+			if current.URL != destination.URL && (destination.URL != "" || !canConfirm) {
+				return fmt.Errorf("inconsistent destination URL")
+			}
+			destination.URL = current.URL
+		}
+	}
+	next.RemoteResource = &destination
+	return nil
 }
 
 func isReadOnlyTrailRequest(method string) bool {

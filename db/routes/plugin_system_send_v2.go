@@ -131,11 +131,11 @@ func pluginSystemTrailSendV2(e *core.RequestEvent, data pluginSystemTrailSendReq
 			}
 			spec.Expect.MaxBytes = min(spec.Expect.MaxBytes, pluginsystem.TrailSendMaxResponseBytes)
 			if err := pluginsystem.ValidateHostRequestSpec(plugin.Manifest, spec, policy); err != nil {
-				return pluginsystem.HostResponse{}, err
+				return pluginsystem.HostResponse{}, pluginsystem.HostRequestNotSentError{Err: err}
 			}
 			if spec.Auth != "" {
 				if spec.Auth != authName {
-					return pluginsystem.HostResponse{}, fmt.Errorf("unexpected auth context")
+					return pluginsystem.HostResponse{}, pluginsystem.HostRequestNotSentError{Err: fmt.Errorf("unexpected auth context")}
 				}
 				if spec.Headers == nil {
 					spec.Headers = map[string]string{}
@@ -159,7 +159,9 @@ func pluginSystemTrailSendV2(e *core.RequestEvent, data pluginSystemTrailSendReq
 				}
 			}
 			spec.Auth = ""
-			return pluginsystem.ExecuteHostRequest(ctx, plugin.Manifest, policy, spec, pluginsystem.HostRequestOptions{Trail: gpx, AllowNoContent: true})
+			return pluginsystem.ExecuteHostRequest(ctx, plugin.Manifest, policy, spec, pluginsystem.HostRequestOptions{
+				Trail: gpx, AllowNoContent: true, ClassifyNotSent: true,
+			})
 		},
 	}
 	result := runner.Run(ctx, input)

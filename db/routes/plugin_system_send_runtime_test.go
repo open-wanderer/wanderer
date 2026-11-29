@@ -330,7 +330,10 @@ func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 		{name: "route-only", protocol: "v2", uploadStatus: 201, result: "complete"},
 		{name: "current-waypoints", protocol: "v2", uploadStatus: 201, updateStatus: 204, include: true, result: "complete"},
 		{name: "latin1-waypoints", protocol: "v2", uploadStatus: 201, updateStatus: 204, include: true, latin1: true, result: "complete"},
+		{name: "upload-rejected-before-http", protocol: "v2", mode: "reject_upload_locally", include: true, result: "failed"},
 		{name: "failure-after-upload", protocol: "v2", uploadStatus: 201, updateStatus: 422, include: true, result: "partial"},
+		{name: "contradictory-final-after-upload", protocol: "v2", mode: "contradict_rejected_update", uploadStatus: 201, updateStatus: 422, include: true, result: "unknown"},
+		{name: "retry-after-rejected-update", protocol: "v2", mode: "retry_rejected_update", uploadStatus: 201, updateStatus: 422, include: true, result: "unknown"},
 		{name: "worker-trap-after-upload", protocol: "v2", mode: "trap_after_upload", uploadStatus: 201, include: true, result: "unknown"},
 		{name: "no-mutation-redirect", protocol: "v2", uploadStatus: 307, include: true, result: "unknown"},
 	} {
@@ -358,6 +361,11 @@ func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 				case "/v1/session":
 					trailSendFixtureSession(t, w, r)
 				case "/v1/routes", "/v1/legacy-routes":
+					if test.uploadStatus == 0 {
+						t.Error("unexpected upload")
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
 					assertTrailSendUpload(t, r, sendGPX, account.instance.Id)
 					if test.uploadStatus == http.StatusTemporaryRedirect {
 						w.Header().Set("Location", "/v1/redirected")
@@ -406,7 +414,7 @@ func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 			defer cancel()
 			response := fixture.send(ctx, account, trail, test.protocol, test.include)
 			result := assertTrailSendOutcome(t, response, test.result)
-			if test.result == "complete" || test.result == "partial" {
+			if test.result == "complete" || test.result == "partial" || test.updateStatus != 0 {
 				if result.Route.Status != "transferred" || result.RemoteResource == nil || result.RemoteResource.ID != sendFixtureRouteID {
 					t.Fatalf("confirmed route was lost: %+v", result)
 				}
@@ -417,7 +425,7 @@ func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 				switch test.result {
 				case "complete":
 					wantCounts.Transferred = 1
-				case "partial":
+				case "partial", "failed":
 					wantCounts.Skipped = 1
 				case "unknown":
 					wantCounts.Unknown = 1
@@ -433,7 +441,10 @@ func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 			if test.protocol != "v2" {
 				wantUpload = "/v1/legacy-routes"
 			}
-			want := []string{"POST /v1/session", "POST " + wantUpload}
+			want := []string{"POST /v1/session"}
+			if test.uploadStatus != 0 {
+				want = append(want, "POST "+wantUpload)
+			}
 			if test.updateStatus != 0 {
 				want = append(want, "PUT /v1/routes/"+sendFixtureRouteID)
 			}

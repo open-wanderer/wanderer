@@ -8,7 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -100,30 +103,78 @@ func TestTrailSendRunnerResponseDependentHTTPAndExactNumbers(t *testing.T) {
 	}
 }
 
-func TestTrailSendRunnerNeverRetriesLostMutation(t *testing.T) {
-	requests, calls := 0, 0
-	runner := TrailSendRunner{
-		Call: func(ctx context.Context, payload []byte) ([]byte, error) {
-			calls++
-			var input TrailSendV2Input
-			_ = json.Unmarshal(payload, &input)
-			if calls == 2 && (input.PreviousError == nil || input.PreviousError.Execution != "unknown") {
-				t.Fatal("lost mutation not marked unknown")
+func TestTrailSendRunnerDistinguishesLocalRejectionFromLostResponse(t *testing.T) {
+	useUnsafeTestHTTPClient(t)
+	for _, test := range []struct {
+		name         string
+		reject       func(*Manifest, *HostRequestSpec)
+		dropResponse bool
+	}{
+		{name: "policy", reject: func(_ *Manifest, spec *HostRequestSpec) { spec.Target.Path = "/outside-scope" }},
+		{name: "auth", reject: func(_ *Manifest, spec *HostRequestSpec) { spec.Auth = "unknown-auth" }},
+		{name: "invalid body", reject: func(_ *Manifest, spec *HostRequestSpec) { spec.Body.Type = "unsupported" }},
+		{name: "upload size", reject: func(manifest *Manifest, _ *HostRequestSpec) { manifest.Permissions.Uploads.MaxBytes = 1 }},
+		{name: "lost response", dropResponse: true},
+		{name: "truncated response body"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				if test.dropResponse {
+					panic(http.ErrAbortHandler)
+				}
+				const body = `{"note":"untrusted provider text"}`
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Length", strconv.Itoa(len(body)+1))
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+			manifest, policy := testHostManifest(t, server.URL), testHostPolicy(t, server.URL)
+			options := HostRequestOptions{Trail: []byte("<gpx/>"), ClassifyNotSent: true}
+			spec := HostRequestSpec{
+				Method: http.MethodPost, Target: RequestTarget{Type: "connector", Connector: "api", Path: "/v1/routes"},
+				Body: &HostRequestBody{Type: HostRequestBodyTypeMultipart, Parts: []MultipartPart{{Name: "file", Source: MultipartSourceTrail}}},
 			}
-			// A buggy plugin tries to repeat its upload. The host must refuse it.
-			return sendTestJSON(t, TrailSendV2Output{NextRequest: &HostRequestSpec{Method: "POST"}}), nil
-		},
-		Execute: func(context.Context, HostRequestSpec) (HostResponse, error) {
-			requests++
-			return HostResponse{}, errors.New("secret provider details must not escape")
-		},
-	}
-	result := runner.Run(context.Background(), sendTestInput())
-	if requests != 1 || calls != 2 || result.Status != "unknown" {
-		t.Fatalf("result=%+v requests=%d calls=%d", result, requests, calls)
-	}
-	if strings.Contains(string(sendTestJSON(t, result)), "secret provider") {
-		t.Fatal("provider error leaked")
+			wantExecution, wantStatus, wantRequests := "unknown", "unknown", int32(1)
+			if test.reject != nil {
+				test.reject(&manifest, &spec)
+				wantExecution, wantStatus, wantRequests = "not_sent", "failed", 0
+				// Non-v2 callers still receive the original error, without a marker.
+				legacyOptions := options
+				legacyOptions.ClassifyNotSent = false
+				_, legacyErr := ExecuteHostRequest(t.Context(), manifest, policy, spec, legacyOptions)
+				_, markedErr := ExecuteHostRequest(t.Context(), manifest, policy, spec, options)
+				var notSent HostRequestNotSentError
+				if legacyErr == nil || errors.As(legacyErr, &notSent) || !errors.As(markedErr, &notSent) || markedErr.Error() != legacyErr.Error() {
+					t.Fatalf("classification changed legacy error: plain=%v marked=%v", legacyErr, markedErr)
+				}
+			}
+			calls, attempts := 0, 0
+			runner := TrailSendRunner{
+				Call: func(_ context.Context, payload []byte) ([]byte, error) {
+					calls++
+					if calls == 2 {
+						var input TrailSendV2Input
+						if err := json.Unmarshal(payload, &input); err != nil || input.PreviousResponse != nil || input.PreviousError == nil ||
+							input.PreviousError.Execution != wantExecution || input.PreviousError.Code != "provider_request_failed" {
+							t.Fatalf("want execution %s, got error %+v, response %+v (%v)", wantExecution, input.PreviousError, input.PreviousResponse, err)
+						}
+					}
+					// Even a provably unsent request must not be retried.
+					return sendTestJSON(t, TrailSendV2Output{NextRequest: &spec}), nil
+				},
+				Execute: func(ctx context.Context, request HostRequestSpec) (HostResponse, error) {
+					attempts++
+					return ExecuteHostRequest(ctx, manifest, policy, request, options)
+				},
+			}
+			result := runner.Run(t.Context(), sendTestInput())
+			if calls != 2 || attempts != 1 || requests.Load() != wantRequests || result.Status != wantStatus {
+				t.Fatalf("result=%+v calls=%d attempts=%d requests=%d", result, calls, attempts, requests.Load())
+			}
+		})
 	}
 }
 
@@ -222,6 +273,96 @@ func TestTrailSendRunnerPreservesConfirmedWaypointsAfterLaterFailure(t *testing.
 			result := runner.Run(context.Background(), sendTestInput())
 			if result.Status != "partial" || result.WaypointCounts.Transferred != 1 || result.WaypointCounts.Skipped != 1 || result.WaypointCounts.Unknown != 0 {
 				t.Fatalf("confirmed component was lost: %+v", result)
+			}
+		})
+	}
+}
+
+func TestTrailSendRunnerDoesNotDiscardConfirmedProgress(t *testing.T) {
+	knownDestination := TrailSendRemoteResource{ID: "route-42", URL: "https://provider.example/routes/route-42"}
+	confirmed := func() *TrailSendResult {
+		return &TrailSendResult{
+			Status: "partial", Route: TrailSendComponentResult{Status: "transferred"}, RemoteResource: &knownDestination,
+			WaypointResults: []TrailSendWaypointResult{{ID: "water", Status: "transferred"}, {ID: "cafe", Status: "not_transferred"}},
+		}
+	}
+	for _, test := range []struct {
+		name         string
+		updateStatus int
+		output       func() TrailSendV2Output
+		status       string
+	}{
+		{"conflicting final", 422, func() TrailSendV2Output {
+			result := confirmed()
+			result.Status, result.Route.Status = "failed", "not_transferred"
+			result.WaypointResults[0].Status = "not_transferred"
+			result.RemoteResource = nil
+			return TrailSendV2Output{Result: result}
+		}, "unknown"},
+		{"retry with false progress", 422, func() TrailSendV2Output {
+			progress := confirmed()
+			progress.WaypointResults[1].Status = "transferred"
+			return TrailSendV2Output{Progress: progress, NextRequest: &HostRequestSpec{Method: http.MethodPost}}
+		}, "unknown"},
+		{"new confirmation after rejection", 422, func() TrailSendV2Output {
+			result := confirmed()
+			result.WaypointResults[1].Status = "transferred"
+			return TrailSendV2Output{Result: result}
+		}, "unknown"},
+		{"different destination", 422, func() TrailSendV2Output {
+			result := confirmed()
+			result.RemoteResource = &TrailSendRemoteResource{ID: "another-route", URL: knownDestination.URL}
+			return TrailSendV2Output{Result: result}
+		}, "unknown"},
+		{"omitted destination", 422, func() TrailSendV2Output {
+			result := confirmed()
+			result.RemoteResource = nil
+			return TrailSendV2Output{Result: result}
+		}, "partial"},
+		{"regressed progress after success", 204, func() TrailSendV2Output {
+			progress := confirmed()
+			progress.WaypointResults[0].Status = "unknown"
+			return TrailSendV2Output{Progress: progress, NextRequest: &HostRequestSpec{Method: http.MethodGet}}
+		}, "unknown"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			var requests []string
+			runner := TrailSendRunner{
+				Call: func(_ context.Context, payload []byte) ([]byte, error) {
+					calls++
+					switch calls {
+					case 1:
+						return sendTestJSON(t, TrailSendV2Output{NextRequest: &HostRequestSpec{Method: http.MethodPost}}), nil
+					case 2:
+						return sendTestJSON(t, TrailSendV2Output{Progress: confirmed(), NextRequest: &HostRequestSpec{Method: http.MethodPut}}), nil
+					case 3:
+						var input TrailSendV2Input
+						if err := json.Unmarshal(payload, &input); err != nil || input.PreviousResponse == nil ||
+							input.PreviousResponse.Status != test.updateStatus {
+							t.Fatalf("expected update response %d, got %+v (%v)", test.updateStatus, input.PreviousResponse, err)
+						}
+						return sendTestJSON(t, test.output()), nil
+					default:
+						t.Fatal("unexpected additional planner call")
+						return nil, nil
+					}
+				},
+				Execute: func(_ context.Context, spec HostRequestSpec) (HostResponse, error) {
+					requests = append(requests, spec.Method)
+					if len(requests) == 1 {
+						return HostResponse{Status: 201}, nil
+					}
+					return HostResponse{Status: test.updateStatus}, nil
+				},
+			}
+			result := runner.Run(t.Context(), sendTestInput())
+			if calls != 3 || !slices.Equal(requests, []string{http.MethodPost, http.MethodPut}) {
+				t.Fatalf("want one upload and one update, got calls=%d requests=%v", calls, requests)
+			}
+			if result.Status != test.status || result.Route.Status != "transferred" ||
+				result.RemoteResource == nil || *result.RemoteResource != knownDestination || result.WaypointCounts.Transferred != 1 {
+				t.Fatalf("confirmed route, destination or waypoint lost, or unconfirmed success: %+v", result)
 			}
 		})
 	}

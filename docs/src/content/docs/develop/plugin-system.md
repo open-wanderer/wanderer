@@ -872,9 +872,12 @@ Return exactly one of `nextRequest` and `result`. The host executes the request
 through the existing connector policy and auth injection, then calls the same
 export with its bounded response. Direct `http_request` is blocked during
 planning exports; auth preparation remains host-managed. Optional `progress`
-records confirmed components in memory after a provider response. This lets a
-later failure retain a known remote route and does not replace `nextRequest`
-or the final result.
+records confirmed components and the remote destination after a 2xx response.
+Later outputs must not contradict those confirmations or replace the destination.
+After an execution error or non-2xx response, the export may be called once more
+to return a final, non-`complete` `result`. No further `nextRequest` is executed.
+`previousError.execution` is `not_sent` only for a rejection before entering
+the HTTP client; otherwise it is `unknown`.
 
 V2 prepares session authentication once. OAuth requests use the stored token
 without a refresh or token write during this send. The complete stored

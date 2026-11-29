@@ -79,8 +79,12 @@ the previous response or error. Return exactly one of `NextRequest` and
 `Result`. The host executes requests through its policy and auth layer.
 Direct `http_request` is blocked during planning exports; authentication
 preparation remains host-managed. JSON `State` exists only for the running
-send. Optional `Progress` records confirmed components after a provider
-response, so later failures retain a known remote route. It is not terminal.
+send. Optional `Progress` records confirmations after a 2xx response. Later
+outputs must not contradict confirmed components or replace the known destination.
+After an execution error or non-2xx response, the export may be called once
+more to return a final, non-`complete` `Result`. The host will not execute
+another `NextRequest`. `PreviousError.Execution` is `not_sent` only when
+the request was rejected before entering the HTTP client, otherwise `unknown`.
 
 V2 prepares session authentication once and uses the stored OAuth token without
 refreshing it. The host pins the complete stored credentials and effective

@@ -30,7 +30,16 @@ type HostRequestOptions struct {
 	Trail []byte
 	// AllowNoContent permits a bodyless 204/205 without a Content-Type.
 	AllowNoContent bool
+	// ClassifyNotSent lets a v2 send distinguish local rejection from
+	// failure after entering the HTTP client. Legacy callers get plain errors.
+	ClassifyNotSent bool
 }
+
+// HostRequestNotSentError wraps a rejection known to precede client.Do.
+type HostRequestNotSentError struct{ Err error }
+
+func (e HostRequestNotSentError) Error() string { return e.Err.Error() }
+func (e HostRequestNotSentError) Unwrap() error { return e.Err }
 
 type HostResponse struct {
 	Status       int
@@ -190,56 +199,16 @@ func writeHostHTTPResponse(ctx context.Context, plugin *extism.CurrentPlugin, st
 // upload/response limits, follows only permitted redirects, and returns the
 // bounded provider response.
 func ExecuteHostRequest(ctx context.Context, manifest Manifest, policy RequestPolicyContext, spec HostRequestSpec, options HostRequestOptions) (HostResponse, error) {
-	if err := InjectHostRequestAuthFromPolicy(manifest, policy.HostAuth, &spec); err != nil {
-		return HostResponse{}, err
-	}
-	resolved, err := ValidateAndResolveHostRequestSpec(manifest, spec, policy)
+	client, req, err := prepareHostHTTPRequest(ctx, manifest, policy, spec, options)
 	if err != nil {
+		if options.ClassifyNotSent {
+			err = HostRequestNotSentError{Err: err}
+		}
 		return HostResponse{}, err
 	}
 
-	body, contentType, bodySize, err := hostRequestBody(spec, options)
-	if err != nil {
-		return HostResponse{}, err
-	}
-	if err := validateHostRequestUpload(manifest, spec, contentType, bodySize); err != nil {
-		return HostResponse{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, spec.Method, resolved.URL.String(), body)
-	if err != nil {
-		return HostResponse{}, err
-	}
-	for key, value := range spec.Headers {
-		req.Header.Set(key, value)
-	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	if req.Header.Get("Accept") == "" {
-		req.Header.Set("Accept", "application/json")
-	}
-
-	client, err := newConnectorHTTPClient(util.ConnectorHTTPPolicy{
-		BaseURL:      resolved.Connector.BaseURL,
-		AllowPrivate: resolved.Connector.AllowPrivate,
-		TLSMode:      resolved.Connector.TLS.Mode,
-		TLSCABundle:  resolved.Connector.TLS.CABundle,
-	}, func(req *http.Request, via []*http.Request) error {
-		if spec.FollowRedirects != nil && !*spec.FollowRedirects {
-			return http.ErrUseLastResponse
-		}
-		if len(via) >= 10 {
-			return fmt.Errorf("too many redirects")
-		}
-		previous := resolved.URL
-		if len(via) > 0 {
-			previous = via[len(via)-1].URL
-		}
-		return ValidateConnectorRedirect(resolved.Connector, previous, req.URL)
-	})
-	if err != nil {
-		return HostResponse{}, err
-	}
+	// From this point on, an error cannot prove the provider did not receive
+	// the request. This includes failures validating or reading its response.
 	resp, err := client.Do(req)
 	if err != nil {
 		return HostResponse{}, err
@@ -281,6 +250,60 @@ func ExecuteHostRequest(ctx context.Context, manifest Manifest, policy RequestPo
 		HeaderValues: headerValues,
 		Body:         bodyBytes,
 	}, nil
+}
+
+func prepareHostHTTPRequest(ctx context.Context, manifest Manifest, policy RequestPolicyContext, spec HostRequestSpec, options HostRequestOptions) (*http.Client, *http.Request, error) {
+	if err := InjectHostRequestAuthFromPolicy(manifest, policy.HostAuth, &spec); err != nil {
+		return nil, nil, err
+	}
+	resolved, err := ValidateAndResolveHostRequestSpec(manifest, spec, policy)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	body, contentType, bodySize, err := hostRequestBody(spec, options)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := validateHostRequestUpload(manifest, spec, contentType, bodySize); err != nil {
+		return nil, nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, spec.Method, resolved.URL.String(), body)
+	if err != nil {
+		return nil, nil, err
+	}
+	for key, value := range spec.Headers {
+		req.Header.Set(key, value)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if req.Header.Get("Accept") == "" {
+		req.Header.Set("Accept", "application/json")
+	}
+
+	client, err := newConnectorHTTPClient(util.ConnectorHTTPPolicy{
+		BaseURL:      resolved.Connector.BaseURL,
+		AllowPrivate: resolved.Connector.AllowPrivate,
+		TLSMode:      resolved.Connector.TLS.Mode,
+		TLSCABundle:  resolved.Connector.TLS.CABundle,
+	}, func(req *http.Request, via []*http.Request) error {
+		if spec.FollowRedirects != nil && !*spec.FollowRedirects {
+			return http.ErrUseLastResponse
+		}
+		if len(via) >= 10 {
+			return fmt.Errorf("too many redirects")
+		}
+		previous := resolved.URL
+		if len(via) > 0 {
+			previous = via[len(via)-1].URL
+		}
+		return ValidateConnectorRedirect(resolved.Connector, previous, req.URL)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return client, req, nil
 }
 
 func hostRequestBody(spec HostRequestSpec, options HostRequestOptions) (io.Reader, string, int64, error) {
