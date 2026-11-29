@@ -18,6 +18,15 @@ const trail = {
     description: '<p>Fixture optional description on page two.</p>',
     expand: { gpx_data: `<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>${track}</trkseg></trk></gpx>` },
 };
+const longTrack = [420, 600, 1380, 900, 2040, 1350, 2540, 2100, 1380, 950, 680, 426]
+    .map((elevation, i) => `<trkpt lat="${47 + i / 500}" lon="${8 + i * .1345}"><ele>${elevation}</ele></trkpt>`)
+    .join('');
+const longTrail = {
+    ...trail,
+    name: 'Long ridge traverse', location: 'Fixture mountains',
+    distance: 112_170, duration: 9 * 3600 + 11 * 60, elevation_gain: 3599, elevation_loss: 3593,
+    expand: { gpx_data: trail.expand.gpx_data.replace(track, longTrack) },
+};
 
 function denseTrack(count: number) {
     const peak = Math.floor(count * .307), valley = Math.floor(count * .712);
@@ -62,8 +71,12 @@ async function buildFixture() {
                 if (id === '\0$app/env') return 'export const browser = true;';
                 if (id === '\0fixture:trail') return `
                     import { writable } from 'svelte/store';
-                    const fixture = ${JSON.stringify(trail)};
-                    if (new URL(location.href).searchParams.has('noTrack')) delete fixture.expand.gpx_data;
+                    const params = new URL(location.href).searchParams;
+                    const fixture = params.has('longTrail') ? ${JSON.stringify(longTrail)} : ${JSON.stringify(trail)};
+                    if (params.has('noTrack')) delete fixture.expand.gpx_data;
+                    if (params.has('wideLocation')) {
+                        fixture.location = 'Fixture mountains / North ridge / Lower valley / West foothills / Southern plateau / High basin / Eastern spur / Upper pass';
+                    }
                     export const trail = writable(fixture);
                 `;
                 if (id === '\0fixture:entry') return `
@@ -117,6 +130,7 @@ async function buildFixture() {
                                 fill: gradients.get(options.backgroundColor) ?? options.backgroundColor,
                                 fillEnabled: options.fill,
                                 axisColors: [x.ticks.color, y.ticks.color, y.grid.color],
+                                defaultFontSize: Chart.defaults.font.size,
                                 gridVisible: y.grid.display,
                                 grade: 100 * (data[4] - data[3]) / (1000 * (labels[4] - labels[3])),
                                 plotWidth: chart.chartArea.width,
@@ -219,6 +233,7 @@ type RenderedProfile = {
     fill: Gradient | string;
     fillEnabled: boolean;
     axisColors: string[];
+    defaultFontSize: number;
     gridVisible: boolean;
     grade: number;
     plotWidth: number;
@@ -361,19 +376,96 @@ function expectExistingImages(pdf: ReturnType<typeof readJsPdf>) {
     return resources;
 }
 
-function expectVectorProfile(pdf: ReturnType<typeof readJsPdf>, preview: RenderedGeometry, units: [string, string]) {
+function expectPageLayout(pdf: ReturnType<typeof readJsPdf>) {
+    const { content, page } = pdf.pageStreams[0];
+    const [, , pageWidth, pageHeight] = numbers(page.match(/\/MediaBox \[([^\]]+)\]/)![1]);
+    const widthMm = pageWidth / pointsPerMm;
+    const heightMm = pageHeight / pointsPerMm;
+    const imageMatrix = (name: string) =>
+        numbers(content.match(new RegExp(`^([-\\d. ]+) cm\n/${name} Do$`, 'm'))![1]).map(p => p / pointsPerMm);
+    const mapHeight = imageMatrix('I0')[3];
+    const [qrWidth, , , qrHeight, qrLeft, qrBottom] = imageMatrix('I1');
+    const [logoWidth, , , logoHeight, logoLeft, logoBottom] = imageMatrix('I2');
+    expect([qrWidth, qrHeight, qrLeft]).toEqual([24, 24, 8]);
+    expect(heightMm - qrBottom - qrHeight).toBeCloseTo(mapHeight + 11, 8);
+    expect(logoWidth).toBeCloseTo(32, 8);
+    expect(logoLeft + logoWidth).toBeCloseTo(widthMm - 8, 8);
+    expect(logoBottom).toBeCloseTo(4, 8);
+
+    const separator = /^([-\d.]+) ([-\d.]+) m\n([-\d.]+) \2 l\nS\n(?=BT\n)/m.exec(content)!;
+    expect(Number(separator[1]) / pointsPerMm).toBeCloseTo(8, 8);
+    expect(Number(separator[3]) / pointsPerMm).toBeCloseTo(widthMm - 8, 8);
+    const separatorY = heightMm - Number(separator[2]) / pointsPerMm;
+    expect(separatorY - (heightMm - qrBottom)).toBeGreaterThanOrEqual(3.99);
+
+    // Use the native text positions and advances from jsPDF's embedded fonts.
+    const resources = pdf.get(pdf.reference(page, 'Resources'));
+    const textRuns = (stream: string) => [...stream.matchAll(
+        /^BT\n\/(F\d+) ([-\d.]+) Tf\n[^\n]+\n[^\n]+\n([-\d.]+) ([-\d.]+) Td\n<([0-9a-f]+)> Tj\nET$/gim,
+    )].map(([, name, size, x, y, glyphs]) => {
+        const font = pdf.get(pdf.reference(resources, name));
+        const cid = pdf.get(Number(font.match(/\/DescendantFonts \[(\d+) 0 R\]/)![1]));
+        const advances = new Map([...cid.matchAll(/(\d+) \[([\d.]+)\]/g)]
+            .map(([, code, advance]) => [Number(code), Number(advance)]));
+        const ems = glyphs.match(/.{4}/g)!.reduce((sum, glyph) => sum + advances.get(parseInt(glyph, 16))! / 1000, 0);
+        return { x: Number(x) / pointsPerMm, y: heightMm - Number(y) / pointsPerMm,
+            right: (Number(x) + Number(size) * ems) / pointsPerMm, fontSize: Number(size) };
+    });
+    const footer = textRuns(content.slice(separator.index + separator[0].length));
+    expect(footer).toHaveLength(3);
+    const [title, pin, location] = footer;
+    const logoTop = heightMm - logoBottom - logoHeight;
+    expect(title.x).toBeCloseTo(8, 8);
+    expect(title.y - separatorY).toBeCloseTo(6, 8);
+    expect(location.x).toBeCloseTo(12, 8);
+    expect(location.y - title.y).toBeCloseTo(5, 8);
+    expect(location.y).toBeCloseTo(pin.y, 8);
+    for (const text of [title, location]) {
+        expect(text.right).toBeLessThan(widthMm - 8);
+        expect(text.y - text.fontSize / pointsPerMm).toBeGreaterThan(separatorY);
+        expect(text.y + 1).toBeLessThan(heightMm - 4); // descenders and bottom margin
+        if (text.right > logoLeft) expect(text.y + 1).toBeLessThan(logoTop);
+    }
+    return { widthMm, heightMm, mapHeight, separatorY, textRuns, location, logoLeft };
+}
+
+function expectProfilePlacement(pdf: ReturnType<typeof readJsPdf>, preview: RenderedGeometry) {
+    const layout = expectPageLayout(pdf);
+    const { content } = pdf.pageStreams[0];
+    const plotPrefix = / cm\nq\n([-\d. ]+) re\nW\nn\n/.exec(content)!;
+    const [left, top, width, height] = numbers(plotPrefix[1]);
+    expect(left + width).toBeCloseTo(layout.widthMm - 8, 8);
+    expect(top).toBeCloseTo(layout.mapHeight + 6, 8);
+    expect(width).toBeGreaterThan(0);
+    expect(width).toBeLessThanOrEqual(profileWidthMm);
+    expect(height).toBeCloseTo(width * preview.aspectRatio, 8);
+    expect(layout.separatorY - (top + height)).toBeGreaterThan(4.9);
+
+    const leftColumn = content.slice(content.indexOf('/I1 Do'), plotPrefix.index);
+    const runs = layout.textRuns(leftColumn);
+    expect(runs.length).toBeGreaterThanOrEqual(9); // stats + scale, with optional ruler labels
+    for (const run of runs) {
+        expect(run.fontSize).toBe(9);
+        expect(left - run.right).toBeGreaterThan(3.9);
+    }
+    const ruler = [...leftColumn.matchAll(/^([-\d.]+) [-\d.]+ ([-\d.]+) [-\d.]+ re\nB$/gm)];
+    for (const [, x, w] of ruler) expect(left - (+x + +w) / pointsPerMm).toBeGreaterThan(3.9);
+    return { ...layout, left, top, width, height, plot: content.slice(plotPrefix.index) };
+}
+
+function expectAxisFont(preview: RenderedGeometry, units: [string, string], size: number) {
+    for (const unit of units) {
+        const ticks = preview.labels.filter(label => label.text.endsWith(` ${unit}`));
+        expect(ticks.length).toBeGreaterThan(0);
+        for (const { fontSize } of ticks) expect(fontSize).toBe(size);
+    }
+}
+
+function expectVectorProfile(pdf: ReturnType<typeof readJsPdf>, preview: RenderedGeometry, units: [string, string], tickFontSize = 10) {
     const resources = expectExistingImages(pdf);
     expect(pdf.version).toBe('1.4');
     expect(pdf.pageStreams).toHaveLength(1);
-    const { content, page } = pdf.pageStreams[0];
-    const [, , pageWidth, pageHeight] = numbers(page.match(/\/MediaBox \[([^\]]+)\]/)![1]);
-    const mapMatrix = numbers(content.match(/^([-\d. ]+) cm\n\/I0 Do$/m)![1]);
-    const plotPrefix = content.match(/ cm\nq\n([-\d. ]+) re\nW\nn\n/)!;
-    const [left, top, width, height] = numbers(plotPrefix[1]);
-    expect(left).toBeCloseTo(pageWidth / pointsPerMm - profileWidthMm - 8, 8);
-    expect(top).toBeCloseTo(mapMatrix[3] / pointsPerMm + 6, 8);
-    expect(width).toBeCloseTo(profileWidthMm, 8);
-    expect(height).toBeCloseTo(width * preview.aspectRatio, 8);
+    const { left, top, width, height, widthMm, heightMm, separatorY, plot } = expectProfilePlacement(pdf, preview);
     const sx = width / preview.width;
     const sy = height / preview.height;
     const x = (px: number) => left + px * sx;
@@ -392,7 +484,7 @@ function expectVectorProfile(pdf: ReturnType<typeof readJsPdf>, preview: Rendere
     expect(shading).toContain('/Function << /FunctionType 3');
     const pattern = pdf.get(pdf.reference(resources, 'ElevationStroke'));
     expect(pattern).toContain(`/PatternType 2 /Shading ${shadeId} 0 R`);
-    expectCoords(numbers(pattern.match(/\/Matrix \[([^\]]+)\]/)![1]), [pointsPerMm, 0, 0, -pointsPerMm, 0, pageHeight]);
+    expectCoords(numbers(pattern.match(/\/Matrix \[([^\]]+)\]/)![1]), [pointsPerMm, 0, 0, -pointsPerMm, 0, heightMm * pointsPerMm]);
     const stops = preview.stroke.stops;
     expectCoords(numbers(shading.match(/\/Coords \[([^\]]+)\]/)![1]), [x(preview.stroke.axis[0]), 0, x(preview.stroke.axis[2]), 0]);
     const offsets = [...new Set([0, ...stops.map(stop => stop.offset), 1])];
@@ -407,7 +499,6 @@ function expectVectorProfile(pdf: ReturnType<typeof readJsPdf>, preview: Rendere
         expect(numbers(to)).toEqual(rgb(end.color));
     });
 
-    const plot = content.slice(plotPrefix.index!);
     const fillEnd = plot.indexOf('\nh\nW\nn\n/ElevationShading sh');
     const fillStart = plot.lastIndexOf('\nq\n', fillEnd);
     const fill = /^\nq\n\/(\w+) gs\n[-\d. ]+ re\nW\nn\n/.exec(plot.slice(fillStart, fillEnd));
@@ -458,13 +549,15 @@ function expectVectorProfile(pdf: ReturnType<typeof readJsPdf>, preview: Rendere
     });
     const labels = [...axis.matchAll(/\/F\d+ ([-\d.]+) Tf\n[^]*?^([-\d. ]+) Tm\n\(([^)]+)\) Tj$/gm)];
     expect(labels.map(([, , , text]) => text)).toEqual(preview.labels.map(label => label.text));
+    expectAxisFont(preview, units, tickFontSize);
     labels.forEach(([, fontSize, matrix], i) => {
         const label = preview.labels[i];
-        expectCoords(numbers(matrix), [1, 0, 0, -1, x(label.x), y(label.y)]);
-        expect(Number(fontSize)).toBeCloseTo(label.fontSize * sy, 7);
+        const coords = numbers(matrix);
+        expectCoords(coords, [1, 0, 0, -1, x(label.x), y(label.y)]);
+        expect(Number(fontSize)).toBeCloseTo(tickFontSize * sy, 7);
+        expect(separatorY - (coords[5] + Number(fontSize) / 4)).toBeGreaterThan(4.9);
     });
-    for (const unit of units) expect(preview.labels.some(label => label.text.endsWith(` ${unit}`))).toBe(true);
-    return [pageWidth / pointsPerMm, pageHeight / pointsPerMm];
+    return { widthMm, heightMm, profileWidth: width };
 }
 
 for (const initialTheme of ['light', 'dark'] as const) {
@@ -477,6 +570,7 @@ for (const initialTheme of ['light', 'dark'] as const) {
             const expectProfile = async (theme: Theme) => {
                 await expect.poll(profile).toMatchObject({
                     axisColors: axisColors[print ? 'paper' : theme],
+                    defaultFontSize: 12,
                     gridVisible: true,
                     fillEnabled: true,
                     ...(print ? {} : { fill: screenFill[theme] }),
@@ -499,7 +593,9 @@ for (const initialTheme of ['light', 'dark'] as const) {
                 await writeFile(testInfo.outputPath('preview-chart.png'), Buffer.from(png.split(',')[1], 'base64'));
                 const preview = (await previewGeometry(page))!;
                 const pdf = await downloadPdf(page, testInfo.outputPath('trail.pdf'));
-                expectVectorProfile(pdf, preview, ['km', 'm']);
+                expect(expectVectorProfile(pdf, preview, ['km', 'm']).profileWidth).toBeCloseTo(profileWidthMm, 8);
+            } else {
+                expectAxisFont((await previewGeometry(page))!, ['km', 'm'], 12);
             }
 
             await page.evaluate(() => (window as FixtureWindow).elevationFixture!.toggleTheme());
@@ -537,6 +633,7 @@ test('exports the resized landscape chart in imperial units after replacing its 
     const profile = () => page.evaluate(() => (window as FixtureWindow).elevationFixture?.profile());
     await expect.poll(profile).toBeDefined();
     const initial = (await profile())!;
+    expectAxisFont((await previewGeometry(page))!, ['mi', 'ft'], 10);
     const belowSeaLevel = trail.expand.gpx_data
         .replace(/<ele>(\d+)<\/ele>/g, (_, n) => `<ele>${Number(n) - 800}</ele>`)
         .replace('<ele>-360</ele>', '<ele>-450</ele>');
@@ -554,7 +651,52 @@ test('exports the resized landscape chart in imperial units after replacing its 
     const preview = (await previewGeometry(page))!;
     expect(preview.base).toBeCloseTo(preview.plotTop, 7); // All negative: fill extends upward to the origin.
     expect(preview.labels.some(({ text }) => /^-\d.* ft$/.test(text))).toBe(true);
-    expectVectorProfile(pdf, preview, ['mi', 'ft']);
+    expectVectorProfile(pdf, preview, ['mi', 'ft'], 12);
+    const layout = expectPageLayout(pdf);
+    expect(layout.separatorY - layout.mapHeight).toBeCloseTo(39, 8);
+
+    // Going back must not leave the larger landscape font on either axis.
+    await page.locator('select').filter({ has: page.locator('option[value="landscape"]') }).selectOption('portrait');
+    const portraitPdf = await downloadPdf(page, testInfo.outputPath('trail-return-to-portrait.pdf'));
+    const portrait = (await previewGeometry(page))!;
+    expect(portrait.width).toBeLessThan(preview.width);
+    expectVectorProfile(portraitPdf, portrait, ['mi', 'ft']);
+});
+
+for (const [paper, width, height] of [['a4', 210, 297], ['letter', 215.9, 279.4]] as const) {
+    for (const orientation of ['portrait', 'landscape'] as const) {
+        test(`fits the long trail and elevation profile on ${paper.toUpperCase()} ${orientation}`, async ({ page }, testInfo) => {
+            const imperial = paper === 'letter' && orientation === 'landscape';
+            await openFixture(page, 'light', true, `?longTrail${imperial ? '&unit=imperial' : ''}`);
+            await page.locator('select').filter({ has: page.locator('option[value="letter"]') }).selectOption(paper);
+            await page.locator('select').filter({ has: page.locator('option[value="landscape"]') }).selectOption(orientation);
+            await expect.poll(() => previewGeometry(page)).toBeDefined();
+            const pdf = await downloadPdf(page, testInfo.outputPath(`long-trail-${paper}-${orientation}.pdf`));
+            const preview = (await previewGeometry(page))!;
+            const tickFontSize = orientation === 'landscape' ? 12 : 10;
+            const exported = expectVectorProfile(pdf, preview, imperial ? ['mi', 'ft'] : ['km', 'm'], tickFontSize);
+            expect(exported.widthMm).toBeCloseTo(orientation === 'landscape' ? height : width, 8);
+            expect(exported.heightMm).toBeCloseTo(orientation === 'landscape' ? width : height, 8);
+            if (paper === 'a4' && orientation === 'portrait') {
+                expect(exported.profileWidth).toBeLessThan(profileWidthMm);
+            } else {
+                expect(exported.profileWidth).toBeCloseTo(profileWidthMm, 8);
+            }
+            const chart = (await page.locator('#paper #elevation-profile-chart').boundingBox())!;
+            const footer = (await page.locator('#paper h4').locator('..').boundingBox())!;
+            expect(chart.y + chart.height).toBeLessThanOrEqual(footer.y + 0.01);
+            await expect(page.locator('#ruler text').nth(1)).toHaveCSS('font-size', '12px');
+        });
+    }
+}
+
+test('keeps a wide trail location above the fixed logo', async ({ page }, testInfo) => {
+    await openFixture(page, 'light', true, '?wideLocation');
+    await expect.poll(() => previewGeometry(page)).toBeDefined();
+    const pdf = await downloadPdf(page, testInfo.outputPath('trail-wide-location.pdf'));
+    const layout = expectProfilePlacement(pdf, (await previewGeometry(page))!);
+    expect(layout.location.right).toBeGreaterThan(layout.logoLeft);
+    expect(layout.width).toBeLessThan(profileWidthMm);
 });
 
 test('preserves a short profile and the axes-only preview when the elevations are missing', async ({ page }, testInfo) => {
@@ -578,6 +720,8 @@ test('preserves a short profile and the axes-only preview when the elevations ar
     expect(content).not.toContain('/ElevationStroke');
     expect(content).not.toContain('/ElevationShading');
     expect(flat.labels.length).toBeGreaterThan(0);
+    expectProfilePlacement(flatPdf, flat);
+    for (const { fontSize } of flat.labels) expect(fontSize).toBe(10);
     expect([...content.matchAll(/ Tm\n\(([^)]+)\) Tj/g)].map(([, text]) => text))
         .toEqual(flat.labels.map(label => label.text));
 });
@@ -587,6 +731,8 @@ test('keeps exporting a map when no elevation preview is available', async ({ pa
     const pdf = await downloadPdf(page, testInfo.outputPath('trail-no-track.pdf'));
     expectExistingImages(pdf);
     expect(pdf.pageStreams[0].content).not.toContain('/Elevation');
+    const layout = expectPageLayout(pdf);
+    expect(layout.separatorY - layout.mapHeight).toBeCloseTo(39, 8);
 });
 
 test('compresses both pages and reuses the existing footer image when adding the description', async ({ page }, testInfo) => {
@@ -613,9 +759,9 @@ for (const count of [50_000, 150_000]) {
         expect(preview.curve.every(({ op }, i) => i === 0 || op === 'c')).toBe(true);
 
         const pdf = await downloadPdf(page, testInfo.outputPath('trail-dense.pdf'));
-        const [width, height] = expectVectorProfile(pdf, preview, ['km', 'm']);
-        expect(width).toBeCloseTo(210, 8);
-        expect(height).toBeCloseTo(297, 8);
+        const { widthMm, heightMm } = expectVectorProfile(pdf, preview, ['km', 'm']);
+        expect(widthMm).toBeCloseTo(210, 8);
+        expect(heightMm).toBeCloseTo(297, 8);
         const { storedBytes, content } = pdf.pageStreams[0];
         // Compare the actual compressed payload to the same decoded stream.
         // This is a ratio for these fixtures, not a limit on export size.

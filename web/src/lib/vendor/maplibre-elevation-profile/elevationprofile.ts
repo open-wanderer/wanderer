@@ -153,6 +153,11 @@ export type ElevationProfileOptions = {
      */
     fontSize?: number;
     /**
+     * Font size for the distance and elevation ticks only, resolved during chart layout.
+     * When omitted, the ticks use the Chart.js font default.
+     */
+    axisLabelFontSize?: number | (() => number);
+    /**
      * If `true`, will force the computation of the elevation of the GeoJSON data provided to the `.setData()` method,
      * even if they already contain elevation (possibly from GPS while recording). If `false`, the elevation will only
      * be computed if missing from the positions.
@@ -468,6 +473,9 @@ export class ElevationProfile {
         const distanceUnit = this.settings.unit === "imperial" ? "mi" : "km";
         const elevationUnit = this.settings.unit === "imperial" ? "ft" : "m";
         Chart.defaults.font.size = this.settings.fontSize;
+        const tickFont = this.settings.axisLabelFontSize === undefined
+            ? undefined
+            : { size: this.settings.axisLabelFontSize };
 
         this.chart = new Chart<"line", Array<number>, number>(this.canvas, {
             type: "line",
@@ -557,6 +565,7 @@ export class ElevationProfile {
                             tickColor: "#0002"
                         },
                         ticks: {
+                            font: tickFont,
                             maxTicksLimit: 12,
                             align: "inner",
                             display: this.settings.displayDistanceLabels,
@@ -579,6 +588,7 @@ export class ElevationProfile {
                             scaleInstance.ticks.shift();
                         },
                         ticks: {
+                            font: tickFont,
                             mirror: true,
                             maxTicksLimit: 10,
                             align: "end",

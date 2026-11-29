@@ -54,6 +54,7 @@
             | undefined;
         elevationProfileContainer?: string | HTMLDivElement | undefined;
         printElevationProfile?: boolean;
+        printElevationOrientation?: "portrait" | "landscape";
         mapOptions?: Partial<M.MapOptions> | undefined;
         activeTrail?: number | null;
         clusterTrails?: boolean;
@@ -100,6 +101,7 @@
         fitBounds = "instant",
         elevationProfileContainer = undefined,
         printElevationProfile = false,
+        printElevationOrientation = "portrait",
         mapOptions = undefined,
         activeTrail = $bindable(0),
         clusterTrails = false,
@@ -1047,6 +1049,9 @@
                     ? {
                           profileFillFollowsLine: true,
                           profileLineHighContrast: true,
+                          // The wider landscape preview is already scaled down more in the PDF.
+                          axisLabelFontSize: () =>
+                              printElevationOrientation === "landscape" ? 12 : 10,
                           labelColor: "#000c",
                           elevationGridColor: "#0002",
                           crosshairColor: "#0005",

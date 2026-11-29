@@ -195,7 +195,7 @@
                 "NONE",
             );
             currentHeight += docImgHeight + 11;
-            const elevationProfileHeight = currentHeight + 6 - 11;
+            const profileTop = docImgHeight + 6;
 
             // Waypoints
             const canvasContainer = map.getCanvasContainer();
@@ -255,7 +255,8 @@
 
             // Distance
             currentHeight += 5;
-            let currentWidth = 8 + 24 + 4;
+            const leftColumnStart = 8 + 24 + 4;
+            let currentWidth = leftColumnStart;
             doc.setFontSize(9);
             doc.setTextColor(107, 114, 128);
             doc.setFont("fa-solid-900", "normal");
@@ -301,15 +302,14 @@
             doc.text("\ue097", currentWidth, currentHeight);
             currentWidth += doc.getTextWidth("\ue098") + 2;
             doc.setFont("IBMPlexSans-Regular", "normal");
-            doc.text(
-                formatElevation($trail.elevation_loss),
-                currentWidth,
-                currentHeight,
-            );
+            const elevationLoss = formatElevation($trail.elevation_loss);
+            doc.text(elevationLoss, currentWidth, currentHeight);
+            const statsRight = currentWidth + doc.getTextWidth(elevationLoss);
 
             // Ruler
             currentHeight += 6;
-            currentWidth = 8 + 24 + 4;
+            currentWidth = leftColumnStart;
+            let rulerRight = currentWidth;
             doc.setTextColor(0, 0, 0);
             for (let i = 0; i < rulerSegments.length; i++) {
                 const segment = rulerSegments[i];
@@ -335,6 +335,7 @@
                 if (i == rulerSegments.length - 1) {
                     const endLabel = rulerLabels[i + 1].textContent ?? "";
                     textWidth = doc.getTextWidth(endLabel);
+                    rulerRight = currentWidth + textWidth / 2;
                     doc.text(
                         endLabel,
                         currentWidth - textWidth / 2,
@@ -348,34 +349,72 @@
             // Scale
             currentHeight += 12;
             doc.setFillColor(255, 255, 255);
-            doc.text(
-                `Scale:  1 : ${Math.round(scale)}`,
-                8 + 24 + 4,
-                currentHeight,
-            );
+            const scaleLabel = `Scale:  1 : ${Math.round(scale)}`;
+            doc.text(scaleLabel, leftColumnStart, currentHeight);
+
+            const separatorGap = 5;
+            const headingGap = 6;
+            const locationGap = 5;
+            const footerMargin = 4;
+            const logoWidth = 32;
+            const logoHeight = logoWidth * (64 / 212);
+            const logoLeft = width - 8 - logoWidth;
+            const logoTop = height - footerMargin - logoHeight;
+            const trailName = $trail.name;
+            const trailLocation = $trail.location || "-";
 
             // Elevation profile
             const profile = mapWithElevation?.getPrintElevationProfile();
             if (profile) {
-                const profileWidth = 79.3;
-                drawPrintElevationProfile(doc, profile, width - profileWidth - 8, elevationProfileHeight, profileWidth);
+                const leftColumnRight = Math.max(
+                    statsRight,
+                    rulerRight,
+                    leftColumnStart + doc.getTextWidth(scaleLabel),
+                );
+                const profileRight = width - 8;
+
+                // The footer can sit beside the logo, but any text reaching
+                // its column must stay above it. Leave room for descenders.
+                const footerTextClearance = 2;
+                const footerBaselineLimit = (textRight: number) =>
+                    (textRight + footerTextClearance > logoLeft ? logoTop : height - footerMargin)
+                    - footerTextClearance;
+                const locationLimit = footerBaselineLimit(12 + doc.getTextWidth(trailLocation));
+                doc.setFont("IBMPlexSans-SemiBold", "bold");
+                const headingLimit = footerBaselineLimit(8 + doc.getTextWidth(trailName));
+                doc.setFont("IBMPlexSans-Regular", "normal");
+                const profileBottomLimit = Math.max(
+                    currentHeight,
+                    Math.min(headingLimit - headingGap, locationLimit - headingGap - locationGap) - separatorGap,
+                );
+
+                const profileWidth = Math.min(
+                    79.3,
+                    profileRight - leftColumnRight - 4,
+                    (profileBottomLimit - profileTop) / profile.aspectRatio,
+                );
+                if (profileWidth > 0) {
+                    drawPrintElevationProfile(doc, profile, profileRight - profileWidth, profileTop, profileWidth);
+                    // Use the whole chart box, not just the plot above the distance ticks.
+                    currentHeight = Math.max(currentHeight, profileTop + profileWidth * profile.aspectRatio);
+                }
             }
 
             // Separator
-            currentHeight += 5;
+            currentHeight += separatorGap;
             doc.setDrawColor(232, 234, 237);
             doc.line(8, currentHeight, width - 8, currentHeight);
-            currentHeight += 6;
+            currentHeight += headingGap;
 
             // Trail name & location
             doc.setTextColor(0, 0, 0);
             doc.setFont("IBMPlexSans-SemiBold", "bold");
-            doc.text($trail.name, 8, currentHeight);
+            doc.text(trailName, 8, currentHeight);
             doc.setFont("fa-solid-900", "normal");
-            currentHeight += 5;
+            currentHeight += locationGap;
             doc.text("\uf3c5", 8, currentHeight);
             doc.setFont("IBMPlexSans-Regular", "normal");
-            doc.text($trail.location || "-", 12, currentHeight);
+            doc.text(trailLocation, 12, currentHeight);
 
             // End of page
             currentHeight = height;
@@ -383,15 +422,12 @@
             // Logo
             const logo = new Image();
             logo.src = "/imgs/logo_text_dark.png";
-            const logoRatio = 64 / 212;
-            const logoWidth = 32;
-            const logoHeight = logoWidth * logoRatio;
 
             function addLogo() {
                 doc.addImage(
                     logo,
-                    width - 8 - logoWidth,
-                    height - 4 - logoHeight,
+                    logoLeft,
+                    logoTop,
                     logoWidth,
                     logoHeight,
                     undefined,
@@ -680,6 +716,7 @@
                     {showGrid}
                     elevationProfileContainer="elevation-profile"
                     printElevationProfile
+                    printElevationOrientation={selectedOrientation}
                     mapOptions={{ canvasContextAttributes: { preserveDrawingBuffer: true } }}
                 ></MapWithElevationMaplibre>
             </div>
