@@ -698,6 +698,7 @@ test.describe("Compact export on a DPR2 display", () => {
         const resolution = page.getByRole("combobox", { name: "Kartenauflösung" });
         const status = page.locator(".print-details").getByRole("status");
         await expect(status).toBeEmpty();
+        await expect(resolution).toHaveAccessibleDescription("");
         await resolution.selectOption("compact");
 
         const target = 1146;
@@ -774,7 +775,7 @@ test.describe("Compact export on a DPR2 display", () => {
         expect(fallback.capture.colors).toContainEqual(vectorColor);
         expect(fallback.ppi).toBe(209);
         await expect(status).toHaveText("Letzter Export: 209 ppi");
-        await expect(resolution).toHaveAccessibleDescription(/Letzter Export: 209 ppi/);
+        await expect(resolution).toHaveAccessibleDescription("Letzter Export: 209 ppi");
         expect(fallback.after).toEqual({ ...before, frame: fallback.after.frame });
     });
 });

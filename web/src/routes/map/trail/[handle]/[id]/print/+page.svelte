@@ -634,12 +634,9 @@
                 bind:value={selectedMapResolution}
                 items={mapResolutionOptions}
                 label={$_("print-map-resolution")}
-                ariaDescribedBy="print-map-resolution-hint print-map-last-export"
+                ariaDescribedBy="print-map-last-export"
                 disabled={printLoading}
             ></Select>
-            <p id="print-map-resolution-hint" class="mt-1 text-xs">
-                {$_("print-map-resolution-hint")}
-            </p>
             <p
                 id="print-map-last-export"
                 class="text-xs"
