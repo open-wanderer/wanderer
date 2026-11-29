@@ -1052,6 +1052,9 @@
                           // The wider landscape preview is already scaled down more in the PDF.
                           axisLabelFontSize: () =>
                               printElevationOrientation === "landscape" ? 12 : 10,
+                          elevationTickLimit: 3,
+                          // The HTML profile overlay isn't part of the PDF.
+                          displayWaypointMarkers: false,
                           labelColor: "#000c",
                           elevationGridColor: "#0002",
                           crosshairColor: "#0005",

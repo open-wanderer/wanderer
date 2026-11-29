@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, smoothElevations, waypointTrackIndex } from './tools';
+import { haversineCumulatedDistanceWgs84, limitElevationTicks, MIN_STORED_DISTANCE_METERS, smoothElevations, waypointTrackIndex } from './tools';
 import type { Position } from 'geojson';
 
 describe('tools', () => {
@@ -19,6 +19,56 @@ describe('tools', () => {
             expect(distances[0]).toBe(0);
             // 0.01 degrees of latitude is ~1111.95 m on the WGS84 mean radius.
             expect(distances[1]).toBeCloseTo(1111.95, 1);
+        });
+    });
+
+    describe('limitElevationTicks', () => {
+        const makeTicks = (count: number, zeroIndex = -1) =>
+            Array.from({ length: count }, (_, index) => ({ value: (index - zeroIndex) * 100 }));
+
+        it.each([
+            { count: 4, indices: [0, 2] },
+            { count: 5, indices: [0, 2, 4] },
+            { count: 6, indices: [0, 2, 4] },
+            { count: 7, indices: [0, 3, 6] },
+            { count: 8, indices: [0, 3, 6] },
+            { count: 9, indices: [1, 4, 7] },
+            { count: 10, indices: [0, 4, 8] },
+        ])('keeps 2–3 centered, evenly spaced original ticks out of $count', ({ count, indices }) => {
+            const ticks = makeTicks(count);
+            expect(limitElevationTicks(ticks, 3).map(tick => ticks.indexOf(tick))).toEqual(indices);
+            expect(ticks).toEqual(makeTicks(count));
+        });
+
+        it('keeps zero at any position without breaking the spacing or count', () => {
+            for (let count = 4; count <= 10; count++) {
+                for (let zero = 0; zero < count; zero++) {
+                    const ticks = makeTicks(count, zero);
+                    const selected = limitElevationTicks(ticks, 3);
+                    expect(selected).toContain(ticks[zero]);
+                    expect(selected.length).toBeGreaterThanOrEqual(2);
+                    expect(selected.length).toBeLessThanOrEqual(3);
+                    if (selected.length === 3) {
+                        expect(selected[2].value - selected[1].value).toBe(selected[1].value - selected[0].value);
+                    }
+                }
+            }
+        });
+
+        it('honors other positive integer limits', () => {
+            const ticks = makeTicks(6);
+            expect(limitElevationTicks(ticks, 1)).toEqual([ticks[2]]);
+            expect(limitElevationTicks(ticks, 2)).toEqual([ticks[1], ticks[4]]);
+        });
+
+        it.each([undefined, 0, -1, 2.5, NaN, Infinity, -Infinity])('ignores invalid limit %s', limit => {
+            const ticks = makeTicks(7);
+            expect(limitElevationTicks(ticks, limit)).toBe(ticks);
+        });
+
+        it.each([0, 1, 2, 3])('leaves %i ticks unchanged when already within the limit', count => {
+            const ticks = makeTicks(count);
+            expect(limitElevationTicks(ticks, 3)).toBe(ticks);
         });
     });
 

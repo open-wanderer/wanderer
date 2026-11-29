@@ -27,6 +27,15 @@ const longTrail = {
     distance: 112_170, duration: 9 * 3600 + 11 * 60, elevation_gain: 3599, elevation_loss: 3593,
     expand: { gpx_data: trail.expand.gpx_data.replace(track, longTrack) },
 };
+const waypoint = { id: 'fixture-waypoint', name: 'Fixture viewpoint', lat: 47.01, lon: 8.02, icon: 'binoculars' };
+const narrowTrail = {
+    ...trail,
+    expand: {
+        gpx_data: trail.expand.gpx_data.replace(/<ele>(\d+)<\/ele>/g, (_, n) =>
+            `<ele>${Math.round(750 + (Number(n) - 140) * 300 / 560)}</ele>`),
+        waypoints_via_trail: [waypoint],
+    },
+};
 
 function denseTrack(count: number) {
     const peak = Math.floor(count * .307), valley = Math.floor(count * .712);
@@ -72,7 +81,9 @@ async function buildFixture() {
                 if (id === '\0fixture:trail') return `
                     import { writable } from 'svelte/store';
                     const params = new URL(location.href).searchParams;
-                    const fixture = params.has('longTrail') ? ${JSON.stringify(longTrail)} : ${JSON.stringify(trail)};
+                    const fixture = params.has('longTrail') ? ${JSON.stringify(longTrail)}
+                        : params.has('narrowTrail') ? ${JSON.stringify(narrowTrail)}
+                        : ${JSON.stringify(trail)};
                     if (params.has('noTrack')) delete fixture.expand.gpx_data;
                     if (params.has('wideLocation')) {
                         fixture.location = 'Fixture mountains / North ridge / Lower valley / West foothills / Southern plateau / High basin / Eastern spur / Upper pass';
@@ -80,7 +91,7 @@ async function buildFixture() {
                     export const trail = writable(fixture);
                 `;
                 if (id === '\0fixture:entry') return `
-                    import { mount, tick } from 'svelte';
+                    import { mount, tick, unmount } from 'svelte';
                     import { addMessages, init } from 'svelte-i18n';
                     import { Chart } from 'chart.js';
                     import { trail } from 'fixture:trail';
@@ -109,9 +120,18 @@ async function buildFixture() {
                     };
 
                     const target = document.getElementById('fixture');
-                    if (location.pathname.endsWith('/print')) mount(Print, { target });
-                    else mount(Map, { target, props: { trails: [get(trail)] } });
+                    const showScreen = () => {
+                        const data = get(trail);
+                        return mount(Map, { target, props: { trails: [data], waypoints: data.expand.waypoints_via_trail } });
+                    };
+                    const showPrint = () => mount(Print, { target });
+                    const view = location.pathname.endsWith('/print') ? showPrint() : showScreen();
                     window.elevationFixture = {
+                        async navigateToPrint() {
+                            await unmount(view);
+                            history.pushState(null, '', location.pathname + '/print' + location.search);
+                            showPrint();
+                        },
                         async toggleTheme() { toggleTheme(); await tick(); },
                         setTrack(gpx_data) {
                             trail.update(data => ({ ...data, expand: { ...data.expand, gpx_data } }));
@@ -253,6 +273,7 @@ type RenderedGeometry = {
 };
 type FixtureWindow = Window & {
     elevationFixture?: {
+        navigateToPrint: () => Promise<void>;
         toggleTheme: () => Promise<void>;
         setTrack: (gpx: string) => void;
         profile: () => RenderedProfile | undefined;
@@ -453,15 +474,29 @@ function expectProfilePlacement(pdf: ReturnType<typeof readJsPdf>, preview: Rend
     return { ...layout, left, top, width, height, plot: content.slice(plotPrefix.index) };
 }
 
+const axisTicks = (preview: RenderedGeometry, unit: string) =>
+    preview.labels.filter(label => label.text.endsWith(` ${unit}`));
+
+function elevationTicks(preview: RenderedGeometry, unit: string) {
+    // Elevation gridlines are dashed and horizontal, not short distance ticks
+    // or either of the solid axis borders.
+    const lines = preview.grid.filter(({ points: [x1, y1, x2, y2], dash }) =>
+        y1 === y2 && x1 !== x2 && dash.length > 0);
+    const ticks = axisTicks(preview, unit);
+    expect(lines).toHaveLength(ticks.length);
+    return ticks.map(({ text }) => text);
+}
+
 function expectAxisFont(preview: RenderedGeometry, units: [string, string], size: number) {
     for (const unit of units) {
-        const ticks = preview.labels.filter(label => label.text.endsWith(` ${unit}`));
+        const ticks = axisTicks(preview, unit);
         expect(ticks.length).toBeGreaterThan(0);
         for (const { fontSize } of ticks) expect(fontSize).toBe(size);
     }
 }
 
 function expectVectorProfile(pdf: ReturnType<typeof readJsPdf>, preview: RenderedGeometry, units: [string, string], tickFontSize = 10) {
+    expect(elevationTicks(preview, units[1]).length).toBeLessThanOrEqual(3);
     const resources = expectExistingImages(pdf);
     expect(pdf.version).toBe('1.4');
     expect(pdf.pageStreams).toHaveLength(1);
@@ -628,6 +663,57 @@ for (const initialTheme of ['light', 'dark'] as const) {
     }
 }
 
+test('keeps chart waypoints on screen and map waypoints in print', async ({ page }, testInfo) => {
+    await openFixture(page, 'light', false, '?narrowTrail');
+    const chartWaypoint = page.locator('#waypoint-container .wp-marker');
+    await expect(chartWaypoint).toBeVisible();
+    await expect(chartWaypoint.locator('[data-title]')).toHaveAttribute('data-title', waypoint.name);
+    // A taller ordinary chart still uses all of its automatic elevation ticks.
+    await page.locator('#fixture').evaluate(fixture => { fixture.style.height = '1000px'; });
+    await expect.poll(async () => (await previewGeometry(page))?.height).toBe(300);
+    expect(elevationTicks((await previewGeometry(page))!, 'm')).toEqual([
+        '750 m', '800 m', '850 m', '900 m', '950 m', '1000 m', '1050 m',
+    ]);
+
+    // Use the same document, as with in-app navigation.
+    await page.evaluate(() => (window as FixtureWindow).elevationFixture!.navigateToPrint());
+    await expect.poll(() => previewGeometry(page)).toBeDefined();
+    const mapWaypoint = page.locator(`#paper .maplibregl-marker#${waypoint.id}`);
+    await expect(mapWaypoint).toBeVisible();
+    const mapMarkers = page.locator('#paper .maplibregl-marker:not(#elevation-marker)');
+    await expect(mapMarkers).toHaveCount(3); // Start, finish and the waypoint.
+    await expect(chartWaypoint).toHaveCount(0);
+    const checkbox = page.locator('#waypoints-checkbox');
+    await expect(checkbox).not.toBeChecked();
+
+    const preview = (await previewGeometry(page))!;
+    expect(elevationTicks(preview, 'm')).toEqual(['800 m', '900 m', '1000 m']);
+    const pdf = await downloadPdf(page, testInfo.outputPath('trail-waypoint.pdf'));
+    expectVectorProfile(pdf, preview, ['km', 'm']);
+    const { content } = pdf.pageStreams[0];
+    const markerGraphics = content.slice(content.indexOf('/I0 Do'), content.indexOf('/I1 Do'));
+    expect(markerGraphics.match(/^[-\d. ]+ m(?:\n[-\d. ]+ c){4}\nf$/gm)).toHaveLength(3);
+
+    await checkbox.check();
+    await expect(mapWaypoint).toBeVisible();
+    await expect(chartWaypoint).toHaveCount(0);
+});
+
+test('coarsens the narrow imperial print profile without changing the distance axis', async ({ page }, testInfo) => {
+    await openFixture(page, 'light', true, '?narrowTrail&unit=imperial');
+    await expect.poll(() => previewGeometry(page)).toBeDefined();
+    const preview = (await previewGeometry(page))!;
+    expect(elevationTicks(preview, 'ft')).toEqual(['2600 ft', '3000 ft', '3400 ft']);
+    expect(axisTicks(preview, 'mi').map(({ text }) => text)).toEqual([
+        '0 mi', '0.5 mi', '1 mi', '1.5 mi', '2 mi', '2.57 mi',
+    ]);
+    const distanceMarks = preview.grid.filter(({ points: [x1, y1, x2, y2] }) =>
+        x1 === x2 && y2 > y1 && y2 - y1 < 10);
+    expect(distanceMarks).toHaveLength(6);
+    const pdf = await downloadPdf(page, testInfo.outputPath('trail-narrow-imperial.pdf'));
+    expectVectorProfile(pdf, preview, ['mi', 'ft']);
+});
+
 test('exports the resized landscape chart in imperial units after replacing its route', async ({ page }, testInfo) => {
     await openFixture(page, 'dark', true, '?unit=imperial');
     const profile = () => page.evaluate(() => (window as FixtureWindow).elevationFixture?.profile());
@@ -650,7 +736,7 @@ test('exports the resized landscape chart in imperial units after replacing its 
     await expect.poll(async () => (await profile())?.stroke.stops).not.toEqual(initial.stroke.stops);
     const preview = (await previewGeometry(page))!;
     expect(preview.base).toBeCloseTo(preview.plotTop, 7); // All negative: fill extends upward to the origin.
-    expect(preview.labels.some(({ text }) => /^-\d.* ft$/.test(text))).toBe(true);
+    expect(elevationTicks(preview, 'ft')).toEqual(['-2000 ft', '-1000 ft']);
     expectVectorProfile(pdf, preview, ['mi', 'ft'], 12);
     const layout = expectPageLayout(pdf);
     expect(layout.separatorY - layout.mapHeight).toBeCloseTo(39, 8);
@@ -708,6 +794,7 @@ test('preserves a short profile and the axes-only preview when the elevations ar
     await expect.poll(async () => (await previewGeometry(page))?.curve.length).toBe(2);
     const preview = (await previewGeometry(page))!;
     expect(preview.stroke.stops).toHaveLength(1);
+    expect(elevationTicks(preview, 'm')).toEqual(['8 m', '9 m']);
     const pdf = await downloadPdf(page, testInfo.outputPath('trail-short.pdf'));
     expectVectorProfile(pdf, preview, ['km', 'm']);
 
@@ -720,6 +807,7 @@ test('preserves a short profile and the axes-only preview when the elevations ar
     expect(content).not.toContain('/ElevationStroke');
     expect(content).not.toContain('/ElevationShading');
     expect(flat.labels.length).toBeGreaterThan(0);
+    expect(elevationTicks(flat, 'm')).toHaveLength(0);
     expectProfilePlacement(flatPdf, flat);
     for (const { fontSize } of flat.labels) expect(fontSize).toBe(10);
     expect([...content.matchAll(/ Tm\n\(([^)]+)\) Tj/g)].map(([, text]) => text))

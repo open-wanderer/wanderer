@@ -16,7 +16,7 @@ import { CrosshairPlugin } from "chartjs-plugin-crosshair";
 import type { Waypoint } from "#lib/models/waypoint.ts";
 import { formatTimeHHMM } from "#lib/util/format_util.ts";
 import { snapshotPrintProfile, type ElevationGradient } from "./print-profile";
-import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, smoothElevations, waypointTrackIndex } from "./tools";
+import { haversineCumulatedDistanceWgs84, limitElevationTicks, MIN_STORED_DISTANCE_METERS, smoothElevations, waypointTrackIndex } from "./tools";
 
 // The crosshair plugin only initializes `chart.crosshair` for charts with a
 // cartesian x scale, but several of its hooks dereference it unconditionally.
@@ -172,6 +172,11 @@ export type ElevationProfileOptions = {
      */
     displayElevationLabels?: boolean;
     /**
+     * Limit the number of visible elevation labels and grid lines to this positive integer.
+     * When omitted or invalid, keep the chart's automatic tick density.
+     */
+    elevationTickLimit?: number;
+    /**
      * Display the distance labels alon the horizontal axis.
      *
      * Default: `true`
@@ -315,6 +320,12 @@ export type ElevationProfileOptions = {
      */
     paddingRight?: number;
     /**
+     * Display the HTML waypoint markers above the profile.
+     *
+     * Default: `true`
+     */
+    displayWaypointMarkers?: boolean;
+    /**
      * Display the crosshair, a vertical line that follows the pointer, if `true`.
      *
      * Default: `true`
@@ -378,6 +389,7 @@ const elevationProfileDefaultOptions: ElevationProfileOptions = {
     displayElevationGrid: true,
     distanceGridColor: "#0001",
     elevationGridColor: "#0001",
+    displayWaypointMarkers: true,
     displayCrosshair: true,
     crosshairColor: "#0005",
     onChangeView: null,
@@ -584,8 +596,11 @@ export class ElevationProfile {
                         max: 0,
                         type: "linear",
                         afterTickToLabelConversion: (scaleInstance) => {
-                            scaleInstance.ticks.pop();
-                            scaleInstance.ticks.shift();
+                            const { ticks } = scaleInstance;
+                            ticks.pop();
+                            ticks.shift();
+                            // Reducing maxTicksLimit can leave too few ticks once the bounds are removed.
+                            scaleInstance.ticks = limitElevationTicks(ticks, this.settings.elevationTickLimit);
                         },
                         ticks: {
                             font: tickFont,
@@ -728,6 +743,7 @@ export class ElevationProfile {
                 {
                     id: "waypointPlugin",
                     afterDraw: (chart, args, options) => {
+                        if (this.settings.displayWaypointMarkers === false) return;
                         const waypointContainer = document.getElementById("waypoint-container") as HTMLDivElement;
                         waypointContainer.innerHTML = ""; // Clear previous ticks
 

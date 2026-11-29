@@ -170,3 +170,16 @@ export function smoothElevations(positions: Position[], windowSize: number): Pos
 
     return result;
 }
+
+// Thin the evenly spaced interior ticks without replacing any of Chart.js' values.
+export function limitElevationTicks<T extends { value: number }>(ticks: T[], limit?: number): T[] {
+    if (limit === undefined || !Number.isInteger(limit) || limit <= 0 || ticks.length <= limit) {
+        return ticks;
+    }
+
+    const step = Math.ceil(ticks.length / limit);
+    const zero = ticks.findIndex(({ value }) => value === 0);
+    // Keep sea level when present; otherwise center the subset in the original range.
+    const offset = zero >= 0 ? zero % step : Math.floor(((ticks.length - 1) % step) / 2);
+    return ticks.filter((_, index) => index % step === offset);
+}
