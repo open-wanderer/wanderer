@@ -53,6 +53,7 @@
             | ((marker: M.Marker, wpId?: string) => void)
             | undefined;
         elevationProfileContainer?: string | HTMLDivElement | undefined;
+        printElevationProfile?: boolean;
         mapOptions?: Partial<M.MapOptions> | undefined;
         activeTrail?: number | null;
         clusterTrails?: boolean;
@@ -98,6 +99,7 @@
         scalePosition = "top-left",
         fitBounds = "instant",
         elevationProfileContainer = undefined,
+        printElevationProfile = false,
         mapOptions = undefined,
         activeTrail = $bindable(0),
         clusterTrails = false,
@@ -926,6 +928,9 @@
     }
 
     function toggleEpcTheme() {
+        // The print palette is fixed when the control is created.
+        if (printElevationProfile) return;
+
         if ($theme == "dark") {
             epc?.toggleTheme({
                 profileBackgroundColor: "#191b24",
@@ -1031,15 +1036,28 @@
         if (showElevation) {
             epc = new ElevationProfileControl({
                 visible: false,
-                profileBackgroundColor:
-                    $theme == "light" ? "#242734" : "#191b24",
+                ...(printElevationProfile
+                    ? {
+                          profileBackgroundColor: "#66ccff22",
+                          profileLineHighContrast: true,
+                          labelColor: "#000c",
+                          elevationGridColor: "#0002",
+                          crosshairColor: "#0005",
+                          tooltipBackgroundColor: "#fff",
+                          tooltipTextColor: "#000",
+                      }
+                    : {
+                          profileBackgroundColor:
+                              $theme == "light" ? "#242734" : "#191b24",
+                          tooltipBackgroundColor:
+                              $theme == "light" ? "#fff" : "#242734",
+                          tooltipTextColor: $theme == "light" ? "#000" : "#fff",
+                      }),
                 backgroundColor: "bg-menu-background/90",
                 unit: page.data.settings?.unit ?? "metric",
                 profileLineWidth: 3,
                 displayDistanceGrid: true,
                 tooltipDisplayDPlus: false,
-                tooltipBackgroundColor: $theme == "light" ? "#fff" : "#242734",
-                tooltipTextColor: $theme == "light" ? "#000" : "#fff",
                 zoom: false,
                 container: elevationProfileContainer,
                 onEnter: () => {
