@@ -90,6 +90,8 @@ for (const dev of [true, false]) {
             await expect.poll(() => writes).toEqual([{ path: '/api/v1/plugin-system/trail-send', body: {
                 pluginId: 'device', trailId: 'beta',
             } }]);
+            await expect(dialog).toContainText('trail-send-result-complete');
+            await dialog.getByRole('button', { name: 'close', exact: true }).click();
             await expect(page.locator('dialog[open]')).toHaveCount(0);
         });
 

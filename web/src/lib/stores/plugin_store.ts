@@ -1,4 +1,5 @@
 import type { LocalizedTextMap, PluginProvider } from "#lib/models/plugin_provider.ts";
+import type { PluginSendSupport } from "#lib/models/plugin_send.ts";
 import type { PluginSystemPlugin } from "#lib/models/plugin_system.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import { derived, writable, type Readable, type Writable } from "svelte/store";
@@ -20,7 +21,7 @@ export const hasSendCapablePlugin: Readable<boolean> = derived(
         return $plugins.some(
             (p) =>
                 p.status === "available" &&
-                (p.capabilities ?? []).includes("prepare_trail_send.v1") &&
+                Boolean(pluginSendSupport(p)) &&
                 enabledProviders.has(p.id),
         );
     },
@@ -112,10 +113,19 @@ function pluginSystemToPluginProvider(plugin: PluginSystemPlugin): PluginProvide
         hostConfig: plugin.manifest.hostConfig,
         metadata,
         capabilities: plugin.capabilities,
+        // Only legacy v1 capabilities can be inferred when an older host omits
+        // the normalized descriptor. v2 support must come from the host.
+        send: pluginSendSupport(plugin),
         status: plugin.status,
         setupErrorCode,
         error: plugin.error,
     };
+}
+
+export function pluginSendSupport(plugin: { send?: PluginSendSupport; capabilities?: string[] }): PluginSendSupport | undefined {
+    if (plugin.send?.protocol === "v2") return { protocol: "v2", waypoints: plugin.send.waypoints === true };
+    if (plugin.send?.protocol === "v1" || plugin.capabilities?.includes("prepare_trail_send.v1")) return { protocol: "v1", waypoints: false };
+    return undefined;
 }
 
 // Exported so the security boundary for plugin-provided links can be tested directly.
