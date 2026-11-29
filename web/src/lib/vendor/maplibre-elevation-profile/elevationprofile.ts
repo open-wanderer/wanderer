@@ -191,6 +191,10 @@ export type ElevationProfileOptions = {
      */
     profileLineColor?: string | null;
     /**
+     * Use darker slope colors for the profile line on a light background.
+     */
+    profileLineHighContrast?: boolean;
+    /**
      * Width of the elevation profile line.
      *
      * Default: `1.5`
@@ -374,6 +378,13 @@ const elevationProfileDefaultOptions: ElevationProfileOptions = {
     onMove: null,
     zoom: true
 };
+
+// Keep the slope hues in order while giving each stop at least 3:1 contrast
+// against white and the pale print fill.
+const highContrastGradeColors = [
+    "#0d0887", "#3e049c", "#6300a7", "#8606a6", "#a62098", "#c03a83",
+    "#c24c64", "#bc5b49", "#b36732", "#a67221", "#977e16", "#838812",
+];
 
 /**
  * Elevation profile chart
@@ -826,22 +837,23 @@ export class ElevationProfile {
             this.width = chartWidth;
             this.height = chartHeight;
 
+            const gradeColors = this.settings.profileLineHighContrast ? highContrastGradeColors : this.gradeColor;
             this.gradient = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0) as CanvasGradient;
 
-            this.gradient.addColorStop(0, this.gradeColor[0])
+            this.gradient.addColorStop(0, gradeColors[0])
 
-            let prevColor = this.gradeColor[0];
+            let prevColor = gradeColors[0];
             for (let i = 0; i < this.grade.length; i++) {
                 const grade = ~~(Math.abs(this.grade[i]) / 2.5);
 
                 let color;
                 if (grade < 1) {
-                    color = this.gradeColor[0]
+                    color = gradeColors[0]
                 }
                 else if (grade > 10) {
-                    color = this.gradeColor[11];
+                    color = gradeColors[11];
                 } else {
-                    color = this.gradeColor[grade];
+                    color = gradeColors[grade];
                 }
 
 
@@ -1064,9 +1076,14 @@ export class ElevationProfile {
             (pos) => pos[2]
         );
 
-        const gradient = this.gradientFromElevation(this.chart, true);
-        if (gradient) {
-            this.chart.data.datasets[0].borderColor = gradient
+        if (this.settings.profileLineHighContrast) {
+            // Keep the scriptable border so it uses the new chart area on data updates and resize.
+            this.gradient = undefined;
+        } else {
+            const gradient = this.gradientFromElevation(this.chart, true);
+            if (gradient) {
+                this.chart.data.datasets[0].borderColor = gradient
+            }
         }
 
         if (
