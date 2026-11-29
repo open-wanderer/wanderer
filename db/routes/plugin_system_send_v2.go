@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -229,44 +230,90 @@ func trailSendWaypoints(app core.App, trailID string, include bool) ([]pluginsys
 	return points, nil
 }
 
-// Remove only GPX-level waypoints using byte offsets, so namespace prefixes,
-// extension payloads, metadata and every track byte remain unchanged.
-func stripSendGPXWaypoints(data []byte) ([]byte, error) {
-	source := bytes.NewReader(data)
-	decoder := xml.NewDecoder(source)
-	var tokenStart, decodedCursor int64
-	rawCursor := 0
-	latin1 := false
-	decoder.CharsetReader = func(charset string, input io.Reader) (io.Reader, error) {
-		if !strings.EqualFold(charset, "ISO-8859-1") {
-			return nil, fmt.Errorf("unsupported GPX encoding %q", charset)
+const sendGPXUTF8BOM = "\uFEFF"
+
+// Match just the leading XML 1.0 declaration. Go's encoding probe misses
+// legal whitespace around '=', so it cannot reliably reject a BOM conflict.
+var sendGPXXMLDeclaration = regexp.MustCompile(
+	`^<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*(?:"1\.0"|'1\.0')` +
+		`(?:[ \t\r\n]+encoding[ \t\r\n]*=[ \t\r\n]*("[A-Za-z][A-Za-z0-9._-]*"|'[A-Za-z][A-Za-z0-9._-]*'))?` +
+		`(?:[ \t\r\n]+standalone[ \t\r\n]*=[ \t\r\n]*(?:"yes"|"no"|'yes'|'no'))?[ \t\r\n]*\?>`,
+)
+
+func newSendGPXDecoder(data []byte) (*xml.Decoder, func(int64) (int, error), error) {
+	parseStart := 0
+	hasBOM := bytes.HasPrefix(data, []byte(sendGPXUTF8BOM))
+	if hasBOM {
+		parseStart = len(sendGPXUTF8BOM)
+		if bytes.HasPrefix(data[parseStart:], []byte(sendGPXUTF8BOM)) {
+			return nil, nil, fmt.Errorf("GPX has multiple UTF-8 BOMs")
 		}
-		if tokenStart != 0 || latin1 {
-			return nil, fmt.Errorf("GPX encoding declaration is not at the start of the file")
-		}
-		// xml reads the closing ?> before switching readers, without
-		// buffering ahead for a bytes.Reader. InputOffset counts raw
-		// bytes up to here, then bytes from the UTF-8 decoder.
-		rawCursor = len(data) - source.Len()
-		decodedCursor = decoder.InputOffset()
-		if int64(rawCursor) != decodedCursor {
-			return nil, fmt.Errorf("GPX encoding declaration offset mismatch")
-		}
-		latin1 = true
-		return charmap.ISO8859_1.NewDecoder().Reader(input), nil
 	}
-	rawOffset := func(offset int64) (int, error) {
-		if !latin1 {
-			return int(offset), nil
+	var declared string
+	// Do not mistake processing instructions (e.g. xml-stylesheet) for the
+	// declaration. The declaration, if present, must start after the BOM.
+	if tail, ok := bytes.CutPrefix(data[parseStart:], []byte("<?xml")); ok && len(tail) > 0 &&
+		strings.IndexByte(" \t\r\n?", tail[0]) >= 0 {
+		declaration := sendGPXXMLDeclaration.FindSubmatch(data[parseStart:])
+		if declaration == nil {
+			return nil, nil, fmt.Errorf("invalid GPX XML declaration")
 		}
-		// Never use read-ahead or the converted offset to slice the
-		// original bytes. Walk forward from the last mapped boundary:
-		// each Latin-1 byte yields one UTF-8 byte for ASCII, two otherwise.
-		for decodedCursor < offset && rawCursor < len(data) {
-			decodedCursor++
-			if data[rawCursor] >= utf8.RuneSelf {
-				decodedCursor++
+		if value := declaration[1]; len(value) > 0 {
+			declared = string(value[1 : len(value)-1])
+		}
+		parseStart += len(declaration[0])
+	}
+	if hasBOM && declared != "" && !strings.EqualFold(declared, "UTF-8") {
+		return nil, nil, fmt.Errorf("GPX UTF-8 BOM conflicts with encoding %q", declared)
+	}
+
+	payload := data[parseStart:]
+	var charset *charmap.Charmap
+	switch strings.ToLower(declared) {
+	case "", "utf-8":
+	case "ascii", "us-ascii":
+		for _, b := range payload {
+			if b >= utf8.RuneSelf {
+				return nil, nil, fmt.Errorf("non-ASCII byte in ASCII GPX")
 			}
+		}
+	case "iso-8859-1", "iso_8859-1", "iso-ir-100", "latin1", "l1", "ibm819", "cp819", "csisolatin1":
+		charset = charmap.ISO8859_1
+	case "windows-1252":
+		charset = charmap.Windows1252
+		for _, b := range payload {
+			if b >= utf8.RuneSelf && charset.DecodeByte(b) == utf8.RuneError {
+				return nil, nil, fmt.Errorf("undefined Windows-1252 byte in GPX")
+			}
+		}
+	default:
+		return nil, nil, fmt.Errorf("unsupported GPX encoding %q", declared)
+	}
+
+	// Neither the BOM nor the declaration is fed to the XML decoder. They
+	// stay in the original bytes, and there is no reader switch mid-stream.
+	var reader io.Reader = bytes.NewReader(payload)
+	if charset != nil {
+		reader = charset.NewDecoder().Reader(reader)
+	}
+	decoder := xml.NewDecoder(reader)
+	decoder.CharsetReader = func(string, io.Reader) (io.Reader, error) {
+		return nil, fmt.Errorf("GPX encoding declaration is not at the start of the file")
+	}
+
+	rawCursor, decodedCursor := parseStart, int64(0)
+	rawOffset := func(offset int64) (int, error) {
+		if charset == nil {
+			if offset < 0 || offset > int64(len(payload)) {
+				return 0, fmt.Errorf("invalid GPX waypoint byte offset")
+			}
+			return parseStart + int(offset), nil
+		}
+		// InputOffset counts converted UTF-8 bytes, not reader read-ahead.
+		// Walk the bounded input once, using the same byte-to-rune mapping
+		// as the decoder (a Windows-1252 byte can expand to three bytes).
+		for decodedCursor < offset && rawCursor < len(data) {
+			decodedCursor += int64(utf8.RuneLen(charset.DecodeByte(data[rawCursor])))
 			rawCursor++
 		}
 		if decodedCursor != offset {
@@ -274,11 +321,21 @@ func stripSendGPXWaypoints(data []byte) ([]byte, error) {
 		}
 		return rawCursor, nil
 	}
+	return decoder, rawOffset, nil
+}
+
+// Remove only GPX-level waypoints using byte offsets, so namespace prefixes,
+// extension payloads, metadata and every track byte remain unchanged.
+func stripSendGPXWaypoints(data []byte) ([]byte, error) {
+	decoder, rawOffset, err := newSendGPXDecoder(data)
+	if err != nil {
+		return nil, err
+	}
 	depth, last := 0, 0
 	rootSeen, rootClosed := false, false
 	var result []byte
 	for {
-		tokenStart = decoder.InputOffset()
+		tokenStart := decoder.InputOffset()
 		token, err := decoder.Token()
 		if err == io.EOF {
 			break
@@ -307,6 +364,9 @@ func stripSendGPXWaypoints(data []byte) ([]byte, error) {
 				end, err := rawOffset(decoder.InputOffset())
 				if err != nil {
 					return nil, err
+				}
+				if start < last || end < start {
+					return nil, fmt.Errorf("invalid GPX waypoint byte range")
 				}
 				result = append(result, data[last:start]...)
 				last = end

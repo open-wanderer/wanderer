@@ -59,15 +59,68 @@ const (
 )
 
 func TestStripSendGPXWaypointsPreservesLatin1(t *testing.T) {
-	input := []byte(sendLatin1StoredGPX)
+	for _, encoding := range []string{"ISO-8859-1", "Latin1", "ISO_8859-1", "iso-ir-100", "l1", "IBM819", "CP819", "csISOLatin1"} {
+		t.Run(encoding, func(t *testing.T) {
+			assertStripSendGPX(t,
+				strings.Replace(sendLatin1StoredGPX, "ISO-8859-1", encoding, 1),
+				strings.Replace(sendLatin1WaypointlessGPX, "ISO-8859-1", encoding, 1))
+		})
+	}
+}
+
+func TestStripSendGPXWaypointsPreservesUTF8BOM(t *testing.T) {
+	const metadata = `<gpx xmlns:x="urn:extension"><metadata><name>Crête 🚲</name></metadata>`
+	const removed = `<wpt lat="45" lon="7"><name>Obsolète</name></wpt>`
+	const track = `<trk><trkseg><trkpt lat="47.000" lon="8"><extensions><x:wpt>Café</x:wpt></extensions></trkpt></trkseg></trk></gpx>`
+	for _, test := range []struct{ name, declaration string }{
+		{"no declaration", ""},
+		{"no encoding", "<?xml version='1.0'?>\r\n"},
+		{"declared UTF-8", "<?xml version='1.0' encoding = 'UTF-8' standalone='yes'?>\r\n"},
+		{"processing instruction", "<?xml-stylesheet href='route.xsl'?>\r\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			prefix := "\uFEFF" + test.declaration + metadata
+			assertStripSendGPX(t, prefix+removed+track, prefix+track)
+		})
+	}
+}
+
+func TestStripSendGPXWaypointsPreservesASCII(t *testing.T) {
+	for _, test := range []struct{ name, attribute string }{
+		{"US-ASCII", "encoding='US-ASCII'"},
+		{"ASCII alias", "encoding = 'Ascii'"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			prefix := "<?xml version='1.0' " + test.attribute + "?>\r\n" +
+				`<gpx xmlns:x="urn:extension"><metadata><name>Caf&#233;</name></metadata>`
+			const removed = `<wpt lat="45" lon="7"><name>Obsol&#232;te</name></wpt>`
+			const track = `<trk><extensions><x:wpt>Cr&#234;te</x:wpt></extensions></trk></gpx>`
+			assertStripSendGPX(t, prefix+removed+track, prefix+track)
+		})
+	}
+}
+
+func TestStripSendGPXWaypointsPreservesWindows1252(t *testing.T) {
+	const prefix = "<?xml version='1.0' encoding='Windows-1252'?>\r\n" +
+		"<gpx xmlns:x='urn:extension'><metadata><name>Caf\xe9 \x80</name></metadata>"
+	const first = "<wpt lat='45' lon='7'><name>L\x92ancien caf\xe9</name></wpt>"
+	const between = "<!-- \x96 chemin \xe0 suivre -->\r\n"
+	const second = "<wpt xmlns='' lat='46' lon='8' note='\x83\x85'/>"
+	const track = "<trk><extensions><x:wpt>Cr\xeate \x97 keep</x:wpt></extensions></trk></gpx>"
+	assertStripSendGPX(t, prefix+first+between+second+track, prefix+between+track)
+}
+
+func assertStripSendGPX(t *testing.T, stored, want string) {
+	t.Helper()
+	input := []byte(stored)
 	got, err := stripSendGPXWaypoints(input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != sendLatin1WaypointlessGPX {
-		t.Fatalf("non-waypoint bytes changed: got %q, want %q", got, sendLatin1WaypointlessGPX)
+	if string(got) != want {
+		t.Fatalf("non-waypoint bytes changed: got %q, want %q", got, want)
 	}
-	if string(input) != sendLatin1StoredGPX {
+	if string(input) != stored {
 		t.Fatal("stored GPX buffer was modified")
 	}
 	unchanged, err := stripSendGPXWaypoints(got)
@@ -78,7 +131,14 @@ func TestStripSendGPXWaypointsPreservesLatin1(t *testing.T) {
 
 func TestStripSendGPXWaypointsRejectsInvalidEncodingOrEntity(t *testing.T) {
 	for _, test := range []struct{ name, gpx, wantError string }{
-		{"unsupported", `<?xml version="1.0" encoding="windows-1252"?><gpx/>`, "unsupported GPX encoding"},
+		{"unsupported", `<?xml version="1.0" encoding="UTF-16"?><gpx/>`, "unsupported GPX encoding"},
+		{"conflicting BOM", "\uFEFF" + sendLatin1Declaration + `<gpx/>`, "BOM conflicts"},
+		{"conflicting BOM with spaced declaration", "\uFEFF<?xml version='1.0' encoding = 'US-ASCII'?><gpx/>", "BOM conflicts"},
+		{"duplicate encoding", "\uFEFF<?xml version='1.0' encoding='UTF-8' encoding='US-ASCII'?><gpx/>", "invalid GPX XML declaration"},
+		{"two leading BOMs", "\uFEFF\uFEFF<gpx/>", "multiple UTF-8 BOMs"},
+		{"misplaced BOM", " \uFEFF<gpx/>", "text outside GPX"},
+		{"non-ASCII bytes", "<?xml version='1.0' encoding='US-ASCII'?><gpx><!-- caf\xe9 --></gpx>", "non-ASCII byte"},
+		{"undefined Windows-1252 byte", "<?xml version='1.0' encoding='windows-1252'?><gpx><wpt>\x81</wpt></gpx>", "undefined Windows-1252 byte"},
 		{"late", `<gpx>` + sendLatin1Declaration + `<wpt/></gpx>`, "not at the start"},
 		{
 			"declared entity",

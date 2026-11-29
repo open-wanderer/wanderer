@@ -102,6 +102,10 @@ The temporary GPX upload omits root `wpt` elements and receives current points
 as structured data. A route-only v2 send has an empty waypoint list. Stored
 GPX bytes and v1 uploads remain unchanged. Multipart `trail` and `trail.gpx`
 refer to the host copy; plugin-generated file bytes are outside this contract.
+The host retains the original GPX encoding: UTF-8 (with or without a single
+leading BOM), ASCII, ISO-8859-1 and its XML aliases, or Windows-1252.
+Conflicting BOMs or unsupported encodings such as UTF-16 are rejected before
+any upload.
 
 The host allows at most 12 HTTP steps, two minutes total, 32 KiB of state,
 up to 4 MiB per response (subject to existing host and manifest limits), and

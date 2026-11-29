@@ -322,13 +322,15 @@ func assertTrailSendUpload(t *testing.T, r *http.Request, track, instanceID stri
 func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 	for _, test := range []struct {
 		name, protocol, mode, result string
-		include, latin1              bool
+		include, latin1, bom         bool
 		uploadStatus, updateStatus   int
 	}{
 		{name: "implicit-legacy", uploadStatus: 201},
 		{name: "explicit-legacy", protocol: "v1", uploadStatus: 201, latin1: true},
 		{name: "route-only", protocol: "v2", uploadStatus: 201, result: "complete"},
 		{name: "current-waypoints", protocol: "v2", uploadStatus: 201, updateStatus: 204, include: true, result: "complete"},
+		{name: "utf8-bom-route-only", protocol: "v2", bom: true, uploadStatus: 201, result: "complete"},
+		{name: "utf8-bom-waypoints", protocol: "v2", bom: true, uploadStatus: 201, updateStatus: 204, include: true, result: "complete"},
 		{name: "latin1-waypoints", protocol: "v2", uploadStatus: 201, updateStatus: 204, include: true, latin1: true, result: "complete"},
 		{name: "upload-rejected-before-http", protocol: "v2", mode: "reject_upload_locally", include: true, result: "failed"},
 		{name: "failure-after-upload", protocol: "v2", uploadStatus: 201, updateStatus: 422, include: true, result: "partial"},
@@ -341,6 +343,9 @@ func testTrailSendWASMProtocols(t *testing.T, wasm string) {
 			storedGPX, sendGPX := sendFixtureStoredGPX, sendFixtureTrack
 			if test.latin1 {
 				storedGPX, sendGPX = sendLatin1StoredGPX, sendLatin1WaypointlessGPX
+			}
+			if test.bom {
+				storedGPX, sendGPX = "\uFEFF"+storedGPX, "\uFEFF"+sendGPX
 			}
 			if test.protocol != "v2" {
 				sendGPX = storedGPX

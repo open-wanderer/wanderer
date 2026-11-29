@@ -862,6 +862,13 @@ Current database points are authoritative: the temporary GPX upload omits root
 `wpt` elements; the stored file, track geometry, and unknown track extensions
 remain unchanged.
 
+V2 accepts UTF-8 GPX with at most one leading UTF-8 BOM, `US-ASCII`/`ASCII`,
+`ISO-8859-1` (also `ISO_8859-1`, `iso-ir-100`, `latin1`, `l1`, `IBM819`,
+`CP819`, or `csISOLatin1`), and `windows-1252`. Labels are case-insensitive.
+A UTF-8 BOM must not accompany a non-UTF-8 declaration. The host preserves
+the BOM and encoding declaration in the upload; incompatible declarations
+and unsupported encodings such as UTF-16 are rejected before provider I/O.
+
 `TrailSendV2Input` adds `waypoints`, `requested.waypoints`, optional JSON
 `state`, and `previousResponse` or `previousError`. Each point contains local
 `id`, name, description, latitude, longitude, optional elevation in metres,
