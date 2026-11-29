@@ -21,6 +21,7 @@
         calculateScaleFactor,
     } from "#lib/util/maplibre_util.ts";
 
+    import { capturePrintMap } from "#lib/util/print_map_capture.ts";
     import { createRect, createText } from "#lib/util/svg_util.ts";
     import QrCodeWithLogo from "#lib/vendor/qr-code-with-logos/index.js";
     import { jsPDF } from "jspdf";
@@ -68,6 +69,18 @@
     ];
     let selectedOrientation: "portrait" | "landscape" = $state(
         orientations[0].value,
+    );
+
+    const mapResolutionPresets = {
+        "print-quality": { ppi: 300, label: "print-map-resolution-quality" },
+        compact: { ppi: 150, label: "print-map-resolution-compact" },
+    } as const;
+    let selectedMapResolution = $state<keyof typeof mapResolutionPresets>("print-quality");
+    const mapResolutionOptions = $derived(
+        Object.entries(mapResolutionPresets).map(([value, { label, ppi }]) => ({
+            text: $_(label, { values: { ppi } }),
+            value,
+        })),
     );
 
     const gridOptions = [
@@ -132,54 +145,55 @@
     }
 
     async function print() {
-        if (!map) {
+        const mapToPrint = map;
+        if (!mapToPrint || printLoading) {
             return;
         }
         printLoading = true;
-        const doc = new jsPDF(selectedOrientation, "mm", [
-            paperDimensions[selectedPaperSize].pdf[
-                selectedOrientation == "portrait" ? "width" : "height"
-            ],
-            paperDimensions[selectedPaperSize].pdf[
-                selectedOrientation == "portrait" ? "height" : "width"
-            ],
-        ]);
-        doc.setFont("IBMPlexSans-Regular", "normal");
-        var width = doc.internal.pageSize.getWidth();
-        var height = doc.internal.pageSize.getHeight();
-        let currentHeight = 0;
-        const rulerElement = document.getElementById("ruler") as HTMLElement;
-        const rulerSegments = rulerElement.getElementsByTagName("rect");
-        const rulerLabels = rulerElement.getElementsByTagName("text");
-
-        const pageWidth = document
-            .getElementById("paper")
-            ?.getBoundingClientRect().width;
-
         try {
-            var img = document.createElement("img");
-            let dimensions = map.getCanvas().getBoundingClientRect();
-            img.width = dimensions.width;
-            img.height = dimensions.height;
-            let ratio = img.height / img.width;
-            img.src = map.getCanvas().toDataURL();
+            await tick();
+            if (mapToPrint !== map || !mapToPrint.getCanvas().isConnected) return;
+            mapToPrint.stop();
+
+            const paper = paperDimensions[selectedPaperSize].pdf;
+            const doc = new jsPDF(selectedOrientation, "mm", [paper.width, paper.height]);
+            doc.setFont("IBMPlexSans-Regular", "normal");
+            const width = doc.internal.pageSize.getWidth();
+            const height = doc.internal.pageSize.getHeight();
 
             const imgPadding = 8;
             const docImgWidth = width - 2 * imgPadding;
-            const docImgHeight = docImgWidth * ratio;
+            const capture = await capturePrintMap(
+                mapToPrint,
+                docImgWidth,
+                mapResolutionPresets[selectedMapResolution].ppi,
+            );
+            if (mapToPrint !== map || !mapToPrint.getCanvas().isConnected) return;
+
+            updateScale(mapToPrint);
+            const rulerElement = document.getElementById("ruler") as HTMLElement;
+            const rulerSegments = rulerElement.getElementsByTagName("rect");
+            const rulerLabels = rulerElement.getElementsByTagName("text");
+            const pageWidth = document
+                .getElementById("paper")!
+                .getBoundingClientRect().width;
+
+            const docImgHeight = docImgWidth * capture.height / capture.width;
             doc.addImage(
-                img.src,
+                capture.image,
                 "png",
                 imgPadding,
                 imgPadding,
-                0,
+                docImgWidth,
                 docImgHeight,
+                undefined,
+                "FAST",
             );
-            currentHeight += docImgHeight + 11;
+            let currentHeight = docImgHeight + 11;
             const elevationProfileHeight = currentHeight + 6 - 11;
 
             // Waypoints
-            const canvasContainer = map.getCanvasContainer();
+            const canvasContainer = mapToPrint.getCanvasContainer();
             const marker =
                 canvasContainer.getElementsByClassName("maplibregl-marker");
             for (const m of marker) {
@@ -188,8 +202,8 @@
                 }
                 const markerStyle = window.getComputedStyle(m);
                 const matrix = new DOMMatrixReadOnly(markerStyle.transform);
-                const percentX = matrix.m41 / dimensions.width;
-                const percentY = matrix.m42 / dimensions.height;
+                const percentX = matrix.m41 / capture.width;
+                const percentY = matrix.m42 / capture.height;
 
                 const markerIcon = m.querySelector("i") as HTMLElement;
                 const iconContent = window
@@ -294,7 +308,7 @@
                 const segment = rulerSegments[i];
                 const label = rulerLabels[i].textContent ?? "";
                 const segmentWidth = segment.getBoundingClientRect().width;
-                const segmentWidthPercent = segmentWidth / (pageWidth ?? 0);
+                const segmentWidthPercent = segmentWidth / pageWidth;
                 const segmentPDFWidth = width * segmentWidthPercent;
                 let textWidth = doc.getTextWidth(label);
 
@@ -337,11 +351,8 @@
             const elevationChartCanvas = document.getElementById(
                 "elevation-profile-chart",
             ) as HTMLCanvasElement;
-            dimensions = elevationChartCanvas.getBoundingClientRect();
-            img.width = dimensions.width;
-            img.height = dimensions.height;
-            ratio = img.height / img.width;
-            img.src = elevationChartCanvas.toDataURL();
+            const dimensions = elevationChartCanvas.getBoundingClientRect();
+            const ratio = dimensions.height / dimensions.width;
 
             doc.addImage(
                 elevationChartCanvas.toDataURL("image/png"),
@@ -481,27 +492,27 @@
             addLogo();
 
             doc.save($trail.name + ".pdf");
-            printLoading = false;
         } catch (e) {
+            if (!mapToPrint.getCanvas().isConnected) return;
             console.error(e);
             show_toast({
                 icon: "close",
                 type: "error",
                 text: $_("error-printing-map"),
             });
+        } finally {
             printLoading = false;
         }
     }
 
     async function updateMapSize() {
-        if (!map) {
-            return;
-        }
         await tick();
+        if (!map || printLoading) return;
+        map.resize();
         updateScale(map);
     }
 
-    async function updateScale(map: M.Map) {
+    function updateScale(map: M.Map) {
         const svg = document.getElementById("ruler") as HTMLElement;
         if (!svg) {
             return;
@@ -599,28 +610,49 @@
     >
         <h1 class="text-4xl font-bold">Print Trail</h1>
         <Select
+            id="print-paper-size"
             bind:value={selectedPaperSize}
             items={paperSizes}
             label={$_("paper-size")}
             onchange={updateMapSize}
+            disabled={printLoading}
         ></Select>
         <Select
+            id="print-orientation"
             bind:value={selectedOrientation}
             items={orientations}
             label={$_("orientation")}
             onchange={updateMapSize}
+            disabled={printLoading}
         ></Select>
+        <div>
+            <Select
+                id="print-map-resolution"
+                name="print-map-resolution"
+                bind:value={selectedMapResolution}
+                items={mapResolutionOptions}
+                label={$_("print-map-resolution")}
+                ariaDescribedBy="print-map-resolution-hint"
+                disabled={printLoading}
+            ></Select>
+            <p id="print-map-resolution-hint" class="mt-1 text-xs">
+                {$_("print-map-resolution-hint")}
+            </p>
+        </div>
         <Select
+            id="print-grid"
             bind:value={selectedGrid}
             items={gridOptions}
             label={$_("grid")}
             onchange={toggleGrid}
+            disabled={printLoading}
         ></Select>
         <div>
             <input
                 id="description-checkbox"
                 type="checkbox"
                 bind:checked={includeDescription}
+                disabled={printLoading}
                 class="w-4 h-4 bg-input-background accent-primary border-input-border focus:ring-input-ring focus:ring-2"
             />
             <label for="description-checkbox" class="ms-2 text-sm"
@@ -632,6 +664,7 @@
                 id="waypoints-checkbox"
                 type="checkbox"
                 bind:checked={includeWaypoints}
+                disabled={printLoading}
                 class="w-4 h-4 bg-input-background accent-primary border-input-border focus:ring-input-ring focus:ring-2"
             />
             <label for="waypoints-checkbox" class="ms-2 text-sm"
@@ -641,6 +674,7 @@
 
         <Button
             loading={printLoading}
+            disabled={!map}
             extraClasses="mt-2"
             primary={true}
             onclick={print}>{$_("print")}!</Button
@@ -651,6 +685,7 @@
         <div
             id="paper"
             class="flex flex-col mx-auto shadow-xl mb-8 p-8 bg-white"
+            inert={printLoading}
             style="width: {paperDimensions[selectedPaperSize].css[
                 selectedOrientation == 'portrait' ? 'width' : 'height'
             ]}; height: {paperDimensions[selectedPaperSize].css[
@@ -663,6 +698,7 @@
                     waypoints={$trail.expand?.waypoints_via_trail}
                     activeTrail={0}
                     onzoom={updateScale}
+                    onmoveend={updateScale}
                     bind:map
                     {showGrid}
                     elevationProfileContainer="elevation-profile"

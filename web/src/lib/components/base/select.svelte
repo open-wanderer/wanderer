@@ -10,9 +10,11 @@
 
     interface Props {
         name?: string;
+        id?: string;
         items?: SelectItem[];
         value?: any;
         label?: string;
+        ariaDescribedBy?: string;
         error?: string | string[] | null;
         disabled?: boolean;
         fullWidth?: boolean;
@@ -21,9 +23,11 @@
 
     let {
         name = "",
+        id,
         items = [],
         value = $bindable(items.at(0)?.value ?? ""),
         label = "",
+        ariaDescribedBy,
         error = "",
         disabled = false,
         fullWidth = false,
@@ -37,12 +41,14 @@
 
 <div>
     {#if label.length}
-        <label for={name} class="block text-sm font-medium pb-1">
+        <label for={id ?? name} class="block text-sm font-medium pb-1">
             {label}
         </label>
     {/if}
     <select
+        {id}
         {name}
+        aria-describedby={ariaDescribedBy}
         class="block bg-input-background h-10 px-4 border-r-8 border-transparent outline-1 outline-input-border rounded-md focus:outline-input-border-focus transition-colors"
         class:w-full={fullWidth}
         class:outline-red-400={(error?.length ?? 0) > 0}
