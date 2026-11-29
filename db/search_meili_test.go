@@ -221,6 +221,174 @@ func TestRealMeiliRepairLeavesIndexedNumbersAlone(t *testing.T) {
 	}
 }
 
+func TestRealMeiliTrailDifficultyGrade(t *testing.T) {
+	client := startRealMeili(t)
+	app := newRealSchemaApp(t)
+	trails := seedRealisticTrails(t, app, 4)
+	for i, difficulty := range []string{"easy", "moderate", "difficult", ""} {
+		trails[i].Set("name", "Ridge")
+		trails[i].Set("difficulty", difficulty)
+		// The mixed filter must not let the null branch bypass visibility.
+		trails[i].Set("public", difficulty != "")
+		if err := app.Save(trails[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	easy, moderate, difficult, unknown := trails[0], trails[1], trails[2], trails[3]
+
+	initMeilisearchConfig(client)
+	logged, buf := captureLog(app)
+	if _, err := initMeilisearchDocuments(logged, client); err != nil {
+		t.Fatalf("initMeilisearchDocuments: %v\n%s", err, buf)
+	}
+
+	// Simulate the previous release: all indexes are populated, but trails
+	// have only the legacy number and their last complete rebuild was at v3.
+	docs, errs := util.TrailSearchDocuments(app, trails)
+	for i, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(docs[i], "difficulty_grade")
+		docs[i]["difficulty"] = []int{0, 1, 2, 0}[i]
+	}
+	index := client.Index("trails")
+	if _, err := index.AddDocuments(docs, util.SearchWriteOptions); err != nil {
+		t.Fatal(err)
+	}
+	previous := readSearchIndexVersions(app)
+	state := previous["trails"]
+	state.Version = 3
+	previous["trails"] = state
+	if err := writeSearchIndexVersions(app, previous); err != nil {
+		t.Fatal(err)
+	}
+	waitForIdleMeili(t, client)
+
+	search := func(t *testing.T, q, filter string, sort ...string) []map[string]any {
+		t.Helper()
+		request := &meilisearch.SearchRequest{
+			AttributesToRetrieve: []string{"id", "difficulty", "difficulty_grade"},
+			Sort:                 sort,
+		}
+		if filter != "" {
+			request.Filter = filter
+		}
+		result, err := index.Search(q, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hits []map[string]any
+		if err := result.Hits.Decode(&hits); err != nil {
+			t.Fatal(err)
+		}
+		return hits
+	}
+	assertIDs := func(t *testing.T, hits []map[string]any, want ...*core.Record) {
+		t.Helper()
+		got := make([]string, 0, len(hits))
+		for _, hit := range hits {
+			got = append(got, fmt.Sprint(hit["id"]))
+		}
+		wantIDs := make([]string, 0, len(want))
+		for _, trail := range want {
+			wantIDs = append(wantIDs, trail.Id)
+		}
+		if !slices.Equal(got, wantIDs) {
+			t.Fatalf("hit ids = %v; want %v", got, wantIDs)
+		}
+	}
+	assertGrades := func(t *testing.T, hits []map[string]any, field string, want ...any) {
+		t.Helper()
+		got := make([]any, 0, len(hits))
+		for _, hit := range hits {
+			value, exists := hit[field]
+			if !exists {
+				t.Fatalf("%s is absent from hit %v", field, hit["id"])
+			}
+			got = append(got, value)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("hit %s values = %v; want %v", field, got, want)
+		}
+	}
+	legacyEasy := search(t, "", "difficulty IN [0]")
+	assertGrades(t, legacyEasy, "difficulty", float64(0), float64(0))
+	for _, hit := range legacyEasy {
+		if _, exists := hit["difficulty_grade"]; exists {
+			t.Fatal("a legacy hit should omit difficulty_grade even if requested")
+		}
+	}
+	assertIDs(t, search(t, "", "difficulty_grade IS NULL"))
+
+	buf.Reset()
+	rebuilt, err := initMeilisearchDocuments(logged, client)
+	if err != nil || !slices.Equal(rebuilt, []string{"trails"}) {
+		t.Fatalf("startup rebuilt %v, %v; want only trails\n%s", rebuilt, err, buf)
+	}
+	waitForIdleMeili(t, client)
+	versions := readSearchIndexVersions(app)
+	if versions["trails"].Version != util.SearchDocumentVersions["trails"] {
+		t.Fatalf("startup recorded versions %v", versions)
+	}
+	for _, uid := range []string{"lists", "actors"} {
+		if versions[uid] != previous[uid] {
+			t.Fatalf("startup changed %s index state from %v to %v", uid, previous[uid], versions[uid])
+		}
+	}
+
+	t.Run("web search", func(t *testing.T) {
+		for _, q := range []string{"", "Ridge"} {
+			ascending := search(t, q, "", "difficulty_grade:asc")
+			assertIDs(t, ascending, easy, moderate, difficult, unknown)
+			assertGrades(t, ascending, "difficulty_grade", float64(0), float64(1), float64(2), nil)
+			assertIDs(t, search(t, q, "", "difficulty_grade:desc"), difficult, moderate, easy, unknown)
+			assertIDs(t, search(t, q, "difficulty_grade IN [0]"), easy)
+			assertIDs(t, search(t, q, "difficulty_grade IN [1,2]", "difficulty_grade:asc"), moderate, difficult)
+			assertIDs(t, search(t, q, "difficulty_grade IN [0,1,2]", "difficulty_grade:asc"), easy, moderate, difficult)
+			assertIDs(t, search(t, q, "difficulty_grade IS NULL"), unknown)
+			mixed := "(difficulty_grade IN [0] OR difficulty_grade IS NULL)"
+			assertIDs(t, search(t, q, mixed, "difficulty_grade:asc"), easy, unknown)
+			assertIDs(t, search(t, q, "public = TRUE AND "+mixed), easy)
+			assertIDs(t, search(t, q, mixed+" AND public = FALSE"), unknown)
+		}
+	})
+	t.Run("legacy native search", func(t *testing.T) {
+		all := "difficulty IN [0,1,2]"
+		assertGrades(t, search(t, "", all, "difficulty:asc"), "difficulty", float64(0), float64(0), float64(1), float64(2))
+		assertGrades(t, search(t, "", all, "difficulty:desc"), "difficulty", float64(2), float64(1), float64(0), float64(0))
+		legacyEasy := search(t, "", "difficulty IN [0]", "difficulty_grade:asc")
+		assertIDs(t, legacyEasy, easy, unknown)
+		assertGrades(t, legacyEasy, "difficulty", float64(0), float64(0))
+	})
+	t.Run("clearing a saved grade updates the live document", func(t *testing.T) {
+		author, err := app.FindRecordById("activitypub_actors", difficult.GetString("author"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		difficult.Set("name", "Ridge Peak")
+		difficult.Set("difficulty", "")
+		if err := app.Save(difficult); err != nil {
+			t.Fatal(err)
+		}
+		if err := util.UpdateTrail(app, difficult, author, client); err != nil {
+			t.Fatal(err)
+		}
+		waitForIdleMeili(t, client)
+		cleared := search(t, "", "id = "+difficult.Id)
+		assertIDs(t, cleared, difficult)
+		assertGrades(t, cleared, "difficulty_grade", nil)
+		assertGrades(t, cleared, "difficulty", float64(0))
+		assertIDs(t, search(t, "", "difficulty_grade IN [2]"))
+		assertIDs(t, search(t, "", "public = TRUE AND difficulty_grade IS NULL"), difficult)
+		// More matching words still take precedence over difficulty sorting.
+		hits := search(t, "Ridge Peak", "", "difficulty_grade:asc")
+		if len(hits) != len(trails) || hits[0]["id"] != difficult.Id {
+			t.Fatalf("better-matching unrated trail did not rank first: %v", hits)
+		}
+	})
+}
+
 func TestRealMeiliTimedOutCancelKeepsLiveWrites(t *testing.T) {
 	client := startRealMeili(t)
 	app := newRealSchemaApp(t)

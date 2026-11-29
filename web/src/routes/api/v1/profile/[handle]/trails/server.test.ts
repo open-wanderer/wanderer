@@ -74,6 +74,38 @@ describe("profile trails endpoint", () => {
         });
     });
 
+    it.each([
+        { attributesToRetrieve: undefined },
+        { attributesToRetrieve: ["*"] },
+        { attributesToRetrieve: ["id", "difficulty"] },
+    ])("keeps legacy difficulty sorting without an explicit grade projection: $attributesToRetrieve", async ({ attributesToRetrieve }) => {
+        const search = vi.fn(async () => ({ hits: [{ id: "unrated", difficulty: 0 }] }));
+        const options = { attributesToRetrieve, sort: ["difficulty:asc"], filter: "difficulty IN [0]" };
+
+        const response = await POST(profileTrailsEvent({ q: "", options }, search));
+
+        expect(search).toHaveBeenCalledWith("", { ...options, filter: ["difficulty IN [0]", "author = actor0000000001"] });
+        expect(await response.json()).toEqual({ hits: [{ id: "unrated", difficulty: 0 }] });
+    });
+
+    it.each(["asc", "desc"])("sorts by grade locally for clients that explicitly request it (%s)", async (direction) => {
+        const hits = [{ id: "unrated", difficulty: 0, difficulty_grade: null }];
+        const search = vi.fn(async () => ({ hits }));
+        const options = {
+            attributesToRetrieve: ["id", "difficulty", "difficulty_grade"],
+            sort: [`difficulty:${direction}`, "name:asc"],
+        };
+
+        const response = await POST(profileTrailsEvent({ q: "", options }, search));
+
+        expect(search).toHaveBeenCalledWith("", {
+            ...options,
+            sort: [`difficulty_grade:${direction}`, "name:asc"],
+            filter: ["author = actor0000000001"],
+        });
+        expect(await response.json()).toEqual({ hits });
+    });
+
     it("sends no null filter entries for a signed-in visitor", async () => {
         const search = vi.fn(async () => ({ hits: [] }));
         const event = profileTrailsEvent(

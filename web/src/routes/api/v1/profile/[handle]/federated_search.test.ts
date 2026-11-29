@@ -18,11 +18,11 @@ import { DownloadError } from "#lib/util/secure_fetch_util.ts";
 import { POST as searchLists } from "./lists/+server";
 import { POST as searchTrails } from "./trails/+server";
 
-function event() {
+function event(body: unknown = { q: "a" }) {
     return {
         params: { handle: "bob@remote.example" },
         url: new URL("http://localhost/api/v1/profile/bob/trails?a=b"),
-        request: new Request("http://localhost/x", { method: "POST", body: `{"q":"a"}` }),
+        request: new Request("http://localhost/x", { method: "POST", body: JSON.stringify(body) }),
         fetch: vi.fn(),
         locals: {},
     } as unknown as RequestEvent;
@@ -65,4 +65,26 @@ describe.each([
         expect(await response.json()).toEqual({ message: "remote_instance_unavailable" });
         warn.mockRestore();
     });
+});
+
+it("forwards the legacy sort unchanged and accepts hits without grades from an older peer", async () => {
+    external.fetchExternalJson.mockReset().mockResolvedValue({
+        status: 200, ok: true, json: { hits: [{ id: "trail1", thumbnail: "", iri: "", difficulty: 0 }] },
+    });
+    const body = {
+        q: "",
+        options: { sort: ["difficulty:desc"], attributesToRetrieve: ["id", "difficulty", "difficulty_grade"] },
+    };
+
+    const response = await searchTrails(event(body));
+
+    expect(response.status).toBe(200);
+    expect(external.fetchExternalJson).toHaveBeenCalledWith(
+        "https://remote.example/api/v1/profile/bob/trails?a=b",
+        expect.objectContaining({ body }),
+    );
+    const { hits } = await response.json();
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ id: "trail1", difficulty: 0 });
+    expect(hits[0]).not.toHaveProperty("difficulty_grade");
 });

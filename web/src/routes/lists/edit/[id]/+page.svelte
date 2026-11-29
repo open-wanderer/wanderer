@@ -392,11 +392,13 @@
                         <h4 class="font-semibold text-lg">
                             {trail.name}
                         </h4>
-                        <span class="text-sm"
-                            ><i class="fa fa-gauge mr-2"></i>{$_(
-                                trail.difficulty ?? "?",
-                            )}</span
-                        >
+                        {#if trail.difficulty}
+                            <span class="text-sm"
+                                ><i class="fa fa-gauge mr-2"></i>{$_(
+                                    trail.difficulty,
+                                )}</span
+                            >
+                        {/if}
                         <div
                             class="grid grid-cols-2 mt-1 gap-x-4 gap-y-2 text-sm text-gray-500"
                         >

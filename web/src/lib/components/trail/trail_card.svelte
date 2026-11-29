@@ -212,11 +212,11 @@
                         <i class="fa fa-location-dot mr-3"></i>{trail.location}
                     </p>
                 {/if}
-                <p class="whitespace-nowrap">
-                    <i class="fa fa-gauge mr-3"></i>{$_(
-                        trail.difficulty ?? "?",
-                    )}
-                </p>
+                {#if trail.difficulty}
+                    <p class="whitespace-nowrap">
+                        <i class="fa fa-gauge mr-3"></i>{$_(trail.difficulty)}
+                    </p>
+                {/if}
             </div>
         </div>
         <div

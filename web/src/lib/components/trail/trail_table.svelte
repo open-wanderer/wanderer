@@ -228,7 +228,7 @@
                             {formatTimeHHMM(trailDisplayDuration(trail))}
                         </td>
                         <td class="p-4 text-sm">
-                            {$_(trail.difficulty ?? "easy")}
+                            {#if trail.difficulty}{$_(trail.difficulty)}{/if}
                         </td>
                         <td class="p-4 text-sm whitespace-nowrap">
                             {formatElevation(trail.elevation_gain)}

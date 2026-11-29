@@ -20,6 +20,7 @@ describe("trail search drafts", () => {
         draft.subcategory.push("ridge");
         draft.tags.push("alpine");
         draft.difficulty.push(2);
+        draft.includeUnrated = true;
         draft.near.radius = 1_000;
         expect(applied).toEqual(filter);
         expect(draft).not.toHaveProperty("sort");
@@ -41,5 +42,14 @@ describe("trail search drafts", () => {
     it("does not treat an external sort change as a change to search criteria", () => {
         const draft = toDraft(filter);
         expect(toDraft({ ...filter, sort: "distance", sortOrder: "-" })).toEqual(draft);
+    });
+
+    it("publishes and reopens an unrated-only draft without adding known grades", () => {
+        const draft = toDraft(filter);
+        draft.difficulty = [];
+        draft.includeUnrated = true;
+        const applied = fromDraft(draft, filter);
+        expect(applied).toEqual({ ...filter, difficulty: [], includeUnrated: true });
+        expect(toDraft(applied)).toEqual(draft);
     });
 });

@@ -70,7 +70,19 @@ export async function POST(event: RequestEvent) {
                 data.options?.filter,
                 `author = ${actor.id}`,
             ]);
-            r = await event.locals.ms.index("trails").search(data.q, { ...data.options, filter });
+            const options = { ...data.options, filter };
+            // Keep the sort name understood by older peers on the wire. Only
+            // upgrade it at the origin when the client explicitly asks for grades.
+            if (Array.isArray(options.attributesToRetrieve)
+                && options.attributesToRetrieve.includes("difficulty_grade")
+                && Array.isArray(options.sort)) {
+                options.sort = options.sort.map((sort: unknown) =>
+                    sort === "difficulty:asc" || sort === "difficulty:desc"
+                        ? sort.replace("difficulty:", "difficulty_grade:")
+                        : sort,
+                );
+            }
+            r = await event.locals.ms.index("trails").search(data.q, options);
         } else {
             const origin = new URL(actor.iri).origin
             const url = `${origin}/api/v1/profile/${actor.preferred_username}/trails?` + event.url.searchParams

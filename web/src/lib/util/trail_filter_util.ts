@@ -4,6 +4,30 @@ import type { Subcategory } from "#lib/models/subcategory.ts";
 const NO_SUBCATEGORY_FILTER_PREFIX = "__no_subcategory__:";
 export const POCKETBASE_RECORD_ID_PATTERN = /^[a-z0-9]{15}$/;
 
+export const trailDifficultyOptions = [
+    { text: "easy", value: 0 },
+    { text: "moderate", value: 1 },
+    { text: "difficult", value: 2 },
+    { text: "no-difficulty", value: null },
+] as const;
+
+type TrailDifficultyFilter = Pick<TrailFilter, "difficulty" | "includeUnrated">;
+
+export function selectedTrailDifficultyOptions({ difficulty, includeUnrated }: TrailDifficultyFilter) {
+    const selected = trailDifficultyOptions.filter(({ value }) =>
+        value === null ? includeUnrated === true : difficulty.includes(value),
+    );
+    // Legacy "all known" was the default, not a rated-only selection.
+    return includeUnrated === undefined && selected.length === trailDifficultyOptions.length - 1
+        ? []
+        : selected;
+}
+
+export function activeTrailDifficultyOptions(filter: TrailDifficultyFilter) {
+    const selected = selectedTrailDifficultyOptions(filter);
+    return selected.length === trailDifficultyOptions.length ? [] : selected;
+}
+
 export function isPocketBaseRecordId(value: string): boolean {
     return POCKETBASE_RECORD_ID_PATTERN.test(value);
 }
@@ -157,19 +181,10 @@ function getStringArray(value: unknown, fallback: string[]): string[] {
 }
 
 function toDifficulty(value: unknown): 0 | 1 | 2 | undefined {
-    if (value === 0 || value === 1 || value === 2) {
-        return value;
-    }
-    if (value === "easy") {
-        return 0;
-    }
-    if (value === "moderate") {
-        return 1;
-    }
-    if (value === "difficult") {
-        return 2;
-    }
-    return undefined;
+    const match = trailDifficultyOptions.find((option) =>
+        option.value !== null && (option.value === value || option.text === value),
+    );
+    return match?.value ?? undefined;
 }
 
 function parseDifficulty(
@@ -184,7 +199,7 @@ function parseDifficulty(
         .map(toDifficulty)
         .filter((d): d is 0 | 1 | 2 => d !== undefined);
 
-    return parsed.length ? parsed : fallback;
+    return parsed.length || value.length === 0 ? [...new Set(parsed)] : fallback;
 }
 
 function getBoolean(value: unknown, fallback?: boolean): boolean | undefined {
@@ -197,6 +212,7 @@ export function sanitizeTrailFilter(
 ): TrailFilter {
     const source = asRecord(candidate);
     const near = asRecord(source.near);
+    const includeUnrated = getBoolean(source.includeUnrated, defaultFilter.includeUnrated);
 
     const restored: TrailFilter = {
         ...defaultFilter,
@@ -205,6 +221,7 @@ export function sanitizeTrailFilter(
         subcategory: getStringArray(source.subcategory, defaultFilter.subcategory),
         tags: getStringArray(source.tags, defaultFilter.tags),
         difficulty: parseDifficulty(source.difficulty, defaultFilter.difficulty),
+        ...(includeUnrated === undefined ? {} : { includeUnrated }),
         author: getString(source.author, defaultFilter.author),
         public: getBoolean(source.public, defaultFilter.public),
         shared: getBoolean(source.shared, defaultFilter.shared),

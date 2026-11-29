@@ -14,7 +14,9 @@
         displaySubcategoryIcon, displaySubcategoryBadgeIcon, preferenceForCategory, sortedCategoriesByPreference,
         sortedSubcategoriesByPreference, subcategoryVisible,
     } from "#lib/util/category_util.ts";
-    import { noSubcategoryFilterCategory, noSubcategoryFilterValue } from "#lib/util/trail_filter_util.ts";
+    import {
+        activeTrailDifficultyOptions, noSubcategoryFilterCategory, noSubcategoryFilterValue, selectedTrailDifficultyOptions,
+    } from "#lib/util/trail_filter_util.ts";
     import { deepEqual } from "#lib/util/deep_util.ts";
     import { fromDraft, toDraft, type TrailSearchDraft } from "#lib/util/trail_search_draft.ts";
     import { formatDistance, formatElevation } from "#lib/util/format_util.ts";
@@ -73,7 +75,7 @@
     let suggestionsDismissed = $state(false);
     let resetBounds = $state(false);
     let pinned = $derived(layout === "sidebar");
-    let resetEnabled = $derived(Boolean((expanded ? draft : filter).q || summary(expanded ? draft : filter).length));
+    let resetEnabled = $derived(canReset(expanded ? draft : filter));
     let categoryItems = $derived(sortedCategoriesByPreference(categories, $categoryPreferences, $locale)
         .filter((item) => preferenceForCategory($categoryPreferences, item.id)?.visible !== false || draft.category.includes(item.id)));
     let refinableCategoryIds = $derived(draft.category.filter(canRefineCategory));
@@ -149,7 +151,12 @@
     function locationName(value: TrailSearchDraft) {
         return value.near.name || `${value.near.lat?.toFixed(3)}, ${value.near.lon?.toFixed(3)}`;
     }
-    function difficultyName(value: number) { return $_(["easy", "moderate", "difficult"][value]); }
+    function difficultyLabel(value: TrailSearchDraft) {
+        return activeTrailDifficultyOptions(value).map(({ text }) => $_(text)).join(", ");
+    }
+    function canReset(value: TrailSearchDraft) {
+        return Boolean(value.q || selectedTrailDifficultyOptions(value).length || summary(value).length);
+    }
     function sidebarHeadingIcon(editor: TrailSearchFilterId, fallback: string) {
         switch (editor) {
             case "activity": return null;
@@ -166,7 +173,7 @@
             case "activity": return value.category.length > 0 || value.subcategory.length > 0;
             case "location": return hasPlace(value);
             case "distance": return value.distanceMin > 0 || value.distanceMax < value.distanceLimit;
-            case "difficulty": return value.difficulty.length > 0 && value.difficulty.length < 3;
+            case "difficulty": return activeTrailDifficultyOptions(value).length > 0;
             case "tags": return value.tags.length > 0;
             case "author": return Boolean(value.author);
             case "visibility": return value.public !== defaults.public || value.private !== defaults.private || value.shared !== defaults.shared;
@@ -186,7 +193,7 @@
             }
             case "location": return `${locationName(draft)} · ${formatDistance(draft.near.radius)}`;
             case "distance": return `${formatDistance(draft.distanceMin)} – ${formatDistance(draft.distanceMax)}${draft.distanceMax >= draft.distanceLimit ? "+" : ""}`;
-            case "difficulty": return draft.difficulty.map(difficultyName).join(", ");
+            case "difficulty": return difficultyLabel(draft);
             default: return $_(key);
         }
     }
@@ -454,7 +461,8 @@
         }
         if (hasPlace(value)) chips.push({ key: "location", label: `${locationName(value)} · ${formatDistance(value.near.radius)}` });
         if (isActive("distance", value)) chips.push({ key: "distance", label: `${$_("distance")}: ${formatDistance(value.distanceMin)} – ${formatDistance(value.distanceMax)}`, text: compactRange(value.distanceMin, value.distanceMax, value.distanceLimit, formatDistance) });
-        if (isActive("difficulty", value)) chips.push({ key: "difficulty", label: value.difficulty.map(difficultyName).join(", ") });
+        const difficulty = difficultyLabel(value);
+        if (difficulty) chips.push({ key: "difficulty", label: difficulty });
         if (value.tags.length) chips.push({ key: "tags", label: `${$_("tags")}: ${value.tags.join(", ")}`, text: value.tags.join(", ") });
         if (value.author) chips.push({ key: "author", label: authorLabels[value.author] ? `${$_("author")}: ${authorLabels[value.author]}` : $_("author"), text: authorLabels[value.author] || $_("author") });
         if (value.public !== defaults.public || value.private !== defaults.private || value.shared !== defaults.shared) chips.push({ key: "visibility", label: `${$_("visibilty-status")}: ${visibilityText(value)}`, text: visibilityText(value) });
@@ -486,7 +494,11 @@
         else switch (key) {
             case "location": next.near = { radius: defaults.near.radius }; break;
             case "distance": next.distanceMin = 0; next.distanceMax = next.distanceLimit; break;
-            case "difficulty": next.difficulty = [...defaults.difficulty]; break;
+            case "difficulty":
+                next.difficulty = [...defaults.difficulty];
+                if (defaults.includeUnrated === undefined) delete next.includeUnrated;
+                else next.includeUnrated = defaults.includeUnrated;
+                break;
             case "tags": next.tags = []; break;
             case "author": next.author = ""; break;
             case "visibility": next.public = defaults.public; next.private = defaults.private; next.shared = defaults.shared; break;

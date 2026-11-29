@@ -23,9 +23,7 @@ var SearchWriteOptions = &meilisearch.DocumentOptions{PrimaryKey: meilisearch.St
 // and list documents in full but actor documents by preferred_username only,
 // so a change to any other actor field is only picked up through a bump.
 var SearchDocumentVersions = map[string]int{
-	// feature/app (moving_duration) and main (trails rewritten by migrations)
-	// each moved trails to 2; 3 rebuilds instances coming from either.
-	"trails": 3,
+	"trails": 4, // Introduces the nullable difficulty_grade.
 	"lists":  2,
 	"actors": 2,
 }
@@ -84,6 +82,15 @@ func documentFromTrailRecord(r *core.Record, author *core.Record, includeShares 
 		diagonal = HaversineDistance(bounds[0], bounds[2], bounds[1], bounds[3])
 	}
 
+	// Existing search clients require numeric difficulty, including for unrated
+	// trails. The new field must be present even when null to clear an old grade
+	// on a partial document update.
+	legacyDifficulty, knownDifficulty := difficultyToNumber(r.GetString("difficulty"))
+	var difficultyGrade any
+	if knownDifficulty {
+		difficultyGrade = legacyDifficulty
+	}
+
 	document := map[string]any{
 		"id":                         r.Id,
 		"author":                     author.Id,
@@ -97,7 +104,8 @@ func documentFromTrailRecord(r *core.Record, author *core.Record, includeShares 
 		"elevation_loss":             r.GetFloat("elevation_loss"),
 		"duration":                   r.GetFloat("duration"),
 		"moving_duration":            r.GetFloat("moving_duration"),
-		"difficulty":                 difficultyToNumber(r.GetString("difficulty")),
+		"difficulty":                 legacyDifficulty,
+		"difficulty_grade":           difficultyGrade,
 		"category":                   category,
 		"category_id":                categoryIDValue,
 		"category_icon":              categoryIcon,
@@ -142,17 +150,17 @@ func documentFromTrailRecord(r *core.Record, author *core.Record, includeShares 
 	return document, nil
 }
 
-func difficultyToNumber(difficulty string) int32 {
+func difficultyToNumber(difficulty string) (int32, bool) {
 	switch difficulty {
 	case "easy":
-		return 0
+		return 0, true
 	case "moderate":
-		return 1
+		return 1, true
 	case "difficult":
-		return 2
+		return 2, true
 	}
 
-	return 0
+	return 0, false
 }
 
 func getStoredBounds(r *core.Record) [4]float64 {

@@ -608,12 +608,12 @@ func searchIndexSettings() map[string]meilisearch.Settings {
 			SearchableAttributes: []string{"author_name", "name", "description", "location", "tags"},
 			FilterableAttributes: []string{
 				"id", "_geo", "author", "category_id", "subcategory_id",
-				"is_federated", "completed", "date", "difficulty", "distance",
+				"is_federated", "completed", "date", "difficulty", "difficulty_grade", "distance",
 				"elevation_gain", "elevation_loss", "likes", "public", "shares",
 				"tags", "min_lat", "max_lat", "min_lon", "max_lon", "bounding_box_diagonal",
 			},
 			SortableAttributes: []string{
-				"author", "created", "date", "difficulty", "distance",
+				"author", "created", "date", "difficulty", "difficulty_grade", "distance",
 				"duration", "elevation_gain", "elevation_loss", "like_count", "name",
 				"min_lat", "max_lat", "min_lon", "max_lon",
 			},

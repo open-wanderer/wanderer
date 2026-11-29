@@ -84,6 +84,28 @@ describe("trail search radius", () => {
 });
 
 describe("searchResultToTrailList", () => {
+    it.each([
+        [{ difficulty_grade: 0, difficulty: 1 }, "easy"],
+        [{ difficulty_grade: 1, difficulty: 0 }, "moderate"],
+        [{ difficulty_grade: 2 }, "difficult"],
+        [{ difficulty_grade: null, difficulty: 0 }, undefined],
+        [{ difficulty_grade: 3, difficulty: 0 }, undefined],
+        [{ difficulty_grade: "0", difficulty: 0 }, undefined],
+        [{ difficulty: 0 }, "easy"],
+        [{ difficulty: 1 }, "moderate"],
+        [{ difficulty: 2 }, "difficult"],
+        [{ difficulty: null }, undefined],
+        [{ difficulty: "1" }, undefined],
+        [{ difficulty: false }, undefined],
+        [{ difficulty: -1 }, undefined],
+        [{}, undefined],
+    ])("strictly decodes the grade or an older hit's numeric difficulty: %j", async (fields, expected) => {
+        const { searchResultToTrailList } = await import("./trail_store");
+        const [trail] = await searchResultToTrailList([{ _geo: { lat: 47, lng: 11 }, ...fields }] as any);
+
+        expect(trail.difficulty).toBe(expected);
+    });
+
     it("keeps the moving time, which cards and lists prefer over the total duration", async () => {
         const { searchResultToTrailList } = await import("./trail_store");
         const { trailDisplayDuration } = await import("#lib/util/format_util.ts");
