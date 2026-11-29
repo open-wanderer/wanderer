@@ -21,7 +21,7 @@
         calculateScaleFactor,
     } from "#lib/util/maplibre_util.ts";
 
-    import { capturePrintMap } from "#lib/util/print_map_capture.ts";
+    import { capturePrintMap, printMapEffectivePpi } from "#lib/util/print_map_capture.ts";
     import { createRect, createText } from "#lib/util/svg_util.ts";
     import QrCodeWithLogo from "#lib/vendor/qr-code-with-logos/index.js";
     import { jsPDF } from "jspdf";
@@ -92,6 +92,7 @@
     let scale: number = $state(1);
 
     let printLoading: boolean = $state(false);
+    let lastExportPpi = $state<number>();
 
     let includeDescription: boolean = $state(false);
     let includeWaypoints: boolean = $state(false);
@@ -492,6 +493,7 @@
             addLogo();
 
             doc.save($trail.name + ".pdf");
+            lastExportPpi = printMapEffectivePpi(capture.pixelWidth, docImgWidth);
         } catch (e) {
             if (!mapToPrint.getCanvas().isConnected) return;
             console.error(e);
@@ -632,11 +634,21 @@
                 bind:value={selectedMapResolution}
                 items={mapResolutionOptions}
                 label={$_("print-map-resolution")}
-                ariaDescribedBy="print-map-resolution-hint"
+                ariaDescribedBy="print-map-resolution-hint print-map-last-export"
                 disabled={printLoading}
             ></Select>
             <p id="print-map-resolution-hint" class="mt-1 text-xs">
                 {$_("print-map-resolution-hint")}
+            </p>
+            <p
+                id="print-map-last-export"
+                class="text-xs"
+                class:mt-1={lastExportPpi !== undefined}
+                role="status"
+            >
+                {#if lastExportPpi !== undefined}
+                    {$_("print-map-last-export", { values: { ppi: lastExportPpi } })}
+                {/if}
             </p>
         </div>
         <Select

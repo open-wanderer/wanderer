@@ -4,9 +4,14 @@ const MILLIMETERS_PER_INCH = 25.4;
 const PREVIEW_WAIT_MS = 900;
 const PRINT_WAIT_MS = 3500;
 const MAX_RESOLUTION_ATTEMPTS = 5;
+const MIN_TARGET_FRACTION = 0.9;
 
 export function printMapPixelWidth(widthMm: number, ppi: number): number {
     return Math.round(widthMm * ppi / MILLIMETERS_PER_INCH);
+}
+
+export function printMapEffectivePpi(pixelWidth: number, widthMm: number): number {
+    return Math.round(pixelWidth * MILLIMETERS_PER_INCH / widthMm);
 }
 
 type FrameReadiness = "missing" | "painted" | "idle";
@@ -114,8 +119,8 @@ export async function capturePrintMap(map: Map, pdfWidthMm: number, ppi: number)
         const previewFrame = previewReadiness === "missing" ? undefined : readFrame(canvas, gl);
         const preview = previewFrame && { ...previewFrame, settled: previewReadiness === "idle" };
         let best = preview && preview.pixelWidth <= targetWidth ? preview : undefined;
-        // On HiDPI a preview can exceed the compact target. Don't let it set
-        // the lower bound or outrank a comparably complete in-target frame.
+        // Keep an oversized HiDPI preview out of the search bounds so a
+        // successful Compact export still uses the requested smaller frame.
         const oversizedPreview = best ? undefined : preview;
 
         if (!interrupted.signal.aborted && !gl.isContextLost()) {
@@ -183,11 +188,17 @@ export async function capturePrintMap(map: Map, pdfWidthMm: number, ppi: number)
         if (width !== container.clientWidth || height !== container.clientHeight) {
             throw new Error("The print map viewport changed during capture");
         }
-        // For example, context loss may leave only the valid oversized
-        // preview. Use that unscaled rather than exporting an empty image.
-        const capture = best ?? oversizedPreview;
+        let capture = best ?? oversizedPreview;
+        // Honor the target within 10% when frames are equally complete.
+        // If retries fall well short, prefer a sharper same-layout preview
+        // that's at least as complete. Neither candidate is rescaled.
+        if (best && oversizedPreview && oversizedPreview.pixelWidth > best.pixelWidth &&
+            (oversizedPreview.settled || !best.settled) &&
+            best.pixelWidth < targetWidth * MIN_TARGET_FRACTION) {
+            capture = oversizedPreview;
+        }
         if (!capture) throw new Error("The print map did not render an image");
-        return { image: capture.image, width, height };
+        return { image: capture.image, pixelWidth: capture.pixelWidth, width, height };
     } finally {
         map.off("remove", onRemove);
         map.off("webglcontextlost", stopWaiting);

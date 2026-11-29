@@ -1,6 +1,6 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { capturePrintMap, printMapPixelWidth } from "./print_map_capture.ts";
+import { capturePrintMap, printMapEffectivePpi, printMapPixelWidth } from "./print_map_capture.ts";
 
 function fixture({
     autoPaint = true,
@@ -133,7 +133,7 @@ describe("print map capture", () => {
         expect(f.canvas.toDataURL).toHaveBeenCalledTimes(1);
         f.fire("idle");
         await expect(capture).resolves.toEqual({
-            image: `data:image/png;base64,${pixels}`, width: 800, height: 600,
+            image: `data:image/png;base64,${pixels}`, pixelWidth: pixels, width: 800, height: 600,
         });
         expect(f.map.setPixelRatio.mock.calls).toEqual([[pixels / 800], [null]]);
         expect(f.canvas.width).toBe(800);
@@ -209,18 +209,77 @@ describe("print map capture", () => {
         expect(f.canvas.width).toBe(800);
     });
 
-    it("tries smaller native compact frames if the target fails on HiDPI", async () => {
-        const target = 1146;
-        const f = fixture({ devicePixelRatio: 2, failedEncodeWidth: target });
+    it.each([
+        { failedEncodeWidth: -1, pixels: 1146, ppi: 150 },
+        { failedEncodeWidth: 1146, pixels: 1074, ppi: 141 },
+    ])("prefers the Compact target or a settled retry near it to a larger DPR2 preview ($pixels px)", async ({
+        failedEncodeWidth, pixels, ppi,
+    }) => {
+        const f = fixture({ devicePixelRatio: 2, failedEncodeWidth });
         const capture = await f.capture(194, 150);
-        const pixels = Number(capture.image.split(",")[1]);
-        expect(pixels).toBeGreaterThan(0);
-        expect(pixels).toBeLessThan(target);
-        expect(f.map.setPixelRatio.mock.calls[0]).toEqual([target / 800]);
+        expect(capture).toMatchObject({ image: `data:image/png;base64,${pixels}`, pixelWidth: pixels });
+        expect(printMapEffectivePpi(capture.pixelWidth, 194)).toBe(ppi);
+        expect(f.map.setPixelRatio.mock.calls[0]).toEqual([1146 / 800]);
         expect(f.map.setPixelRatio).toHaveBeenLastCalledWith(null);
         expect(f.map.getPixelRatio()).toBe(2);
-        expect(f.canvas.width).toBe(1600);
+        expect([f.canvas.width, f.canvas.height]).toEqual([1600, 1200]);
         expect(f.listeners()).toBe(0);
+    });
+
+    it.each([
+        { maxWidth: 1032, pixels: 1032 },
+        { maxWidth: 1031, pixels: 1600 },
+    ])("applies the 90% cutoff when both Compact candidates only painted ($maxWidth px retry)", async ({
+        maxWidth, pixels,
+    }) => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+        const f = fixture({ autoPaint: false, devicePixelRatio: 2, selfClampDrawingBuffer: true });
+        const capture = f.capture(194, 150);
+        f.frame(false);
+        f.setDrawingBufferMaxWidth(maxWidth);
+        await vi.advanceTimersByTimeAsync(900);
+        expect(f.canvas.width).toBe(maxWidth);
+        f.setDrawingBufferMaxWidth(Infinity);
+        f.frame(false);
+        await vi.advanceTimersByTimeAsync(3500);
+        expect(f.canvas.toDataURL).toHaveLastReturnedWith(`data:image/png;base64,${maxWidth}`);
+        await expect(capture).resolves.toMatchObject({ image: `data:image/png;base64,${pixels}`, pixelWidth: pixels });
+        expect([f.canvas.width, f.canvas.height]).toEqual([1600, 1200]);
+        expect(f.listeners()).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each([
+        { previewSettled: true, pixels: 1600, ppi: 209 },
+        { previewSettled: false, pixels: 573, ppi: 75 },
+    ])("compares preview readiness after Compact encoding failure and retry timeout ($pixels px)", async ({
+        previewSettled, pixels, ppi,
+    }) => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+        const f = fixture({ autoPaint: false, devicePixelRatio: 2, failedEncodeWidth: 1146 });
+        const capture = f.capture(194, 150);
+        f.frame(previewSettled);
+        if (!previewSettled) await vi.advanceTimersByTimeAsync(900);
+        await Promise.resolve();
+        expect(f.canvas.width).toBe(1146);
+        f.frame();
+        await Promise.resolve();
+        expect(f.canvas.toDataURL).toHaveLastReturnedWith("data:,");
+        expect(f.canvas.width).toBe(573);
+        f.frame();
+        await Promise.resolve();
+        expect(f.canvas.toDataURL).toHaveLastReturnedWith("data:image/png;base64,573");
+        expect(f.canvas.width).toBe(860);
+        f.frame(false);
+        await vi.advanceTimersByTimeAsync(3500);
+        const result = await capture;
+        expect(result).toMatchObject({ image: `data:image/png;base64,${pixels}`, pixelWidth: pixels });
+        expect(printMapEffectivePpi(result.pixelWidth, 194)).toBe(ppi);
+        expect(f.map.setPixelRatio).toHaveBeenLastCalledWith(null);
+        expect(f.map.getPixelRatio()).toBe(2);
+        expect([f.canvas.width, f.canvas.height]).toEqual([1600, 1200]);
+        expect(f.listeners()).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it("can use a rendered frame at the deadline if the preview hadn't settled either", async () => {

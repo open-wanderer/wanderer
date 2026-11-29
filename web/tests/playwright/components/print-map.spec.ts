@@ -1,5 +1,5 @@
-import { expect, test as base, type Page, type TestInfo } from "@playwright/test";
-import type { Map as MapLibreMap } from "maplibre-gl";
+import { expect, test as base, type Download, type Page, type TestInfo } from "@playwright/test";
+import type { Map as MapLibreMap, MapEventType } from "maplibre-gl";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -32,9 +32,26 @@ type ContextLossTrace = {
     delivered?: { ratio: number; cap: number[] };
     restored?: boolean;
 };
+type RasterDeadlinePhase =
+    | "preview-ready" | "preview-resize" | "preview-idle"
+    | "export-requested" | "export-render" | "export-idle-blocked"
+    | "restore-requested" | "preview-restored" | "preview-repainted";
+type RasterDeadlineEvent = {
+    phase: RasterDeadlinePhase;
+    at: number;
+    frame: Frame;
+    canvas: number[];
+    buffer: number[];
+    ratio: number;
+    repaint: boolean;
+    resolutionDisabled: boolean;
+};
+type CompactDeadlineTrace = { encodingFailed: boolean; retryWidth?: number; idleBlocked: boolean; waitedMs: number };
 
 declare global {
     interface Window {
+        reportRasterDeadline: (event: RasterDeadlineEvent | string) => Promise<void>;
+        reportCompactDeadline: (trace: CompactDeadlineTrace) => Promise<void>;
         printMapFixture: {
             map: MapLibreMap;
             frame: Frame;
@@ -212,6 +229,14 @@ async function openPrintPreview(page: Page, raster: boolean, canvasLimit?: [numb
     return tilePaths;
 }
 
+async function turnOffGrid(page: Page) {
+    await page.locator('.print-details select:has(option[value="off"])').selectOption("off");
+    await page.waitForFunction(() => {
+        const { map } = window.printMapFixture;
+        return map.loaded() && !map.getStyle().layers.some((layer) => layer.id.startsWith("graticule-"));
+    });
+}
+
 function preview(page: Page) {
     return page.evaluate(() => {
         const { map, frame } = window.printMapFixture;
@@ -230,12 +255,8 @@ function preview(page: Page) {
     });
 }
 
-async function print(
-    page: Page, info: TestInfo, name: string, widthMm: number, heightMm: number, pixels: number,
-    changes: string[] = [], waitForPreview?: () => Promise<void>,
-) {
-    const pending = page.waitForEvent("download");
-    await page.evaluate((options) => {
+function clickPrint(page: Page, changes: string[] = []) {
+    return page.evaluate((options) => {
         for (const value of options) {
             const select = document.querySelector<HTMLSelectElement>(`.print-details select:has(option[value="${value}"])`)!;
             select.value = value;
@@ -246,10 +267,24 @@ async function print(
         button.click();
         button.click();
     }, changes);
-    const download = await pending;
-    const pdfPath = info.outputPath(`${name}.pdf`);
-    await download.saveAs(pdfPath);
-    const capture = await page.evaluate(() => window.printMapFixture.captures.at(-1)!);
+}
+
+type PrintChecks = { previewRatio?: number; waitForPreview?: () => Promise<void> };
+
+async function inspectPrint(
+    page: Page, info: TestInfo, name: string, widthMm: number, heightMm: number, pixels: number,
+    firstCapture: number, { previewRatio = 1, waitForPreview }: PrintChecks = {},
+) {
+    // Match the actual PDF XObject to a frame from this export. The last
+    // encoded candidate is not necessarily the one the PDF used.
+    const pdf = await readFile(info.outputPath(`${name}.pdf`), "latin1");
+    const [, width, height] = pdf.match(/\/Subtype \/Image\s+\/Width (\d+)\s+\/Height (\d+)/)!;
+    expect(+width).toBe(pixels);
+    const capture = await page.evaluate(({ firstCapture, width, height }) => {
+        return window.printMapFixture.captures.slice(firstCapture)
+            .find((entry) => entry.frame.width === width && entry.frame.height === height);
+    }, { firstCapture, width: +width, height: +height });
+    if (!capture) throw new Error(`No native capture matches the ${width}×${height} PDF map`);
     await writeFile(info.outputPath(`${name}-map.png`), Buffer.from(capture.image.split(",")[1], "base64"));
     await waitForPreview?.();
     const after = await preview(page);
@@ -257,15 +292,10 @@ async function print(
     expect(capture.viewport).toEqual(after.viewport);
     expect(capture.point).toEqual(after.point);
     expect(capture.camera).toEqual(after.camera);
-    expect(capture.frame.width).toBe(pixels);
     expect(capture.buffer).toEqual([pixels, capture.frame.height]);
-    expect(after.ratio).toBe(1);
-    expect([after.width, after.height]).toEqual(after.viewport);
+    expect(after.ratio).toBe(previewRatio);
+    expect([after.width, after.height]).toEqual(after.viewport.map((size) => size * previewRatio));
 
-    // Inspect the actual PDF XObject and placement, not only the source canvas.
-    const pdf = await readFile(pdfPath, "latin1");
-    const [, width, height] = pdf.match(/\/Subtype \/Image\s+\/Width (\d+)\s+\/Height (\d+)/)!;
-    expect([+width, +height]).toEqual([pixels, capture.frame.height]);
     const [, mediaWidth, mediaHeight] = pdf.match(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/)!;
     const [, mapWidth, mapHeight, x, y] = pdf.match(/\n([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([-\d.]+) cm\n\/I0 Do\n/)!;
     const mm = (pts: number) => pts * 25.4 / 72;
@@ -280,7 +310,97 @@ async function print(
     expect(ruler.length).toBeGreaterThan(0);
     expect(ruler).toHaveLength(after.ruler.length);
     ruler.forEach((width, i) => expect(width).toBeCloseTo(after.ruler[i] / after.paperWidth * +mediaWidth, 5));
-    return { capture, after, bytes: pdf.length };
+    return { capture, after, bytes: pdf.length, ppi: Math.round(pixels * 72 / +mapWidth) };
+}
+
+async function print(
+    page: Page, info: TestInfo, name: string, widthMm: number, heightMm: number, pixels: number,
+    changes: string[] = [], checks?: PrintChecks,
+) {
+    const firstCapture = await page.evaluate(() => window.printMapFixture.captures.length);
+    const [download] = await Promise.all([page.waitForEvent("download"), clickPrint(page, changes)]);
+    await download.saveAs(info.outputPath(`${name}.pdf`));
+    return inspectPrint(page, info, name, widthMm, heightMm, pixels, firstCapture, checks);
+}
+
+async function armRasterDeadlineProbe(page: Page) {
+    await page.evaluate(async () => {
+        const fixture = window.printMapFixture;
+        const { map } = fixture;
+        const canvas = map.getCanvas();
+        const gl = canvas.getContext("webgl2")!;
+        const resolution = document.querySelector<HTMLSelectElement>("#print-map-resolution")!;
+        const previewRatio = map.getPixelRatio();
+        const idle = map.once("idle");
+        map.triggerRepaint();
+        await idle;
+
+        function mark(phase: RasterDeadlinePhase) {
+            // Send the event while it happens; querying the page for it would
+            // have to wait for jsPDF's synchronous work on the same thread.
+            void window.reportRasterDeadline({
+                phase, at: performance.now(), frame: fixture.frame,
+                canvas: [canvas.width, canvas.height], buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+                ratio: map.getPixelRatio(), repaint: map.repaint, resolutionDisabled: resolution.disabled,
+            });
+        }
+        mark("preview-ready");
+        let phase: "ready" | "preview" | "export" | "restore" = "ready";
+        document.querySelector(".print-details button")!.addEventListener("click", () => {
+            phase = "preview";
+        }, { capture: true, once: true });
+
+        const originalFire = map.fire;
+        const fire = originalFire.bind(map);
+        // MapLibre documents null to clear the override; its type omits null.
+        const setPixelRatio = map.setPixelRatio as (ratio: number | null) => void;
+        map.setPixelRatio = (ratio: number | null) => {
+            if (phase === "preview" && ratio !== null && ratio > previewRatio) {
+                phase = "export";
+                mark("export-requested");
+            }
+            const restoring = phase === "export" && ratio === null;
+            if (restoring) {
+                phase = "restore";
+                mark("restore-requested");
+            }
+            setPixelRatio.call(map, ratio);
+            if (restoring) {
+                mark("preview-restored");
+                map.setPixelRatio = setPixelRatio;
+            }
+        };
+        let observedExportRender = false;
+        map.fire = (event: keyof MapEventType | MapEventType[keyof MapEventType], properties?: object) => {
+            const type = typeof event === "string" ? event : event.type;
+            if (phase === "export" && type === "idle") {
+                // Let MapLibre render normally and become idle; only prevent
+                // delivery of that idle event to the production capture.
+                mark("export-idle-blocked");
+                return map;
+            }
+            const result = typeof event === "string" ? fire(event, properties) : fire(event);
+            if (phase === "preview" && type === "resize") mark("preview-resize");
+            if (phase === "preview" && type === "idle") mark("preview-idle");
+            if (phase === "export" && type === "render" && !observedExportRender) {
+                observedExportRender = true;
+                mark("export-render");
+            }
+            if (phase === "restore" && type === "idle") {
+                mark("preview-repainted");
+                map.fire = originalFire;
+            }
+            return result;
+        };
+
+        const alert = document.querySelector('[role="alert"][aria-live="assertive"]')!;
+        const reportToast = () => {
+            const text = alert.textContent?.trim();
+            if (text) void window.reportRasterDeadline(text);
+        };
+        new MutationObserver(reportToast).observe(alert, { childList: true, subtree: true, characterData: true });
+        reportToast();
+    });
 }
 
 for (const raster of [false, true]) {
@@ -325,58 +445,158 @@ for (const raster of [false, true]) {
 }
 
 test("reuses loaded raster tiles at the render deadline and on the next native export", async ({ page }, info) => {
-    const tilePaths = await openPrintPreview(page, true);
-    const before = await preview(page);
-    const initialTilePaths = tilePaths.slice();
-    // These tiles advertise {ratio}, so a forced reload at the print DPR
-    // would request new @2x URLs despite the layout and camera being unchanged.
-    expect(initialTilePaths.length).toBeGreaterThan(0);
-    expect(initialTilePaths.every((path) => /\/\d+\.png$/.test(path))).toBe(true);
-
-    await page.evaluate(() => {
-        const { map } = window.printMapFixture;
-        const previewRatio = map.getPixelRatio();
-        // Exercise a real continuously repainting MapLibre render: the
-        // high-resolution frame is painted but never reaches idle.
-        function keepPrintFrameActive() {
-            if (map.getPixelRatio() > previewRatio) {
-                map.repaint = true;
-            } else if (map.repaint) {
-                map.repaint = false;
-                map.off("resize", keepPrintFrameActive);
-            }
+    const deadlineMs = 3_500;
+    const pdfBudgetMs = 6_000;
+    const start = performance.now();
+    const now = () => performance.now() - start;
+    type ObservedEvent = RasterDeadlineEvent & { receivedAt: number };
+    const events: ObservedEvent[] = [];
+    const latches = {
+        "export-idle-blocked": Promise.withResolvers<ObservedEvent>(),
+        "preview-restored": Promise.withResolvers<ObservedEvent>(),
+        "preview-repainted": Promise.withResolvers<ObservedEvent>(),
+    };
+    const stamps: Record<string, number> = {};
+    const downloads: { at: number; filename: string }[] = [];
+    const errors: { at: number; source: string; text: string }[] = [];
+    const firstError = Promise.withResolvers<Error>();
+    function recordError(source: string, text: string) {
+        errors.push({ at: now(), source, text });
+        firstError.resolve(new Error(`${source}: ${text}`));
+    }
+    function withoutBrowserErrors<T>(pending: Promise<T>) {
+        return Promise.race([pending, firstError.promise.then((error) => { throw error; })]);
+    }
+    page.on("pageerror", (error) => recordError("pageerror", error.message));
+    page.on("console", (message) => {
+        if (message.type() === "error") recordError("console.error", message.text());
+    });
+    await page.exposeFunction("reportRasterDeadline", (event: RasterDeadlineEvent | string) => {
+        if (typeof event === "string") return recordError("error toast", event);
+        const observed = { ...event, receivedAt: now() };
+        events.push(observed);
+        if (event.phase === "export-idle-blocked" || event.phase === "preview-restored" || event.phase === "preview-repainted") {
+            latches[event.phase].resolve(observed);
         }
-        map.on("resize", keepPrintFrameActive);
     });
 
-    const fallback = await test.step("uses the settled preview within the deadline", async () => {
-        const printing = print(page, info, "raster-deadline-fallback", 210, 297, before.width);
-        await page.waitForFunction(() => window.printMapFixture.frame.width === 2291 && window.printMapFixture.map.repaint);
-        await expect(page.getByRole("combobox", { name: "Map resolution" })).toBeDisabled();
-        return printing;
-    }, { timeout: 10_000 });
-    expect(fallback.capture.colors).toContainEqual(rasterColor);
-    expect(fallback.capture.camera).toEqual(before.camera);
-    expect(tilePaths).toEqual(initialTilePaths);
+    function checkpoint(phase: RasterDeadlinePhase) {
+        const event = events.find((entry) => entry.phase === phase);
+        if (!event) throw new Error(`Missing raster deadline checkpoint: ${phase}`);
+        return event;
+    }
+    // Latch before the click without starting the PDF budget yet. A fast
+    // download can arrive before the timed PDF step starts.
+    const pendingDownload = Promise.withResolvers<Download>();
+    page.on("download", (download) => {
+        downloads.push({ at: now(), filename: download.suggestedFilename() });
+        if (downloads.length === 1) pendingDownload.resolve(download);
+    });
 
-    const { capture } = await print(page, info, "raster-after-deadline", 210, 297, 2291);
-    expect(capture.colors).toContainEqual(rasterColor);
-    expect(capture.camera).toEqual(before.camera);
-    await page.waitForFunction((width) => {
-        const { map, frame } = window.printMapFixture;
-        return map.loaded() && !map.repaint && frame.width === width;
-    }, before.width);
-    expect(tilePaths).toEqual(initialTilePaths);
+    let tilePaths: string[] = [];
+    let initialTilePaths: string[] = [];
+    try {
+        const before = await test.step("settles the real raster preview before printing", async () => {
+            tilePaths = await openPrintPreview(page, true);
+            // The grid's own load and fades are not part of the raster deadline.
+            await turnOffGrid(page);
+            await withoutBrowserErrors(armRasterDeadlineProbe(page));
+            const before = await preview(page);
+            expect(before).toMatchObject({ width: 730, ratio: 1, style: "raster" });
+            expect(checkpoint("preview-ready")).toMatchObject({
+                frame: { width: before.width, height: before.height }, repaint: false,
+            });
+            initialTilePaths = tilePaths.slice();
+            // A raster reload would request these same tiles with @2x URLs.
+            expect(initialTilePaths.length).toBeGreaterThan(0);
+            expect(initialTilePaths.every((path) => /\/\d+\.png$/.test(path))).toBe(true);
+            return before;
+        });
+        const firstCapture = await page.evaluate(() => window.printMapFixture.captures.length);
+
+        const previewIdle = await test.step("renders 2291 px but withholds the high-resolution idle event", async () => {
+            const [, blocked] = await withoutBrowserErrors(Promise.all([
+                clickPrint(page), latches["export-idle-blocked"].promise,
+            ]));
+            const settled = events.filter((event) => event.phase === "preview-idle").at(-1);
+            if (!settled) throw new Error("The export did not start with a freshly settled preview");
+            const resized = checkpoint("preview-resize");
+            const lastResize = events.filter((event) => event.phase === "preview-resize").at(-1)!;
+            expect(settled.frame.number).toBeGreaterThan(lastResize.frame.number);
+            expect(settled.at - resized.at, "preview idle must beat the 900 ms capture wait").toBeLessThan(900);
+            expect(settled.frame.width).toBe(before.width);
+
+            const requested = checkpoint("export-requested");
+            const rendered = checkpoint("export-render");
+            expect(requested.at).toBeGreaterThanOrEqual(settled.at);
+            expect(rendered.frame.number).toBeGreaterThan(settled.frame.number);
+            expect(rendered).toMatchObject({
+                frame: { width: 2291 }, resolutionDisabled: true, repaint: false,
+            });
+            expect(rendered.buffer).toEqual([2291, rendered.frame.height]);
+            expect(blocked.frame.width).toBe(2291);
+            expect(blocked.at).toBeGreaterThanOrEqual(rendered.at);
+            return settled;
+        }, { timeout: 6_000 });
+
+        const restored = await test.step("reaches the 3.5 s capture deadline and restores preview DPR", async () => {
+            const restored = await withoutBrowserErrors(latches["preview-restored"].promise);
+            const elapsed = checkpoint("restore-requested").at - checkpoint("export-requested").at;
+            // Small allowance for timer rounding; bound late scheduling separately.
+            expect(elapsed, "capture must actually wait for its render deadline").toBeGreaterThanOrEqual(deadlineMs - 50);
+            expect(elapsed, "render deadline scheduling").toBeLessThan(deadlineMs + 1_500);
+            expect(restored).toMatchObject({
+                ratio: before.ratio, canvas: [before.width, before.height], buffer: [before.width, before.height],
+                repaint: false, resolutionDisabled: true,
+            });
+            return restored;
+        }, { timeout: 5_000 });
+
+        const status = page.locator(".print-details").getByRole("status");
+        await test.step("downloads and verifies the fallback PDF after capture", async () => {
+            const name = "raster-deadline-fallback";
+            const download = await withoutBrowserErrors(pendingDownload.promise);
+            expect(downloads[0].at - restored.receivedAt).toBeGreaterThanOrEqual(0);
+            await withoutBrowserErrors(download.saveAs(info.outputPath(`${name}.pdf`)));
+            stamps.pdfSaved = now();
+            const fallback = await withoutBrowserErrors(inspectPrint(page, info, name, 210, 297, before.width, firstCapture));
+            expect(fallback.capture.frame).toEqual(previewIdle.frame);
+            expect(fallback.capture.colors).toContainEqual(rasterColor);
+            expect(fallback.capture.camera).toEqual(before.camera);
+            expect(fallback.after.style).toBe("raster");
+            expect(fallback.ppi).toBe(96);
+            await expect(status).toHaveText("Last export: 96 ppi");
+            expect(tilePaths).toEqual(initialTilePaths);
+            stamps.pdfVerified = now();
+            expect(stamps.pdfVerified - restored.receivedAt).toBeLessThan(pdfBudgetMs);
+        }, { timeout: pdfBudgetMs });
+
+        await test.step("repaints the preview and reuses its tiles for the next native PDF", async () => {
+            const repainted = await withoutBrowserErrors(latches["preview-repainted"].promise);
+            expect(repainted.frame).toMatchObject({ width: before.width, height: before.height });
+            expect(repainted.frame.number).toBeGreaterThan(checkpoint("export-render").frame.number);
+            const { capture, after } = await withoutBrowserErrors(print(page, info, "raster-after-deadline", 210, 297, 2291));
+            expect(capture.colors).toContainEqual(rasterColor);
+            expect(capture.camera).toEqual(before.camera);
+            expect(after).toEqual({ ...before, frame: after.frame });
+            await expect(status).toHaveText("Last export: 300 ppi");
+            expect(tilePaths).toEqual(initialTilePaths);
+            expect(downloads).toHaveLength(2);
+            expect(errors).toEqual([]);
+        }, { timeout: 12_000 });
+    } finally {
+        // Written on failure as well: browser and Node use separate monotonic
+        // clocks, so compare browser `at` values or Node `receivedAt`/stamps.
+        const path = info.outputPath("raster-deadline-timeline.json");
+        await writeFile(path, JSON.stringify({ events, stamps, downloads, errors, initialTilePaths, tilePaths }, undefined, 2));
+        await info.attach("raster-deadline-timeline", { path, contentType: "application/json" });
+    }
 });
 
 test("restores the original preview after WebGL loss before MapLibre's loss event", async ({ page }, info) => {
     await openPrintPreview(page, false);
     // Isolate the canvas limit from the graticule's separate style-load behavior.
-    await page.locator('.print-details select:has(option[value="off"])').selectOption("off");
-    await page.waitForFunction(() => {
-        const { map } = window.printMapFixture;
-        return map.loaded() && !map.getStyle().layers.some((layer) => layer.id.startsWith("graticule-"));
-    });
+    await turnOffGrid(page);
     const before = await preview(page);
     await page.evaluate((previewWidth) => {
         const fixture = window.printMapFixture;
@@ -407,7 +627,7 @@ test("restores the original preview after WebGL loss before MapLibre's loss even
         map.on("idle", loseOnPrintFrame);
     }, before.width);
 
-    const fallback = await print(page, info, "webgl-loss-fallback", 210, 297, before.width, [], async () => {
+    const fallback = await print(page, info, "webgl-loss-fallback", 210, 297, before.width, [], { waitForPreview: async () => {
         await page.waitForFunction(() => {
             const { map, contextLoss } = window.printMapFixture;
             return contextLoss?.restored && map.loaded();
@@ -421,7 +641,7 @@ test("restores the original preview after WebGL loss before MapLibre's loss even
             restored: true,
         });
         expect([restored.width, restored.height, restored.ratio]).toEqual([before.width, before.height, before.ratio]);
-    });
+    } });
     expect(fallback.capture.colors).toContainEqual(vectorColor);
     const { capture } = await print(page, info, "webgl-loss-recovered", 210, 297, 2291);
     expect(capture.camera).toEqual(before.camera);
@@ -431,18 +651,22 @@ test("restores the original preview after WebGL loss before MapLibre's loss even
 test("exports compact and print quality PDFs from the same map view", async ({ page }, info) => {
     await openPrintPreview(page, false);
     const resolution = page.getByRole("combobox", { name: "Map resolution" });
+    const status = page.locator(".print-details").getByRole("status");
     await expect(resolution).toHaveAttribute("id", "print-map-resolution");
     await expect(resolution).toHaveAttribute("name", "print-map-resolution");
     await expect(resolution.locator("option")).toHaveText(["Print quality (300 ppi)", "Compact (150 ppi)"]);
     await expect(resolution).toHaveValue("print-quality");
 
     const quality = await print(page, info, "a4-landscape-quality", 297, 210, 3319, ["landscape"]);
+    await expect(status).toHaveText("Last export: 300 ppi");
     await expect(resolution).toBeEnabled();
     await resolution.selectOption("compact");
+    await expect(status).toHaveText("Last export: 300 ppi");
     const selected = await preview(page);
     expect(selected).toEqual({ ...quality.after, frame: selected.frame });
 
     const compact = await print(page, info, "a4-landscape-compact", 297, 210, 1659);
+    await expect(status).toHaveText("Last export: 150 ppi");
     expect(compact.after).toEqual({ ...quality.after, frame: compact.after.frame });
     expect(compact.capture.frame.number).toBeGreaterThan(quality.capture.frame.number);
     for (const result of [quality, compact]) expect(result.capture.colors).toContainEqual(vectorColor);
@@ -451,6 +675,108 @@ test("exports compact and print quality PDFs from the same map view", async ({ p
     await page.reload();
     await page.waitForFunction(() => Boolean(window.printMapFixture.map));
     await expect(resolution).toHaveValue("print-quality");
+});
+
+test.describe("Compact export on a DPR2 display", () => {
+    test.use({ deviceScaleFactor: 2, locale: "de-DE" });
+
+    test("uses the sharper settled preview when native Compact retries fall far short", async ({ page }, info) => {
+        await openPrintPreview(page, false);
+        await turnOffGrid(page);
+        // Give the browser fixture an 800 px map viewport without changing the
+        // A4 PDF's physical dimensions: preview 1600 px, Compact target 1146 px.
+        await page.addStyleTag({ content: "#paper { width: calc(800px + 4rem) !important; }" });
+        await page.evaluate(async () => {
+            const { map } = window.printMapFixture;
+            map.resize();
+            const idle = map.once("idle");
+            map.triggerRepaint();
+            await idle;
+        });
+        const before = await preview(page);
+        expect([before.width, before.ratio]).toEqual([1600, 2]);
+        const resolution = page.getByRole("combobox", { name: "Kartenauflösung" });
+        const status = page.locator(".print-details").getByRole("status");
+        await expect(status).toBeEmpty();
+        await resolution.selectOption("compact");
+
+        const target = 1146;
+        const compact = await print(page, info, "hidpi-compact", 210, 297, target, [], { previewRatio: 2 });
+        expect(compact.ppi).toBe(150);
+        await expect(status).toHaveText("Letzter Export: 150 ppi");
+        expect(compact.after).toEqual({ ...before, frame: compact.after.frame });
+
+        const restored = Promise.withResolvers<CompactDeadlineTrace>();
+        await page.exposeFunction("reportCompactDeadline", restored.resolve);
+        const firstCapture = await page.evaluate(async (targetWidth) => {
+            const { map, captures } = window.printMapFixture;
+            const canvas = map.getCanvas();
+            const idle = map.once("idle");
+            map.triggerRepaint();
+            await idle;
+            let encodingFailed = false;
+            let retryWidth: number | undefined;
+            let idleBlocked = false;
+            let startedAt: number | undefined;
+            const toDataURL = canvas.toDataURL;
+            canvas.toDataURL = function (...args) {
+                if (this.width === targetWidth) {
+                    encodingFailed = true;
+                    return "data:,";
+                }
+                const image = toDataURL.apply(this, args);
+                if (encodingFailed && this.width < targetWidth && image.startsWith("data:image/png;base64,")) {
+                    retryWidth = this.width;
+                }
+                return image;
+            };
+            const originalFire = map.fire;
+            const fire = originalFire.bind(map);
+            map.fire = (event: keyof MapEventType | MapEventType[keyof MapEventType], properties?: object) => {
+                // Keep a real lower native candidate, then withhold only idle.
+                // The next attempt need not render in time; units exercise the
+                // exact sequence and widths without depending on browser load.
+                if (retryWidth !== undefined && (typeof event === "string" ? event : event.type) === "idle") {
+                    idleBlocked = true;
+                    return map;
+                }
+                return typeof event === "string" ? fire(event, properties) : fire(event);
+            };
+            const setPixelRatio = map.setPixelRatio as (ratio: number | null) => void;
+            map.setPixelRatio = (ratio: number | null) => {
+                if (ratio !== null) startedAt ??= performance.now();
+                const waitedMs = startedAt === undefined ? undefined : performance.now() - startedAt;
+                setPixelRatio.call(map, ratio);
+                if (ratio === null && waitedMs !== undefined) {
+                    map.fire = originalFire;
+                    map.setPixelRatio = setPixelRatio;
+                    delete (canvas as Partial<HTMLCanvasElement>).toDataURL;
+                    void window.reportCompactDeadline({ encodingFailed, retryWidth, idleBlocked, waitedMs });
+                }
+            };
+            return captures.length;
+        }, target);
+        const pendingDownload = new Promise<Download>((resolve) => page.once("download", resolve));
+        await test.step("records the failed Compact encode and native retry at the capture deadline", async () => {
+            const [, trace] = await Promise.all([clickPrint(page), restored.promise]);
+            await info.attach("compact-deadline", { body: JSON.stringify(trace), contentType: "application/json" });
+            expect(trace.encodingFailed).toBe(true);
+            expect(trace.retryWidth, "a lower resolution candidate must actually have encoded").toBeGreaterThan(0);
+            expect(trace.retryWidth).toBeLessThan(target * 0.9);
+            expect(trace.waitedMs).toBeGreaterThanOrEqual(3_450);
+        }, { timeout: 8_000 });
+        const fallback = await test.step("downloads the native 1600 px fallback PDF", async () => {
+            const name = "hidpi-compact-fallback";
+            const download = await pendingDownload;
+            await download.saveAs(info.outputPath(`${name}.pdf`));
+            return inspectPrint(page, info, name, 210, 297, 1600, firstCapture, { previewRatio: 2 });
+        }, { timeout: 8_000 });
+        expect(fallback.capture.colors).toContainEqual(vectorColor);
+        expect(fallback.ppi).toBe(209);
+        await expect(status).toHaveText("Letzter Export: 209 ppi");
+        await expect(resolution).toHaveAccessibleDescription(/Letzter Export: 209 ppi/);
+        expect(fallback.after).toEqual({ ...before, frame: fallback.after.frame });
+    });
 });
 
 for (const { locale, printLabel, resolutionLabel, options } of [
@@ -475,9 +801,12 @@ test("uses the native canvas limit and recovers after a failed export", async ({
     await page.evaluate(() => { window.printMapFixture.failEncoding = true; });
     await page.locator(".print-details button").click();
     await expect(page.getByText("Error printing map")).toBeVisible();
+    const status = page.locator(".print-details").getByRole("status");
+    await expect(status).toBeEmpty();
     expect((await preview(page)).ratio).toBe(1);
     await expect(page.locator(".print-details button")).toBeEnabled();
     await page.evaluate(() => { window.printMapFixture.failEncoding = false; });
     const { capture } = await print(page, info, "limited-landscape", 297, 210, 1600, ["landscape"]);
     expect(capture.colors).toContainEqual(vectorColor);
+    await expect(status).toHaveText("Last export: 145 ppi");
 });
