@@ -77,6 +77,8 @@ Testcontainer (`docker stop "$SEARCH"`) beenden.
    hochladen: Die alten `wpt`-Einträge sollen in der gespeicherten GPX bleiben.
 3. Route A unter **Senden an … → Hammerhead** einmal mit der Voreinstellung
    **Nur Route** senden. Route B einmal mit **Route mit Wegpunkten** senden.
+   Für A ist nach erfolgreichem Upload kein Ziel-Link erforderlich. Wenn das
+   Ziel für B keine nutzbare Routen-ID liefert, wird kein Wegpunkt geschrieben.
    Im Dashboard die beiden richtigen neuen Routen öffnen. Erwartung: A enthält
    keinen der Testpunkte; B enthält **Wasser umbenannt** und **Wasser neu**
    als Routen-POIs, aber weder **Wasser alt** noch **Quelle löschen**. Sind keine

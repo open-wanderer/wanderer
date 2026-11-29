@@ -103,7 +103,7 @@ func TestSendV2UploadLoadSaveAndVerify(t *testing.T) {
 	}
 }
 
-func TestSendV2VerificationRejectsLossAndDuplicates(t *testing.T) {
+func TestSendV2VerificationKeepsExactMatches(t *testing.T) {
 	input := sendTestInput()
 	_, _, save := sendTestSave(t, input)
 	verify := sendTestStep(t, input, save.State, sendTestResponse(200, `{}`))
@@ -112,14 +112,34 @@ func TestSendV2VerificationRejectsLossAndDuplicates(t *testing.T) {
 	json.Unmarshal(body, &document)
 	var pois []json.RawMessage
 	json.Unmarshal(document["pointsOfInterest"], &pois)
+	expectedID := sendPOIID(sendTestRouteID, input.Waypoints[1].ID)
 	for _, test := range []struct {
 		name   string
 		modify func([]json.RawMessage) []json.RawMessage
 	}{
 		{"missing", func(p []json.RawMessage) []json.RawMessage { return p[:2] }},
 		{"duplicate", func(p []json.RawMessage) []json.RawMessage { return append(p, p[2]) }},
+		{"duplicate with ambiguous id", func(p []json.RawMessage) []json.RawMessage {
+			return append(p, json.RawMessage(`{"id":"`+expectedID+`","id":"another-id"}`))
+		}},
+		{"id reassigned", func(p []json.RawMessage) []json.RawMessage {
+			p[2] = bytes.Replace(p[2], []byte(expectedID), []byte("provider-reassigned-id"), 1)
+			return p
+		}},
+		{"id removed", func(p []json.RawMessage) []json.RawMessage {
+			p[2] = bytes.Replace(p[2], []byte(`"id":"`+expectedID+`",`), nil, 1)
+			return p
+		}},
+		{"null entry", func(p []json.RawMessage) []json.RawMessage {
+			p[2] = json.RawMessage(`null`)
+			return p
+		}},
 		{"text changed", func(p []json.RawMessage) []json.RawMessage {
 			p[2] = bytes.Replace(p[2], []byte("Coffee"), []byte("Changed"), 1)
+			return p
+		}},
+		{"duplicate field", func(p []json.RawMessage) []json.RawMessage {
+			p[2] = bytes.Replace(p[2], []byte(`"name":"Coffee"`), []byte(`"name":"Coffee","name":"Changed"`), 1)
 			return p
 		}},
 		{"field removed", func(p []json.RawMessage) []json.RawMessage {
@@ -135,10 +155,21 @@ func TestSendV2VerificationRejectsLossAndDuplicates(t *testing.T) {
 			document["pointsOfInterest"], _ = json.Marshal(test.modify(append([]json.RawMessage(nil), pois...)))
 			response, _ := json.Marshal(document)
 			output := sendTestStep(t, input, verify.State, sendTestResponse(200, string(response)))
-			if output.Result.Status != "partial" || output.Result.WaypointResults[0].Status != "transferred" || output.Result.WaypointResults[1].Status != "not_transferred" {
-				t.Fatalf("silent loss: %+v", output.Result)
+			result := output.Result
+			if output.NextRequest != nil || result.Status != "unknown" || result.Route.Status != "transferred" ||
+				result.RemoteResource == nil || result.RemoteResource.ID != sendTestRouteID ||
+				result.WaypointResults[0].Status != "transferred" ||
+				result.WaypointResults[1].Status != "unknown" || result.WaypointResults[1].Reason != "waypoint_not_confirmed" {
+				t.Fatalf("lost or overstated verification evidence: %+v", result)
 			}
 		})
+	}
+	document["pointsOfInterest"], _ = json.Marshal(pois[1:])
+	response, _ := json.Marshal(document)
+	result := sendTestStep(t, input, verify.State, sendTestResponse(200, string(response))).Result
+	if result.Status != "unknown" || !strings.Contains(strings.Join(result.Warnings, ","), "existing_waypoint_changed") ||
+		result.WaypointResults[0].Status != "transferred" || result.WaypointResults[1].Status != "transferred" {
+		t.Fatalf("unrelated POI loss discarded exact matches: %+v", result)
 	}
 	changedTrack := strings.Replace(string(body), "_p~iF~ps|U_ulLnnqC_mqNvxq`@", "_p~iF~ps|U_ulLnnqC", 1)
 	output := sendTestStep(t, input, verify.State, sendTestResponse(200, changedTrack))
@@ -198,43 +229,66 @@ func TestSendV2ErrorsRetainProgressAndNeverRetry(t *testing.T) {
 			}
 		})
 	}
-	for _, execution := range []string{"not_sent", "unknown"} {
-		input.State, input.PreviousError = save.State, &sdk.TrailSendStepError{Code: "network_error", Execution: execution}
+	for _, test := range []struct {
+		state           json.RawMessage
+		execution, want string
+	}{
+		{save.State, "not_sent", "partial"},
+		{save.State, "unknown", "unknown"},
+		{verify.State, "not_sent", "unknown"},
+		{verify.State, "unknown", "unknown"},
+	} {
+		input.State, input.PreviousError = test.state, &sdk.TrailSendStepError{Code: "network_error", Execution: test.execution}
 		output, err := prepareHammerheadTrailSendV2(input, "1000.user.safe")
-		if err != nil || output.NextRequest != nil || output.Result.RemoteResource.ID != sendTestRouteID {
-			t.Fatalf("transport failure: %+v %v", output, err)
-		}
-		want := "partial"
-		if execution == "unknown" {
-			want = "unknown"
-		}
-		if output.Result.Status != want {
-			t.Fatalf("got %s, want %s", output.Result.Status, want)
+		if err != nil || output.NextRequest != nil || output.Result.RemoteResource.ID != sendTestRouteID ||
+			output.Result.Status != test.want || output.Result.Route.Status != "transferred" {
+			t.Fatalf("transport failure: %+v (%v), want %s with a known route", output, err, test.want)
 		}
 	}
 }
 
 func TestSendV2RejectsAmbiguousOrUnsafeIDs(t *testing.T) {
 	for _, body := range []string{
-		`{}`, `null`, `"1000.route.safe"`, `{"url":"https://example.com/route"}`, `[{"id":"one"},{"id":"two"}]`,
+		`{}`, `null`, `"1000.route.safe"`, `{"id":1000}`, `{"url":"https://example.com/route"}`, `[{"id":"one"},{"id":"two"}]`,
 		`{"id":"one","id":"two"}`, `{"ID":"one","id":"two"}`, `[{"id":"one","ID":"two"}]`,
 		`{"id":"../escape"}`, `{"id":"route?query"}`, `{"id":"%2froute"}`, `{"id":"https://evil.example/"}`,
 	} {
 		input := sendTestInput()
 		start := sendTestStep(t, input, nil, nil)
 		output := sendTestStep(t, input, start.State, sendTestResponse(200, body))
-		if output.Result == nil || output.Result.Status != "unknown" || output.NextRequest != nil || output.Result.RemoteResource != nil {
-			t.Fatalf("unsafe upload %s: %+v", body, output)
+		if output.Result == nil || output.Result.Status != "partial" || output.Result.Route.Status != "transferred" ||
+			output.Result.Route.Reason != "upload_id_missing" || output.NextRequest != nil || output.Result.RemoteResource != nil {
+			t.Fatalf("unsafe ID did not stop follow-up to an accepted upload %s: %+v", body, output)
+		}
+		for _, point := range output.Result.WaypointResults {
+			if point.Status != "not_transferred" {
+				t.Fatalf("unexpected waypoint status without a PUT: %+v", point)
+			}
 		}
 	}
 	for _, body := range []string{`{"id":"1000.route.safe"}`, `[{"id":"1000.route.safe"}]`} {
-		if id, err := uploadedRouteID([]byte(body)); err != nil || id != sendTestRouteID {
-			t.Fatalf("valid ID rejected: %s %v", id, err)
+		if id := uploadedRouteID([]byte(body)); id != sendTestRouteID {
+			t.Fatalf("valid ID rejected: %s", id)
 		}
 	}
 	for _, id := range []string{"", ".", "..", "user/route", "user?x", "user#x", "user%2froute", "user\\route"} {
 		if _, err := prepareHammerheadTrailSendV2(sendTestInput(), id); err == nil {
 			t.Fatalf("unsafe user ID %q", id)
+		}
+	}
+}
+
+func TestSendV2DeferredUploadConfirmsNeitherRouteNorFollowUp(t *testing.T) {
+	input := sendTestInput()
+	start := sendTestStep(t, input, nil, nil)
+	result := sendTestStep(t, input, start.State, sendTestResponse(202, `{"id":"`+sendTestRouteID+`"}`))
+	if result.NextRequest != nil || result.Result.Status != "unknown" || result.Result.Route.Status != "unknown" ||
+		result.Result.Route.Reason != "upload_not_confirmed" || result.Result.RemoteResource != nil {
+		t.Fatalf("202 did not stop as unconfirmed: %+v", result)
+	}
+	for _, point := range result.Result.WaypointResults {
+		if point.Status != "not_transferred" {
+			t.Fatalf("follow-up never sent: %+v", point)
 		}
 	}
 }
@@ -250,6 +304,23 @@ func TestSendV2DoesNotUpdateAMismatchedRoute(t *testing.T) {
 		output := sendTestStep(t, input, load.State, sendTestResponse(200, body))
 		if output.NextRequest != nil || output.Result.Status != "partial" || output.Result.RemoteResource.ID != sendTestRouteID {
 			t.Fatalf("mismatched route did not stop: %+v", output)
+		}
+	}
+}
+
+func TestSendV2NeedsReadableGeometryOnlyForWaypointFollowUp(t *testing.T) {
+	input := sendTestInput()
+	start := sendTestStep(t, input, nil, nil)
+	load := sendTestStep(t, input, start.State, sendTestResponse(201, `{"id":"`+sendTestRouteID+`"}`))
+	for _, test := range []struct{ field, reason string }{
+		{`null`, "route_geometry_missing"},
+		{`"_p"`, "invalid_route_geometry"},
+	} {
+		response := sendTestResponse(200, `{"id":"`+sendTestRouteID+`","routePolyline":`+test.field+`}`)
+		output := sendTestStep(t, input, load.State, response)
+		if output.NextRequest != nil || output.Result.Status != "partial" || output.Result.Route.Status != "transferred" ||
+			output.Result.Route.Reason != test.reason || output.Result.WaypointResults[0].Status != "not_transferred" {
+			t.Fatalf("invalid geometry did not preserve the accepted route while stopping POIs: %+v", output)
 		}
 	}
 }
@@ -270,20 +341,45 @@ func TestSendV2ValidatesBeforeUpload(t *testing.T) {
 	}
 }
 
-func TestSendV2RouteOnlyAndReducedSymbol(t *testing.T) {
+func TestSendV2WithoutWaypointsStopsAfterUpload(t *testing.T) {
+	for _, test := range []struct {
+		name, body, result, route string
+		status                    int
+		hasID                     bool
+	}{
+		{"safe ID", `{"id":"` + sendTestRouteID + `"}`, "complete", "transferred", 201, true},
+		{"missing ID", `{}`, "complete", "transferred", 200, false},
+		{"numeric ID", `{"id":1000}`, "complete", "transferred", 201, false},
+		{"unsafe ID", `{"id":"../wrong"}`, "complete", "transferred", 201, false},
+		{"no body", ``, "complete", "transferred", 204, false},
+		{"deferred", `{"id":"` + sendTestRouteID + `"}`, "unknown", "unknown", 202, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, include := range []bool{false, true} {
+				input := sendTestInput()
+				input.Requested.Waypoints, input.Waypoints = include, nil
+				start := sendTestStep(t, input, nil, nil)
+				response := sendTestResponse(test.status, test.body)
+				// Not every upload header is forwarded by the host; the
+				// adapter must not guess the ID even when given a Location.
+				response.HeaderValues = map[string][]string{"Location": {"/routes/guessed"}}
+				output := sendTestStep(t, input, start.State, response)
+				result := output.Result
+				if output.NextRequest != nil || result == nil || result.Status != test.result ||
+					result.Route.Status != test.route || len(result.WaypointResults) != 0 {
+					t.Fatalf("upload-only outcome (opt-in %v): %+v", include, output)
+				}
+				if (test.hasID && (result.RemoteResource == nil || result.RemoteResource.ID != sendTestRouteID || result.RemoteResource.URL == "")) ||
+					(!test.hasID && result.RemoteResource != nil) {
+					t.Fatalf("unexpected route resource: %+v", result.RemoteResource)
+				}
+			}
+		})
+	}
+}
+
+func TestSendV2ReducedSymbol(t *testing.T) {
 	input := sendTestInput()
-	input.Requested.Waypoints = false
-	input.Waypoints = nil
-	start := sendTestStep(t, input, nil, nil)
-	output := sendTestStep(t, input, start.State, sendTestResponse(200, `{"id":"`+sendTestRouteID+`"}`))
-	if output.NextRequest == nil || output.NextRequest.Method != "GET" {
-		t.Fatal("upload ID not verified")
-	}
-	output = sendTestStep(t, input, output.State, sendTestResponse(200, sendTestDocument()))
-	if output.NextRequest != nil || output.Result.Status != "complete" || len(output.Result.WaypointResults) != 0 {
-		t.Fatalf("route-only: %+v", output)
-	}
-	input = sendTestInput()
 	input.Waypoints[0].Lat = 10
 	input.Waypoints[0].Icon = "future-symbol"
 	_, _, save := sendTestSave(t, input)

@@ -37,9 +37,9 @@ describe("trail send proxy", () => {
     });
 
     it("preserves a coded preflight rejection rather than wrapping it as an outcome", async () => {
-        const data = { operation: { code: "send_gpx_unusable", message: "Trail GPX is invalid." } };
+        const data = { operation: { code: "send_gpx_too_large", message: "Trail GPX cannot be sent." } };
         const send = vi.fn().mockRejectedValue(new ClientResponseError({
-            status: 400, response: { status: 400, message: "Trail GPX is invalid.", data },
+            status: 400, response: { status: 400, message: "Trail GPX cannot be sent.", data },
         }));
         const response = await POST(proxyRequest({ pluginId: "device", trailId: "trail", protocol: "v2" }, send));
         expect(response.status).toBe(400);

@@ -8,16 +8,16 @@ const routeOnlyOutcome = {
     waypointResults: null,
     waypointCounts: { requested: 0, transferred: 0, skipped: 0, unknown: 0 },
 };
-const partialOutcome = {
-    status: "partial",
+const unconfirmedOutcome = {
+    status: "unknown",
     route: { status: "transferred" },
     remoteResource: { id: "remote", url: "https://example.com/routes/remote" },
     waypointResults: [
-        { id: "water", status: "not_transferred", reason: "waypoint_not_retained" },
+        { id: "water", status: "unknown", reason: "waypoint_not_confirmed" },
         { id: "unexpanded", status: "unknown", reason: "connection_changed" },
     ],
-    waypointCounts: { requested: 2, transferred: 0, skipped: 1, unknown: 1 },
-    warnings: ["waypoint_icon_generic", "example_internals"],
+    waypointCounts: { requested: 2, transferred: 0, skipped: 0, unknown: 2 },
+    warnings: ["existing_waypoint_changed", "example_internals"],
 };
 
 test.beforeAll(async () => {
@@ -92,11 +92,11 @@ test("discloses original GPX waypoints for the legacy scope without changing its
     expect(writes).toEqual([{ pluginId: "legacy", trailId: "trail", share: "shared" }]);
 });
 
-test("keeps a partial opted-in result on reopen without a duplicate send action", async ({ page }) => {
+test("keeps an unconfirmed waypoint result on reopen without a duplicate send action", async ({ page }) => {
     const writes: unknown[] = [];
     await page.route("**/api/v1/plugin-system/trail-send", (route) => {
         writes.push(route.request().postDataJSON());
-        return route.fulfill({ json: { ok: false, result: partialOutcome } });
+        return route.fulfill({ json: { ok: false, result: unconfirmedOutcome } });
     });
     await page.getByTestId("open").click();
     const dialog = page.locator("dialog[open]");
@@ -104,14 +104,15 @@ test("keeps a partial opted-in result on reopen without a duplicate send action"
     await expect(dialog.getByRole("button", { name: /^Test Device/ })).toContainText("Route with waypoints");
     await dialog.getByRole("button", { name: /^Test Device/ }).click();
     const receipt = dialog.getByRole("status");
-    await expect(receipt).toHaveAccessibleName("Transfer to Test Device partially completed.");
+    await expect(receipt).toHaveAccessibleName("The outcome of the transfer to Test Device is unknown.");
     await expect(receipt).toBeFocused();
     await expect(receipt).toContainText("Water stop");
     await expect(receipt).toContainText("Waypoint name unavailable");
-    await expect(receipt).toContainText("At least one waypoint was missing or different");
+    await expect(receipt).toContainText("At least one waypoint could not be matched to what was sent.");
+    await expect(receipt).toContainText("Existing waypoints at the destination could not be confirmed unchanged.");
     await expect(receipt).toContainText("The plugin connection or access to the route changed");
     await expect(receipt).toContainText("The plugin reported an additional notice");
-    await expect(receipt).not.toContainText(/waypoint_not_retained|connection_changed|example_internals/);
+    await expect(receipt).not.toContainText(/waypoint_not_confirmed|existing_waypoint_changed|connection_changed|example_internals/);
     await expect(receipt).toContainText("Check there before sending again to avoid duplicates.");
     await expect(dialog.getByRole("link")).toHaveAttribute("href", "https://example.com/routes/remote");
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
@@ -119,6 +120,24 @@ test("keeps a partial opted-in result on reopen without a duplicate send action"
     await expect(receipt).toBeFocused();
     await expect(dialog.getByRole("button", { name: /^Test Device|Back to selection|New transfer/ })).toHaveCount(0);
     expect(writes).toEqual([{ pluginId: "device", trailId: "trail", share: "shared", protocol: "v2", includeWaypoints: true }]);
+});
+
+test("an accepted route without an ID is partial with no waypoint follow-up or resend action", async ({ page }) => {
+    await page.route("**/api/v1/plugin-system/trail-send", (route) => route.fulfill({ json: { ok: false, result: {
+        status: "partial",
+        route: { status: "transferred", reason: "upload_id_missing" },
+        waypointResults: [{ id: "water", status: "not_transferred", reason: "upload_id_missing" }],
+        waypointCounts: { requested: 1, transferred: 0, skipped: 1, unknown: 0 },
+    } } }));
+    await page.getByTestId("open").click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByRole("checkbox", { name: "Route with waypoints for Test Device" }).check();
+    await dialog.getByRole("button", { name: /^Test Device/ }).click();
+    await expect(dialog.getByRole("status")).toHaveAccessibleName("Transfer to Test Device partially completed.");
+    await expect(dialog).toContainText("The destination accepted the route but did not return a usable route ID. No waypoints were sent.");
+    await expect(dialog).toContainText("Check there before sending again to avoid duplicates.");
+    await expect(dialog.getByRole("link")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: /^Test Device|Back to selection|New transfer/ })).toHaveCount(0);
 });
 
 test("shows a lost response as unknown and does not retry", async ({ page }) => {
@@ -148,18 +167,19 @@ test("explains a busy rejection and preserves scope on return without resending"
     await expect(dialog).not.toContainText("Check there before sending again");
     await dialog.getByRole("button", { name: "Back to selection" }).click();
     await expect(scope).toBeChecked();
+    await expect(scope).toBeFocused();
     expect(calls).toBe(1);
 });
 
-test("explains a GPX preflight failure without displaying provider error text", async ({ page }) => {
+test("explains the GPX size preflight failure without displaying raw error text", async ({ page }) => {
     await page.route("**/api/v1/plugin-system/trail-send", (route) => route.fulfill({ status: 400, json: {
-        data: { operation: { code: "send_gpx_unusable", message: "internal failure details" } },
+        data: { operation: { code: "send_gpx_too_large", message: "internal failure details" } },
     } }));
     await page.getByTestId("open").click();
     const dialog = page.locator("dialog[open]");
     await dialog.getByRole("button", { name: /^Test Device/ }).click();
-    await expect(dialog).toContainText("The saved GPX file is missing or cannot be used for this transfer.");
-    await expect(dialog).not.toContainText(/send_gpx_unusable|internal failure details/);
+    await expect(dialog).toContainText("The GPX file exceeds the 8 MiB limit for this transfer.");
+    await expect(dialog).not.toContainText(/send_gpx_too_large|internal failure details/);
 });
 
 test("a complete opt-in with no points says so and allows a fresh explicit transfer", async ({ page }) => {
@@ -177,6 +197,7 @@ test("a complete opt-in with no points says so and allows a fresh explicit trans
     await expect(dialog).toContainText("There were no waypoints to transfer.");
     await dialog.getByRole("button", { name: "New transfer" }).click();
     await expect(scope).not.toBeChecked();
+    await expect(scope).toBeFocused();
     expect(writes).toEqual([{ pluginId: "device", trailId: "trail", share: "shared", protocol: "v2", includeWaypoints: true }]);
     await dialog.getByRole("button", { name: /^Legacy Device/ }).click();
     await expect(dialog).toContainText("Transfer to Legacy Device completed.");

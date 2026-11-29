@@ -57,7 +57,8 @@ describe("trail send protocol", () => {
     });
 
     it.each([
-        "send_gpx_unusable", "send_input_changed", "send_auth_unavailable",
+        "send_gpx_unusable", "send_gpx_missing", "send_gpx_invalid", "send_gpx_too_large",
+        "send_input_changed", "send_auth_unavailable",
         "send_runtime_unavailable", "plugin_instance_unavailable",
     ])("recognizes a coded preflight error (%s) without passing provider text through", async (code) => {
         const response = () => Promise.resolve(Response.json({

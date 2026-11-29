@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -36,15 +37,18 @@ func pluginSystemTrailSendV2(e *core.RequestEvent, data pluginSystemTrailSendReq
 		return apis.NewBadRequestError("invalid send waypoints", nil)
 	}
 	gpx, err := util.ReadTrailGPXWithLimit(e.App, trail, maxSendGPXBytes)
+	if errors.Is(err, util.ErrTrailGPXTooLarge) {
+		return trailSendPreflightError("send_gpx_too_large", "trail GPX cannot be sent")
+	}
 	if err != nil {
 		return trailSendPreflightError("send_gpx_unusable", "trail GPX cannot be sent")
 	}
 	if len(gpx) == 0 {
-		return trailSendPreflightError("send_gpx_unusable", "trail has no GPX track")
+		return trailSendPreflightError("send_gpx_missing", "trail has no GPX track")
 	}
 	gpx, err = stripSendGPXWaypoints(gpx)
 	if err != nil {
-		return trailSendPreflightError("send_gpx_unusable", "trail GPX is invalid")
+		return trailSendPreflightError("send_gpx_invalid", "trail GPX is invalid")
 	}
 	auth, err := decryptedInstanceAuth(instance)
 	if err != nil {

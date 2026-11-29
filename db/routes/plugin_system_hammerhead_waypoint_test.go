@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -79,18 +80,33 @@ func TestHammerheadWaypointWASMIntegration(t *testing.T) {
 	}
 	storedGPX := readHammerheadFixtureFile(t, filepath.Join(source, "testdata", "waypoint-send.gpx"))
 
+	const uploadWithID = `{"id":"` + hammerheadFixtureRoute + `"}`
 	for _, test := range []struct {
-		name, result        string
-		points, put, verify bool
-		wantCounts          pluginsystem.TrailSendWaypointCounts
+		name, result, uploadBody, preflight string
+		uploadStatus, putStatus, verify     int
+		include, noRecords, hasID           bool
+		reassignID                          bool
+		wantCounts                          pluginsystem.TrailSendWaypointCounts
 	}{
-		{name: "route-only", result: "complete"},
-		{name: "current-waypoints", result: "complete", points: true, put: true, verify: true,
-			wantCounts: pluginsystem.TrailSendWaypointCounts{Requested: 2, Transferred: 2}},
-		{name: "put-rejected", result: "partial", points: true, put: true,
+		{name: "route-only", result: "complete", uploadStatus: 201, uploadBody: uploadWithID, hasID: true},
+		{name: "opt-in-with-zero-records", result: "complete", uploadStatus: 204, include: true, noRecords: true},
+		{name: "accepted-without-id", result: "partial", uploadStatus: 201, uploadBody: `{}`, include: true,
 			wantCounts: pluginsystem.TrailSendWaypointCounts{Requested: 2, Skipped: 2}},
-		{name: "verification-failed", result: "unknown", points: true, put: true, verify: true,
+		{name: "deferred-upload", result: "unknown", uploadStatus: 202, uploadBody: uploadWithID, include: true,
+			wantCounts: pluginsystem.TrailSendWaypointCounts{Requested: 2, Skipped: 2}},
+		{name: "oversized-gpx", preflight: "send_gpx_too_large", include: true},
+		{name: "current-waypoints", result: "complete", uploadStatus: 201, uploadBody: uploadWithID, hasID: true,
+			include: true, putStatus: 204, verify: 200,
+			wantCounts: pluginsystem.TrailSendWaypointCounts{Requested: 2, Transferred: 2}},
+		{name: "put-rejected", result: "partial", uploadStatus: 201, uploadBody: uploadWithID, hasID: true,
+			include: true, putStatus: 422,
+			wantCounts: pluginsystem.TrailSendWaypointCounts{Requested: 2, Skipped: 2}},
+		{name: "verification-failed", result: "unknown", uploadStatus: 201, uploadBody: uploadWithID, hasID: true,
+			include: true, putStatus: 204, verify: 503,
 			wantCounts: pluginsystem.TrailSendWaypointCounts{Requested: 2, Unknown: 2}},
+		{name: "verification-reassigned-id", result: "unknown", uploadStatus: 201, uploadBody: uploadWithID, hasID: true,
+			include: true, putStatus: 204, verify: 200, reassignID: true,
+			wantCounts: pluginsystem.TrailSendWaypointCounts{Requested: 2, Transferred: 1, Unknown: 1}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var mu sync.Mutex
@@ -121,17 +137,24 @@ func TestHammerheadWaypointWASMIntegration(t *testing.T) {
 					_ = json.NewEncoder(w).Encode(map[string]string{"access_token": token})
 				case "POST " + hammerheadFixtureUpload:
 					assertHammerheadFixtureUpload(t, r)
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusCreated)
-					_ = json.NewEncoder(w).Encode(map[string]string{"id": hammerheadFixtureRoute})
+					if test.uploadStatus == http.StatusNoContent {
+						w.Header().Set("Location", "/routes/not-a-confirmed-id")
+					} else {
+						w.Header().Set("Content-Type", "application/json")
+					}
+					w.WriteHeader(test.uploadStatus)
+					if test.uploadBody != "" {
+						_, _ = io.WriteString(w, test.uploadBody)
+					}
 				case "GET " + hammerheadFixtureRoutePath:
 					w.Header().Set("Content-Type", "application/json")
 					if updated == nil {
 						_, _ = io.WriteString(w, `{"id":"`+hammerheadFixtureRoute+`","routePolyline":"`+hammerheadFixturePolyline+`","pointsOfInterest":[],"source":"file","readOnly":true}`)
-					} else if test.result == "unknown" {
-						w.WriteHeader(http.StatusServiceUnavailable)
 					} else {
-						_, _ = w.Write(updated)
+						w.WriteHeader(test.verify)
+						if test.verify == http.StatusOK {
+							_, _ = w.Write(updated)
+						}
 					}
 				case "PUT " + hammerheadFixtureRoutePath:
 					body, err := io.ReadAll(r.Body)
@@ -140,46 +163,82 @@ func TestHammerheadWaypointWASMIntegration(t *testing.T) {
 						w.WriteHeader(http.StatusBadRequest)
 						return
 					}
-					if test.verify {
+					if test.verify != 0 {
 						updated = body
-						w.WriteHeader(http.StatusNoContent)
-					} else {
-						w.WriteHeader(http.StatusUnprocessableEntity)
+						if test.reassignID {
+							updated, err = hammerheadFixtureReassignPOI(updated)
+							if err != nil {
+								t.Errorf("prepare verification fixture: %v", err)
+								w.WriteHeader(http.StatusBadRequest)
+								return
+							}
+						}
 					}
+					w.WriteHeader(test.putStatus)
 				default:
 					t.Errorf("unexpected synthetic request %s", request)
 					w.WriteHeader(http.StatusNotFound)
 				}
 			})
-			fixture, account, trail, pointIDs := newHammerheadSendFixture(t, manifest, bundleDir, provider, storedGPX)
+			fixtureGPX := storedGPX
+			if test.preflight == "send_gpx_too_large" {
+				fixtureGPX = append(bytes.Clone(storedGPX), bytes.Repeat([]byte(" "), maxSendGPXBytes+1-len(storedGPX))...)
+			}
+			fixture, account, trail, pointIDs := newHammerheadSendFixture(t, manifest, bundleDir, provider, fixtureGPX)
+			if test.noRecords {
+				for _, id := range pointIDs {
+					point, err := fixture.app.FindRecordById("waypoints", id)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := fixture.app.Delete(point); err != nil {
+						t.Fatal(err)
+					}
+				}
+				pointIDs = nil
+			}
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			req := pluginSystemTrailSendRequest{PluginID: manifest.ID, TrailID: trail.Id}
-			if !test.points {
+			if test.name == "route-only" {
 				assertHammerheadBusyEnvelope(t, ctx, fixture, account, req)
 			}
-			req.Protocol, req.IncludeWaypoints = "v2", test.points
-			result := assertTrailSendOutcome(t, fixture.post(ctx, "/plugins/trail-send", account.token, req), test.result)
-			if result.WaypointCounts != test.wantCounts || result.Route.Status != "transferred" ||
-				result.RemoteResource == nil || result.RemoteResource.ID != hammerheadFixtureRoute {
-				t.Fatalf("unexpected send receipt: %+v", result)
-			}
-			if test.points {
-				ids := make([]string, 0, len(result.WaypointResults))
-				for _, point := range result.WaypointResults {
-					ids = append(ids, point.ID)
+			req.Protocol, req.IncludeWaypoints = "v2", test.include
+			response := fixture.post(ctx, "/plugins/trail-send", account.token, req)
+			var want []string
+			if test.preflight != "" {
+				assertHammerheadOperationCode(t, response, http.StatusBadRequest, test.preflight)
+			} else {
+				result := assertTrailSendOutcome(t, response, test.result)
+				route, reason := "transferred", ""
+				if test.uploadStatus == http.StatusAccepted {
+					route, reason = "unknown", "upload_not_confirmed"
+				} else if test.include && !test.noRecords && !test.hasID {
+					reason = "upload_id_missing"
 				}
-				sort.Strings(ids)
-				if !slices.Equal(ids, pointIDs) {
-					t.Fatalf("got waypoint ids %v, want %v", ids, pointIDs)
+				if result.WaypointCounts != test.wantCounts || result.Route.Status != route ||
+					(reason != "" && result.Route.Reason != reason) ||
+					(test.hasID && (result.RemoteResource == nil || result.RemoteResource.ID != hammerheadFixtureRoute || result.RemoteResource.URL == "")) ||
+					(!test.hasID && result.RemoteResource != nil) {
+					t.Fatalf("unexpected send receipt: %+v", result)
 				}
-			}
-			want := []string{"POST /v1/auth/token", "POST " + hammerheadFixtureUpload, "GET " + hammerheadFixtureRoutePath}
-			if test.put {
-				want = append(want, "PUT "+hammerheadFixtureRoutePath)
-			}
-			if test.verify {
-				want = append(want, "GET "+hammerheadFixtureRoutePath)
+				if test.include {
+					ids := make([]string, 0, len(result.WaypointResults))
+					for _, point := range result.WaypointResults {
+						ids = append(ids, point.ID)
+					}
+					sort.Strings(ids)
+					if !slices.Equal(ids, pointIDs) {
+						t.Fatalf("got waypoint ids %v, want %v", ids, pointIDs)
+					}
+				}
+				want = []string{"POST /v1/auth/token", "POST " + hammerheadFixtureUpload}
+				if test.putStatus != 0 {
+					want = append(want, "GET "+hammerheadFixtureRoutePath, "PUT "+hammerheadFixtureRoutePath)
+				}
+				if test.verify != 0 {
+					want = append(want, "GET "+hammerheadFixtureRoutePath)
+				}
 			}
 			mu.Lock()
 			got := slices.Clone(requests)
@@ -187,11 +246,30 @@ func TestHammerheadWaypointWASMIntegration(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Fatalf("provider calls: got %v, want %v", got, want)
 			}
-			if stored, err := util.ReadTrailGPX(fixture.app, trail); err != nil || !bytes.Equal(stored, storedGPX) {
+			if stored, err := util.ReadTrailGPX(fixture.app, trail); err != nil || !bytes.Equal(stored, fixtureGPX) {
 				t.Fatalf("stored GPX changed: %v", err)
 			}
 		})
 	}
+}
+
+func hammerheadFixtureReassignPOI(body []byte) ([]byte, error) {
+	var route map[string]json.RawMessage
+	if err := json.Unmarshal(body, &route); err != nil {
+		return nil, err
+	}
+	var pois []map[string]json.RawMessage
+	if err := json.Unmarshal(route["pointsOfInterest"], &pois); err != nil {
+		return nil, err
+	}
+	// The PUT was already checked to contain both expected POIs.
+	pois[0]["id"] = json.RawMessage(`"provider-assigned-id"`)
+	points, err := json.Marshal(pois)
+	if err != nil {
+		return nil, err
+	}
+	route["pointsOfInterest"] = points
+	return json.Marshal(route)
 }
 
 func readHammerheadFixtureFile(t *testing.T, path string) []byte {
@@ -283,17 +361,22 @@ func assertHammerheadBusyEnvelope(t *testing.T, ctx context.Context, fixture *tr
 	for _, protocol := range []string{"", "v2"} {
 		req.Protocol = protocol
 		got := fixture.post(ctx, "/plugins/trail-send", account.token, req)
-		var response struct {
-			Data struct {
-				Operation struct {
-					Code string `json:"code"`
-				} `json:"operation"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(got.Body.Bytes(), &response); got.Code != http.StatusConflict || err != nil ||
-			response.Data.Operation.Code != "plugin_instance_busy" {
-			t.Fatalf("busy shape for %q: %d %s", protocol, got.Code, got.Body)
-		}
+		assertHammerheadOperationCode(t, got, http.StatusConflict, "plugin_instance_busy")
+	}
+}
+
+func assertHammerheadOperationCode(t *testing.T, got *httptest.ResponseRecorder, wantStatus int, wantCode string) {
+	t.Helper()
+	var response struct {
+		Data struct {
+			Operation struct {
+				Code string `json:"code"`
+			} `json:"operation"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(got.Body.Bytes(), &response); got.Code != wantStatus || err != nil ||
+		response.Data.Operation.Code != wantCode {
+		t.Fatalf("want response %d/%s, got %d %s", wantStatus, wantCode, got.Code, got.Body)
 	}
 }
 

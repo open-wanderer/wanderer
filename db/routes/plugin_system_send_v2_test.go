@@ -281,24 +281,32 @@ func TestTrailSendV2PreflightRejectsUnsupportedAndUnauthorisedRequests(t *testin
 		t.Fatal(err)
 	}
 	delete(input, "includeWaypoints")
-	expectPreflightCode(request(input, owner), "send_gpx_unusable")
+	expectPreflightCode(request(input, owner), "send_gpx_missing")
 	delete(input, "protocol")
-	expectPreflightCode(request(input, owner), "send_gpx_unusable")
+	expectPreflightCode(request(input, owner), "send_gpx_missing")
 
-	gpx, err := filesystem.NewFileFromBytes([]byte(`<gpx><trk><trkseg><trkpt lat="47" lon="8"/></trkseg></trk></gpx>`), "fixture.gpx")
-	if err != nil {
-		t.Fatal(err)
+	setGPX := func(contents string) {
+		t.Helper()
+		gpx, err := filesystem.NewFileFromBytes([]byte(contents), "fixture.gpx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		privateTrail.Set("gpx", gpx)
+		if err := app.Save(privateTrail); err != nil {
+			t.Fatal(err)
+		}
 	}
-	privateTrail.Set("gpx", gpx)
-	if err := app.Save(privateTrail); err != nil {
-		t.Fatal(err)
-	}
+	input["protocol"] = "v2"
+	setGPX(`<gpx><trk></gpx>`)
+	expectPreflightCode(request(input, owner), "send_gpx_invalid")
+	setGPX(`<?xml version="1.0" encoding="UTF-16"?><gpx/>`)
+	expectPreflightCode(request(input, owner), "send_gpx_invalid")
+	setGPX(`<gpx><trk><trkseg><trkpt lat="47" lon="8"/></trkseg></trk></gpx>`)
 	t.Setenv("POCKETBASE_ENCRYPTION_KEY", "")
 	instance.Set("auth", map[string]string{"token": "local-fixture"})
 	if err := app.Save(instance); err != nil {
 		t.Fatal(err)
 	}
-	input["protocol"] = "v2"
 	expectPreflightCode(request(input, owner), "send_auth_unavailable")
 	instance.Set("enabled", false)
 	if err := app.Save(instance); err != nil {

@@ -113,7 +113,7 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 		return err
 	}
 	if len(gpx) == 0 {
-		return trailSendPreflightError("send_gpx_unusable", "trail has no GPX track")
+		return trailSendPreflightError("send_gpx_missing", "trail has no GPX track")
 	}
 
 	auth, err := decryptedInstanceAuth(instance)

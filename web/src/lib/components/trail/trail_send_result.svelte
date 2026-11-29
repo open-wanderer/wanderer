@@ -24,14 +24,22 @@
             case "waypoint_icon_generic": return "trail-send-warning-generic-icon";
             case "waypoint_off_route": return "trail-send-warning-off-route";
             case "waypoint_elevation_not_supported": return "trail-send-warning-elevation";
-            case "waypoint_not_retained": return "trail-send-warning-waypoint-not-retained";
+            case "waypoint_not_confirmed": return "trail-send-warning-waypoint-not-confirmed";
+            case "existing_waypoint_changed": return "trail-send-warning-existing-waypoint-changed";
             case "waypoints_pending":
             case "waypoints_not_confirmed": return "trail-send-warning-waypoints-unconfirmed";
+            case "upload_id_missing": return "trail-send-warning-upload-id-missing";
+            case "upload_not_confirmed": return "trail-send-warning-upload-unconfirmed";
+            case "route_geometry_missing":
+            case "invalid_route_geometry": return "trail-send-warning-route-geometry-unusable";
             case "connection_changed": return "trail-send-warning-connection-changed";
             case "authentication_failed": return "trail-send-warning-authentication";
             case "plugin_instance_busy": return "trail-send-warning-busy";
             case "plugin_instance_unavailable": return "trail-send-warning-instance-unavailable";
             case "send_gpx_unusable": return "trail-send-warning-gpx-unusable";
+            case "send_gpx_missing": return "trail-send-warning-gpx-missing";
+            case "send_gpx_invalid": return "trail-send-warning-gpx-invalid";
+            case "send_gpx_too_large": return "trail-send-warning-gpx-too-large";
             case "send_auth_unavailable": return "trail-send-warning-auth-unavailable";
             case "send_runtime_unavailable": return "trail-send-warning-runtime-unavailable";
             case "send_input_changed": return "trail-send-warning-input-changed";

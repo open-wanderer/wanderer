@@ -81,15 +81,24 @@ func prepareHammerheadTrailSendV2(input sdk.TrailSendV2Input, userID string) (sd
 			(response.Status < 400 || response.Status >= 500 || response.Status == 408)
 		return sendV2Failure(input, state, unknown, "provider_request_rejected"), nil
 	}
+	if state.Phase == "upload" && response.Status == 202 {
+		// Accepted for processing is not confirmation that a route exists.
+		return sendV2Result(input, state, "unknown", "unknown", "not_transferred", "upload_not_confirmed"), nil
+	}
 	body, err := base64.StdEncoding.DecodeString(response.BodyBase64)
 	if err != nil {
 		return sendV2Failure(input, state, state.Phase == "upload" || state.Phase == "save" || state.Phase == "verify", "invalid_provider_response"), nil
 	}
 	switch state.Phase {
 	case "upload":
-		state.RouteID, err = uploadedRouteID(body)
-		if err != nil {
-			return sendV2Failure(input, state, true, "upload_not_confirmed"), nil
+		// A synchronous success confirms the upload even when its body has
+		// no usable route ID. Only the native waypoint follow-up needs one.
+		state.RouteID = uploadedRouteID(body)
+		if len(input.Waypoints) == 0 {
+			return sendV2Result(input, state, "complete", "transferred", "not_transferred", ""), nil
+		}
+		if state.RouteID == "" {
+			return sendV2Result(input, state, "partial", "transferred", "not_transferred", "upload_id_missing"), nil
 		}
 		state.Phase = "load"
 		progress := sendV2Result(input, state, "partial", "transferred", "not_transferred", "waypoints_pending").Result
@@ -111,9 +120,6 @@ func prepareHammerheadTrailSendV2(input sdk.TrailSendV2Input, userID string) (sd
 			if !validSendCoordinates(point[0], point[1]) {
 				return sendV2Failure(input, state, false, "invalid_route_geometry"), nil
 			}
-		}
-		if len(input.Waypoints) == 0 {
-			return sendV2Result(input, state, "complete", "transferred", "not_transferred", ""), nil
 		}
 		state.TrackHash = textHash(track)
 		var existing []json.RawMessage
@@ -238,23 +244,23 @@ func safeSendID(id string) bool {
 	return true
 }
 
-func uploadedRouteID(body []byte) (string, error) {
+func uploadedRouteID(body []byte) string {
 	// The public dashboard does not consume the upload response. Accept only an
 	// unambiguous route object or singleton array, and never infer IDs from URLs.
 	body = bytes.TrimSpace(body)
 	if len(body) > 0 && body[0] == '[' {
 		var array []json.RawMessage
 		if json.Unmarshal(body, &array) != nil || len(array) != 1 {
-			return "", errors.New("upload route id not confirmed")
+			return ""
 		}
 		body = array[0]
 	}
 	document, err := decodeSendObject(body)
 	id := sendObjectID(document)
 	if err != nil || !safeSendID(id) {
-		return "", errors.New("upload route id not confirmed")
+		return ""
 	}
-	return id, nil
+	return id
 }
 
 func sendRequest(method, path string) sdk.HostRequestSpec {
@@ -360,35 +366,78 @@ func verifySentWaypoints(input sdk.TrailSendV2Input, state hammerheadSendState, 
 	counts := map[string]int{}
 	pois := map[string][]map[string]json.RawMessage{}
 	for _, raw := range rawPOIs {
-		hash, err := sendJSONHash(raw)
-		if err != nil {
-			return sendV2Failure(input, state, true, "invalid_provider_response")
+		if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' {
+			// A non-object entry cannot identify any of the sent points.
+			continue
 		}
-		counts[hash]++
 		poi, err := decodeSendObject(raw)
-		id := sendObjectID(poi)
-		if err != nil || id == "" {
-			return sendV2Failure(input, state, true, "invalid_provider_response")
+		if err != nil {
+			// A malformed entry cannot confirm a point, but any ID it
+			// mentions must still prevent confirmation of a duplicate.
+			for _, id := range possibleSendPOIIDs(raw) {
+				pois[id] = append(pois[id], nil)
+			}
+			continue
 		}
-		pois[id] = append(pois[id], poi)
+		if len(state.ExistingPOIHashes) > 0 {
+			hash, err := sendJSONHash(raw)
+			if err != nil {
+				return sendV2Failure(input, state, true, "invalid_provider_response")
+			}
+			counts[hash]++
+		}
+		if id := sendObjectID(poi); id != "" {
+			pois[id] = append(pois[id], poi)
+		}
 	}
+	output := sendV2Result(input, state, "complete", "transferred", "transferred", "")
 	for _, hash := range state.ExistingPOIHashes {
 		if counts[hash] == 0 {
-			return sendV2Failure(input, state, true, "existing_waypoint_changed")
+			output.Result.Status = "unknown"
+			output.Result.Warnings = appendWarning(output.Result.Warnings, "existing_waypoint_changed")
+			break
 		}
 		counts[hash]--
 	}
-	output := sendV2Result(input, state, "complete", "transferred", "transferred", "")
 	for index, waypoint := range input.Waypoints {
 		expected, _ := sendWaypointPOI(waypoint, state.RouteID, state.Notify[index])
 		actual := pois[expected.ID]
 		if len(actual) != 1 || !matchesSendPOI(actual[0], expected) {
-			output.Result.Status = "partial"
-			output.Result.WaypointResults[index].Status = "not_transferred"
-			output.Result.WaypointResults[index].Reason = "waypoint_not_retained"
+			// One read can be stale or return normalized fields. Absence or
+			// mismatch does not prove that an accepted write lost the point.
+			output.Result.Status = "unknown"
+			output.Result.WaypointResults[index].Status = "unknown"
+			output.Result.WaypointResults[index].Reason = "waypoint_not_confirmed"
 		}
 	}
 	return output
+}
+
+// The entry is syntactically valid JSON, but may have repeated keys. Collect
+// possible top-level IDs rather than letting the last key win or matching by
+// name/location. These IDs are used only to withhold confirmation.
+func possibleSendPOIIDs(raw json.RawMessage) []string {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return nil
+	}
+	var ids []string
+	for decoder.More() {
+		token, err := decoder.Token()
+		key, ok := token.(string)
+		if err != nil || !ok {
+			break
+		}
+		var field json.RawMessage
+		if decoder.Decode(&field) != nil {
+			break
+		}
+		var id string
+		if strings.EqualFold(key, "id") && json.Unmarshal(field, &id) == nil && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 func matchesSendPOI(object map[string]json.RawMessage, want nativeSendPOI) bool {

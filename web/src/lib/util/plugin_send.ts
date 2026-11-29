@@ -82,6 +82,9 @@ const sendErrorSchema = z.object({
 const preflightCodes = new Set([
     "plugin_instance_unavailable",
     "send_gpx_unusable",
+    "send_gpx_missing",
+    "send_gpx_invalid",
+    "send_gpx_too_large",
     "send_auth_unavailable",
     "send_runtime_unavailable",
     "send_input_changed",
