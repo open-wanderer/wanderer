@@ -11,7 +11,7 @@ TrailFilter _baseFilter() => const TrailFilter(
       category: [],
       subcategory: [],
       tags: [],
-      difficulty: [],
+      difficulty: [0, 1, 2],
       near: TrailNear(radius: 2000),
       distanceMin: 0,
       distanceMax: 100000,
@@ -30,6 +30,17 @@ const _category = Category(id: 'c1', name: 'Hiking');
 const _subcategory = Subcategory(id: 's1', category: 'c1', name: 'Day Hike');
 
 void main() {
+  group('TrailFilter.toFilterText difficulty clause', () {
+    test('default search leaves ungraded trails in the results', () {
+      expect(_baseFilter().toFilterText(), isNot(contains('difficulty')));
+    });
+
+    test('a subset of grades excludes everything not selected', () {
+      final filter = _baseFilter().copyWith(difficulty: [0, 2]);
+      expect(filter.toFilterText(), contains('difficulty IN [0,2]'));
+    });
+  });
+
   group('TrailFilter.toFilterText category/subcategory clause', () {
     test('one category, no subcategories emits category_id IN', () {
       final filter = _baseFilter().copyWith(category: [_category]);

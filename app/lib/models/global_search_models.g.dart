@@ -29,7 +29,7 @@ _TrailSearchResult _$TrailSearchResultFromJson(
   elevationGain: (json['elevation_gain'] as num).toDouble(),
   elevationLoss: (json['elevation_loss'] as num).toDouble(),
   duration: (json['duration'] as num).toDouble(),
-  difficulty: (json['difficulty'] as num).toInt(),
+  difficulty: (json['difficulty'] as num?)?.toInt(),
   categoryId: json['category_id'] as String?,
   subcategoryId: json['subcategory_id'] as String?,
   completed: json['completed'] as bool,

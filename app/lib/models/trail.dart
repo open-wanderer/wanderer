@@ -358,8 +358,10 @@ abstract class TrailFilter with _$TrailFilter {
       parts.add('elevation_loss <= ${elevationLossMax.ceil()}');
     }
 
-    // Difficulty
-    if (difficulty.isNotEmpty) {
+    // With all grades selected (the default) there is no difficulty
+    // restriction; an IN clause would exclude ungraded trails.
+    if (difficulty.isNotEmpty &&
+        difficulty.length < TrailDifficulty.values.length) {
       parts.add('difficulty IN [${difficulty.join(",")}]');
     }
 

@@ -139,7 +139,12 @@ List<Trail> applyTrailFilter(
         cmp = aDate.compareTo(bDate);
         break;
       case TrailFilterSort.difficulty:
-        cmp = (a.difficulty?.index ?? -1).compareTo(b.difficulty?.index ?? -1);
+        final aDifficulty = a.difficulty;
+        final bDifficulty = b.difficulty;
+        // Match Meilisearch: ungraded trails are last in either direction.
+        if (aDifficulty == null) return bDifficulty == null ? 0 : 1;
+        if (bDifficulty == null) return -1;
+        cmp = aDifficulty.index.compareTo(bDifficulty.index);
         break;
       case TrailFilterSort.distance:
         cmp = a.distance.compareTo(b.distance);

@@ -35,7 +35,7 @@ abstract class TrailSearchResult
     @JsonKey(name: 'elevation_gain') required double elevationGain,
     @JsonKey(name: 'elevation_loss') required double elevationLoss,
     required double duration,
-    required int difficulty, // 0 | 1 | 2
+    int? difficulty, // 0 | 1 | 2 | null (ungraded)
     @JsonKey(name: 'category_id') String? categoryId,
     @JsonKey(name: 'subcategory_id') String? subcategoryId,
     required bool completed,
@@ -69,7 +69,7 @@ abstract class TrailSearchResult
   DateTime? get summaryDate => DateTime.fromMillisecondsSinceEpoch(date * 1000);
 
   @override
-  int get summaryDifficulty => difficulty;
+  int? get summaryDifficulty => difficulty;
 
   @override
   String get summaryThumbnail => thumbnail;

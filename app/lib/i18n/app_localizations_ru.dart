@@ -476,6 +476,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get no_description_for_now => 'Пока нет описания';
 
   @override
+  String get no_difficulty => 'Not specified';
+
+  @override
   String get no_gps_data_in_image => 'No GPS data in image';
 
   @override

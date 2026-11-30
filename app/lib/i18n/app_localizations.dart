@@ -958,6 +958,12 @@ abstract class AppLocalizations {
   /// **'No description for now'**
   String get no_description_for_now;
 
+  /// Option in the trail editor's difficulty picker that leaves a trail without a grade.
+  ///
+  /// In en, this message translates to:
+  /// **'Not specified'**
+  String get no_difficulty;
+
   /// No description provided for @no_gps_data_in_image.
   ///
   /// In en, this message translates to:

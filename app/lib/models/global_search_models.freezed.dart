@@ -289,7 +289,7 @@ as double,
 /// @nodoc
 mixin _$TrailSearchResult {
 
- String get id; String get collectionId; String get author;@JsonKey(name: 'author_name') String get authorName;@JsonKey(name: 'author_avatar') String get authorAvatar; String get name; String get description; String get location; double get distance;@JsonKey(name: 'elevation_gain') double get elevationGain;@JsonKey(name: 'elevation_loss') double get elevationLoss; double get duration; int get difficulty;@JsonKey(name: 'category_id') String? get categoryId;@JsonKey(name: 'subcategory_id') String? get subcategoryId; bool get completed; int get date; int get created; bool get public; String get thumbnail; String? get polyline; List<String>? get likes;@JsonKey(name: 'like_count') int get likeCount; List<String>? get shares; List<String>? get tags; String? get domain; String? get iri; String get gpx;@JsonKey(name: '_geo') GeoLocation get geo;
+ String get id; String get collectionId; String get author;@JsonKey(name: 'author_name') String get authorName;@JsonKey(name: 'author_avatar') String get authorAvatar; String get name; String get description; String get location; double get distance;@JsonKey(name: 'elevation_gain') double get elevationGain;@JsonKey(name: 'elevation_loss') double get elevationLoss; double get duration; int? get difficulty;@JsonKey(name: 'category_id') String? get categoryId;@JsonKey(name: 'subcategory_id') String? get subcategoryId; bool get completed; int get date; int get created; bool get public; String get thumbnail; String? get polyline; List<String>? get likes;@JsonKey(name: 'like_count') int get likeCount; List<String>? get shares; List<String>? get tags; String? get domain; String? get iri; String get gpx;@JsonKey(name: '_geo') GeoLocation get geo;
 /// Create a copy of TrailSearchResult
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -327,7 +327,7 @@ abstract mixin class $TrailSearchResultCopyWith<$Res>  {
   factory $TrailSearchResultCopyWith(TrailSearchResult value, $Res Function(TrailSearchResult) _then) = _$TrailSearchResultCopyWithImpl;
 @useResult
 $Res call({
- String id, String collectionId, String author,@JsonKey(name: 'author_name') String authorName,@JsonKey(name: 'author_avatar') String authorAvatar, String name, String description, String location, double distance,@JsonKey(name: 'elevation_gain') double elevationGain,@JsonKey(name: 'elevation_loss') double elevationLoss, double duration, int difficulty,@JsonKey(name: 'category_id') String? categoryId,@JsonKey(name: 'subcategory_id') String? subcategoryId, bool completed, int date, int created, bool public, String thumbnail, String? polyline, List<String>? likes,@JsonKey(name: 'like_count') int likeCount, List<String>? shares, List<String>? tags, String? domain, String? iri, String gpx,@JsonKey(name: '_geo') GeoLocation geo
+ String id, String collectionId, String author,@JsonKey(name: 'author_name') String authorName,@JsonKey(name: 'author_avatar') String authorAvatar, String name, String description, String location, double distance,@JsonKey(name: 'elevation_gain') double elevationGain,@JsonKey(name: 'elevation_loss') double elevationLoss, double duration, int? difficulty,@JsonKey(name: 'category_id') String? categoryId,@JsonKey(name: 'subcategory_id') String? subcategoryId, bool completed, int date, int created, bool public, String thumbnail, String? polyline, List<String>? likes,@JsonKey(name: 'like_count') int likeCount, List<String>? shares, List<String>? tags, String? domain, String? iri, String gpx,@JsonKey(name: '_geo') GeoLocation geo
 });
 
 
@@ -344,7 +344,7 @@ class _$TrailSearchResultCopyWithImpl<$Res>
 
 /// Create a copy of TrailSearchResult
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? collectionId = null,Object? author = null,Object? authorName = null,Object? authorAvatar = null,Object? name = null,Object? description = null,Object? location = null,Object? distance = null,Object? elevationGain = null,Object? elevationLoss = null,Object? duration = null,Object? difficulty = null,Object? categoryId = freezed,Object? subcategoryId = freezed,Object? completed = null,Object? date = null,Object? created = null,Object? public = null,Object? thumbnail = null,Object? polyline = freezed,Object? likes = freezed,Object? likeCount = null,Object? shares = freezed,Object? tags = freezed,Object? domain = freezed,Object? iri = freezed,Object? gpx = null,Object? geo = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? collectionId = null,Object? author = null,Object? authorName = null,Object? authorAvatar = null,Object? name = null,Object? description = null,Object? location = null,Object? distance = null,Object? elevationGain = null,Object? elevationLoss = null,Object? duration = null,Object? difficulty = freezed,Object? categoryId = freezed,Object? subcategoryId = freezed,Object? completed = null,Object? date = null,Object? created = null,Object? public = null,Object? thumbnail = null,Object? polyline = freezed,Object? likes = freezed,Object? likeCount = null,Object? shares = freezed,Object? tags = freezed,Object? domain = freezed,Object? iri = freezed,Object? gpx = null,Object? geo = null,}) {
   return _then(TrailSearchResult(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,collectionId: null == collectionId ? _self.collectionId : collectionId // ignore: cast_nullable_to_non_nullable
@@ -358,8 +358,8 @@ as String,distance: null == distance ? _self.distance : distance // ignore: cast
 as double,elevationGain: null == elevationGain ? _self.elevationGain : elevationGain // ignore: cast_nullable_to_non_nullable
 as double,elevationLoss: null == elevationLoss ? _self.elevationLoss : elevationLoss // ignore: cast_nullable_to_non_nullable
 as double,duration: null == duration ? _self.duration : duration // ignore: cast_nullable_to_non_nullable
-as double,difficulty: null == difficulty ? _self.difficulty : difficulty // ignore: cast_nullable_to_non_nullable
-as int,categoryId: freezed == categoryId ? _self.categoryId : categoryId // ignore: cast_nullable_to_non_nullable
+as double,difficulty: freezed == difficulty ? _self.difficulty : difficulty // ignore: cast_nullable_to_non_nullable
+as int?,categoryId: freezed == categoryId ? _self.categoryId : categoryId // ignore: cast_nullable_to_non_nullable
 as String?,subcategoryId: freezed == subcategoryId ? _self.subcategoryId : subcategoryId // ignore: cast_nullable_to_non_nullable
 as String?,completed: null == completed ? _self.completed : completed // ignore: cast_nullable_to_non_nullable
 as bool,date: null == date ? _self.date : date // ignore: cast_nullable_to_non_nullable
@@ -469,7 +469,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String collectionId,  String author, @JsonKey(name: 'author_name')  String authorName, @JsonKey(name: 'author_avatar')  String authorAvatar,  String name,  String description,  String location,  double distance, @JsonKey(name: 'elevation_gain')  double elevationGain, @JsonKey(name: 'elevation_loss')  double elevationLoss,  double duration,  int difficulty, @JsonKey(name: 'category_id')  String? categoryId, @JsonKey(name: 'subcategory_id')  String? subcategoryId,  bool completed,  int date,  int created,  bool public,  String thumbnail,  String? polyline,  List<String>? likes, @JsonKey(name: 'like_count')  int likeCount,  List<String>? shares,  List<String>? tags,  String? domain,  String? iri,  String gpx, @JsonKey(name: '_geo')  GeoLocation geo)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String collectionId,  String author, @JsonKey(name: 'author_name')  String authorName, @JsonKey(name: 'author_avatar')  String authorAvatar,  String name,  String description,  String location,  double distance, @JsonKey(name: 'elevation_gain')  double elevationGain, @JsonKey(name: 'elevation_loss')  double elevationLoss,  double duration,  int? difficulty, @JsonKey(name: 'category_id')  String? categoryId, @JsonKey(name: 'subcategory_id')  String? subcategoryId,  bool completed,  int date,  int created,  bool public,  String thumbnail,  String? polyline,  List<String>? likes, @JsonKey(name: 'like_count')  int likeCount,  List<String>? shares,  List<String>? tags,  String? domain,  String? iri,  String gpx, @JsonKey(name: '_geo')  GeoLocation geo)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _TrailSearchResult() when $default != null:
 return $default(_that.id,_that.collectionId,_that.author,_that.authorName,_that.authorAvatar,_that.name,_that.description,_that.location,_that.distance,_that.elevationGain,_that.elevationLoss,_that.duration,_that.difficulty,_that.categoryId,_that.subcategoryId,_that.completed,_that.date,_that.created,_that.public,_that.thumbnail,_that.polyline,_that.likes,_that.likeCount,_that.shares,_that.tags,_that.domain,_that.iri,_that.gpx,_that.geo);case _:
@@ -490,7 +490,7 @@ return $default(_that.id,_that.collectionId,_that.author,_that.authorName,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String collectionId,  String author, @JsonKey(name: 'author_name')  String authorName, @JsonKey(name: 'author_avatar')  String authorAvatar,  String name,  String description,  String location,  double distance, @JsonKey(name: 'elevation_gain')  double elevationGain, @JsonKey(name: 'elevation_loss')  double elevationLoss,  double duration,  int difficulty, @JsonKey(name: 'category_id')  String? categoryId, @JsonKey(name: 'subcategory_id')  String? subcategoryId,  bool completed,  int date,  int created,  bool public,  String thumbnail,  String? polyline,  List<String>? likes, @JsonKey(name: 'like_count')  int likeCount,  List<String>? shares,  List<String>? tags,  String? domain,  String? iri,  String gpx, @JsonKey(name: '_geo')  GeoLocation geo)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String collectionId,  String author, @JsonKey(name: 'author_name')  String authorName, @JsonKey(name: 'author_avatar')  String authorAvatar,  String name,  String description,  String location,  double distance, @JsonKey(name: 'elevation_gain')  double elevationGain, @JsonKey(name: 'elevation_loss')  double elevationLoss,  double duration,  int? difficulty, @JsonKey(name: 'category_id')  String? categoryId, @JsonKey(name: 'subcategory_id')  String? subcategoryId,  bool completed,  int date,  int created,  bool public,  String thumbnail,  String? polyline,  List<String>? likes, @JsonKey(name: 'like_count')  int likeCount,  List<String>? shares,  List<String>? tags,  String? domain,  String? iri,  String gpx, @JsonKey(name: '_geo')  GeoLocation geo)  $default,) {final _that = this;
 switch (_that) {
 case _TrailSearchResult():
 return $default(_that.id,_that.collectionId,_that.author,_that.authorName,_that.authorAvatar,_that.name,_that.description,_that.location,_that.distance,_that.elevationGain,_that.elevationLoss,_that.duration,_that.difficulty,_that.categoryId,_that.subcategoryId,_that.completed,_that.date,_that.created,_that.public,_that.thumbnail,_that.polyline,_that.likes,_that.likeCount,_that.shares,_that.tags,_that.domain,_that.iri,_that.gpx,_that.geo);case _:
@@ -510,7 +510,7 @@ return $default(_that.id,_that.collectionId,_that.author,_that.authorName,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String collectionId,  String author, @JsonKey(name: 'author_name')  String authorName, @JsonKey(name: 'author_avatar')  String authorAvatar,  String name,  String description,  String location,  double distance, @JsonKey(name: 'elevation_gain')  double elevationGain, @JsonKey(name: 'elevation_loss')  double elevationLoss,  double duration,  int difficulty, @JsonKey(name: 'category_id')  String? categoryId, @JsonKey(name: 'subcategory_id')  String? subcategoryId,  bool completed,  int date,  int created,  bool public,  String thumbnail,  String? polyline,  List<String>? likes, @JsonKey(name: 'like_count')  int likeCount,  List<String>? shares,  List<String>? tags,  String? domain,  String? iri,  String gpx, @JsonKey(name: '_geo')  GeoLocation geo)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String collectionId,  String author, @JsonKey(name: 'author_name')  String authorName, @JsonKey(name: 'author_avatar')  String authorAvatar,  String name,  String description,  String location,  double distance, @JsonKey(name: 'elevation_gain')  double elevationGain, @JsonKey(name: 'elevation_loss')  double elevationLoss,  double duration,  int? difficulty, @JsonKey(name: 'category_id')  String? categoryId, @JsonKey(name: 'subcategory_id')  String? subcategoryId,  bool completed,  int date,  int created,  bool public,  String thumbnail,  String? polyline,  List<String>? likes, @JsonKey(name: 'like_count')  int likeCount,  List<String>? shares,  List<String>? tags,  String? domain,  String? iri,  String gpx, @JsonKey(name: '_geo')  GeoLocation geo)?  $default,) {final _that = this;
 switch (_that) {
 case _TrailSearchResult() when $default != null:
 return $default(_that.id,_that.collectionId,_that.author,_that.authorName,_that.authorAvatar,_that.name,_that.description,_that.location,_that.distance,_that.elevationGain,_that.elevationLoss,_that.duration,_that.difficulty,_that.categoryId,_that.subcategoryId,_that.completed,_that.date,_that.created,_that.public,_that.thumbnail,_that.polyline,_that.likes,_that.likeCount,_that.shares,_that.tags,_that.domain,_that.iri,_that.gpx,_that.geo);case _:
@@ -525,7 +525,7 @@ return $default(_that.id,_that.collectionId,_that.author,_that.authorName,_that.
 @JsonSerializable()
 
 class _TrailSearchResult extends TrailSearchResult {
-  const _TrailSearchResult({required this.id, this.collectionId = 'trails', required this.author, @JsonKey(name: 'author_name') required this.authorName, @JsonKey(name: 'author_avatar') required this.authorAvatar, required this.name, required this.description, required this.location, required this.distance, @JsonKey(name: 'elevation_gain') required this.elevationGain, @JsonKey(name: 'elevation_loss') required this.elevationLoss, required this.duration, required this.difficulty, @JsonKey(name: 'category_id') this.categoryId, @JsonKey(name: 'subcategory_id') this.subcategoryId, required this.completed, required this.date, required this.created, required this.public, required this.thumbnail, this.polyline,  List<String>? likes, @JsonKey(name: 'like_count') required this.likeCount,  List<String>? shares,  List<String>? tags, this.domain, this.iri, required this.gpx, @JsonKey(name: '_geo') required this.geo}): _likes = likes,_shares = shares,_tags = tags,super._();
+  const _TrailSearchResult({required this.id, this.collectionId = 'trails', required this.author, @JsonKey(name: 'author_name') required this.authorName, @JsonKey(name: 'author_avatar') required this.authorAvatar, required this.name, required this.description, required this.location, required this.distance, @JsonKey(name: 'elevation_gain') required this.elevationGain, @JsonKey(name: 'elevation_loss') required this.elevationLoss, required this.duration, this.difficulty, @JsonKey(name: 'category_id') this.categoryId, @JsonKey(name: 'subcategory_id') this.subcategoryId, required this.completed, required this.date, required this.created, required this.public, required this.thumbnail, this.polyline,  List<String>? likes, @JsonKey(name: 'like_count') required this.likeCount,  List<String>? shares,  List<String>? tags, this.domain, this.iri, required this.gpx, @JsonKey(name: '_geo') required this.geo}): _likes = likes,_shares = shares,_tags = tags,super._();
   factory _TrailSearchResult.fromJson(Map<String, dynamic> json) => _$TrailSearchResultFromJson(json);
 
 @override final  String id;
@@ -540,7 +540,7 @@ class _TrailSearchResult extends TrailSearchResult {
 @override@JsonKey(name: 'elevation_gain') final  double elevationGain;
 @override@JsonKey(name: 'elevation_loss') final  double elevationLoss;
 @override final  double duration;
-@override final  int difficulty;
+@override final  int? difficulty;
 @override@JsonKey(name: 'category_id') final  String? categoryId;
 @override@JsonKey(name: 'subcategory_id') final  String? subcategoryId;
 @override final  bool completed;
@@ -617,7 +617,7 @@ abstract mixin class _$TrailSearchResultCopyWith<$Res> implements $TrailSearchRe
   factory _$TrailSearchResultCopyWith(_TrailSearchResult value, $Res Function(_TrailSearchResult) _then) = __$TrailSearchResultCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String collectionId, String author,@JsonKey(name: 'author_name') String authorName,@JsonKey(name: 'author_avatar') String authorAvatar, String name, String description, String location, double distance,@JsonKey(name: 'elevation_gain') double elevationGain,@JsonKey(name: 'elevation_loss') double elevationLoss, double duration, int difficulty,@JsonKey(name: 'category_id') String? categoryId,@JsonKey(name: 'subcategory_id') String? subcategoryId, bool completed, int date, int created, bool public, String thumbnail, String? polyline, List<String>? likes,@JsonKey(name: 'like_count') int likeCount, List<String>? shares, List<String>? tags, String? domain, String? iri, String gpx,@JsonKey(name: '_geo') GeoLocation geo
+ String id, String collectionId, String author,@JsonKey(name: 'author_name') String authorName,@JsonKey(name: 'author_avatar') String authorAvatar, String name, String description, String location, double distance,@JsonKey(name: 'elevation_gain') double elevationGain,@JsonKey(name: 'elevation_loss') double elevationLoss, double duration, int? difficulty,@JsonKey(name: 'category_id') String? categoryId,@JsonKey(name: 'subcategory_id') String? subcategoryId, bool completed, int date, int created, bool public, String thumbnail, String? polyline, List<String>? likes,@JsonKey(name: 'like_count') int likeCount, List<String>? shares, List<String>? tags, String? domain, String? iri, String gpx,@JsonKey(name: '_geo') GeoLocation geo
 });
 
 
@@ -634,7 +634,7 @@ class __$TrailSearchResultCopyWithImpl<$Res>
 
 /// Create a copy of TrailSearchResult
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? collectionId = null,Object? author = null,Object? authorName = null,Object? authorAvatar = null,Object? name = null,Object? description = null,Object? location = null,Object? distance = null,Object? elevationGain = null,Object? elevationLoss = null,Object? duration = null,Object? difficulty = null,Object? categoryId = freezed,Object? subcategoryId = freezed,Object? completed = null,Object? date = null,Object? created = null,Object? public = null,Object? thumbnail = null,Object? polyline = freezed,Object? likes = freezed,Object? likeCount = null,Object? shares = freezed,Object? tags = freezed,Object? domain = freezed,Object? iri = freezed,Object? gpx = null,Object? geo = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? collectionId = null,Object? author = null,Object? authorName = null,Object? authorAvatar = null,Object? name = null,Object? description = null,Object? location = null,Object? distance = null,Object? elevationGain = null,Object? elevationLoss = null,Object? duration = null,Object? difficulty = freezed,Object? categoryId = freezed,Object? subcategoryId = freezed,Object? completed = null,Object? date = null,Object? created = null,Object? public = null,Object? thumbnail = null,Object? polyline = freezed,Object? likes = freezed,Object? likeCount = null,Object? shares = freezed,Object? tags = freezed,Object? domain = freezed,Object? iri = freezed,Object? gpx = null,Object? geo = null,}) {
   return _then(_TrailSearchResult(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,collectionId: null == collectionId ? _self.collectionId : collectionId // ignore: cast_nullable_to_non_nullable
@@ -648,8 +648,8 @@ as String,distance: null == distance ? _self.distance : distance // ignore: cast
 as double,elevationGain: null == elevationGain ? _self.elevationGain : elevationGain // ignore: cast_nullable_to_non_nullable
 as double,elevationLoss: null == elevationLoss ? _self.elevationLoss : elevationLoss // ignore: cast_nullable_to_non_nullable
 as double,duration: null == duration ? _self.duration : duration // ignore: cast_nullable_to_non_nullable
-as double,difficulty: null == difficulty ? _self.difficulty : difficulty // ignore: cast_nullable_to_non_nullable
-as int,categoryId: freezed == categoryId ? _self.categoryId : categoryId // ignore: cast_nullable_to_non_nullable
+as double,difficulty: freezed == difficulty ? _self.difficulty : difficulty // ignore: cast_nullable_to_non_nullable
+as int?,categoryId: freezed == categoryId ? _self.categoryId : categoryId // ignore: cast_nullable_to_non_nullable
 as String?,subcategoryId: freezed == subcategoryId ? _self.subcategoryId : subcategoryId // ignore: cast_nullable_to_non_nullable
 as String?,completed: null == completed ? _self.completed : completed // ignore: cast_nullable_to_non_nullable
 as bool,date: null == date ? _self.date : date // ignore: cast_nullable_to_non_nullable

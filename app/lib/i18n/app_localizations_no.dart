@@ -476,6 +476,9 @@ class AppLocalizationsNo extends AppLocalizations {
   String get no_description_for_now => 'Ingen beskrivelse ennå';
 
   @override
+  String get no_difficulty => 'Not specified';
+
+  @override
   String get no_gps_data_in_image => 'Ingen GPS-data i bildet';
 
   @override

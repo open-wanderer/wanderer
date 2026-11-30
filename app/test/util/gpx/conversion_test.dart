@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:gpx/gpx.dart';
 import 'package:gpx/gpx.dart' as pub;
-import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/util/gpx/conversion.dart';
 
 void main() {
@@ -697,10 +696,10 @@ void main() {
       },
     );
 
-    test('a new trail defaults to easy', () {
+    test('GPX does not imply a difficulty', () {
       final xml = _gpxXml([_trkptXml(47.0, 11.0)]);
       final trail = trailFromGpx(parseGpxSafely(xml));
-      expect(trail.difficulty, TrailDifficulty.easy);
+      expect(trail.difficulty, isNull);
     });
 
     test('lat/lon come from the first track point', () {

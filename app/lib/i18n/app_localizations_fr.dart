@@ -478,6 +478,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get no_description_for_now => 'Pas de description pour le moment';
 
   @override
+  String get no_difficulty => 'Not specified';
+
+  @override
   String get no_gps_data_in_image => 'Aucune donnée GPS dans l\'image';
 
   @override

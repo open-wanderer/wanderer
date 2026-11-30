@@ -31,13 +31,14 @@ class SearchTrailTile extends ConsumerWidget {
     required this.onTap,
   });
 
-  String _difficultyLabel(BuildContext context, int difficulty) {
+  String? _difficultyLabel(BuildContext context, int? difficulty) {
     final l10n = AppLocalizations.of(context)!;
-    return difficulty == 0
-        ? l10n.easy
-        : difficulty == 1
-        ? l10n.moderate
-        : l10n.difficult;
+    return switch (difficulty) {
+      0 => l10n.easy,
+      1 => l10n.moderate,
+      2 => l10n.difficult,
+      _ => null,
+    };
   }
 
   @override
@@ -67,7 +68,7 @@ class SearchTrailTile extends ConsumerWidget {
       subtitle: Text(
         [
           ?categoryLabel,
-          _difficultyLabel(context, trail.difficulty),
+          ?_difficultyLabel(context, trail.difficulty),
           formatDistance(trail.distance, unit: unit),
         ].join(' · '),
         maxLines: 1,

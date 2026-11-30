@@ -251,6 +251,10 @@
   "no_comments_so_far": "No comments so far",
   "no_data": "No data",
   "no_description_for_now": "No description for now",
+  "no_difficulty": "Not specified",
+  "@no_difficulty": {
+    "description": "Option in the trail editor's difficulty picker that leaves a trail without a grade."
+  },
   "no_gps_data_in_image": "No GPS data found in this photo.",
   "no_preference": "No preference",
   "no_trails_found": "No trails found",

@@ -133,22 +133,26 @@ void main() {
       );
     });
 
-    test('sorts an unknown difficulty below easy', () {
-      final trails = [
-        _trail(name: 'Easy', difficulty: TrailDifficulty.easy),
-        _trail(name: 'Unknown', difficulty: null),
-      ];
+    for (final (sortOrder, expected) in [
+      (SortOrder.asc, ['Easy', 'Moderate', 'Difficult', 'Ungraded']),
+      (SortOrder.desc, ['Difficult', 'Moderate', 'Easy', 'Ungraded']),
+    ]) {
+      test('sorts ungraded trails last with ${sortOrder.name} difficulty', () {
+        final trails = [
+          _trail(name: 'Moderate', difficulty: TrailDifficulty.moderate),
+          _trail(name: 'Ungraded', difficulty: null),
+          _trail(name: 'Difficult', difficulty: TrailDifficulty.difficult),
+          _trail(name: 'Easy', difficulty: TrailDifficulty.easy),
+        ];
 
-      final result = applyTrailFilter(
-        trails,
-        _baseFilter(
-          sort: TrailFilterSort.difficulty,
-          sortOrder: SortOrder.asc,
-        ),
-      );
+        final result = applyTrailFilter(
+          trails,
+          _baseFilter(sort: TrailFilterSort.difficulty, sortOrder: sortOrder),
+        );
 
-      expect(result.map((t) => t.name), ['Unknown', 'Easy']);
-    });
+        expect(result.map((t) => t.name), expected);
+      });
+    }
   });
 
   group('ranges', () {
