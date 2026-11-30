@@ -30,6 +30,7 @@ import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/util/local/id.dart';
 import 'package:wanderer/store/app_photo_paths.dart';
+import 'package:wanderer/store/local_photo_store.dart';
 
 // ---------------------------------------------------------------------------
 // Pure decisions (no Store, unit-testable)
@@ -1027,7 +1028,9 @@ enum LocalRowDeleteOutcome {
 ///   [WaypointEntity] children are removed outright.
 /// - Some account holds it in its offline library: the row is KEPT and only
 ///   the capture bookkeeping is cleared, so it becomes an ordinary
-///   downloaded row. `TrailEntity.id` is `@Unique(onConflict: replace)`, so
+///   downloaded row. With the cleanup's [documentsPath], also detach the
+///   departing capture's waypoint picks without touching downloaded copies.
+///   `TrailEntity.id` is `@Unique(onConflict: replace)`, so
 ///   once `writeServerTrailId` has stamped a server id another account's
 ///   download lands in THIS row. Removing it outright destroyed that
 ///   account's library entry and orphaned `library/<serverId>/` -- whose
@@ -1048,6 +1051,7 @@ LocalRowDeleteOutcome deleteLocalTrailRow(
   Store store,
   String localId, {
   required String accountId,
+  String? documentsPath,
 }) {
   return store.runInTransaction(TxMode.write, () {
     final trailBox = store.box<TrailEntity>();
@@ -1066,6 +1070,21 @@ LocalRowDeleteOutcome deleteLocalTrailRow(
       // `retireUploadedLocalTrail` produces, so nothing downstream needs to
       // know it was ever a capture. The waypoint children stay: they are
       // part of the downloaded copy the other account still holds.
+      if (documentsPath != null) {
+        final waypointBox = store.box<WaypointEntity>();
+        for (final waypoint in entity.waypoints) {
+          if (waypoint.localPhotos.isEmpty) continue;
+          final kept = waypointPhotoRefsAfterDiscard(
+            documentsPath,
+            accountId,
+            localId,
+            waypoint.localPhotos,
+          );
+          if (kept.length == waypoint.localPhotos.length) continue;
+          waypoint.localPhotos = kept;
+          waypointBox.put(waypoint);
+        }
+      }
       entity.owner = null;
       entity.localId = null;
       entity.syncState = TrailSyncState.synced;

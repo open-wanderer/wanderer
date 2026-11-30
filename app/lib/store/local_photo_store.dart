@@ -294,9 +294,111 @@ Future<void> deleteUnsyncedPhotoFiles(
   }
 }
 
+/// Keeps references outside the exact waypoint subtree being discarded.
+///
+/// A portable path is relative to this documents root. A legacy absolute
+/// path outside it may represent a current pick via [resolvePhotoPath], but
+/// only if no entry exists at its literal path. This is reference cleanup,
+/// not permission to touch files under the old root.
+List<String> waypointPhotoRefsAfterDiscard(
+  String documents,
+  String accountId,
+  String localId,
+  List<String> storedPaths,
+) {
+  if (!_isExactDocumentsPath(documents)) return storedPaths;
+  final String waypointDir;
+  try {
+    waypointDir = p.join(
+      unsyncedTrailPhotoDir(documents, accountId, localId),
+      'waypoints',
+    );
+  } on ArgumentError {
+    return storedPaths;
+  }
+
+  return storedPaths.where((stored) {
+    if (p.normalize(stored) != stored || stored.contains('\x00')) return true;
+    final absolute = p.isAbsolute(stored);
+    if (!absolute && p.split(stored).firstOrNull != 'unsynced') return true;
+    var path = absolute ? stored : p.join(documents, stored);
+    if (absolute && !p.isWithin(documents, stored)) {
+      if (!_isAbsentAtLiteralPath(stored)) return true;
+      path = resolvePhotoPath(documents, stored);
+    }
+    return !p.isWithin(waypointDir, path) ||
+        !_isExactPhotoEntry(documents, path, FileSystemEntityType.file);
+  }).toList();
+}
+
+bool _isAbsentAtLiteralPath(String absolutePath) {
+  // POSIX PathNotFoundException means ENOENT. On Windows it also includes
+  // bad names and network paths, so do not infer absence there.
+  if (Platform.isWindows) return false;
+
+  final parts = p.split(absolutePath);
+  var path = parts.first;
+  for (final part in parts.skip(1)) {
+    path = p.join(path, part);
+    final type = FileSystemEntity.typeSync(path, followLinks: false);
+    if (type == FileSystemEntityType.directory) continue;
+    if (type != FileSystemEntityType.notFound) return false;
+    // typeSync also returns notFound on lookup errors. Reading the link
+    // target does not follow the final component and exposes the OS error.
+    try {
+      Link(path).targetSync();
+    } on PathNotFoundException {
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+    return false;
+  }
+  return false;
+}
+
+bool _isExactDocumentsPath(String path) =>
+    p.isAbsolute(path) && p.normalize(path) == path && !path.contains('\x00');
+
+// Trust the platform documents root (which may itself be an OS alias), but
+// never walk links below it. Callers have already checked path containment.
+bool _isExactPhotoEntry(
+  String documents,
+  String path,
+  FileSystemEntityType leafType,
+) {
+  var parent = documents;
+  final parts = p.split(p.relative(path, from: documents));
+  try {
+    for (final (index, part) in parts.indexed) {
+      final child = p.join(parent, part);
+      final type = FileSystemEntity.typeSync(child, followLinks: false);
+      if (leafType == FileSystemEntityType.file &&
+          type == FileSystemEntityType.notFound) {
+        // Detach already-missing picks too, but typeSync also says notFound
+        // on lookup errors. Verify absence without following any links.
+        return !Directory(parent)
+            .listSync(followLinks: false)
+            .any((entry) => entry.path == child);
+      }
+      final expected = index == parts.length - 1
+          ? leafType
+          : FileSystemEntityType.directory;
+      if (type != expected) return false;
+      parent = child;
+    }
+  } on FileSystemException {
+    return false;
+  }
+  return true;
+}
+
 /// Deletes [accountId]'s [localId] unsynced photo directory (and its
 /// `waypoints/` subtree) recursively, if present. Used both on a successful
 /// drain and on an unsynced-trail delete.
+///
+/// Discard supplies its already captured [documentsPath] so file cleanup
+/// uses the same root as the row write, without traversing symlinked parents.
 ///
 /// Best-effort: a failure to delete is swallowed, matching
 /// `account_data_purge.dart`'s discipline for this kind of best-effort
@@ -312,11 +414,23 @@ Future<void> deleteUnsyncedPhotoFiles(
 /// were actually A's), this function recursively deleted account A's
 /// un-uploaded photos and reported success. The account segment makes that
 /// directory structurally unreachable across accounts.
-Future<void> deleteUnsyncedPhotoDir(String accountId, String localId) async {
-  final appDir = await getApplicationDocumentsDirectory();
-  final dir = Directory(unsyncedTrailPhotoDir(appDir.path, accountId, localId));
+Future<void> deleteUnsyncedPhotoDir(
+  String accountId,
+  String localId, {
+  String? documentsPath,
+}) async {
+  final root = documentsPath ?? (await getApplicationDocumentsDirectory()).path;
+  final dir = Directory(unsyncedTrailPhotoDir(root, accountId, localId));
   try {
-    if (await dir.exists()) {
+    final exists = documentsPath == null
+        ? await dir.exists()
+        : _isExactDocumentsPath(root) &&
+              _isExactPhotoEntry(
+                root,
+                dir.path,
+                FileSystemEntityType.directory,
+              );
+    if (exists) {
       await dir.delete(recursive: true);
     }
   } catch (_) {

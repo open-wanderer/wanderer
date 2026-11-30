@@ -684,10 +684,15 @@ class TrailSync extends _$TrailSync {
   /// need it to degrade rather than escape into a button callback.
   Future<void> _deletePhotoDirBestEffort(
     String accountId,
-    String localId,
-  ) async {
+    String localId, {
+    String? documentsPath,
+  }) async {
     try {
-      await deleteUnsyncedPhotoDir(accountId, localId);
+      await deleteUnsyncedPhotoDir(
+        accountId,
+        localId,
+        documentsPath: documentsPath,
+      );
     } catch (e, st) {
       debugPrint(
         'trail_sync_provider: photo dir cleanup failed for "$localId": '
@@ -847,6 +852,32 @@ class TrailSync extends _$TrailSync {
       return UnsyncedDeleteResult.failed;
     }
 
+    // Use one documents root for both the discard write and file cleanup.
+    // Resolve it before any DELETE or queue changes, then recheck the guards
+    // that could have changed while waiting for path_provider.
+    final api = ref.read(apiProvider.notifier);
+    final epoch = api.sessionEpoch;
+    bool ownsDraft() =>
+        isOwnDraftRow(store, localId: localId, accountId: accountId);
+    final wasDraft = ownsDraft();
+    String? documentsPath;
+    try {
+      documentsPath = (await getApplicationDocumentsDirectory()).path;
+    } catch (e, st) {
+      debugPrint(
+        'trail_sync_provider: photo documents unavailable for "$localId": '
+        '$e\n$st',
+      );
+    }
+    if (!ref.mounted) return UnsyncedDeleteResult.failed;
+    if (state.contains(localId)) return UnsyncedDeleteResult.blockedInFlight;
+    if (currentAccountId(store) != accountId ||
+        !identical(api, ref.read(apiProvider.notifier)) ||
+        api.sessionEpoch != epoch ||
+        (wasDraft && !ownsDraft())) {
+      return UnsyncedDeleteResult.failed;
+    }
+
     final serverId = readLocalTrailServerId(
       store,
       localId: localId,
@@ -923,6 +954,7 @@ class TrailSync extends _$TrailSync {
       store,
       localId,
       accountId: accountId,
+      documentsPath: documentsPath,
     );
     if (rowOutcome == LocalRowDeleteOutcome.noMatch) {
       // `deleteLocalTrailRow` is owner-scoped and matched no row for this
@@ -963,7 +995,13 @@ class TrailSync extends _$TrailSync {
     // so letting that escape into the button's async callback would leave the
     // user with an orphaned photo directory and an unexplained failure. Match
     // the sweep's best-effort discipline instead.
-    await _deletePhotoDirBestEffort(accountId, localId);
+    if (documentsPath != null) {
+      await _deletePhotoDirBestEffort(
+        accountId,
+        localId,
+        documentsPath: documentsPath,
+      );
+    }
 
     // The row was the ONLY handle on `library/<serverId>/` --
     // `entity.photos` held the absolute paths into it and there is no
