@@ -1,6 +1,7 @@
 <script lang="ts">
     import { goto } from "$app/navigation";
     import { page } from "$app/state";
+    import { ASSET_INVENTORY_UNAVAILABLE } from "#lib/models/asset.ts";
     import type { List } from "#lib/models/list.ts";
     import type { Trail, TrailDuplicateOptions } from "#lib/models/trail.ts";
     import {
@@ -14,8 +15,10 @@
         trails_show,
         trails_update,
     } from "#lib/stores/trail_store.ts";
+    import { trailForPhotoExport } from "#lib/stores/trail_export_store.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
+    import { APIError } from "#lib/util/api_util.ts";
     import { saveAs } from "#lib/util/file_util.ts";
     import { appendExportPhotos, addMissingPhotoReport, missingExportPhotoNames, type MissingExportPhoto } from "#lib/util/photo_export_archive.ts";
     import { trail2gpx } from "#lib/util/gpx_util.ts";
@@ -768,8 +771,9 @@
         summitLog: boolean;
     }) {
         if (trails !== undefined && trails.size > 0) {
+            const settings = { ...exportSettings };
             for (const cTrail of trails) {
-                await doExportTrail(exportSettings, cTrail);
+                await doExportTrail(settings, cTrail);
             }
         }
     }
@@ -784,10 +788,13 @@
     ) {
         try {
             if (eTrail !== undefined) {
-                if (eTrail.id && (exportSettings.photos || exportSettings.summitLog)) {
-                    eTrail = await trails_show(eTrail.id, handleFromRecordWithIRI(eTrail), page.url.searchParams.get("share") ?? undefined, true);
+                const share = page.url.searchParams.get("share") ?? undefined;
+                if (exportSettings.photos) {
+                    eTrail = await trailForPhotoExport(eTrail, share);
+                } else if (eTrail.id && exportSettings.summitLog) {
+                    eTrail = await trails_show(eTrail.id, handleFromRecordWithIRI(eTrail), share, true);
                 }
-                let fileData: string = await trail2gpx(eTrail, $currentUser, page.url.searchParams.get("share") ?? undefined);
+                let fileData: string = await trail2gpx(eTrail, $currentUser, share);
                 if (exportSettings.fileFormat == "json") {
                     fileData = JSON.stringify(
                         gpx(
@@ -835,11 +842,12 @@
                 }
             }
         } catch (e) {
-            console.error(e);
+            const inventoryUnavailable = e instanceof APIError && e.status === 503 && e.message === ASSET_INVENTORY_UNAVAILABLE;
+            if (!inventoryUnavailable) console.error(e);
             show_toast({
                 type: "error",
                 icon: "close",
-                text: $_("error-exporting-trail"),
+                text: $_(inventoryUnavailable ? "error-exporting-photo-inventory" : "error-exporting-trail"),
             });
         }
     }

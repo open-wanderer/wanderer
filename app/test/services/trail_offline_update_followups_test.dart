@@ -58,9 +58,11 @@ void main() {
       h.adapter
         ..photo(first, [1])
         ..photo(second, [2])
+        ..photo(third, [3])
         ..photo(_fourth, [4]);
-      await h.seed(trailRow(photos: [first, second, _fourth]));
+      await h.seed(trailRow(photos: [first, second, third, _fourth]));
       final kept = h.stored.photos.first;
+      final keptThird = h.stored.photos[2];
       final retired = h.file(h.stored.photos.last);
       final unrelated = File(p.join(retired.parent.path, 'unreferenced.jpg'))
         ..writeAsBytesSync([7]);
@@ -73,13 +75,16 @@ void main() {
         final replaced = h.file(h.stored.photos[1]);
         h.adapter.photo(second, [i]);
         final result = await update(h);
-        expect(result.photosKept, 1);
-        expect(result.photosUnavailable, 1);
+        expect(result.isPartial, isTrue);
+        expect(result.photosKept, 2);
+        expect(result.photosUnavailable, 0);
         final after = h.stored.photos;
         expect(after.first, kept);
+        expect(after.last, keptThird);
         expect(after.map(h.bytes), [
           [1],
           [i],
+          [3],
         ]);
         expect(replaced.existsSync(), isFalse);
         expect(retired.existsSync(), isFalse);
@@ -88,6 +93,33 @@ void main() {
           unrelated.path,
         });
         expect(unrelated.readAsBytesSync(), [7]);
+      }
+    },
+  );
+
+  test(
+    'OFF-LEAK-01 same-key retries prune old slots while another photo is missing',
+    () async {
+      final h = OfflineTrailFixture();
+      h.adapter.photo(first, [1]);
+      await h.seed(trailRow(photos: [first]));
+      h.adapter.inventory(trailRow(photos: [first, second]));
+
+      for (final (index, status) in [503, 404, 503, 404].indexed) {
+        final replaced = h.file(h.stored.photos.single);
+        final fresh = [index + 2];
+        h.adapter
+          ..photo(first, fresh)
+          ..photo(second, [0], status: status);
+
+        final result = await update(h);
+        expect(result.isPartial, isTrue);
+        expect(result.photosKept, 0);
+        expect(result.photosUnavailable, 1);
+        final current = h.stored.photos.single;
+        expect(h.bytes(current), fresh);
+        expect(replaced.existsSync(), isFalse);
+        expect(h.files, {h.file(current).path});
       }
     },
   );

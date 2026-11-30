@@ -1,15 +1,18 @@
 import { assetResponseJson as json } from "#lib/server/asset_response_json.ts";
 import { committedAssetResponseError } from "#lib/server/committed_asset_response.ts";
+import { RecordIdValueSchema } from "#lib/models/api/base_schema.ts";
 import { TrailUpdateSchema } from '#lib/models/api/trail_schema.ts';
 import { completeRequiredTrailPhotos, completeTrailAssetExpands } from "#lib/server/trail_asset_pagination.ts";
 import { completeRequiredTrailWaypoints } from "#lib/server/trail_export_response.ts";
 import { assetInventoryUnavailable, withPhotoInventoryDeadline } from "#lib/server/trail_inventory_read.ts";
-import { enrichTrailResponse, withPhotoInventoryExpandParams, withTrailAssetExpandParams, withTrailAssetExpands } from "#lib/server/trail_response_util.ts";
+import { enrichTrailResponse, trailPhotoExpand, withPhotoInventoryExpandParams, withTrailAssetExpandParams, withTrailAssetExpands } from "#lib/server/trail_response_util.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { Collection, handleError, remove, update } from "#lib/util/api_util.ts";
 import { type RequestEvent } from "@sveltejs/kit";
 import { acceptsActivityPub, activityPubObject } from "#lib/server/activitypub_objects.ts";
 import { ClientResponseError } from "pocketbase";
+
+const photoInventoryHeaders = { Vary: "Accept", "Cache-Control": "no-store" };
 
 /**
  * @swagger
@@ -36,18 +39,21 @@ import { ClientResponseError } from "pocketbase";
  *       - in: query
  *         name: photoInventory
  *         description: >
- *           Require explicit photo lists for the stored trail and all authorized waypoints.
- *           The list includes records continuously visible during the read; it is not an atomic
- *           snapshot. An authorized asset can be listed even when its file returns 404, including
- *           a known local copy without a stored filename. Cannot be combined with a fields projection.
+ *           Use `required` for explicit photo lists for the stored trail and all authorized waypoints.
+ *           Use `export` for direct trail photos only, with normal handle resolution and the fixed
+ *           waypoint and summit-log metadata expansions needed by a single-trail ZIP.
+ *           Neither mode includes child summit-log photos in the required inventory.
+ *           Inventories include records continuously visible during the read; they are not atomic
+ *           snapshots. An authorized asset can be listed even when its file returns 404, including
+ *           a known local copy without a stored filename. Neither mode supports a fields projection.
  *         schema:
  *           type: string
- *           enum: [required]
+ *           enum: [required, export]
  *     responses:
  *       200:
  *         headers:
  *           X-Wanderer-Photo-Inventory:
- *             description: Only present when a required inventory has been confirmed. Empty photo and waypoint lists are returned as empty arrays.
+ *             description: Only present when the requested inventory is confirmed. A confirmed empty photo list is an empty array; `required` also confirms the waypoint list.
  *             schema:
  *               type: string
  *               enum: [complete]
@@ -73,24 +79,64 @@ export async function GET(event: RequestEvent) {
     }
     if (url.searchParams.get("photoInventory") === "required") return getRequiredPhotoInventory(event);
 
+    const directPhotoExport = url.searchParams.get("photoInventory") === "export";
+    if (directPhotoExport && url.searchParams.has("fields")) {
+        return json({ message: "photo_inventory_incompatible_fields" }, { status: 400, headers: photoInventoryHeaders });
+    }
+
     try {
-        const searchParams = withTrailAssetExpandParams(url.searchParams);
-        let trail: Trail = await event.locals.pb.send(`/remote/trail/${params.id}?` + searchParams, {
+        const searchParams = directPhotoExport ? photoExportQuery(url.searchParams) : withTrailAssetExpandParams(url.searchParams);
+        const trail: Trail = await event.locals.pb.send(`/remote/trail/${params.id}?` + searchParams, {
             method: "GET",
             fetch: event.fetch,
         })
+
+        if (directPhotoExport) return completeExportPhotoInventory(event, trail);
 
         await completeTrailAssetExpands(event, [trail]);
         await enrichRecord(trail, url.searchParams.get("share") ?? undefined);
         trail.expand?.waypoints_via_trail?.sort((a, b) => (a.distance_from_start ?? 0) - (b.distance_from_start ?? 0))
         return json(trail, { headers: { vary: "Accept" } })
     } catch (e: any) {
-        return handleError(e);
+        const response = handleError(e);
+        if (directPhotoExport) {
+            for (const [name, value] of Object.entries(photoInventoryHeaders)) response.headers.set(name, value);
+        }
+        return response;
+    }
+}
+
+function photoExportQuery(params: URLSearchParams): URLSearchParams {
+    // Children contribute metadata to the ZIP, not photo files. Use the
+    // ordinary authorized parent resolver without loading child photo expands.
+    const query = new URLSearchParams({ expand: `waypoints_via_trail,summit_logs_via_trail,${trailPhotoExpand}` });
+    for (const key of ["handle", "share"]) {
+        const value = params.get(key);
+        if (value !== null) query.set(key, value);
+    }
+    return query;
+}
+
+async function completeExportPhotoInventory(event: RequestEvent, trail: Trail): Promise<Response> {
+    try {
+        // A handle can resolve an origin ID to a different, stored ID. Scope
+        // the proof to the record returned by the authorized parent read.
+        if (!RecordIdValueSchema.safeParse(trail?.id).success ||
+            (!event.url.searchParams.get("handle") && trail.id !== event.params.id)) {
+            throw new Error("Invalid trail inventory target");
+        }
+        await withPhotoInventoryDeadline(event, (inventory) => completeRequiredTrailPhotos(event, [trail], inventory));
+        enrichTrailResponse(trail, {
+            share: event.url.searchParams.get("share") ?? undefined, verifiedPhotoInventory: "trail",
+        });
+        return json(trail, { headers: { ...photoInventoryHeaders, "X-Wanderer-Photo-Inventory": "complete" } });
+    } catch {
+        return assetInventoryUnavailable(photoInventoryHeaders);
     }
 }
 
 async function getRequiredPhotoInventory(event: RequestEvent): Promise<Response> {
-    const headers = { Vary: "Accept", "Cache-Control": "no-store" };
+    const headers = photoInventoryHeaders;
     if (event.url.searchParams.has("fields")) {
         return json({ message: "photo_inventory_incompatible_fields" }, { status: 400, headers });
     }

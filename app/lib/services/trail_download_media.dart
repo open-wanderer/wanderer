@@ -20,7 +20,6 @@ class _PhotoLocation {
   List<String> get saved => slots.whereType<String>().toList();
   bool hasPhotoFailure = false;
   bool hasMissingPhoto = false;
-  bool unidentifiedFailure = false;
   final listedKeys = <String>{};
   final representedKeys = <String>{};
   final representedOlderNames = <String>{};
@@ -118,11 +117,11 @@ class _OfflineMedia {
       final key = name == null ? null : _managedKey.firstMatch(name)?.group(1);
       if (key != null &&
           (location.representedKeys.contains(key) ||
-              (!location.unidentifiedFailure &&
+              (!location.hasMissingPhoto &&
                   !location.listedKeys.contains(key)))) {
-        // A managed slot was superseded by the same key, or its key is
-        // absent from the proven list. Unaffected photos cannot pile up
-        // new files on every retry of a different photo.
+        // A represented key can retire a superseded slot even on a partial
+        // refresh. An unlisted key is not proof of removal while a photo
+        // is missing: its identity may have changed from inline file to asset.
         if (exact != null && exact == known) yield exact;
       } else if (location.representedOlderNames.contains(name)) {
         // An older alias is redundant only when the same photo was saved
@@ -132,8 +131,8 @@ class _OfflineMedia {
           visible != null &&
           FileSystemEntity.typeSync(visible, followLinks: false) !=
               FileSystemEntityType.notFound) {
-        // Not deleting mysterious bytes is not enough if we lose their
-        // visible reference. Don't publish a partial snapshot in that case.
+        // Keeping the bytes is not enough if dropping the reference hides
+        // the old copy. Leave the offline snapshot unchanged.
         throw TrailDownloadFailure.photoCopiesUncertain;
       }
     }
@@ -327,7 +326,6 @@ class _OfflineMedia {
         }
       } else {
         location.hasPhotoFailure = true;
-        location.unidentifiedFailure = true;
       }
       unavailable++;
       location.hasMissingPhoto = true;

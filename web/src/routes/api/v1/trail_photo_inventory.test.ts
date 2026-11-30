@@ -7,6 +7,7 @@ const trailId = "trail0000000001";
 const share = "a".repeat(32);
 const shareQuery = `share=${share}`;
 const strictQuery = "photoInventory=required";
+const exportQuery = "photoInventory=export";
 const header = "X-Wanderer-Photo-Inventory";
 
 function requestUrl(input: RequestInfo | URL): URL {
@@ -36,15 +37,22 @@ function page(url: URL, items: { id: string; [key: string]: unknown }[]) {
     });
 }
 
-function fixture(expand: unknown, proof: (url: URL, collection: string, init?: RequestInit) => Response | Promise<Response> = (url) => page(url, [])) {
+function fixture(
+    expand: unknown,
+    proof: (url: URL, collection: string, init?: RequestInit) => Response | Promise<Response> = (url) => page(url, []),
+    parent: { storedId?: string; handle?: string; public?: boolean } = {},
+) {
     const transport = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = requestUrl(input);
         const options = input instanceof Request ? { headers: input.headers, signal: input.signal } : init;
         if (url.pathname === `/remote/trail/${trailId}`) {
-            if (new Headers(options?.headers).get("Authorization") !== "owner-token" && url.searchParams.get("share") !== share) {
+            if (!parent.public && new Headers(options?.headers).get("Authorization") !== "owner-token" && url.searchParams.get("share") !== share) {
                 return Response.json({ message: "forbidden" }, { status: 403 });
             }
-            return Response.json({ id: trailId, name: "Summit", public: false, expand });
+            if (parent.handle && url.searchParams.get("handle") !== parent.handle) {
+                return Response.json({ message: "Trail not found" }, { status: 404 });
+            }
+            return Response.json({ id: parent.storedId ?? trailId, name: "Summit", public: parent.public ?? false, expand });
         }
         const collection = url.pathname.match(/^\/api\/collections\/([^/]+)\/records$/)?.[1];
         if (!collection) throw new Error(`Unexpected read ${url.pathname}`);
@@ -347,5 +355,133 @@ describe("strict trail photo inventory", () => {
         expect(response.headers.has(header)).toBe(false);
         expect(await response.json()).toMatchObject({ id: trailId, name: "Summit" });
         expect(f.transport.mock.calls.every(([url]) => requestUrl(url).pathname !== "/api/collections/waypoints/records")).toBe(true);
+    });
+});
+
+describe("single-trail ZIP photo inventory", () => {
+    it("proves the resolved trail's direct photo links using the same private share and remote handle", async () => {
+        const storedId = "cache0000000001";
+        const handle = "@walker@remote.example";
+        const point = { ...waypoint(0), trail: storedId };
+        const log = { id: "log000000000001", date: "2026-11-01", text: "At the top" };
+        const linked = photo(0, { trail: storedId });
+        const copy = photo(1, { trail: storedId });
+        copy.expand.asset = { ...copy.expand.asset, storage_mode: "copy" };
+        const f = fixture({
+            trail_assets_via_trail: [{ ...linked, expand: {} }],
+            waypoints_via_trail: [point],
+            summit_logs_via_trail: [log],
+        }, (url, collection, init) => {
+            expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+            expect(url.searchParams.get("share")).toBe(share);
+            expect(url.searchParams.get("filter")).toBe(`trail = "${storedId}"`);
+            expect(url.searchParams.get("expand")).toBe("asset");
+            expect(collection).toBe("trail_assets");
+            return page(url, [linked, copy]);
+        }, { storedId, handle });
+        const response = await f.request(`${exportQuery}&${shareQuery}&handle=${encodeURIComponent(handle)}&expand=waypoints_via_trail.waypoint_assets_via_waypoint.asset`, "");
+        expect(response.status, await response.clone().text()).toBe(200);
+        expect(response.headers.get(header)).toBe("complete");
+        expect(response.headers.get("Vary")).toBe("Accept");
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(await response.json()).toMatchObject({
+            id: storedId,
+            photos: [linked, copy].map(({ asset }) => `/api/v1/assets/${asset}/file?${shareQuery}`),
+            expand: { trail_assets_via_trail: [linked, copy], waypoints_via_trail: [point], summit_logs_via_trail: [log] },
+        });
+        const urls = f.transport.mock.calls.map(([input]) => requestUrl(input));
+        expect(urls).toHaveLength(2);
+        expect(urls[0].searchParams.get("handle")).toBe(handle);
+        expect(urls[0].searchParams.get("share")).toBe(share);
+        expect(urls[0].searchParams.has("photoInventory")).toBe(false);
+        expect(urls[0].searchParams.get("expand")?.split(",")).toEqual(expect.arrayContaining([
+            "waypoints_via_trail", "summit_logs_via_trail", "trail_assets_via_trail.asset",
+        ]));
+        expect(urls[0].searchParams.get("expand")).not.toMatch(/waypoint_assets|summit_log_assets/);
+    });
+
+    it.each([{ public: true, token: "" }, { public: false, token: "owner-token" }])(
+        "confirms an omitted empty gallery for an authorized caller ($token)",
+        async ({ public: isPublic, token }) => {
+            const f = fixture(undefined, (url, collection, init) => {
+                expect(collection).toBe("trail_assets");
+                expect(new Headers(init?.headers).get("Authorization") ?? "").toBe(token);
+                expect(url.searchParams.has("share")).toBe(false);
+                return page(url, []);
+            }, { public: isPublic });
+            const response = await f.request(exportQuery, token);
+            expect(response.status).toBe(200);
+            expect(response.headers.get(header)).toBe("complete");
+            expect(await response.json()).toMatchObject({ id: trailId, photos: [] });
+            expect(f.transport).toHaveBeenCalledTimes(2);
+        },
+    );
+
+    it.each([{ query: "share=wrong", status: 403 }, { query: shareQuery, status: 404 }])(
+        "does not read assets after parent resolution/access returns $status",
+        async ({ query, status }) => {
+            const f = fixture({}, undefined, { handle: "@walker@remote.example" });
+            const response = await f.request(`${exportQuery}&${query}`, "");
+            expect(response.status).toBe(status);
+            expect(response.headers.has(header)).toBe(false);
+            expect(f.transport).toHaveBeenCalledOnce();
+        },
+    );
+
+    it("rejects a fields projection before reading the export target", async () => {
+        const f = fixture({});
+        const response = await f.request(`${exportQuery}&fields=id,photos`);
+        expect(response.status).toBe(400);
+        expect(response.headers.has(header)).toBe(false);
+        expect(await response.json()).toEqual({ message: "photo_inventory_incompatible_fields" });
+        expect(f.transport).not.toHaveBeenCalled();
+    });
+
+    it.each(["unavailable read", "omitted advertised link", "unexpanded asset", "invalid asset", "other trail"])(
+        "does not certify a gallery with %s", async (failure) => {
+            const link = photo(0, { trail: trailId });
+            const f = fixture(failure === "omitted advertised link" ? { trail_assets_via_trail: [link] } : {}, (url) => {
+                if (failure === "unavailable read") return Response.json({ message: "Unavailable" }, { status: 503 });
+                if (failure === "omitted advertised link") return page(url, []);
+                if (failure === "unexpanded asset") return page(url, [{ ...link, expand: {} }]);
+                if (failure === "invalid asset") return page(url, [{ ...link, expand: { asset: { ...link.expand.asset, file: null } } }]);
+                return page(url, [{ ...link, trail: "private00000001" }]);
+            });
+            await expectUnavailable(await f.request(exportQuery));
+        },
+    );
+
+    it.each(["complete", "truncated", "unavailable"])("handles a %s tail after accepting the first page", async (tail) => {
+        const links = Array.from({ length: 501 }, (_, index) => photo(index, { trail: trailId }));
+        let pages = 0;
+        const f = fixture({ trail_assets_via_trail: [links[0]] }, (url, collection) => {
+            expect(collection).toBe("trail_assets");
+            if (++pages === 1) return page(url, links);
+            expect(url.searchParams.get("filter")).toBe(`(trail = "${trailId}") && id > "${links[499].id}"`);
+            if (tail === "unavailable") return Response.json({ message: "Unavailable" }, { status: 503 });
+            if (tail === "truncated") return Response.json({ page: 1, perPage: 500, totalPages: 1, totalItems: 1, items: [] });
+            return page(url, links);
+        });
+        const response = await f.request(exportQuery);
+        if (tail === "complete") {
+            expect(response.headers.get(header)).toBe("complete");
+            expect((await response.json()).photos).toEqual(links.map(({ asset }) => `/api/v1/assets/${asset}/file`));
+        } else {
+            await expectUnavailable(response);
+        }
+        expect(pages).toBe(2);
+    });
+
+    it("still negotiates an ActivityPub response before the export mode", async () => {
+        const url = new URL(`https://app.example/api/v1/trail/${trailId}?${exportQuery}&fields=id`);
+        const fetchObject = vi.fn(async () => Response.json({ type: "Route" }));
+        const response = await GET({
+            url, params: { id: trailId }, request: new Request(url, { headers: { Accept: "application/activity+json" } }),
+            fetch: fetchObject,
+        } as unknown as RequestEvent);
+        expect(fetchObject).toHaveBeenCalledExactlyOnceWith(`/api/v1/activitypub/trail/${trailId}`);
+        expect(response.headers.get("Content-Type")).toBe("application/activity+json");
+        expect(response.headers.has(header)).toBe(false);
+        expect(await response.json()).toEqual({ type: "Route" });
     });
 });
