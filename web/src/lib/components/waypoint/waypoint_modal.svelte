@@ -64,7 +64,9 @@
     });
 
     $effect(() => {
-        setFields(cloneDeep($waypoint));
+        const { _photos, ...fields } = $waypoint;
+        // Keep pending upload identities while isolating the modal's selection.
+        setFields({ ...cloneDeep(fields), _photos: _photos?.slice() });
     });
 
     let filteredIcons = $derived(

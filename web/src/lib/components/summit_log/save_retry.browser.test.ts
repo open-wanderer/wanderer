@@ -14,17 +14,25 @@ vi.mock("$app/env/public", () => ({ PUBLIC_POCKETBASE_URL: "https://a.example", 
 type EntryValues = { id?: string; photos?: string[]; _photos?: File[] };
 const mounted: ReturnType<typeof mount>[] = [];
 afterEach(async () => { await Promise.all(mounted.splice(0).map(component => unmount(component))); vi.unstubAllGlobals(); currentUser.set(null); summitLogs.set([]); });
-it("retries the trail-page summit-book form without creating a second entry", async () => {
+it("replays a committed photo after the summit-book form loses the upload reply", async () => {
     currentUser.set({ id: "user", actor: "actor", collectionName: "users", collectionId: "users" } as never);
     const log = new SummitLog("2026-11-09"); log._photos = [new File(["photo"], "outing.jpg")];
     const saved = { id: "entry0000000001", author: "actor", trail: "trail", date: log.date, photos: [] };
-    let failed = false;
+    const committed = new Map<string, { id: string; collectionId: string; type: string; file: string }>();
+    const keys: string[] = [];
     const request = vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
         const path = new URL(String(input), "https://a.example").pathname;
         if (path.includes("/federation/")) return Response.json({ status: "ok" });
         if (path === "/api/v1/assets") {
-            if (!failed) { failed = true; return Response.json({ message: "upload unavailable" }, { status: 503 }); }
-            return Response.json([{ id: "asset0000000001", collectionId: "assets", type: "photo", file: "outing.jpg" }]);
+            const [key] = (options!.body as FormData).getAll("uploadKeys") as string[];
+            expect(key).toMatch(/^[0-9a-f]{32}$/);
+            keys.push(key);
+            const receipt = committed.get(key);
+            if (receipt) return Response.json([receipt]);
+            const asset = { id: `asset${String(committed.size + 1).padStart(10, "0")}`, collectionId: "assets", type: "photo", file: "outing.jpg" };
+            committed.set(key, asset);
+            if (keys.length === 1) throw new TypeError("Reply lost after commit");
+            return Response.json([asset]);
         }
         if (path.startsWith("/api/v1/summit-log/form")) return Response.json(saved);
         throw new Error(`Unexpected ${options?.method} ${path}`);
@@ -50,9 +58,12 @@ it("retries the trail-page summit-book form without creating a second entry", as
     expect(logs).toHaveLength(1);
     expect(get(felte.data).id).toBe(saved.id);
     expect(close).not.toHaveBeenCalled();
+    expect(committed.size).toBe(1);
     await felte.handleSubmit();
     expect(close).toHaveBeenCalledOnce();
     expect(logs).toHaveLength(1);
+    expect(keys).toEqual([keys[0], keys[0]]);
+    expect(committed.size).toBe(1);
     expect(logs[0].photos).toEqual(["/api/v1/files/assets/asset0000000001/outing.jpg"]);
     expect(request.mock.calls.filter(([url, options]) => String(url).includes("/summit-log/form") && options?.method === "PUT")).toHaveLength(1);
     expect(request.mock.calls.filter(([url, options]) => String(url).includes("/summit-log/form/") && options?.method === "POST")).toHaveLength(1);

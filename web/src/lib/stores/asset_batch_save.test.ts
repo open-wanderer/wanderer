@@ -25,10 +25,11 @@ function trail(photos: string[] = []): Trail {
     return Object.assign(new Trail("Outing", { id: "trail", public: false, photos }), { author: user.actor, expand: {} });
 }
 
-function server(failure: "none" | "response" | "network" = "response", partial = 0, failAt = 2) {
+function server(failure: "none" | "response" | "network" | "conflict" = "response", partial = 0, failAt = 2) {
     const stored = new Map<string, string[]>();
     const uploaded: string[] = [];
     const batches: string[][] = [];
+    const keys: string[][] = [];
     const covers: string[] = [];
     const creates = { trail: 0, waypoint: 0, summit_log: 0 };
     let failed = false;
@@ -42,6 +43,11 @@ function server(failure: "none" | "response" | "network" = "response", partial =
             const target = ["summit_log", "waypoint", "trail"].find(key => form.has(key))!;
             const files = form.getAll("files") as File[];
             batches.push(files.map(file => file.name));
+            const uploadKeys = form.getAll("uploadKeys") as string[];
+            expect(uploadKeys).toHaveLength(files.length);
+            expect(uploadKeys.every(key => /^[0-9a-f]{32}$/.test(key))).toBe(true);
+            expect(new Set(uploadKeys).size).toBe(files.length);
+            keys.push(uploadKeys);
             const fail = failure !== "none" && !failed && batches.length === failAt;
             if (fail) failed = true;
             if (fail && failure === "network") throw new TypeError("Connection interrupted");
@@ -50,9 +56,12 @@ function server(failure: "none" | "response" | "network" = "response", partial =
                 return asset(file.name);
             });
             stored.set(target, [...photos(target), ...saved.map(record => photo(record.id))]);
-            return fail ? Response.json({ message: "Photo save interrupted", detail: {
-                uploadedAssets: saved, attachedAssets: saved, completedFileCount: saved.length,
-            } }, { status: 503 }) : Response.json(saved);
+            const conflict = fail && failure === "conflict";
+            return fail ? Response.json({
+                message: "Photo save interrupted",
+                code: conflict ? "upload_key_conflict" : undefined,
+                detail: saved.length ? { uploadedAssets: saved, attachedAssets: saved, completedFileCount: saved.length } : undefined,
+            }, { status: conflict ? 409 : 503 }) : Response.json(saved);
         }
         if (path.endsWith("/thumbnail")) {
             covers.push(JSON.parse(String(options!.body)).asset);
@@ -76,7 +85,7 @@ function server(failure: "none" | "response" | "network" = "response", partial =
     });
     vi.stubGlobal("fetch", request);
     currentUser.set(user);
-    return { request, photos, uploaded, batches, covers, creates };
+    return { request, photos, uploaded, batches, keys, covers, creates };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); currentUser.set(null); });
@@ -117,6 +126,25 @@ describe("photo upload batches", () => {
 });
 
 describe("large photo selection save retries", () => {
+    it("keeps the other photos and cover when one upload key conflicts after a partial batch", async () => {
+        const remote = server("conflict", 2);
+        const files = selection(16);
+        const names = files.map(file => file.name);
+        const baseline = trail();
+        const pending = trail();
+        pending.thumbnail = 15;
+        await expect(trails_update(baseline, pending, files)).rejects.toMatchObject({
+            status: 409,
+            detail: { completedAttachments: { uploadedFiles: 14, rejectedFile: true } },
+        });
+        expect(files.map(file => file.name)).toEqual([names[15]]);
+        expect(pending.photos).toEqual(names.slice(0, 14).map(name => photo(asset(name).id)));
+        await trails_update(baseline, pending, files);
+        expect(remote.keys[2]).toEqual([remote.keys[1][3]]);
+        expect(remote.uploaded).toEqual([...names.slice(0, 14), names[15]]);
+        expect(remote.covers.at(-1)).toBe(asset(names[15]).id);
+    });
+
     for (const mode of ["create", "update"] as const) {
         it.each([5, 26])(`keeps the trail cover and order across a ${mode} retry (cover %s)`, async cover => {
             const remote = server("response", 3);

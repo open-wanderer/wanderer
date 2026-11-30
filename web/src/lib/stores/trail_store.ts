@@ -445,6 +445,7 @@ async function createTrailWithAssets(trail: Trail, photos: File[], gpx: File | B
                 assetIds: shownAssetLinks(trail._assetLinks, trail.photos),
                 onLinked: (assets) => { replaceCopiedAssets(trail, assets); replaceCopiedAssets(thumbnailSelection, assets); },
                 target: { trail: model.id },
+                uploadActor: user.actor,
                 existingPhotos: model.photos,
                 f,
             });
@@ -508,9 +509,15 @@ async function createTrailWithAssets(trail: Trail, photos: File[], gpx: File | B
 
 function rememberPartialTrailAttachments(baseline: Trail, pending: Trail, files: File[] | undefined, existingPhotos: string[] | undefined, error: unknown, selection: Trail) {
     if (!(error instanceof APIError) || !error.detail?.completedAttachments) return;
+    const completed: CompletedAssetAttachments = error.detail.completedAttachments;
     const attachedPhotos: string[] = error.detail.attachedPhotos ?? [];
     const thumbnailAsset = chosenThumbnailAsset(selection, files, existingPhotos, attachedPhotos);
-    rememberCompletedTrailAttachments(baseline, pending, files, error.detail.completedAttachments, attachedPhotos);
+    if (completed.rejectedFile && pending.thumbnail !== undefined) {
+        const rejectedIndex = shownTrailPhotos(selection).length + (completed.uploadedFiles ?? 0);
+        if (pending.thumbnail === rejectedIndex) pending.thumbnail = 0;
+        else if (pending.thumbnail > rejectedIndex) pending.thumbnail--;
+    }
+    rememberCompletedTrailAttachments(baseline, pending, files, completed, attachedPhotos);
     keepThumbnailOn(pending, thumbnailAsset);
 }
 
@@ -521,7 +528,7 @@ function rememberCompletedTrailAttachments(baseline: Trail, pending: Trail, file
     // that deletes a photo linked by ID without other links.
     const unlinked = new Set(completed.assetIds ? [] : pending._assetLinks);
     if (completed.files) files?.splice(0);
-    else if (completed.uploadedFiles) files?.splice(0, completed.uploadedFiles);
+    else files?.splice(0, (completed.uploadedFiles ?? 0) + (completed.rejectedFile ? 1 : 0));
     if (completed.assetIds) pending._assetLinks = undefined;
     baseline.photos = [...new Set([
         ...(baseline.photos ?? []),
@@ -767,6 +774,7 @@ async function updateTrailWithAssets(oldTrail: Trail, newTrail: Trail, photos: F
             assetIds: assetLinks,
             onLinked: (assets) => { replaceCopiedAssets(newTrail, assets); replaceCopiedAssets(thumbnailSelection, assets); },
             target: { trail: model.id },
+            uploadActor: get(currentUser)?.actor,
             existingPhotos: newTrail.photos,
         });
     } catch (error) {

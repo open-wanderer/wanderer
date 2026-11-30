@@ -69,7 +69,9 @@
     });
 
     $effect(() => {
-        setFields(cloneDeep($summitLog));
+        const { _photos, ...fields } = $summitLog;
+        // Keep pending upload identities while isolating the modal's selection.
+        setFields({ ...cloneDeep(fields), _photos: _photos?.slice() });
     });
 
     $effect(() => {

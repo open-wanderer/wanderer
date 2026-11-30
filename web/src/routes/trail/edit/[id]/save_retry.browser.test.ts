@@ -102,7 +102,11 @@ it.each(["update-refresh", "create-waypoint"] as const)("retains completed photo
     expect(request.mock.calls.filter(([, options]) => options?.method === "DELETE")).toEqual([]);
 });
 
-it.each(["create", "update"] as const)("retries only unfinished photo batches through the %s editor's Felte form", async mode => {
+it.each([
+    ["create", "partial response"], ["update", "partial response"],
+    ["create", "lost reply"], ["update", "lost reply"],
+    ["update", "key conflict"],
+] as const)("replays the %s editor's unfinished photo batches after a %s", async (mode, failure) => {
     const baseline = saved();
     baseline.expand = { waypoints_via_trail: [], summit_logs_via_trail: [] };
     const initial = copyTrailEditorValues(baseline);
@@ -114,11 +118,14 @@ it.each(["create", "update"] as const)("retries only unfinished photo batches th
         return file;
     });
     const names = files.map(file => file.name);
+    const conflict = failure === "key conflict";
     const id = (name: string) => `photo${name.match(/\d+/)![0].padStart(10, "0")}`;
     const asset = (name: string) => ({ id: id(name), collectionId: "assets", type: "photo", file: name });
     const photos = names.map(name => `/api/v1/files/assets/${id(name)}/${name}`);
     const storedPhotos: string[] = [];
     const batches: string[][] = [];
+    const uploadKeys: string[][] = [];
+    const committed = new Map<string, ReturnType<typeof asset>>();
     const uploaded: string[] = [];
     const methods: string[] = [];
     let cover: string | null = null;
@@ -128,16 +135,31 @@ it.each(["create", "update"] as const)("retries only unfinished photo batches th
         if (path.includes("/federation/")) return Response.json({ status: "not_federated" });
         if (path.startsWith("/api/v1/trail/form")) { methods.push(options!.method!); return Response.json(snapshot()); }
         if (path === "/api/v1/assets") {
-            const selected = (options!.body as FormData).getAll("files") as File[];
+            const body = options!.body as FormData;
+            const selected = body.getAll("files") as File[];
+            const keys = body.getAll("uploadKeys") as string[];
+            expect(keys).toHaveLength(selected.length);
+            expect(keys.every(key => /^[0-9a-f]{32}$/.test(key))).toBe(true);
+            expect(new Set(keys).size).toBe(keys.length);
             batches.push(selected.map(file => file.name));
+            uploadKeys.push(keys);
             const failing = batches.length === 2;
-            const completed = failing ? selected.slice(0, 2) : selected;
-            const records = completed.map(file => asset(file.name));
-            uploaded.push(...completed.map(file => file.name));
-            storedPhotos.push(...completed.map(file => photos[names.indexOf(file.name)]));
-            return failing ? Response.json({ message: "Photo save interrupted", detail: {
-                uploadedAssets: records, attachedAssets: records, completedFileCount: completed.length,
-            } }, { status: 503 }) : Response.json(records);
+            const completed = failing && failure !== "lost reply" ? selected.slice(0, 2) : selected;
+            const records = completed.map((file, index) => {
+                const receipt = committed.get(keys[index]);
+                if (receipt) return receipt;
+                const record = asset(file.name);
+                committed.set(keys[index], record);
+                uploaded.push(file.name);
+                storedPhotos.push(photos[names.indexOf(file.name)]);
+                return record;
+            });
+            if (failing && failure === "lost reply") throw new TypeError("Connection lost after commit");
+            return failing ? Response.json({
+                message: "Photo save interrupted",
+                code: conflict ? "upload_key_conflict" : undefined,
+                detail: { uploadedAssets: records, attachedAssets: records, completedFileCount: completed.length },
+            }, { status: conflict ? 409 : 503 }) : Response.json(records);
         }
         if (path.endsWith("/thumbnail")) { cover = JSON.parse(String(options?.body)).asset; return Response.json({ acknowledged: true }); }
         if (path === `/api/v1/trail/${baseline.id}`) return Response.json(snapshot());
@@ -147,6 +169,7 @@ it.each(["create", "update"] as const)("retries only unfinished photo batches th
     vi.stubGlobal("fetch", request);
     vi.spyOn(console, "error").mockImplementation(() => {});
     document.body.innerHTML = '<form id="trail-form"></form>';
+    const showToast = vi.fn();
     let felte!: ReturnType<typeof createForm<EditorValues>>;
     mounted.push(mount(ComponentScriptTestHost, { target: document.body, props: { setup: () => componentFunctions("src/routes/trail/edit/[id]/+page.svelte", ["form"], {
         createForm: (config: Parameters<typeof createForm<EditorValues>>[0]) => (felte = createForm<EditorValues>(config)),
@@ -159,18 +182,26 @@ it.each(["create", "update"] as const)("retries only unfinished photo batches th
         trails_create, trails_update, photoFiles: files, copyTrailEditorValues,
         completionDateValue: (value: unknown) => value,
         trail: { set: (value: Trail) => Object.assign(baseline, value) }, $trail: baseline, $formData: initial,
-        savedPublic: false, startPublic: false, show_toast: vi.fn(), $_: (key: string) => key,
+        savedPublic: false, startPublic: false, show_toast: showToast, $_: (key: string) => key,
         APIError, shownTrailPhotos, console,
     }) } }));
     await felte.handleSubmit();
+    const acknowledged = failure === "lost reply" ? 12 : 14;
+    const resumeAt = acknowledged + Number(conflict);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        type: "error", text: conflict ? "photo-upload-not-replayed" : "error-saving-trail",
+    }));
     expect(get(felte.data).id).toBe(baseline.id);
-    expect(get(felte.data).photos).toEqual(photos.slice(0, 14));
-    expect(files.map(file => file.name)).toEqual(names.slice(14));
+    expect(get(felte.data).photos).toEqual(photos.slice(0, acknowledged));
+    expect(files.map(file => file.name)).toEqual(names.slice(resumeAt));
+    expect(storedPhotos).toEqual(failure === "lost reply" ? photos : photos.slice(0, 14));
     await felte.handleSubmit();
-    expect(batches).toEqual([names.slice(0, 12), names.slice(12), names.slice(14)]);
-    expect(uploaded).toEqual(names);
-    expect(storedPhotos).toEqual(photos);
-    expect(get(felte.data).photos).toEqual(photos);
+    expect(batches).toEqual([names.slice(0, 12), names.slice(12), names.slice(resumeAt)]);
+    expect(uploadKeys[2]).toEqual(uploadKeys[1].slice(resumeAt - 12));
+    expect(uploaded).toEqual(names.filter((_, index) => !conflict || index !== acknowledged));
+    const expectedPhotos = photos.filter((_, index) => !conflict || index !== acknowledged);
+    expect(storedPhotos).toEqual(expectedPhotos);
+    expect(get(felte.data).photos).toEqual(expectedPhotos);
     expect(get(felte.data).photos?.[get(felte.data).thumbnail!]).toBe(photos[15]);
     expect(cover).toBe(id(names[15]));
     expect(methods).toEqual(mode === "create" ? ["PUT", "POST"] : ["POST", "POST"]);

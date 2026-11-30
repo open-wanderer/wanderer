@@ -41,6 +41,7 @@ export async function waypoints_create(waypoint: Waypoint, f: (url: RequestInfo 
             trail: model.trail ?? waypoint.trail,
             waypoint: model.id,
         },
+        uploadActor: user.actor,
         existingPhotos: model.photos,
         f,
     };
@@ -56,6 +57,9 @@ export async function waypoints_create(waypoint: Waypoint, f: (url: RequestInfo 
             model.photos = importError.detail.attachedPhotos;
         }
         const remainingAttachments = remainingWaypointAttachments(waypoint, importError);
+        // Cleanup may remove an empty waypoint. Even in that branch, a
+        // rejected pick must not become a new upload on the recreated target.
+        if (rejectedWaypointUpload(importError)) waypoint._photos = remainingAttachments._photos;
         let savedWaypoint: Waypoint | undefined;
         try {
             savedWaypoint = await removeEmptyCreatedWaypoint(model, f);
@@ -95,9 +99,13 @@ function remainingWaypointAttachments(waypoint: Waypoint, error: unknown) {
         ? error.detail?.completedAttachments
         : undefined;
     return {
-        _photos: completed?.files ? undefined : waypoint._photos?.slice(completed?.uploadedFiles ?? 0),
+        _photos: completed?.files ? undefined : waypoint._photos?.slice((completed?.uploadedFiles ?? 0) + (completed?.rejectedFile ? 1 : 0)),
         _assetLinks: completed?.assetIds ? undefined : waypoint._assetLinks,
     };
+}
+
+function rejectedWaypointUpload(error: unknown): boolean {
+    return error instanceof APIError && error.detail?.completedAttachments?.rejectedFile === true;
 }
 
 async function removeEmptyCreatedWaypoint(
@@ -155,15 +163,22 @@ export async function waypoints_update(oldWaypoint: Waypoint, newWaypoint: Waypo
                 trail: model.trail ?? newWaypoint.trail,
                 waypoint: model.id,
             },
+            uploadActor: user.actor,
             existingPhotos: newWaypoint.photos ?? model.photos ?? oldWaypoint.photos,
         });
     } catch (importError) {
         const attachedPhotos: string[] = importError instanceof APIError ? importError.detail?.attachedPhotos ?? [] : [];
         model.photos = [...new Set([...(oldWaypoint.photos ?? []), ...savedAttachedPhotos(attachedPhotos, newWaypoint, importError)])];
+        const remainingAttachments = remainingWaypointAttachments(newWaypoint, importError);
         throw new APIError(422, "asset_import_failed", {
             importError,
             savedWaypoint: model,
-            remainingAttachments: remainingWaypointAttachments(newWaypoint, importError),
+            remainingAttachments,
+            // Keep the old photo stored until an unfinished replacement has
+            // succeeded, but don't forget the edit's intended removal.
+            remainingPhotos: remainingAttachments._photos?.length && newWaypoint.photos && !rejectedWaypointUpload(importError)
+                ? [...new Set([...newWaypoint.photos, ...attachedPhotos])]
+                : undefined,
         });
     }
     const removedPhotos = new Set(previousPhotos

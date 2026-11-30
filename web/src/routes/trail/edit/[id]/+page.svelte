@@ -401,10 +401,13 @@
                 setFields(copyTrailEditorValues(form));
                 console.error(e);
 
+                const assetError = e instanceof APIError && e.detail?.importError instanceof APIError
+                    ? e.detail.importError : e;
                 show_toast({
                     type: "error",
                     icon: "close",
-                    text: $_("error-saving-trail"),
+                    text: assetError instanceof APIError && assetError.detail?.completedAttachments?.rejectedFile
+                        ? $_("photo-upload-not-replayed") : $_("error-saving-trail"),
                 });
             } finally {
                 loading = false;

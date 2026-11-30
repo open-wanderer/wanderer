@@ -806,5 +806,6 @@
   "photo-file-type-not-supported": "The photo format of {file} is not supported. Choose JPEG, PNG, WebP, SVG, HEIC/HEIF, MP4, WebM, or OGG.",
   "device-photo-file-type-not-supported": "The device photo {file} is not supported. Choose JPEG, PNG, APNG, WebP, HEIC or HEIF images.",
   "photo-conversion-failed": "The photo {file} could not be converted. Other selected photos will still be processed.",
+  "photo-upload-not-replayed": "One photo was not re-added. Check the current photo list.",
   "photo-conversion-progress": "Processing photo {current} / {total}: {file}"
 }

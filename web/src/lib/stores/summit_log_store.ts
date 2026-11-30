@@ -85,6 +85,7 @@ async function attachCreatedSummitLogPhotos(summitLog: SummitLog, model: SummitL
                 trail: model.trail ?? summitLog.trail,
                 summit_log: model.id,
             },
+            uploadActor: summitLog.author,
             existingPhotos: model.photos,
             f,
         });
@@ -151,6 +152,7 @@ async function updateSummitLogWithAssets(oldSummitLog: SummitLog, newSummitLog: 
                 trail: model.trail ?? newSummitLog.trail,
                 summit_log: model.id,
             },
+            uploadActor: user.actor,
             existingPhotos: newSummitLog.photos ?? oldSummitLog.photos,
         });
     } catch (cause) {
@@ -193,7 +195,7 @@ function remainingSummitLogAttachments(log: SummitLog, error: unknown): Remainin
         ? error.detail?.completedAttachments
         : undefined;
     return {
-        _photos: completed?.files ? undefined : log._photos?.slice(completed?.uploadedFiles ?? 0),
+        _photos: completed?.files ? undefined : log._photos?.slice((completed?.uploadedFiles ?? 0) + (completed?.rejectedFile ? 1 : 0)),
         _assetLinks: completed?.assetIds ? undefined : log._assetLinks,
     };
 }
