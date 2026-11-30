@@ -36,6 +36,7 @@ String assetPhotoUrl(Map<String, dynamic> asset) {
 class AssetPhotoClient {
   static const batchBytes = 256 * 1024 * 1024;
   static const maxFileBytes = 50 * 1024 * 1024;
+  static final _uploadKeyPattern = RegExp(r'^[0-9a-f]{32}$');
 
   final Dio api;
   final String baseUrl;
@@ -44,12 +45,26 @@ class AssetPhotoClient {
   AssetPhotoClient(this.api, {String? baseUrl, this.canSend})
     : baseUrl = baseUrl ?? api.options.baseUrl;
 
+  /// [uploadKeys] optionally supplies one key per path, in input order.
+  /// Callers that retry a logical upload must supply the same keys again.
   Future<List<String>> upload(
     List<String> paths,
     PhotoTarget target, {
     Future<void> Function(int completedFiles, List<String> photos)? onProgress,
     List<String>? filenames,
+    List<String>? uploadKeys,
   }) async {
+    final keys = uploadKeys == null ? null : List<String>.of(uploadKeys);
+    if (keys != null &&
+        (keys.length != paths.length ||
+            keys.toSet().length != keys.length ||
+            keys.any(
+              (key) => key.length != 32 || !_uploadKeyPattern.hasMatch(key),
+            ))) {
+      throw ArgumentError(
+        'Expected one unique 32-digit lowercase hex upload key per photo',
+      );
+    }
     final sizes = <int>[];
     for (final path in paths) {
       final size = await File(path).length();
@@ -69,21 +84,25 @@ class AssetPhotoClient {
       }
       if (canSend?.call() == false) throw StateError('Photo session changed');
       final form = FormData()..fields.addAll(target.fields.entries);
-      for (final path in paths.sublist(start, end)) {
+      for (var i = start; i < end; i++) {
+        if (keys != null) form.fields.add(MapEntry('uploadKeys', keys[i]));
         form.files.add(
           MapEntry(
             'files',
-            await MultipartFile.fromFile(
-              path,
-              filename: filenames?[paths.indexOf(path)],
-            ),
+            await MultipartFile.fromFile(paths[i], filename: filenames?[i]),
           ),
         );
       }
       try {
         if (canSend?.call() == false) throw StateError('Photo session changed');
         final response = await api.put('$baseUrl/assets', data: form);
-        final uploaded = (response.data as List)
+        final assets = response.data;
+        if (assets is! List ||
+            assets.length != end - start ||
+            assets.any((asset) => asset is! Map || asset['id'] is! String)) {
+          throw const FormatException('Invalid asset upload response');
+        }
+        final uploaded = assets
             .map(
               (asset) => assetPhotoUrl(Map<String, dynamic>.from(asset as Map)),
             )
@@ -99,17 +118,17 @@ class AssetPhotoClient {
           if (count is int &&
               count > 0 &&
               count <= end - start &&
-              assets is List) {
+              assets is List &&
+              assets.length == count &&
+              assets.every((asset) => asset is Map && asset['id'] is String)) {
             final uploaded = assets
                 .map(
                   (asset) =>
                       assetPhotoUrl(Map<String, dynamic>.from(asset as Map)),
                 )
                 .toList();
-            if (uploaded.length == count) {
-              photos.addAll(uploaded);
-              await onProgress?.call(start + count, List.of(photos));
-            }
+            photos.addAll(uploaded);
+            await onProgress?.call(start + count, List.of(photos));
           }
         }
         rethrow;

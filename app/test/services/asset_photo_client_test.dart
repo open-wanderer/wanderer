@@ -22,10 +22,13 @@ void main() {
     return file.path;
   }
 
+  String uploadKey(int index) => index.toRadixString(16).padLeft(32, '0');
+
   test('batches above the byte budget and waits for each request', () async {
     final paths = [
       for (var i = 0; i < 7; i++) await photo('photo$i.jpg', 40 * 1024 * 1024),
     ];
+    final keys = List.generate(paths.length, uploadKey);
     final requests = <RequestOptions>[];
     final releaseFirst = Completer<void>();
     var nextAsset = 0;
@@ -52,26 +55,149 @@ void main() {
         },
       ),
     );
-    final operation = AssetPhotoClient(api)
-        .upload(paths, const PhotoTarget.trail('trail0000000001'));
+    final operation = AssetPhotoClient(api).upload(
+      paths,
+      const PhotoTarget.trail('trail0000000001'),
+      uploadKeys: keys,
+    );
     await Future<void>.delayed(const Duration(milliseconds: 30));
     expect(requests, hasLength(1));
     releaseFirst.complete();
     final photos = await operation;
     expect(photos, hasLength(7));
     expect(requests.map((r) => (r.data as FormData).files.length), [6, 1]);
-    for (final request in requests) {
+    for (final (index, request) in requests.indexed) {
       expect(request.uri.path, '/api/v1/assets');
       expect(request.method, 'PUT');
-      expect(
-        Map<String, String>.fromEntries((request.data as FormData).fields),
-        {'trail': 'trail0000000001'},
-      );
-      expect(
-        (request.data as FormData).files.every((file) => file.key == 'files'),
-        isTrue,
+      final form = request.data as FormData;
+      expect(form.fields.map((entry) => (entry.key, entry.value)), [
+        ('trail', 'trail0000000001'),
+        for (final key in index == 0 ? keys.take(6) : keys.skip(6))
+          ('uploadKeys', key),
+      ]);
+      expect(form.files.every((file) => file.key == 'files'), isTrue);
+    }
+  });
+
+  test('can omit upload keys and preserves each supplied filename', () async {
+    final path = await photo('shared.jpg', 1);
+    late FormData form;
+    api.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          form = options.data as FormData;
+          handler.resolve(
+            Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: [
+                {'id': 'asset0000000001'},
+                {'id': 'asset0000000002'},
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    await AssetPhotoClient(api).upload(
+      [path, path],
+      const PhotoTarget.trail('trail0000000001'),
+      filenames: ['first.jpg', 'second.jpg'],
+    );
+    expect(form.fields.map((entry) => (entry.key, entry.value)), [
+      ('trail', 'trail0000000001'),
+    ]);
+    expect(form.files.map((entry) => entry.value.filename), [
+      'first.jpg',
+      'second.jpg',
+    ]);
+  });
+
+  test('rejects invalid or repeated upload keys without sending', () async {
+    final path = await photo('shared.jpg', 1);
+    var sent = false;
+    api.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          sent = true;
+          handler.resolve(
+            Response(requestOptions: options, statusCode: 200, data: []),
+          );
+        },
+      ),
+    );
+    final valid = uploadKey(0);
+    for (final keys in [
+      <String>[],
+      [valid],
+      [valid, uploadKey(1), uploadKey(2)],
+      [valid, valid],
+      [valid, '${valid.substring(1)}A'],
+      [valid, '${valid.substring(1)}\n'],
+      [valid, '$valid\n'],
+      [valid, '${valid.substring(1)}"'],
+    ]) {
+      await expectLater(
+        AssetPhotoClient(api).upload(
+          [path, path],
+          const PhotoTarget.trail('trail0000000001'),
+          uploadKeys: keys,
+        ),
+        throwsArgumentError,
       );
     }
+    expect(sent, isFalse);
+  });
+
+  test('invalid success does not acknowledge uploads', () async {
+    final path = await photo('picked.jpg', 1);
+    final client = AssetPhotoClient(api);
+    const target = PhotoTarget.trail('trail0000000001');
+    final keys = [uploadKey(0), uploadKey(1)];
+    final first = {'id': 'asset0000000001'};
+    final second = {'id': 'asset0000000002'};
+    final progress = <int>[];
+    Object? body;
+    api.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          final form = options.data as FormData;
+          expect(
+            form.fields
+                .where((entry) => entry.key == 'uploadKeys')
+                .map((entry) => entry.value),
+            keys,
+          );
+          handler.resolve(
+            Response(requestOptions: options, statusCode: 200, data: body),
+          );
+        },
+      ),
+    );
+    Future<List<String>> upload() => client.upload(
+      [path, path],
+      target,
+      uploadKeys: keys,
+      onProgress: (count, _) async => progress.add(count),
+    );
+
+    for (final invalid in [
+      [],
+      [first],
+      [first, second, first],
+      [first, null],
+      first,
+    ]) {
+      body = invalid;
+      await expectLater(upload(), throwsFormatException);
+    }
+    expect(progress, isEmpty);
+    body = [first, second];
+    expect(await upload(), [
+      '/api/v1/assets/asset0000000001/file',
+      '/api/v1/assets/asset0000000002/file',
+    ]);
+    expect(progress, [2]);
   });
 
   test('reports the attached prefix before a partial error escapes', () async {
@@ -110,6 +236,7 @@ void main() {
       AssetPhotoClient(api).upload(
         [first, second],
         const PhotoTarget.waypoint('waypoint0000001'),
+        uploadKeys: [uploadKey(0), uploadKey(1)],
         onProgress: (completed, urls) async {
           progress.add(completed);
           photos.addAll(urls);
@@ -120,6 +247,50 @@ void main() {
     expect(progress, [1]);
     expect(photos, ['/api/v1/files/assets/asset0000000001/first.jpg']);
   });
+
+  test(
+    'retains the HTTP error when the partial receipt is malformed',
+    () async {
+      final path = await photo('picked.jpg', 1);
+      api.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                response: Response(
+                  requestOptions: options,
+                  statusCode: 409,
+                  data: {
+                    'code': 'upload_key_conflict',
+                    'detail': {
+                      'completedFileCount': 1,
+                      'uploadedAssets': [null],
+                    },
+                  },
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      await expectLater(
+        AssetPhotoClient(api).upload(
+          [path, path],
+          const PhotoTarget.trail('trail0000000001'),
+          uploadKeys: [uploadKey(0), uploadKey(1)],
+          onProgress: (_, _) async => fail('Invalid receipt made progress'),
+        ),
+        throwsA(
+          isA<DioException>().having(
+            (error) => error.response?.statusCode,
+            'status',
+            409,
+          ),
+        ),
+      );
+    },
+  );
 
   test(
     'rejects an individual file above the route limit without sending',
