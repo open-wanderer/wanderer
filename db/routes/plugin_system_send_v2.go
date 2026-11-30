@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -36,19 +37,22 @@ func pluginSystemTrailSendV2(e *core.RequestEvent, data pluginSystemTrailSendReq
 		return apis.NewBadRequestError("invalid send waypoints", nil)
 	}
 	gpx, err := util.ReadTrailGPXWithLimit(e.App, trail, maxSendGPXBytes)
+	if errors.Is(err, util.ErrTrailGPXTooLarge) {
+		return trailSendPreflightError("send_gpx_too_large", "trail GPX cannot be sent")
+	}
 	if err != nil {
-		return apis.NewBadRequestError("trail GPX cannot be sent", nil)
+		return trailSendPreflightError("send_gpx_unusable", "trail GPX cannot be sent")
 	}
 	if len(gpx) == 0 {
-		return apis.NewBadRequestError("trail has no GPX track", nil)
+		return trailSendPreflightError("send_gpx_missing", "trail has no GPX track")
 	}
 	gpx, err = stripSendGPXWaypoints(gpx)
 	if err != nil {
-		return apis.NewBadRequestError("trail GPX is invalid", nil)
+		return trailSendPreflightError("send_gpx_invalid", "trail GPX is invalid")
 	}
 	auth, err := decryptedInstanceAuth(instance)
 	if err != nil {
-		return apis.NewBadRequestError("plugin credentials are unavailable", nil)
+		return trailSendPreflightError("send_auth_unavailable", "plugin credentials are unavailable")
 	}
 	config := pluginhost.EffectiveConfig(e.App, plugin.Manifest.ID, instance)
 	pluginConfig := pluginhost.RuntimeConfig(config)
@@ -56,11 +60,11 @@ func pluginSystemTrailSendV2(e *core.RequestEvent, data pluginSystemTrailSendReq
 	policy := pluginhost.InstancePolicy(plugin, config)
 	runtime, err := pluginsystem.NewRuntimeRegistry().RuntimeFor(plugin)
 	if err != nil {
-		return apis.NewBadRequestError("plugin runtime is unavailable", nil)
+		return trailSendPreflightError("send_runtime_unavailable", "plugin runtime is unavailable")
 	}
 	session, err := runtime.OpenSession(ctx, plugin, policy.WithHostAuth(auth))
 	if err != nil {
-		return apis.NewBadRequestError("plugin runtime is unavailable", nil)
+		return trailSendPreflightError("send_runtime_unavailable", "plugin runtime is unavailable")
 	}
 	defer session.Close(ctx)
 
@@ -73,7 +77,7 @@ func pluginSystemTrailSendV2(e *core.RequestEvent, data pluginSystemTrailSendReq
 	freshPoints, err := trailSendWaypoints(e.App, trail.Id, data.IncludeWaypoints)
 	if err != nil || freshTrail.GetString("gpx") != trail.GetString("gpx") ||
 		freshTrail.GetString("name") != trail.GetString("name") || !equalSendJSON(points, freshPoints) {
-		return apis.NewBadRequestError("send_input_changed", nil)
+		return trailSendPreflightError("send_input_changed", "send_input_changed")
 	}
 
 	// Session login is host-managed, before the pure planner first runs. Cache

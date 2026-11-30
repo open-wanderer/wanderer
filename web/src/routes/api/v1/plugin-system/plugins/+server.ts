@@ -36,6 +36,16 @@ import type { RequestEvent } from "@sveltejs/kit";
  *                         type: array
  *                         items:
  *                           type: string
+ *                       send:
+ *                         type: object
+ *                         description: Normalized send support. Omitted when no supported send contract can be resolved. Older hosts may omit this descriptor for v1 plugins.
+ *                         required: [protocol, waypoints]
+ *                         properties:
+ *                           protocol:
+ *                             type: string
+ *                             enum: [v1, v2]
+ *                           waypoints:
+ *                             type: boolean
  *                       status:
  *                         type: string
  *                         enum: [available, disabled, error]

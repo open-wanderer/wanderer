@@ -624,6 +624,7 @@ func testTrailSendWASMAdmission(t *testing.T, wasm, scenario string) {
 	response := fixture.send(ctx, queued, trail, "v2", false)
 	waited := time.Since(waitStart)
 	if response.Code != http.StatusBadRequest || !strings.Contains(strings.ToLower(response.Body.String()), "plugin runtime is unavailable") ||
+		!strings.Contains(response.Body.String(), `"code":"send_runtime_unavailable"`) ||
 		waited < 200*time.Millisecond || waited > 2*time.Second || pluginsystem.InstanceBusy(queued.instance.Id) {
 		t.Fatalf("interactive slot wait did not end cleanly: %v, %d %s", waited, response.Code, response.Body)
 	}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="wanderer waypoint test" xmlns="http://www.topografix.com/GPX/1/1">
+  <wpt lat="48.13900" lon="11.57500"><name>Wasser alt</name><sym>faucet</sym></wpt>
+  <wpt lat="48.14200" lon="11.57700"><name>Quelle löschen</name><sym>faucet</sym></wpt>
+  <trk>
+    <name>Wegpunkt-Test</name>
+    <trkseg>
+      <trkpt lat="48.13700" lon="11.57500"><ele>510</ele></trkpt>
+      <trkpt lat="48.13900" lon="11.57500"><ele>511</ele></trkpt>
+      <trkpt lat="48.14200" lon="11.57700"><ele>512</ele></trkpt>
+      <trkpt lat="48.14600" lon="11.57900"><ele>514</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

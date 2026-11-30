@@ -1,3 +1,5 @@
+import type { PluginSendSupport } from "#lib/models/plugin_send.ts";
+
 export type LocalizedTextMap = Record<string, string>;
 
 export interface ConfigFieldOption {
@@ -52,6 +54,7 @@ export interface PluginProvider {
     hostConfig?: Record<string, unknown>;
     metadata?: Record<string, unknown>;
     capabilities?: string[];
+    send?: PluginSendSupport;
     limits?: {
         recommendedBatchSize?: number;
     };

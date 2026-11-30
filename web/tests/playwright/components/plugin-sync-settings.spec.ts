@@ -122,7 +122,7 @@ test.describe('refused syncs', () => {
     // The browser logs each refused sync request; this test refuses them on purpose.
     test.use({ browserErrorAllowlist: [{
         source: 'console.error',
-        message: /status of (403|429)/,
+        message: /status of (403|409|429)/,
         url: /\/api\/v1\/plugin-system\/sync$/,
         issue: 'https://github.com/open-wanderer/wanderer/pull/1469',
     }] });
@@ -163,5 +163,8 @@ test.describe('refused syncs', () => {
         status = 403;
         await button.click();
         await expect.poll(errors).toEqual(['plugin-sync-too-soon', 'plugin-sync-off']);
+        status = 409;
+        await button.click();
+        await expect.poll(errors).toEqual(['plugin-sync-too-soon', 'plugin-sync-off', 'plugin-sync-running']);
     });
 });
