@@ -54,6 +54,7 @@
             | undefined;
         elevationProfileContainer?: string | HTMLDivElement | undefined;
         printElevationProfile?: boolean;
+        showElevationWaypointMarkers?: boolean;
         mapOptions?: Partial<M.MapOptions> | undefined;
         activeTrail?: number | null;
         clusterTrails?: boolean;
@@ -100,6 +101,7 @@
         fitBounds = "instant",
         elevationProfileContainer = undefined,
         printElevationProfile = false,
+        showElevationWaypointMarkers = true,
         mapOptions = undefined,
         activeTrail = $bindable(0),
         clusterTrails = false,
@@ -1057,6 +1059,7 @@
                 unit: page.data.settings?.unit ?? "metric",
                 profileLineWidth: 3,
                 displayDistanceGrid: true,
+                displayWaypointMarkers: showElevationWaypointMarkers,
                 tooltipDisplayDPlus: false,
                 zoom: false,
                 container: elevationProfileContainer,

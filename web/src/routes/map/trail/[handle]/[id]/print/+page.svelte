@@ -855,6 +855,7 @@
                     {showGrid}
                     elevationProfileContainer="elevation-profile"
                     printElevationProfile
+                    showElevationWaypointMarkers={false}
                     mapOptions={{ canvasContextAttributes: { preserveDrawingBuffer: true } }}
                 ></MapWithElevationMaplibre>
             </div>
