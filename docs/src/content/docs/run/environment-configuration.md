@@ -109,43 +109,20 @@ These variables configure where the mobile app loads map vector tiles, fonts (gl
 | OVERPASS_API_URL     | `web`   | Overpass API URL used for map points of interest                | https://overpass-api.de             |
 
 If a variable is unset, its service accepts the corresponding legacy
-`PUBLIC_*_URL` variable. Prefer `NOMINATIM_URL` over `PUBLIC_NOMINATIM_URL`.
+`PUBLIC_*_URL` variable.
 
 :::caution[Upgrading a private Nominatim deployment]
-If an older or custom Compose file sets a private Nominatim URL only on `web`
-(`NOMINATIM_URL` or `PUBLIC_NOMINATIM_URL`), move it to `NOMINATIM_URL` on `db`
-before upgrading. A private URL in the sample Compose file's shared `.env`
-already reaches `db` and needs no move.
-
-A nondefault, blank, or invalid setting left on `web` blocks geocoding with
-HTTP 502 before sending search terms or coordinates to public Nominatim,
-whether `db` selects it by default or explicitly. A valid private URL on
-`db` is unaffected. To switch to public Nominatim, remove the obsolete setting
-from `web`. On `db`, leave both Nominatim URL variables unset or set
-`NOMINATIM_URL` to the public default.
+Move any private Nominatim URL set only on `web` (`NOMINATIM_URL` or legacy
+`PUBLIC_NOMINATIM_URL`) to `NOMINATIM_URL` on `db` before upgrading. If a
+private, blank, or invalid Nominatim setting remains on `web` and `db` would
+otherwise use public Nominatim, geocoding returns HTTP 502 rather than sending
+search terms or coordinates there. To use public Nominatim intentionally,
+remove the obsolete Nominatim settings from `web`.
 :::
 
-A Nominatim URL without a scheme uses HTTPS. Use `http://` for an endpoint
-without TLS and punycode for internationalized hostnames. An explicitly empty
-or invalid Nominatim setting on `db` disables geocoding instead of falling
-back to the public service.
-
-Set `PUBLIC_POCKETBASE_URL` and the Nominatim base URL to their final URLs;
-neither hop follows redirects. The Nominatim URL must be reachable from `db`
-and serve `/search` and `/reverse`. If `db` uses an outbound proxy, add the
-private Nominatim hostname to `NO_PROXY` on `db` when it should be reached
-directly.
-
-PocketBase logs invalid Nominatim settings, blocked upstream redirects, and
-migration blocks (`private_nominatim_required`, once per `db` process).
-Upstream HTTP error statuses are returned without a geocoding log entry.
-
-Timeouts, oversized responses, and transport failures appear only in DEBUG
-logs. To see them, temporarily set the PocketBase minimum log level to `-4`
-with log retention enabled, then restore the previous level.
-
-Check the `web` logs for proxy authentication errors or blocked redirects from
-`db`. Both services use fixed diagnostics without request or endpoint details.
+Use the final URL reachable from `db`; a URL without a scheme uses HTTPS.
+An explicitly empty or invalid Nominatim setting on `db` disables geocoding
+without falling back to the public service.
 
 ## Custom CA certificates
 

@@ -173,6 +173,35 @@ func TestGeocodingFixedPathsAndQueryWhitelist(t *testing.T) {
 	}
 }
 
+func TestGeocodingBuildUserAgent(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, wantVersion string
+	}{
+		{"unversioned", "", "dev"},
+		{"stable release", "0.21.2", "0.21.2"},
+		{"dev release", "0.21.2-dev+abc123", "0.21.2-dev+abc123"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			originalVersion := wandererVersion
+			t.Cleanup(func() { wandererVersion = originalVersion })
+			wandererVersion = tc.version
+			want := "wanderer/" + tc.wantVersion + " (+https://github.com/open-wanderer/wanderer)"
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.UserAgent(); got != want {
+					t.Errorf("User-Agent = %q, want %q", got, want)
+				}
+				_, _ = w.Write([]byte(geocodingCollection))
+			}))
+			t.Cleanup(upstream.Close)
+			t.Setenv("NOMINATIM_URL", upstream.URL)
+			t.Setenv("POCKETBASE_PROXY_SECRET", geocodingTestSecret)
+
+			res := geocodingRequest(t, geocodingTestRouter(t), "/geocoding/search?q=place", geocodingTestSecret, geocodingPrivateRequired)
+			assertGeocodingResponse(t, res, http.StatusOK, geocodingCollection)
+		})
+	}
+}
+
 func TestGeocodingUpstreamStatusAndRedaction(t *testing.T) {
 	const noAddress = `{"error":"Unable to geocode"}`
 	var redirectContacts atomic.Int32
@@ -503,7 +532,7 @@ func TestGeocodingRedirectLogsOnlyFixedCategory(t *testing.T) {
 	})
 }
 
-func TestGeocodingFailureLogsOnlyFixedCategoriesAtDebug(t *testing.T) {
+func TestGeocodingFailureLogsOnlyFixedCategoriesAtWarn(t *testing.T) {
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	expired, cancelDeadline := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
@@ -516,12 +545,12 @@ func TestGeocodingFailureLogsOnlyFixedCategoriesAtDebug(t *testing.T) {
 		err      error
 		category string
 	}{
-		{"upstream timeout", t.Context(), slog.LevelDebug, geocoding.ErrRequestTimeout, "timeout"},
-		{"too large", t.Context(), slog.LevelDebug, geocoding.ErrResponseTooLarge, "response_too_large"},
-		{"transport or read failure", t.Context(), slog.LevelDebug, fmt.Errorf("%s: %w", sensitiveCause, geocoding.ErrRequestFailed), "transport_read_failure"},
+		{"upstream timeout", t.Context(), slog.LevelInfo, geocoding.ErrRequestTimeout, "timeout"},
+		{"too large", t.Context(), slog.LevelInfo, geocoding.ErrResponseTooLarge, "response_too_large"},
+		{"transport or read failure", t.Context(), slog.LevelInfo, fmt.Errorf("%s: %w", sensitiveCause, geocoding.ErrRequestFailed), "transport_read_failure"},
 		{"unknown failure", t.Context(), slog.LevelDebug, errors.New(sensitiveCause), ""},
-		{"default log level", t.Context(), slog.LevelInfo, geocoding.ErrRequestFailed, ""},
 		{"caller cancellation", cancelled, slog.LevelDebug, context.Canceled, ""},
+		{"caller cancellation takes precedence", cancelled, slog.LevelDebug, geocoding.ErrRequestFailed, ""},
 		{"caller deadline", expired, slog.LevelDebug, context.DeadlineExceeded, ""},
 		{"caller deadline takes precedence", expired, slog.LevelDebug, geocoding.ErrRequestTimeout, ""},
 	} {
@@ -544,7 +573,7 @@ func TestGeocodingFailureLogsOnlyFixedCategoriesAtDebug(t *testing.T) {
 				return
 			}
 			assertGeocodingLog(t, &output, map[string]any{
-				slog.LevelKey: "DEBUG", slog.MessageKey: "Nominatim upstream request failed", "category": tc.category,
+				slog.LevelKey: "WARN", slog.MessageKey: "Nominatim upstream request failed", "category": tc.category,
 			})
 		})
 	}

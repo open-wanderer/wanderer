@@ -24,6 +24,9 @@ const (
 	geocodingPrivateRequired = "private-required"
 )
 
+// wandererVersion is set at link time by db/Dockerfile. An empty value identifies a dev build.
+var wandererVersion string
+
 // RegisterGeocoding installs the internal-only web proxy routes. Use one client
 // for both paths so requests to public Nominatim share its rate limit.
 func RegisterGeocoding(se *core.ServeEvent) {
@@ -102,8 +105,7 @@ func configuredGeocodingClient() (client *geocoding.Client, usesPublicDefault bo
 		return nil, false
 	}
 
-	// The Go binary has no Wanderer release version; use the client's dev identifier.
-	client, err := geocoding.NewClient(baseURL, "")
+	client, err := geocoding.NewClient(baseURL, wandererVersion)
 	if err != nil {
 		return nil, false
 	}
@@ -148,7 +150,7 @@ func logGeocodingFailure(e *core.RequestEvent, err error) {
 	default:
 		return
 	}
-	e.App.Logger().Debug("Nominatim upstream request failed", "category", category)
+	e.App.Logger().Warn("Nominatim upstream request failed", "category", category)
 }
 
 func geocodingFailure(e *core.RequestEvent, status int) error {
