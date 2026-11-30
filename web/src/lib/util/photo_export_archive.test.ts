@@ -15,7 +15,7 @@ it.each(["single trail", "account"])("finishes the actual %s photo loop with GPX
             const code = String(url).includes("busy") ? "asset_media_busy" : "not_found";
             return Response.json({ status: code === "asset_media_busy" ? 503 : 404, message: code, data: {} }, { status: code === "asset_media_busy" ? 503 : 404 });
         });
-        const pending = appendExportPhotos(folder.folder("photos"), { name, photos: ["/missing.jpg", "/good.jpg", "/busy.jpg", "/good.jpg"] }, new Set(), request);
+        const pending = appendExportPhotos(folder.folder("photos"), { name, photos: ["/missing.jpg", "/good.jpg", "/busy.jpg", "/good.jpg"] }, { request, accountTrailFolder: kind === "account" ? name : undefined });
         missing.push(...await pending);
         expect(request.mock.calls.filter(([url]) => String(url).includes("busy"))).toHaveLength(1);
     }
@@ -28,7 +28,9 @@ it.each(["single trail", "account"])("finishes the actual %s photo loop with GPX
         expect(await result.file(`${prefix}photos/good-2.jpg`)!.async("string")).toBe("real original");
         expect(result.file(`${prefix}photos/missing.jpg`)).toBeNull();
     }
-    expect(await result.file("missing-photos.txt")!.async("string")).toContain("First trail: missing.jpg");
+    expect(await result.file("missing-photos.txt")!.async("string")).toContain(kind === "account"
+        ? "First trail: #1, source filename: missing.jpg"
+        : "First trail: missing.jpg");
     expect(missing).toHaveLength(tracks.length * 2);
 });
 

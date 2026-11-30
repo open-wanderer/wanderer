@@ -95,15 +95,8 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
     // pointing at nothing, and the `PopupMenuDivider` would otherwise render
     // with no items behind it.
     //
-    // The term guards the WHOLE family, not just the not-offline
-    // branch. `Update` (the `availableOffline` branch below) calls the same
-    // `downloadingTrailIdsProvider.notifier.download(trail)` the Download
-    // item does, so an empty `trail.id` reaching it is the same "fetch with
-    // an empty trail id" this term exists to prevent. Today no library
-    // member can have a blank id -- the overlap only begins after
-    // `writeServerTrailId` has run -- but that premise lives in
-    // another file and nothing asserted it, so the guard was asymmetric
-    // with its own stated rationale.
+    // The term guards Update too: it fetches a fresh server copy by id
+    // rather than treating the displayed/offline model as an inventory.
     //
     // Accepted consequence (not worked around): a hiker who downloaded
     // their OWN trail while its upload was still in flight does not see
@@ -265,7 +258,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
               onTap: downloadEnabled
                   ? () => ref
                         .read(downloadingTrailIdsProvider.notifier)
-                        .download(trail)
+                        .update(trail)
                   : null,
               enabled: downloadEnabled,
               child: ListTile(

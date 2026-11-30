@@ -68,12 +68,16 @@ class _StubTrailSync extends TrailSync {
 /// Stub for the `keepAlive` download-state notifier -- a plain caller-
 /// supplied `Set<String>` of currently-downloading trail ids.
 class _StubDownloadingTrailIds extends DownloadingTrailIds {
-  _StubDownloadingTrailIds(this._initial);
+  _StubDownloadingTrailIds(this._initial, this._onUpdate);
 
   final Set<String> _initial;
+  final void Function(Trail)? _onUpdate;
 
   @override
   Set<String> build() => _initial;
+
+  @override
+  Future<void> update(Trail trail) async => _onUpdate?.call(trail);
 }
 
 /// Copied from `test/provider/trail/trail_filter_fallback_test.dart` -- the
@@ -123,13 +127,14 @@ Widget _harness(
   // not-yet-uploaded capture. Defaults to false (the common case: a plain
   // downloaded/server trail owns nothing local).
   bool ownLiveCapture = false,
+  void Function(Trail)? onUpdate,
 }) {
   return ProviderScope(
     overrides: [
       authProvider.overrideWith(_StubAuth.new),
       trailSyncProvider.overrideWith(() => _StubTrailSync(inFlight)),
       downloadingTrailIdsProvider.overrideWith(
-        () => _StubDownloadingTrailIds(downloading),
+        () => _StubDownloadingTrailIds(downloading, onUpdate),
       ),
       if (api != null) apiProvider.overrideWith(() => _StubApi(api)),
       // This override is MANDATORY on every harness mount, not merely
@@ -281,6 +286,20 @@ void main() {
       expect(find.text('Download'), findsOneWidget);
     },
   );
+
+  testWidgets('Update on a cached trail uses the dedicated update action', (
+    tester,
+  ) async {
+    final cached = synced.copyWith(isLocal: true);
+    final updates = <Trail>[];
+    await tester.pumpWidget(
+      _harness(cached, availableOffline: true, onUpdate: updates.add),
+    );
+    await _openMenu(tester);
+    await tester.tap(find.widgetWithText(PopupMenuItem<TrailAction>, 'Update'));
+    await tester.pumpAndSettle();
+    expect(updates, [cached]);
+  });
 
   testWidgets(
     'Deleting an unsynced trail shows the unrecoverable confirm copy',

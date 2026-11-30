@@ -205,6 +205,7 @@
   "error-during-login": "Fehler beim Login",
   "error-during-password-reset": "Email zum Zurücksetzen des Passworts konnte nicht versandt werden",
   "error-exporting-trail": "Fehler beim Exportieren der Route",
+  "error-exporting-photo-inventory": "Der Server konnte die Fotoliste nicht bestätigen. Es wurde kein Archiv heruntergeladen. Versuche es erneut oder exportiere ohne Fotos.",
   "error-generating-token": "Fehler beim Generieren des Token",
   "error-liking-trail": "Fehler beim Verknüpfen der Route",
   "error-logging-in-to-hammerhead": "Fehler bei der Anmeldung bei Hammerhead",

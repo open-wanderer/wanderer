@@ -1,9 +1,11 @@
 import type { AssetLink } from "#lib/models/asset.ts";
+import { RecordIdValueSchema } from "#lib/models/api/base_schema.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import type { Waypoint } from "#lib/models/waypoint.ts";
 import type { SummitLog } from "#lib/models/summit_log.ts";
 import { enrichSummitLogAssetExpands, enrichWaypointAssetExpands } from "#lib/util/asset_link_util.ts";
 import { forEachConcurrent } from "#lib/util/concurrency_util.ts";
+import { readAuthorizedInventory, type InventoryRead } from "#lib/server/trail_inventory_read.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 
 const pocketBaseExpandLimit = 1000;
@@ -17,27 +19,34 @@ interface AssetLinkTarget {
     replace: (links: AssetLink[]) => void;
 }
 
+function trailAssetTarget(trail: Trail): AssetLinkTarget {
+    const expand = trail.expand ??= {};
+    return {
+        id: trail.id, collection: "trail_assets", field: "trail",
+        links: expand.trail_assets_via_trail,
+        replace: (links) => { expand.trail_assets_via_trail = links; },
+    };
+}
+
+function waypointAssetTarget(waypoint: Waypoint): AssetLinkTarget {
+    const expand = waypoint.expand ??= {};
+    return {
+        id: waypoint.id, collection: "waypoint_assets", field: "waypoint",
+        links: expand.waypoint_assets_via_waypoint,
+        replace: (links) => { expand.waypoint_assets_via_waypoint = links; },
+    };
+}
+
 // PocketBase truncates backrelation expands at 1000 and omits empty ones.
 // A missing expand needs an independent authorized query before it can prove
 // an empty photo set; saturated relations still need pagination.
 export async function completeTrailAssetExpands(event: RequestEvent, trails: Trail[]): Promise<void> {
     const targets: AssetLinkTarget[] = [];
     for (const trail of trails) {
-        trail.expand ??= {};
-        const expand = trail.expand;
-        targets.push({
-            id: trail.id, collection: "trail_assets", field: "trail",
-            links: expand.trail_assets_via_trail,
-            replace: (links) => { expand.trail_assets_via_trail = links; },
-        });
+        targets.push(trailAssetTarget(trail));
+        const expand = trail.expand!;
         for (const waypoint of expand.waypoints_via_trail ?? []) {
-            waypoint.expand ??= {};
-            const expand = waypoint.expand;
-            targets.push({
-                id: waypoint.id, collection: "waypoint_assets", field: "waypoint",
-                links: expand.waypoint_assets_via_waypoint,
-                replace: (links) => { expand.waypoint_assets_via_waypoint = links; },
-            });
+            targets.push(waypointAssetTarget(waypoint));
         }
         for (const log of expand.summit_logs_via_trail ?? []) {
             log.expand ??= {};
@@ -50,6 +59,50 @@ export async function completeTrailAssetExpands(event: RequestEvent, trails: Tra
         }
     }
     await completeAssetLinkTargets(event, targets);
+}
+
+// Strict reads do not rely on the size of an expand: PocketBase applies its
+// backrelation cap before the view rule, so a short expand can be truncated too.
+export async function completeRequiredTrailPhotos(event: RequestEvent, trails: Trail[], inventory: InventoryRead, includeWaypoints = false): Promise<void> {
+    for (const record of includeWaypoints ? [...trails, ...trails.flatMap((trail) => trail.expand?.waypoints_via_trail ?? [])] : trails) {
+        if (record.expand != null && (typeof record.expand !== "object" || Array.isArray(record.expand))) {
+            throw new Error("Invalid photo inventory expansion");
+        }
+    }
+    const targets = trails.flatMap((trail) => [
+        trailAssetTarget(trail),
+        ...(includeWaypoints ? (trail.expand?.waypoints_via_trail ?? []).map(waypointAssetTarget) : []),
+    ]);
+    if (targets.some((target) => typeof target.id !== "string" || !target.id)) throw new Error("Missing photo inventory target");
+    await forEachConcurrent(assetLinkQueries(event, targets), 4, async ({ group, filter }) => {
+        const { collection, field } = group[0];
+        const links = await readAuthorizedInventory<AssetLink>(event, collection, { filter, expand: "asset" }, inventory);
+        const byTarget = new Map(group.map((target) => [target.id, [] as AssetLink[]]));
+        for (const link of links) {
+            const targetLinks = byTarget.get(link[field]);
+            if (!targetLinks || !hasResolvedPhoto(link)) throw new Error("Unresolved photo link");
+            targetLinks.push(link);
+        }
+        for (const target of group) {
+            const targetLinks = byTarget.get(target.id)!;
+            const byId = new Map(targetLinks.map((link) => [link.id, link.asset]));
+            // A link already visible to this caller must be resolved, not
+            // quietly dropped if a subsequent authorized query omits it.
+            if (target.links !== undefined && (!Array.isArray(target.links) || target.links.some(
+                (link) => !link?.id || link[field] !== target.id || !byId.has(link.id) || byId.get(link.id) !== link.asset,
+            ))) throw new Error("Advertised photo link unavailable");
+            target.replace(targetLinks.sort(compareAssetLinks));
+        }
+    });
+}
+
+function hasResolvedPhoto(link: AssetLink): boolean {
+    const asset = link.expand?.asset;
+    if (!asset || asset.id !== link.asset || !RecordIdValueSchema.safeParse(link.asset).success || asset.type !== "photo" ||
+        (asset.storage_mode !== "copy" && asset.storage_mode !== "link_private") || typeof asset.file !== "string") return false;
+    // The explicit file field distinguishes a known, unavailable copy from
+    // missing metadata. It remains an inventory entry, not a missing link.
+    return asset.file === "" || (typeof asset.collectionId === "string" && Boolean(asset.collectionId));
 }
 
 // Call this only for requested asset paths. It also handles PocketBase's omitted
@@ -103,7 +156,7 @@ async function completeAssetLinkTargets(event: RequestEvent, targets: AssetLinkT
     });
 }
 
-async function proveMissingAssetLinkTargets(event: RequestEvent, targets: AssetLinkTarget[]): Promise<void> {
+function assetLinkQueries(event: RequestEvent, targets: AssetLinkTarget[], bestEffort = false) {
     const groups = new Map<string, AssetLinkTarget[]>();
     for (const target of targets) {
         const key = `${target.collection}:${target.expandAsset !== false}`;
@@ -133,10 +186,16 @@ async function proveMissingAssetLinkTargets(event: RequestEvent, targets: AssetL
                 }
             }
             if (group.length) queries.push({ group, filter });
-        } catch {
+        } catch (error) {
+            if (!bestEffort) throw error;
             // An unavailable filter cannot establish an empty relation.
         }
     }
+    return queries;
+}
+
+async function proveMissingAssetLinkTargets(event: RequestEvent, targets: AssetLinkTarget[]): Promise<void> {
+    const queries = assetLinkQueries(event, targets, true);
     await forEachConcurrent(queries, 4, async ({ group, filter }) => {
         const target = group[0];
         try {

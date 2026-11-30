@@ -211,6 +211,7 @@
   "error-during-login": "Error during login",
   "error-during-password-reset": "Unable to send password reset email",
   "error-exporting-trail": "Error exporting trail",
+  "error-exporting-photo-inventory": "The server couldn't confirm the photo list. No archive was downloaded. Try again or export without photos.",
   "error-generating-token": "Error generating token",
   "error-liking-trail": "Error liking trail",
   "error-logging-in-to-hammerhead": "Error logging in to Hammerhead",

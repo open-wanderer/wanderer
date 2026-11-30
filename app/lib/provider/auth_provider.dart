@@ -269,6 +269,7 @@ class Auth extends _$Auth {
           data: {'username': username, 'password': password},
         );
     final authData = AuthResponse.fromJson(loginResponse.data);
+    ref.read(apiProvider.notifier).renewSession();
 
     // Fetch user data with expanded actor
     final userEntity = await _updateUserEntity(authData.record.id);
@@ -368,6 +369,7 @@ class Auth extends _$Auth {
             },
           );
       final authData = AuthResponse.fromJson(exchangeResponse.data);
+      ref.read(apiProvider.notifier).renewSession();
 
       final userEntity = await _updateUserEntity(authData.record.id);
       _recordLastUsedServer();

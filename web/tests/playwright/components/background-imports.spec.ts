@@ -94,8 +94,8 @@ test('exports the account through the actual page and writes the archive', async
     const path = await archive.path();
     expect(path).not.toBeNull();
     const zip = await JSZip.loadAsync(await (await import('node:fs/promises')).readFile(path!));
-    expect(zip.file('Account trail/Account trail.gpx')).not.toBeNull();
-    expect(await zip.file('Account trail/Account trail.gpx')!.async('string')).toContain('<trkpt');
+    expect(zip.file('Account trail [trail0000000001]/Account trail.gpx')).not.toBeNull();
+    expect(await zip.file('Account trail [trail0000000001]/Account trail.gpx')!.async('string')).toContain('<trkpt');
     expect(requests).toHaveLength(1);
     expect(requests[0].searchParams.get('export')).toBe('owned');
     expect(requests[0].searchParams.get('perPage')).toBe('100');

@@ -1,3 +1,5 @@
+export const ASSET_INVENTORY_UNAVAILABLE = "asset_inventory_unavailable";
+
 export interface Asset {
     id: string;
     collectionId: string;

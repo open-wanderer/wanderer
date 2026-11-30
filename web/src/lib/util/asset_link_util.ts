@@ -8,7 +8,10 @@ interface AssetPhotoOptions {
     share?: string;
     origin?: string;
     includeGeneratedRoutePreview?: boolean;
+    includeUnavailableCopies?: boolean;
 }
+
+export type VerifiedPhotoInventory = "trail" | "trail-and-waypoints";
 
 export function assetsFromLinks(links?: AssetLink[], options?: AssetPhotoOptions): Asset[] {
     return linkableAssetLinks(links, options)
@@ -41,7 +44,7 @@ export function assetIdFromPhotoURL(photo: string): string | undefined {
     return fileMatch?.[1];
 }
 
-export function enrichTrailAssetExpands(trail: Trail, options?: AssetPhotoOptions) {
+export function enrichTrailAssetExpands(trail: Trail, options?: AssetPhotoOptions, inventory?: VerifiedPhotoInventory) {
     if (!trail.expand) {
         trail.expand = {};
     }
@@ -51,10 +54,12 @@ export function enrichTrailAssetExpands(trail: Trail, options?: AssetPhotoOption
             trail.expand.assets_via_trail,
             trail.expand.trail_assets_via_trail,
         );
-        trail.photos = assetPhotos(trail.expand.assets_via_trail, options);
+        const photoOptions = inventory ? { ...options, includeUnavailableCopies: true } : options;
+        trail.photos = assetPhotos(trail.expand.assets_via_trail, photoOptions);
         const thumbnailIndex = thumbnailPhotoIndex(
             trail.expand.assets_via_trail,
             trail.expand.trail_assets_via_trail,
+            photoOptions?.includeUnavailableCopies,
         );
         if (thumbnailIndex !== undefined) {
             trail.thumbnail = thumbnailIndex;
@@ -62,7 +67,7 @@ export function enrichTrailAssetExpands(trail: Trail, options?: AssetPhotoOption
     }
 
     for (const waypoint of trail.expand.waypoints_via_trail ?? []) {
-        enrichWaypointAssetExpands(waypoint, options);
+        enrichWaypointAssetExpands(waypoint, inventory === "trail-and-waypoints" ? { ...options, includeUnavailableCopies: true } : options);
     }
 
     for (const log of trail.expand.summit_logs_via_trail ?? []) {
@@ -113,12 +118,12 @@ function linkedAssets(existing?: Asset[], links?: AssetLink[]): Asset[] {
 
 // Picks the marked photo, else the first one. A generated route
 // preview, even a marked one, is only used when the trail has no other photo.
-function thumbnailPhotoIndex(assets?: Asset[], links?: AssetLink[]): number | undefined {
+function thumbnailPhotoIndex(assets?: Asset[], links?: AssetLink[], includeUnavailableCopies?: boolean): number | undefined {
     if (!assets?.length || !links?.length) {
         return undefined;
     }
     const markedAssetIDs = new Set(links.filter((link) => link.is_thumbnail).map((link) => link.asset));
-    const photos = assets.filter((asset) => isDisplayablePhotoAsset(asset));
+    const photos = assets.filter((asset) => isDisplayablePhotoAsset(asset, { includeUnavailableCopies }));
     const previews = photos.map((asset) => isGeneratedRoutePreviewAsset(asset));
     for (const preview of [false, true]) {
         const marked = photos.findIndex((asset, i) => previews[i] === preview && markedAssetIDs.has(asset.id));
@@ -133,7 +138,8 @@ function thumbnailPhotoIndex(assets?: Asset[], links?: AssetLink[]): number | un
 function isDisplayablePhotoAsset(asset: Asset, options?: AssetPhotoOptions): boolean {
     return asset.type === "photo" &&
         (options?.includeGeneratedRoutePreview !== false || !isGeneratedRoutePreviewAsset(asset)) &&
-        Boolean(asset.file || (asset.storage_mode && asset.storage_mode !== "copy"));
+        Boolean(asset.file || (asset.storage_mode && asset.storage_mode !== "copy") ||
+            (options?.includeUnavailableCopies && asset.storage_mode === "copy" && asset.file === ""));
 }
 
 // Generic route_* upload names are ordinary photos. The migration marks

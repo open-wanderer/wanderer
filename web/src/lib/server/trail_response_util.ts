@@ -1,12 +1,13 @@
 import type { List } from "#lib/models/list.ts";
 import type { Trail } from "#lib/models/trail.ts";
-import { enrichTrailAssetExpands } from "#lib/util/asset_link_util.ts";
+import { enrichTrailAssetExpands, type VerifiedPhotoInventory } from "#lib/util/asset_link_util.ts";
 
 interface TrailResponseOptions {
     share?: string;
+    verifiedPhotoInventory?: VerifiedPhotoInventory;
 }
 
-const trailPhotoExpand = "trail_assets_via_trail.asset";
+export const trailPhotoExpand = "trail_assets_via_trail.asset";
 
 const trailAssetExpands = [trailPhotoExpand];
 const listTrailAssetExpands = [`trails.${trailPhotoExpand}`];
@@ -19,6 +20,10 @@ export function withTrailAssetExpandParams(params: URLSearchParams): URLSearchPa
     return withRequiredExpandParams(params, trailAssetExpands);
 }
 
+export function withPhotoInventoryExpandParams(params: URLSearchParams): URLSearchParams {
+    return withRequiredExpandParams(params, [...trailAssetExpands, "waypoints_via_trail.waypoint_assets_via_waypoint.asset"]);
+}
+
 export function withListTrailAssetExpandParams(params: URLSearchParams): URLSearchParams {
     return withRequiredExpandParams(params, listTrailAssetExpands);
 }
@@ -29,7 +34,7 @@ export function enrichTrailResponse(trail: Trail, options?: TrailResponseOptions
         log.date = log.date.substring(0, 10);
     }
     trail.expand?.waypoints_via_trail?.sort((a, b) => (a.distance_from_start ?? 0) - (b.distance_from_start ?? 0));
-    enrichTrailAssetExpands(trail, options);
+    enrichTrailAssetExpands(trail, options, options?.verifiedPhotoInventory);
     return trail;
 }
 
