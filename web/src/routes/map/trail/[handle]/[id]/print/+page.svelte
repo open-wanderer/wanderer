@@ -799,7 +799,7 @@
                         version="1.1"
                     >
                     </svg>
-                    <span class="text-sm"
+                    <span class="text-sm text-black"
                         >Scale: &nbsp 1 : {Math.round(scale)}</span
                     >
                 </div>
@@ -811,8 +811,8 @@
             <div class="pt-4 border-t border-t-input-border z-10">
                 <div class="float-right"><LogoText height={48}></LogoText></div>
 
-                <h4 class="text-sm font-semibold">{$trail.name}</h4>
-                <h5 class="text-sm">
+                <h4 class="text-sm font-semibold text-black">{$trail.name}</h4>
+                <h5 class="text-sm text-black">
                     <i class="fa fa-location-dot mr-2"></i>{$trail.location ||
                         "-"}
                 </h5>
