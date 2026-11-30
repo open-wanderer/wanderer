@@ -31,6 +31,10 @@ import { ClientResponseError } from "pocketbase";
  *                 type: string
  *               ignoreDuplicates:
  *                 type: boolean
+ *               difficulty:
+ *                 type: string
+ *                 enum: ['']
+ *                 description: Send an empty string to leave difficulty unset. Omitting the field keeps the parser default.
  *     responses:
  *       200:
  *         description: Trail created from GPX
@@ -83,6 +87,7 @@ export async function PUT(event: RequestEvent) {
             return { gpxFile, parseResult };
         });
         let trail = parseResult.trail;
+        if (data.get("difficulty") === "") trail.difficulty = undefined;
 
         const ignoreDuplicates = data.get("ignoreDuplicates") === "true"
         if (!ignoreDuplicates) {

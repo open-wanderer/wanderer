@@ -654,13 +654,19 @@ export async function trails_get_bounding_box(f: (url: RequestInfo | URL, config
 
 }
 
-export async function trails_upload(file: File, ignoreDuplicates: boolean = false, onProgress?: (progress: number) => void) {
+export async function trails_upload(
+    file: File,
+    ignoreDuplicates: boolean = false,
+    onProgress?: (progress: number) => void,
+    difficulty?: "",
+) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         const fd = new FormData();
         fd.append("name", file.name);
         fd.append("file", file);
         fd.append("ignoreDuplicates", ignoreDuplicates ? "true" : "false")
+        if (difficulty === "") fd.append("difficulty", difficulty);
 
         xhr.open("PUT", "/api/v1/trail/upload", true);
 

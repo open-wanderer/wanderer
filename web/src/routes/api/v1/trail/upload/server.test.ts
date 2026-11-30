@@ -10,15 +10,16 @@ vi.mock("#lib/stores/trail_store.ts", () => ({ trails_create: external.trails_cr
 
 import { PUT } from "./+server";
 
-const trail = { name: "New upload", distance: 1000, elevation_gain: 200, elevation_loss: 150, lat: 47, lon: 8 };
+const trail = { name: "New upload", distance: 1000, elevation_gain: 200, elevation_loss: 150, lat: 47, lon: 8, difficulty: "easy" };
 const duplicate = { id: "existing", name: "Existing route", author_name: "another-author", domain: "remote.example" };
 
-function request(hits: unknown[] = [], options: { force?: boolean; authenticated?: boolean } = {}) {
+function request(hits: unknown[] = [], options: { force?: boolean; authenticated?: boolean; difficulty?: string | Blob } = {}) {
     const search = vi.fn().mockResolvedValue({ hits });
     const index = vi.fn(() => ({ search }));
     const form = new FormData();
     form.set("file", new File(["<gpx/>"], "upload.gpx"));
     if (options.force) form.set("ignoreDuplicates", "true");
+    if (options.difficulty !== undefined) form.set("difficulty", options.difficulty);
     const event = {
         request: new Request("http://localhost/api/v1/trail/upload", { method: "PUT", body: form }),
         locals: {
@@ -44,7 +45,7 @@ describe("upload of a file without positions", () => {
     });
 });
 
-describe("targeted upload duplicate detection", () => {
+describe("upload of a file with positions", () => {
     beforeEach(() => {
         vi.resetAllMocks();
         external.fromFile.mockResolvedValue({ gpxData: "<gpx/>", gpxFile: new Blob(["<gpx/>"]) });
@@ -82,6 +83,21 @@ describe("targeted upload duplicate detection", () => {
         expect(await response.json()).toEqual({ id: "created" });
         expect(search).toHaveBeenCalledOnce();
         expect(external.trails_create).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        { label: "omitted", difficulty: undefined, expected: "easy" },
+        { label: "an empty string", difficulty: "", expected: undefined },
+        { label: "a named grade", difficulty: "difficult", expected: "easy" },
+        { label: "an arbitrary grade", difficulty: "extreme", expected: "easy" },
+        { label: "whitespace", difficulty: " ", expected: "easy" },
+        { label: "an empty file part", difficulty: new Blob([]), expected: "easy" },
+    ])("passes difficulty $expected to create when the field is $label", async ({ difficulty, expected }) => {
+        const response = await PUT(request([], { difficulty }).event);
+
+        expect(response.status).toBe(200);
+        expect(external.trails_create).toHaveBeenCalledOnce();
+        expect(external.trails_create.mock.calls[0][0].difficulty).toBe(expected);
     });
 
     it.each([{ lat: 0, lon: 8 }, { lat: 47, lon: 0 }])("keeps zero coordinates for %j", async (coordinates) => {

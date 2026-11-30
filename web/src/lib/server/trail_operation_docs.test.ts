@@ -14,9 +14,14 @@ it("documents trail writes and the successful GPX upload status", () => {
         summary: "Delete a trail",
         responses: { "200": { description: "Deleted trail" } },
     });
-    const responses = spec.paths?.["/api/v1/trail/upload"]?.put?.responses;
-    expect(responses).toHaveProperty("200");
-    expect(responses).not.toHaveProperty("201");
+    const upload = spec.paths?.["/api/v1/trail/upload"]?.put;
+    expect(upload?.responses).toHaveProperty("200");
+    expect(upload?.responses).not.toHaveProperty("201");
+    const body = upload?.requestBody;
+    if (!body || !("content" in body)) throw new Error("Missing upload request body");
+    const schema = body.content["multipart/form-data"]?.schema;
+    expect(schema).toMatchObject({ properties: { difficulty: { type: "string", enum: [""] } } });
+    expect(schema).not.toMatchObject({ required: expect.arrayContaining(["difficulty"]) });
 });
 
 it("matches required JSON update fields without requiring them on multipart routes", () => {

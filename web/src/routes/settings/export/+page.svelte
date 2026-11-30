@@ -54,7 +54,7 @@
                 file: files[i],
                 progress: 0,
                 status: "enqueued",
-                function: trails_upload
+                function: (file, ignoreDuplicates, onProgress) => trails_upload(file, ignoreDuplicates, onProgress, ""),
             };
             enqueueUpload(u);
         }
