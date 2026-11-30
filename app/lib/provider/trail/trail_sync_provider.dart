@@ -667,7 +667,7 @@ class TrailSync extends _$TrailSync {
           ToastMessage(
             type: ToastType.warning,
             icon: FontAwesomeIcons.circleExclamation,
-            text: lookupAppLocalizations(locale).photos_rejected_upload(count),
+            text: lookupAppLocalizations(locale).photo_copy_failed_toast(count),
           ),
         );
   }

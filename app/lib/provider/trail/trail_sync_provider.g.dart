@@ -71,7 +71,7 @@ final class TrailSyncProvider
   }
 }
 
-String _$trailSyncHash() => r'48acf76050fa0620bab88fcfed8d6ae428618220';
+String _$trailSyncHash() => r'9ccf2edf4d043edc41acc36692dd91d5aec75821';
 
 /// The local ids of trails whose upload is currently draining, shared
 /// across every trigger (app foreground, connectivity regained, cold

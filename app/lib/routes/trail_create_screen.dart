@@ -1078,7 +1078,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
                   ? FontAwesomeIcons.circleExclamation
                   : FontAwesomeIcons.circleCheck,
               text: result.rejectedPhotoCount > 0
-                  ? l10n.photos_rejected_upload(result.rejectedPhotoCount)
+                  ? l10n.photo_copy_failed_toast(result.rejectedPhotoCount)
                   : result.hadWaypointFailures
                   ? l10n.some_waypoints_failed_to_save
                   : result.hasPendingPhotos

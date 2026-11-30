@@ -44,6 +44,12 @@ class _Request {
       fileCount = options.data is FormData
           ? (options.data as FormData).files.length
           : 0,
+      uploadKeys = options.data is FormData
+          ? [
+              for (final entry in (options.data as FormData).fields)
+                if (entry.key == 'uploadKeys') entry.value,
+            ]
+          : const [],
       keys = options.data is FormData
           ? {
               for (final entry in (options.data as FormData).fields) entry.key,
@@ -56,10 +62,17 @@ class _Request {
   final Uri uri;
   final Set<String> keys;
   final int fileCount;
+  final List<String> uploadKeys;
 }
 
+typedef _UploadReceipt = ({
+  String target,
+  String filename,
+  Map<String, dynamic> asset,
+});
+
 /// Answers the two server contracts and rejects unrecognised routes and fields.
-/// No production network or developer database is involved in the replay.
+/// HTTP never leaves this adapter; the controller uses a temporary local store.
 class _PhotoServer implements HttpClientAdapter {
   _PhotoServer({required this.assets});
   bool assets;
@@ -73,11 +86,15 @@ class _PhotoServer implements HttpClientAdapter {
   final waypoints = <String, Map<String, dynamic>>{};
   final targetPhotos = <String, List<String>>{};
   final originals = <String, List<int>>{};
+  final _uploadReceipts = <String, _UploadReceipt>{};
   var trailCreates = 0;
   var waypointCreates = 0;
   var fileUploads = 0;
   final uploadedFilenames = <String>[];
   var failAfterFirstFile = false;
+  var dropNextUploadReply = false;
+  var recognizeUploadKeys = true;
+  Future<void> Function(_Request)? beforeAssetUpload;
   var failedWaypointWrites = 0;
   int? uploadStatus;
   int? deleteStatus;
@@ -91,6 +108,9 @@ class _PhotoServer implements HttpClientAdapter {
   int? maxFilesPerRequest;
   var emptyUploadErrors = 0;
   String? invalidLegacyName;
+
+  Iterable<_Request> get assetRequests =>
+      requests.where((request) => request.uri.path == '/api/v1/assets');
 
   List<String> photos(String kind, String id) =>
       targetPhotos.putIfAbsent('$kind:$id', () => []);
@@ -136,6 +156,7 @@ class _PhotoServer implements HttpClientAdapter {
     final request = _Request(options);
     requests.add(request);
     final path = options.uri.path.replaceFirst('/api/v1', '');
+    if (path != '/assets') expect(request.uploadKeys, isEmpty);
     if (options.data case FormData form) {
       final tracked = form.files.where(
         (entry) => entry.key == 'gpx' || _legacyKeys.contains(entry.key),
@@ -360,23 +381,57 @@ class _PhotoServer implements HttpClientAdapter {
       if (kind == 'waypoint' && deletedWaypoints.contains(fields[kind]))
         return _json({'message': 'The requested resource was not found.'}, 404);
       expect(form.files.map((entry) => entry.key).toSet(), {'files'});
+      final keys = request.uploadKeys;
+      expect(keys, hasLength(form.files.length));
+      expect(keys.toSet(), hasLength(keys.length));
+      expect(keys, everyElement(matches(r'^[0-9a-f]{32}$')));
+      await beforeAssetUpload?.call(request);
+      final target = '$kind:${fields[kind]}';
+      final links = photos(kind, fields[kind]!);
       final added = <Map<String, dynamic>>[];
-      for (final file in form.files) {
-        uploadedFilenames.add(file.value.filename!);
-        final asset = _asset();
+      Map<String, dynamic> partial() => {
+        if (added.isNotEmpty)
+          'detail': {
+            'uploadedAssets': added,
+            'attachedAssets': added,
+            'completedFileCount': added.length,
+          },
+      };
+      for (final (index, file) in form.files.indexed) {
+        final filename = file.value.filename!;
+        final key = keys[index];
+        final receipt = recognizeUploadKeys ? _uploadReceipts[key] : null;
+        if (receipt != null &&
+            (receipt.target != target ||
+                receipt.filename != filename ||
+                !links.contains(assetPhotoUrl(receipt.asset)))) {
+          return _json({
+            'message': 'This upload no longer matches its receipt',
+            'code': 'upload_key_conflict',
+            ...partial(),
+          }, 409);
+        }
+        final asset = receipt?.asset ?? _asset();
+        if (receipt == null) {
+          uploadedFilenames.add(filename);
+          links.add(assetPhotoUrl(asset));
+          if (recognizeUploadKeys) {
+            _uploadReceipts[key] = (
+              target: target,
+              filename: filename,
+              asset: asset,
+            );
+          }
+        }
         added.add(asset);
-        photos(kind, fields[kind]!).add(assetPhotoUrl(asset));
         if (failAfterFirstFile) {
           failAfterFirstFile = false;
-          return _json({
-            'message': 'Upload interrupted',
-            'detail': {
-              'uploadedAssets': added,
-              'attachedAssets': added,
-              'completedFileCount': 1,
-            },
-          }, 503);
+          return _json({'message': 'Upload interrupted', ...partial()}, 503);
         }
+      }
+      if (dropNextUploadReply) {
+        dropNextUploadReply = false;
+        throw const SocketException('Connection lost after storing uploads');
       }
       return _json(added);
     }
@@ -1100,8 +1155,8 @@ void main() {
         '/api/v1/assets',
         '/api/v1/assets',
       ]);
-      expect(transfers[0].keys, {'trail', 'files'});
-      expect(transfers[1].keys, {'waypoint', 'files'});
+      expect(transfers[0].keys, {'trail', 'files', 'uploadKeys'});
+      expect(transfers[1].keys, {'waypoint', 'files', 'uploadKeys'});
       expect(
         h.server.requests
             .expand((request) => request.keys)
@@ -1580,17 +1635,156 @@ void main() {
     final remaining = h.store.box<TrailEntity>().getAll().single;
     expect(remaining.localPhotos.map(resolveStoredPhotoPath), [secondPath]);
     expect(remaining.photos, hasLength(1));
+    final keys = h.server.assetRequests.single.uploadKeys;
     await h.container.read(photoMutationServiceProvider).dropScope(_actor);
     h.container.invalidate(photoMutationServiceProvider);
     h.container.read(apiProvider.notifier).renewSession();
     h.container.read(serverCapabilitiesProvider).newSession();
     now = now.add(const Duration(hours: 1));
+    final reopened = h.container.read(photoMutationServiceProvider);
+    await reopened.drain('another-account', mode: PhotoApiMode.assets);
+    final base = h.api.options.baseUrl;
+    h.api.options.baseUrl = 'https://b.example/api/v1';
+    await reopened.drain(_actor, mode: PhotoApiMode.assets);
+    h.api.options.baseUrl = base;
+    expect(h.server.assetRequests, hasLength(1));
     await sync.retry('local-1-1');
+    expect(h.server.assetRequests.last.uploadKeys, [keys.last]);
     expect(h.server.fileUploads, 2);
     expect(h.server.trailCreates, 1);
     expect(h.server.photos('trail', h.server.trails.keys.single), hasLength(2));
     expect(h.store.box<TrailEntity>().getAll(), isEmpty);
   });
+
+  for (final migrate in [false, true]) {
+    test(
+      '${migrate ? 'migrated' : 'new'} journal replays a committed upload after a lost reply and service restart',
+      () async {
+        final h = await harness(true);
+        // A modern resumed row is created after the one-time queue upgrade.
+        await upgradePhotoQueue(h.store);
+        final saved = await h.container
+            .read(trailSaveProvider.notifier)
+            .createTrail(
+              Trail.empty().copyWith(name: 'Resumed hike'),
+              authorId: _actor,
+              newPhotos: [],
+            );
+        final created = saved.trail;
+        final pick = queuePhoto('reply-lost.jpg');
+        queuedTrail(h.store, id: created.id, picks: [pick]);
+        final oldService = h.container.read(photoMutationServiceProvider);
+        Future<File> journalFile() async {
+          final root = Directory('${directory.path}/photo-mutations');
+          final files = await root
+              .list(recursive: true)
+              .where((file) => file is File && file.path.endsWith('.json'))
+              .cast<File>()
+              .toList();
+          return files.single;
+        }
+
+        if (migrate) {
+          await oldService.apply(
+            target: PhotoTarget.trail(created.id),
+            actorId: _actor,
+            newPhotos: [pick],
+            mode: PhotoApiMode.unknown,
+          );
+          final file = await journalFile();
+          final job = jsonDecode(await file.readAsString()) as Map;
+          ((job['files'] as List).single as Map).remove('uploadKey');
+          await file.writeAsString(jsonEncode(job), flush: true);
+        }
+        h.server.beforeAssetUpload = (request) async {
+          final job =
+              jsonDecode(await (await journalFile()).readAsString()) as Map;
+          final entry = (job['files'] as List).single as Map;
+          expect(request.uploadKeys, [entry['uploadKey']]);
+          expect(entry['uploadKey'], isNot(entry['key']));
+        };
+        h.server.dropNextUploadReply = true;
+        final sync = h.container.read(trailSyncProvider.notifier);
+        await sync.drainIfOnline();
+        expect(h.server.assetRequests, hasLength(1));
+        final key = h.server.assetRequests.single.uploadKeys.single;
+        expect(h.server.fileUploads, 1);
+        final committed = h.server.photos('trail', created.id).single;
+        expect(h.store.box<TrailEntity>().getAll().single.photos, isEmpty);
+        expect(File(pick).existsSync(), isTrue);
+        h.container.invalidate(photoMutationServiceProvider);
+        expect(
+          h.container.read(photoMutationServiceProvider),
+          isNot(same(oldService)),
+        );
+        now = now.add(const Duration(hours: 1));
+        await sync.retry('local-1-1');
+        expect(h.server.assetRequests.map((r) => r.uploadKeys), [
+          [key],
+          [key],
+        ]);
+        expect(h.server.photos('trail', created.id), [committed]);
+        expect(h.server.fileUploads, 1);
+        expect(h.server.trailCreates, 1);
+        expect(h.store.box<TrailEntity>().getAll(), isEmpty);
+        expect(h.container.read(toastProvider), isEmpty);
+      },
+    );
+  }
+
+  test(
+    'a removed upload key rejects only its file after a partial replay',
+    () async {
+      final h = await harness(true);
+      queuedTrail(
+        h.store,
+        picks: [
+          queuePhoto('one.jpg'),
+          queuePhoto('two.jpg'),
+          queuePhoto('three.jpg'),
+        ],
+      );
+      h.server.dropNextUploadReply = true;
+      final sync = h.container.read(trailSyncProvider.notifier);
+      await sync.drainIfOnline();
+      final keys = h.server.assetRequests.single.uploadKeys;
+      final id = h.server.trails.keys.single;
+      final attached = List<String>.of(h.server.photos('trail', id));
+      expect(attached, hasLength(3));
+      await AssetPhotoClient(h.api).remove(attached[1], PhotoTarget.trail(id));
+      now = now.add(const Duration(hours: 1));
+      await sync.retry('local-1-1');
+      expect(h.server.assetRequests.map((r) => r.uploadKeys), [
+        keys,
+        keys,
+        [keys.last],
+      ]);
+      expect(h.server.photos('trail', id), [attached.first, attached.last]);
+      expect(h.server.fileUploads, 3);
+      expect(h.store.box<TrailEntity>().getAll(), isEmpty);
+      expect(
+        h.container.read(toastProvider).single.text,
+        "Trail saved, but 1 photo couldn't be saved.",
+      );
+    },
+  );
+
+  test(
+    'an older asset server can ignore keys for distinct equal-byte picks',
+    () async {
+      final h = await harness(true);
+      h.server.recognizeUploadKeys = false;
+      queuedTrail(
+        h.store,
+        picks: [queuePhoto('one.jpg'), queuePhoto('two.jpg')],
+      );
+      await h.container.read(trailSyncProvider.notifier).drainIfOnline();
+      final keys = h.server.assetRequests.single.uploadKeys;
+      expect(keys.toSet(), hasLength(2));
+      expect(h.server.fileUploads, 2);
+      expect(h.store.box<TrailEntity>().getAll(), isEmpty);
+    },
+  );
 
   for (final assets in [true, false]) {
     test(
@@ -1635,6 +1829,14 @@ void main() {
       );
       h.server.maxFilesPerRequest = 2;
       await h.container.read(trailSyncProvider.notifier).drainIfOnline();
+      final keys = h.server.assetRequests.first.uploadKeys;
+      expect(h.server.assetRequests.map((r) => r.uploadKeys), [
+        keys,
+        keys.take(3).toList(),
+        keys.take(2).toList(),
+        keys.skip(2).take(2).toList(),
+        keys.skip(4).toList(),
+      ]);
       expect(h.server.fileUploads, 5);
       expect(
         h.server.photos('trail', h.server.trails.keys.single),
@@ -1665,9 +1867,12 @@ void main() {
       );
       expect(h.server.fileUploads, 0);
       expect(h.container.read(toastProvider), isEmpty);
+      final keys = h.server.assetRequests.first.uploadKeys;
+      expect(h.server.assetRequests.last.uploadKeys, [keys.first]);
       h.server.emptyUploadErrors = 0;
       now = now.add(const Duration(hours: 1));
       await sync.retry('local-1-1');
+      expect(h.server.assetRequests.last.uploadKeys, keys);
       expect(h.server.fileUploads, 2);
       expect(h.store.box<TrailEntity>().getAll(), isEmpty);
     },
@@ -1704,10 +1909,7 @@ void main() {
       expect(h.server.fileUploads, 2);
       expect(h.server.photos('trail', id), hasLength(2));
       expect(h.store.box<TrailEntity>().getAll(), isEmpty);
-      expect(
-        h.container.read(toastProvider).single.text,
-        contains('One photo'),
-      );
+      expect(h.container.read(toastProvider).single.text, contains('1 photo'));
       expect(
         h.container.read(toastProvider).single.text,
         isNot(contains('50 MiB')),
