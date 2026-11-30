@@ -100,15 +100,23 @@ async function expectPdf(page: Page, path: string, mapWidthMm: number, pixels: n
     await expect(page.locator('#print-map-last-export')).toHaveText(`Last export: ${ppi} ppi`);
 }
 
+function previewWidthMm(canvas: Locator, paperWidthMm: number) {
+    return canvas.evaluate((el, width) =>
+        el.getBoundingClientRect().width / el.closest('#paper')!.getBoundingClientRect().width * width,
+    paperWidthMm);
+}
+
 test('embeds the selected map resolution in portrait and landscape PDFs', async ({ page, printCanvas }, info) => {
     const resolution = page.getByLabel('Map resolution');
     await expect(resolution).toHaveValue('print-quality');
-    for (const [orientation, widthMm, quality, compact] of [
-        ['portrait', 194, 2291, 1146], ['landscape', 281, 3319, 1659],
+    for (const [orientation, paperWidthMm] of [
+        ['portrait', 210], ['landscape', 297],
     ] as const) {
         await page.getByLabel('Orientation').selectOption(orientation);
-        for (const [preset, pixels] of [['print-quality', quality], ['compact', compact]] as const) {
+        for (const [preset, ppi] of [['print-quality', 300], ['compact', 150]] as const) {
             await resolution.selectOption(preset);
+            const widthMm = await previewWidthMm(printCanvas, paperWidthMm);
+            const pixels = Math.round(widthMm * ppi / 25.4);
             await expectPdf(page, info.outputPath(`${orientation}-${preset}.pdf`), widthMm, pixels);
             const { width, height, cssSize } = await preview(printCanvas);
             expect([width, height]).toEqual(cssSize);
@@ -119,6 +127,8 @@ test('embeds the selected map resolution in portrait and landscape PDFs', async 
 test('downloads the preview on WebGL loss, then restores it and exports at full width', async ({ page, printCanvas }, info) => {
     await page.getByLabel('Grid').selectOption('off');
     const before = await preview(printCanvas);
+    const widthMm = await previewWidthMm(printCanvas, 210);
+    const pixels = Math.round(widthMm * 300 / 25.4);
     expect([before.width, before.height]).toEqual(before.cssSize);
     await printCanvas.evaluate((canvas: HTMLCanvasElement) => {
         const extension = canvas.getContext('webgl2')!.getExtension('WEBGL_lose_context');
@@ -137,11 +147,11 @@ test('downloads the preview on WebGL loss, then restores it and exports at full 
         observer.observe(canvas, { attributes: true, attributeFilter: ['width'] });
     });
 
-    await expectPdf(page, info.outputPath('preview-fallback.pdf'), 194, before.width);
-    await expect(printCanvas).toHaveAttribute('data-print-loss-width', '2291');
+    await expectPdf(page, info.outputPath('preview-fallback.pdf'), widthMm, before.width);
+    await expect(printCanvas).toHaveAttribute('data-print-loss-width', String(pixels));
     await expect(printCanvas).toHaveAttribute('data-print-context-restored', 'true');
     await expect.poll(() => preview(printCanvas)).toEqual(before);
 
-    await expectPdf(page, info.outputPath('after-restoration.pdf'), 194, 2291);
+    await expectPdf(page, info.outputPath('after-restoration.pdf'), widthMm, pixels);
     await expect.poll(() => preview(printCanvas)).toEqual(before);
 });
