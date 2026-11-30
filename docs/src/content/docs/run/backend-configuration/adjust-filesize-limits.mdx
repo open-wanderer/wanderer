@@ -18,7 +18,13 @@ This can lead to non-intuitive errors such as: editing and creating a trail, whi
 
 The `BODY_SIZE_LIMIT` setting controls the frontend adapter's request ceiling and the other multipart upload limits. The supplied image and Docker Compose configuration default to `1G`. Bare `server.js` / `npm start` uses the inherited `2G` fallback when the variable is unset or invalid; invalid values also produce a warning. Source deployments can export `BODY_SIZE_LIMIT=1G` explicitly.
 
-Photo and video uploads use the `file` field of the `assets` collection, which accepts up to 50 MiB per file by default. `PUT /api/v1/assets` also has a fixed 1 GiB aggregate limit per request, including multipart framing. Raising the collection file limit or `BODY_SIZE_LIMIT`, even to `Infinity`, does not raise that request limit. Split larger selections into separate requests.
+Photo and video uploads use the `file` field of the `assets` collection, which accepts up to 50 MiB per file by default. Keyed photo uploads also honor the configured `Max File Size` for this field. `PUT /api/v1/assets` has a fixed 1 GiB aggregate limit per request, including metadata and multipart framing. Raising the collection file limit or `BODY_SIZE_LIMIT`, even to `Infinity`, does not raise that request limit. Split larger selections into separate requests.
+
+<Aside type="caution" title="Rate limits for keyed photo uploads">
+If you enable PocketBase rate limits, add a path rule labeled `POST /assets/upload` in addition to your native collection rules. Labels such as `assets:create`, `trail_assets:create`, and `*:create` apply only to native PocketBase collection calls. They do not share counters with this route.
+
+Choose an audience that includes authenticated users. The rule follows PocketBase's [client IP and proxy settings](/run/backend-configuration/#visitor-ip-addresses), IP exclusions, and audience settings. Matching authenticated requests count whether they stage a new file or retry an upload and replay its result.
+</Aside>
 
 Upload routes authenticate before reading or parsing multipart bodies. Other fixed route limits remain login 64 KiB, ActivityPub inbox 2 MiB and ordinary requests 1 MiB.
 

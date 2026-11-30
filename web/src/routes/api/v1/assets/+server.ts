@@ -37,6 +37,16 @@ interface AssetLinkTarget {
  *                   type: string
  *                   format: binary
  *                 description: Photo files to upload.
+ *               uploadKeys:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                   pattern: '^[0-9a-f]{32}$'
+ *                 description: >
+ *                   Optional repeated multipart text field, one distinct key per `files` part in the same order.
+ *                   Generate 128 random bits for each logical file and keep its key for retries of the same file and
+ *                   target. A replay returns the same attached asset and counts as a completed file. Without keys,
+ *                   raw uploads have legacy behavior and retrying may create duplicates.
  *               assetIds:
  *                 type: array
  *                 items:
@@ -69,13 +79,32 @@ interface AssetLinkTarget {
  *               items:
  *                 $ref: '#/components/schemas/AttachedAsset'
  *       400:
- *         description: Missing or invalid target relation, or a waypoint or summit log that is not on `trail`
+ *         description: Missing or invalid target relation or upload, including malformed or mispaired `uploadKeys`.
  *       401:
  *         description: Unauthorized
  *       403:
  *         description: Insufficient permissions for target trail
  *       404:
  *         description: Target or linked asset not found
+ *       409:
+ *         description: >
+ *           Non-retryable conflict for this key. The bound target or payload differs, or the uploaded asset or
+ *           one of its recorded links was removed or handed over. This request does not recreate them.
+ *           Earlier successes, including replays, are returned in `detail` when present.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               allOf:
+ *                 - $ref: '#/components/schemas/AssetWriteError'
+ *                 - type: object
+ *                   required: [code, message]
+ *                   properties:
+ *                     code:
+ *                       type: string
+ *                       enum: [upload_key_conflict]
+ *                     message:
+ *                       type: string
+ *                       example: Upload key conflicts with an existing upload
  *       413:
  *         description: Request body exceeds the fixed 1 GiB asset batch limit (request_body_too_large). Split larger selections into smaller requests.
  *       502:
@@ -109,11 +138,18 @@ export async function PUT(event: RequestEvent) {
         }
 
         const data = await event.request.formData();
-        const files = data.getAll("files").filter(isUploadedFile);
+        const fileParts = data.getAll("files");
+        const files = fileParts.filter(isUploadedFile);
+        const uploadKeys = readUploadKeys(data, fileParts.length, files.length);
         const assetIds = [...new Set(data
             .getAll("assetIds")
             .filter((id): id is string => typeof id === "string" && RecordIdValueSchema.safeParse(id).success))];
-        const target = await validateTarget(event, data);
+        const requestedTarget = {
+            trail: recordIdValue(data.get("trail")),
+            waypoint: recordIdValue(data.get("waypoint")),
+            summit_log: recordIdValue(data.get("summit_log")),
+        };
+        const target = await validateTarget(event, requestedTarget);
         const metadata = metadataValue(data.get("metadata"));
 
         for (const assetId of assetIds) {
@@ -134,29 +170,19 @@ export async function PUT(event: RequestEvent) {
             created.push(copied ? { ...record, sourceAssetId: source.id } : record);
         }
 
-        for (const file of files) {
-            const asset = new FormData();
-            asset.append("type", "photo");
-            asset.append("storage_mode", "copy");
-            asset.append("remote_status", "available");
-            asset.append("author", event.locals.user.actor);
-            asset.append("file", file);
-            if (metadata) asset.append("metadata", JSON.stringify(metadata));
-
-            const record = await event.locals.pb.collection(Collection.assets).create<Asset>(asset, { requestKey: null });
-            try {
-                await createAssetLinks(event, record.id, target);
-            } catch (error) {
-                await cleanupUnlinkedAsset(event, record.id);
-                throw error;
-            }
+        for (const [index, file] of files.entries()) {
+            const record = uploadKeys
+                ? await uploadKeyedAsset(event, file, uploadKeys[index], requestedTarget, metadata)
+                : await uploadLegacyAsset(event, file, target, metadata);
             created.push(record);
             uploadedAssets.push(record);
         }
 
         return Response.json(created);
     } catch (e: any) {
-        const response = handleError(e);
+        // The SDK retains the whole PocketBase body as originalError.data.
+        // Keep this contract at the top level, without duplicating it in detail.
+        const response = uploadKeyConflictResponse(e) ?? handleError(e);
         if (!created.length) return response;
         const body = await response.json();
         const headers = new Headers(response.headers);
@@ -166,6 +192,59 @@ export async function PUT(event: RequestEvent) {
             detail: { ...body.detail, attachedAssets: created, uploadedAssets, completedFileCount: uploadedAssets.length },
         }, { status: response.status, headers });
     }
+}
+
+function uploadKeyConflictResponse(error: unknown): Response | undefined {
+    if (error instanceof ClientResponseError && error.status === 409 && error.response.code === "upload_key_conflict") {
+        return Response.json({ code: error.response.code, message: error.message }, { status: 409 });
+    }
+}
+
+function readUploadKeys(data: FormData, partCount: number, fileCount: number): string[] | undefined {
+    const parts = data.getAll("uploadKeys");
+    if (!parts.length) return undefined;
+    const keys = parts.filter((key): key is string => typeof key === "string" && key.length === 32 && /^[0-9a-f]+$/.test(key));
+    if (partCount !== fileCount || parts.length !== fileCount || keys.length !== parts.length || new Set(keys).size !== keys.length) {
+        throw new ClientResponseError({
+            status: 400,
+            response: { message: "uploadKeys must contain one distinct lowercase 32-hex key per file" },
+        });
+    }
+    return keys;
+}
+
+function uploadKeyedAsset(event: RequestEvent, file: File, key: string, target: AssetLinkTarget, metadata?: Record<string, unknown>) {
+    const data = new FormData();
+    data.append("file", file);
+    data.append("uploadKey", key);
+    if (metadata) data.append("metadata", JSON.stringify(metadata));
+    // Forward the requested trail context as well as child IDs. The backend
+    // re-authorizes and canonicalizes them in the file's write transaction.
+    for (const field of ["trail", "waypoint", "summit_log"] as const) {
+        if (target[field]) data.append(field, target[field]);
+    }
+    return event.locals.pb.send<Asset>("/assets/upload", {
+        method: "POST", body: data, fetch: event.fetch, requestKey: null,
+    });
+}
+
+async function uploadLegacyAsset(event: RequestEvent, file: File, target: AssetLinkTarget, metadata?: Record<string, unknown>) {
+    const asset = new FormData();
+    asset.append("type", "photo");
+    asset.append("storage_mode", "copy");
+    asset.append("remote_status", "available");
+    asset.append("author", event.locals.user!.actor);
+    asset.append("file", file);
+    if (metadata) asset.append("metadata", JSON.stringify(metadata));
+
+    const record = await event.locals.pb.collection(Collection.assets).create<Asset>(asset, { requestKey: null });
+    try {
+        await createAssetLinks(event, record.id, target);
+    } catch (error) {
+        await cleanupUnlinkedAsset(event, record.id);
+        throw error;
+    }
+    return record;
 }
 
 // A saved copy may already have been reused while its first link was pending.
@@ -274,13 +353,8 @@ async function createAssetLinks(
     }
 }
 
-async function validateTarget(event: RequestEvent, data: FormData) {
+async function validateTarget(event: RequestEvent, requestedTarget: AssetLinkTarget) {
     const user = event.locals.user!;
-    const requestedTarget = {
-        trail: recordIdValue(data.get("trail")),
-        waypoint: recordIdValue(data.get("waypoint")),
-        summit_log: recordIdValue(data.get("summit_log")),
-    };
     let trailContext = requestedTarget.trail;
     let summitLogAuthor = false;
 

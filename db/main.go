@@ -386,6 +386,7 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	se.Router.BindFunc(routes.ProjectAssetFileDownloadRecord)
 	se.Router.BindFunc(routes.LegacyPhotoFileRedirect)
 	se.Router.GET("/assets/trail-previews", routes.AssetTrailPreviews)
+	routes.RegisterAssetUpload(se.Router)
 	se.Router.DELETE("/assets/{id}", routes.AssetDelete)
 	se.Router.GET("/assets/{id}/file", routes.AssetFile)
 	se.Router.GET("/assets/{id}/owned-copy", routes.AssetOwnedCopy)

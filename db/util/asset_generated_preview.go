@@ -40,6 +40,12 @@ func IsGeneratedRoutePreviewAsset(record *core.Record) bool {
 
 var generatedRoutePreviewFilename = regexp.MustCompile(`^(?:wanderer-route-preview\.(?:webp|png)|wanderer_route_preview_[a-z0-9]{10}(?:_[a-z0-9]{10})*\.(?:webp|png))$`)
 
+// IsReservedRoutePreviewFilename also applies to PocketBase's normalized
+// filename before a raw upload is saved.
+func IsReservedRoutePreviewFilename(filename string) bool {
+	return generatedRoutePreviewFilename.MatchString(strings.ToLower(filename))
+}
+
 // isGeneratedRoutePreview recognises the route preview the trail editor
 // generates for a trail without photos. Generic route_* upload names are
 // ordinary photos; legacy previews are classified once by the migration.
@@ -47,7 +53,5 @@ func isGeneratedRoutePreview(metadata map[string]any, filename string, externalP
 	if AssetMetadataString(metadata, "generated", "kind") == "route-preview" {
 		return true
 	}
-	filename = strings.ToLower(filename)
-	hasLegacyGeneratedName := generatedRoutePreviewFilename.MatchString(filename)
-	return hasLegacyGeneratedName && externalProvider == "" && !hasTakenAt
+	return IsReservedRoutePreviewFilename(filename) && externalProvider == "" && !hasTakenAt
 }

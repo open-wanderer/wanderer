@@ -27,26 +27,36 @@ func PhotoContentHash(reader io.Reader) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func HashUnsavedPhotoFile(record *core.Record) error {
+// UnsavedPhotoContentHash hashes the staged file, never the record's editable
+// metadata. A later save hook can reuse it for this same file.
+func UnsavedPhotoContentHash(record *core.Record) (string, error) {
 	files := record.GetUnsavedFiles("file")
 	if record.GetString("type") != "photo" || len(files) == 0 {
-		return nil
+		return "", nil
 	}
 	computed, ok := record.GetRaw(unsavedPhotoHashKey).(unsavedPhotoHash)
 	if !ok || computed.file.Value() != files[0] {
 		reader, err := files[0].Reader.Open()
 		if err != nil {
-			return err
+			return "", err
 		}
 		defer reader.Close()
 		hash, err := PhotoContentHash(reader)
 		if err != nil {
-			return err
+			return "", err
 		}
 		computed = unsavedPhotoHash{file: weak.Make(files[0]), hash: hash}
 		record.SetRaw(unsavedPhotoHashKey, computed)
 	}
 	record.Hide(unsavedPhotoHashKey)
+	return computed.hash, nil
+}
+
+func HashUnsavedPhotoFile(record *core.Record) error {
+	hash, err := UnsavedPhotoContentHash(record)
+	if err != nil || hash == "" {
+		return err
+	}
 	metadata := map[string]any{}
 	if err := record.UnmarshalJSONField("metadata", &metadata); err != nil {
 		return err
@@ -54,7 +64,7 @@ func HashUnsavedPhotoFile(record *core.Record) error {
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
-	metadata["content_hash"] = computed.hash
+	metadata["content_hash"] = hash
 	record.Set("metadata", metadata)
 	return nil
 }
