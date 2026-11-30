@@ -1,405 +1,275 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { capturePrintMap, printMapEffectivePpi, printMapPixelWidth } from "./print_map_capture.ts";
 
-function fixture({
-    autoPaint = true,
-    devicePixelRatio = 1,
-    mapMaxHeight = Infinity,
-    drawingBufferMaxWidth = Infinity,
-    selfClampDrawingBuffer = false,
-    encodeMaxWidth = Infinity,
-    failedEncodeWidth = -1,
-    visible = true,
-} = {}) {
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Us4AAAAASUVORK5CYII=";
+const target = 3319 / 800;
+
+function fixture() {
     const viewport = { clientWidth: 800, clientHeight: 600 };
-    let ratio = devicePixelRatio;
-    let painted = false;
+    const device = { dpr: 1, bufferWidth: Infinity, clamp: true };
+    const limits = { viewport: [4096, 4096], texture: 4096, renderbuffer: 4096 };
+    let override: number | null = null;
+    let visible = false;
     let lost = false;
-    let lostHandled = false;
+    let lossHandled = false;
     const handlers = new Map<string, Set<() => void>>();
-    const fire = (event: string) => handlers.get(event)?.forEach((handler) => handler());
+    const fire = (name: string) => handlers.get(name)?.forEach((listener) => listener());
     const gl = {
-        MAX_VIEWPORT_DIMS: 1,
-        MAX_TEXTURE_SIZE: 2,
-        MAX_RENDERBUFFER_SIZE: 3,
-        drawingBufferWidth: 800,
-        drawingBufferHeight: 600,
-        getParameter: (param: number) => param === 1 ? new Int32Array([4096, 4096]) : 4096,
+        MAX_VIEWPORT_DIMS: "viewport", MAX_TEXTURE_SIZE: "texture", MAX_RENDERBUFFER_SIZE: "renderbuffer",
+        getParameter: (param: keyof typeof limits) => limits[param],
         isContextLost: () => lost,
+        drawingBufferWidth: 800, drawingBufferHeight: 600,
     };
     const canvas = {
-        width: 800,
-        height: 600,
+        width: 800, height: 600,
         getContext: () => gl,
-        toDataURL: vi.fn(() => canvas.width > encodeMaxWidth || canvas.width === failedEncodeWidth
-            ? "data:," : `data:image/png;base64,${canvas.width}`),
+        toDataURL: vi.fn(() => png),
         ownerDocument: {
             createElement: () => ({
                 getContext: () => ({
                     drawImage() {},
-                    getImageData: () => ({ data: [0, 0, 0, painted && visible ? 255 : 0] }),
+                    getImageData: () => ({ data: [0, 0, 0, visible ? 255 : 0] }),
                 }),
             }),
         },
     };
-
-    function resize() {
-        if (lostHandled) return;
-        painted = false;
-        const allocate = () => {
-            const applied = Math.min(
-                ratio, map._maxCanvasSize[0] / viewport.clientWidth, map._maxCanvasSize[1] / viewport.clientHeight,
-            );
-            canvas.width = Math.round(viewport.clientWidth * applied);
-            canvas.height = Math.round(viewport.clientHeight * applied);
-            const effective = Math.min(applied, drawingBufferMaxWidth / viewport.clientWidth);
-            gl.drawingBufferWidth = lost ? 0 : Math.round(viewport.clientWidth * effective);
-            gl.drawingBufferHeight = lost ? 0 : Math.round(viewport.clientHeight * effective);
-        };
-        allocate();
-        if (selfClampDrawingBuffer && (canvas.width !== gl.drawingBufferWidth || canvas.height !== gl.drawingBufferHeight)) {
-            // MapLibre remembers the last allocation that came in under size
-            // and immediately resizes again with that cap.
-            map._maxCanvasSize = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    const map = {
+        _maxCanvasSize: [4096, 4096],
+        getCanvas: () => canvas,
+        getContainer: () => viewport,
+        getPixelRatio: () => override ?? device.dpr,
+        setPixelRatio: vi.fn((ratio: number | null) => {
+            override = ratio;
+            map.resize();
+        }),
+        resize() {
+            if (lossHandled) return;
+            const allocate = () => {
+                const ratio = Math.min(map.getPixelRatio(),
+                    map._maxCanvasSize[0] / viewport.clientWidth, map._maxCanvasSize[1] / viewport.clientHeight);
+                canvas.width = Math.round(viewport.clientWidth * ratio);
+                canvas.height = Math.round(viewport.clientHeight * ratio);
+                const bufferRatio = lost ? 0 : Math.min(ratio, device.bufferWidth / viewport.clientWidth);
+                gl.drawingBufferWidth = Math.round(viewport.clientWidth * bufferRatio);
+                gl.drawingBufferHeight = Math.round(viewport.clientHeight * bufferRatio);
+            };
             allocate();
-        }
-        fire("resize");
-    }
+            if (device.clamp && canvas.width !== gl.drawingBufferWidth) {
+                map._maxCanvasSize = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+                allocate();
+            }
+            visible = false;
+            fire("resize");
+        },
+        on: (name: string, listener: () => void) => {
+            if (!handlers.has(name)) handlers.set(name, new Set());
+            handlers.get(name)!.add(listener);
+        },
+        off: (name: string, listener: () => void) => handlers.get(name)?.delete(listener),
+        triggerRepaint: vi.fn(),
+    };
 
-    function frame(idle = true) {
-        painted = true;
+    function paint(idle = true, opaque = true) {
+        visible = opaque;
         fire("render");
         if (idle) fire("idle");
     }
 
-    const map = {
-        _maxCanvasSize: [Infinity, mapMaxHeight] as [number, number],
-        getCanvas: () => canvas,
-        getContainer: () => viewport,
-        getPixelRatio: () => ratio,
-        setPixelRatio: vi.fn((next: number | null) => {
-            ratio = next ?? devicePixelRatio;
-            resize();
-        }),
-        resize: vi.fn(resize),
-        on: (name: string, callback: () => void) => {
-            if (!handlers.has(name)) handlers.set(name, new Set());
-            handlers.get(name)!.add(callback);
-        },
-        off: (name: string, callback: () => void) => handlers.get(name)?.delete(callback),
-        triggerRepaint: vi.fn(() => { if (autoPaint) queueMicrotask(() => frame()); }),
-    };
-
     return {
-        map, canvas, fire, frame, viewport, gl,
-        setDrawingBufferMaxWidth(width: number) { drawingBufferMaxWidth = width; },
-        loseContext() {
+        canvas, map, viewport, limits, device, paint, fire,
+        async startExport() { paint(); },
+        loseContext(handled: boolean) {
             lost = true;
             gl.drawingBufferWidth = gl.drawingBufferHeight = 0;
-        },
-        dispatchContextLost() {
-            lostHandled = true;
-            fire("webglcontextlost");
+            if (handled) {
+                lossHandled = true;
+                fire("webglcontextlost");
+            }
         },
         restoreContext() {
-            lost = false;
-            lostHandled = false;
-            resize();
+            lost = lossHandled = false;
+            map.resize();
         },
-        capture: (widthMm = 281, ppi = 300) => capturePrintMap(map as unknown as MapLibreMap, widthMm, ppi),
-        listeners: () => Array.from(handlers.values()).reduce((size, callbacks) => size + callbacks.size, 0),
+        capture: (mm = 281, ppi = 300) => capturePrintMap(map as unknown as MapLibreMap, mm, ppi),
+        expectCleanup() {
+            expect([...handlers.values()].every((listeners) => listeners.size === 0)).toBe(true);
+            expect(vi.getTimerCount()).toBe(0);
+        },
     };
 }
 
+beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("print map capture", () => {
     it.each([
-        [210, 300, 2291], [297, 300, 3319], [215.9, 300, 2361], [279.4, 300, 3111],
-        [210, 150, 1146], [297, 150, 1659], [215.9, 150, 1181], [279.4, 150, 1556],
-    ])("targets the map width of a %s mm page at %s ppi", (pageWidth, ppi, pixels) => {
-        expect(printMapPixelWidth(pageWidth - 16, ppi)).toBe(pixels);
+        [194, 300, 2291], [281, 300, 3319], [199.9, 300, 2361], [263.4, 300, 3111],
+        [194, 150, 1146], [281, 150, 1659], [199.9, 150, 1181], [263.4, 150, 1556],
+    ])("prints a %s mm map at %s ppi using %s pixels", (mm, ppi, pixels) => {
+        expect(printMapPixelWidth(mm, ppi)).toBe(pixels);
+        expect(printMapEffectivePpi(pixels, mm)).toBe(ppi);
     });
 
-    it.each([[300, 3319], [150, 1659]])("waits for a fresh render and then idle at %s ppi", async (ppi, pixels) => {
-        const f = fixture({ autoPaint: false });
-        const capture = f.capture(281, ppi);
-        f.frame();
-        await Promise.resolve();
-        expect(f.canvas.width).toBe(pixels);
-        f.fire("idle");
-        f.frame(false);
-        expect(f.canvas.toDataURL).toHaveBeenCalledTimes(1);
-        f.fire("idle");
-        await expect(capture).resolves.toEqual({
-            image: `data:image/png;base64,${pixels}`, pixelWidth: pixels, width: 800, height: 600,
-        });
-        expect(f.map.setPixelRatio.mock.calls).toEqual([[pixels / 800], [null]]);
-        expect(f.canvas.width).toBe(800);
-        expect(f.listeners()).toBe(0);
-    });
-
-    it("accepts MapLibre's stable height clamp without upscaling", async () => {
-        const f = fixture({ mapMaxHeight: 1400 });
-        await expect(f.capture()).resolves.toMatchObject({ image: "data:image/png;base64,1867" });
-        expect(f.map.setPixelRatio.mock.calls).toEqual([[3319 / 800], [null]]);
-    });
-
-    it("uses the actual buffer limit when the backing-store attributes are too large", async () => {
-        const f = fixture({ drawingBufferMaxWidth: 1900 });
-        await expect(f.capture()).resolves.toMatchObject({ image: "data:image/png;base64,1900" });
-        expect(f.map.setPixelRatio.mock.calls[1]).toEqual([1900 / 800]);
-        expect(f.canvas.width).toBe(800);
-    });
-
-    it("keeps the larger settled in-target preview after a temporary clamp and restores its cap", async () => {
-        const f = fixture({ autoPaint: false, devicePixelRatio: 2, selfClampDrawingBuffer: true });
-        const previewCap = f.map._maxCanvasSize;
-        const capture = f.capture(194);
-        f.setDrawingBufferMaxWidth(1200);
-        f.frame();
-        await Promise.resolve();
-        expect(f.map._maxCanvasSize).toEqual([1200, 900]);
-        expect(f.canvas.width).toBe(1200);
-        f.setDrawingBufferMaxWidth(Infinity);
-        f.frame();
-        await expect(capture).resolves.toMatchObject({ image: "data:image/png;base64,1600" });
-        expect(f.canvas.toDataURL).toHaveLastReturnedWith("data:image/png;base64,1200");
-        expect(f.canvas.width).toBe(1600);
-        expect(f.map._maxCanvasSize).toBe(previewCap);
-
-        Object.assign(f.viewport, { clientWidth: 1100, clientHeight: 500 });
-        const nextCapture = f.capture(281);
-        f.frame();
-        await Promise.resolve();
-        f.frame();
-        await expect(nextCapture).resolves.toMatchObject({ image: "data:image/png;base64,3319" });
-        expect(f.canvas.width).toBe(2200);
-        expect(f.map._maxCanvasSize).toBe(previewCap);
-        expect(f.listeners()).toBe(0);
-    });
-
-    it("preserves a cap discovered during the normal layout resize", async () => {
-        const f = fixture({ autoPaint: false, drawingBufferMaxWidth: 750, selfClampDrawingBuffer: true });
+    it("requires a fresh render before idle, even after a same-size resize", async () => {
+        const f = fixture();
         const capture = f.capture();
-        const postResizeCap = f.map._maxCanvasSize;
-        expect(postResizeCap).toEqual([750, 563]);
-        f.setDrawingBufferMaxWidth(650);
-        f.frame();
+        f.fire("idle");
         await Promise.resolve();
-        expect(f.map._maxCanvasSize).not.toBe(postResizeCap);
-        f.setDrawingBufferMaxWidth(Infinity);
-        f.frame();
-        await capture;
-        expect(f.map._maxCanvasSize).toBe(postResizeCap);
+        expect(f.map.setPixelRatio).not.toHaveBeenCalled();
+        await f.startExport();
+        f.paint(false);
+        f.map.resize();
+        f.fire("idle");
+        await Promise.resolve();
+        expect(f.canvas.toDataURL).toHaveBeenCalledTimes(1);
+        expect(f.canvas.width).toBe(3319);
+        f.paint();
+        await expect(capture).resolves.toEqual({ image: png, pixelWidth: 3319, width: 800, height: 600 });
+        expect(f.map.setPixelRatio.mock.calls).toEqual([[target], [null]]);
+        expect(f.canvas.width).toBe(800);
+        f.expectCleanup();
+    });
+
+    it.each(["viewport", "texture", "renderbuffer", "allocation", "mismatch"] as const)(
+        "uses real buffer dimensions, limited by %s", async (limit) => {
+            const f = fixture();
+            let ratio = target;
+            let pixels = 1600;
+            if (limit === "viewport") {
+                f.limits.viewport = [4096, 1200]; // height, not width
+                ratio = 2;
+            } else if (limit === "texture" || limit === "renderbuffer") {
+                f.limits[limit] = 1600;
+                ratio = 2;
+            } else {
+                f.device.bufferWidth = 1600;
+                f.device.clamp = limit === "allocation";
+                if (!f.device.clamp) pixels = 800; // no retry for a short allocation
+            }
+            const previewCap = f.map._maxCanvasSize;
+            const capture = f.capture();
+            await f.startExport();
+            f.paint();
+            await expect(capture).resolves.toMatchObject({ pixelWidth: pixels });
+            expect(printMapEffectivePpi(pixels, 281)).toBe(pixels === 1600 ? 145 : 72);
+            expect(f.map.setPixelRatio.mock.calls).toEqual([[ratio], [null]]);
+            expect(f.map._maxCanvasSize).toBe(previewCap);
+            expect(f.canvas.width).toBe(800);
+        },
+    );
+
+    it.each(["encode", "blank", "resize throws", "repaint throws"] as const)("falls back after %s without retrying", async (failure) => {
+        const f = fixture();
+        f.device.dpr = 2;
+        const capture = f.capture(194, 150);
+        if (failure === "resize throws") {
+            const resize = f.map.setPixelRatio.getMockImplementation()!;
+            f.map.setPixelRatio.mockImplementationOnce((ratio) => {
+                resize(ratio);
+                throw new Error("export resize failed");
+            });
+        }
+        if (failure === "repaint throws") {
+            f.map.triggerRepaint.mockImplementationOnce(() => { throw new Error("export repaint failed"); });
+        }
+        await f.startExport();
+        if (failure === "encode") f.canvas.toDataURL.mockReturnValueOnce("data:,");
+        f.paint(true, failure !== "blank");
+        await expect(capture).resolves.toMatchObject({ image: png, pixelWidth: 1600 });
+        expect(f.map.setPixelRatio.mock.calls).toEqual([[1146 / 800], [null]]);
+        expect(f.canvas.width).toBe(1600);
+        f.expectCleanup();
+    });
+
+    it.each([
+        ["painted", "painted", 3319, 2],
+        ["idle", "painted", 800, 1],
+        ["idle", "missing", 800, 1],
+        ["painted", "blank", 800, 1],
+        ["missing", "painted", 3319, 1],
+        ["missing", "missing", undefined, 0],
+    ] as const)("handles deadline with a %s preview and %s export", async (preview, exported, pixels, encodes) => {
+        const f = fixture();
+        const capture = f.capture();
+        if (preview === "idle") await f.startExport();
+        else {
+            if (preview === "painted") f.paint(false);
+            await vi.advanceTimersByTimeAsync(900);
+        }
+        if (exported !== "missing") f.paint(false, exported === "painted");
+        const result = pixels
+            ? expect(capture).resolves.toEqual({ image: png, pixelWidth: pixels, width: 800, height: 600 })
+            : expect(capture).rejects.toThrow("did not render an image");
+        await Promise.all([result, vi.advanceTimersByTimeAsync(3500)]);
+        expect(f.canvas.toDataURL).toHaveBeenCalledTimes(encodes);
+        expect(f.map.setPixelRatio.mock.calls).toEqual([[target], [null]]);
+        expect(f.canvas.width).toBe(800);
+        f.expectCleanup();
+    });
+
+    it.each([false, true])("recovers after context loss (native handler already ran: %s)", async (handled) => {
+        const f = fixture();
+        const cap = f.map._maxCanvasSize;
+        const capture = f.capture();
+        await f.startExport();
+        expect(f.canvas.width).toBe(3319);
+        f.loseContext(handled);
+        let capDuringLoss: number[] | undefined;
+        if (!handled) {
+            const resize = f.map.setPixelRatio.getMockImplementation()!;
+            f.map.setPixelRatio.mockImplementationOnce((ratio) => {
+                resize(ratio);
+                capDuringLoss = f.map._maxCanvasSize;
+                throw new Error("lost during resize");
+            });
+            f.paint();
+        }
+        await expect(capture).resolves.toMatchObject({ pixelWidth: 800 });
+        if (!handled) expect(capDuringLoss).toEqual([0, 0]);
+        expect(f.map.setPixelRatio.mock.calls).toEqual([[target], [null]]);
+        expect(f.map._maxCanvasSize).toBe(cap);
+        f.expectCleanup();
+
+        f.device.dpr = 2;
+        f.restoreContext();
+        expect([f.canvas.width, f.canvas.height]).toEqual([1600, 1200]);
+        const next = f.capture();
+        await f.startExport();
+        f.paint();
+        await expect(next).resolves.toMatchObject({ pixelWidth: 3319 });
+        expect(f.canvas.width).toBe(1600);
+    });
+
+    it.each(["layout", "preview wait", "restore"])("keeps a real preview cap discovered during %s", async (phase) => {
+        const f = fixture();
+        if (phase === "layout") f.device.bufferWidth = 750;
+        const capture = f.capture();
+        if (phase === "preview wait") {
+            f.device.bufferWidth = 750;
+            f.map.resize();
+        }
+        if (phase !== "restore") f.device.bufferWidth = 650;
+        await f.startExport();
+        f.device.bufferWidth = phase === "restore" ? 750 : Infinity;
+        f.paint();
+        await expect(capture).resolves.toMatchObject({ pixelWidth: phase === "restore" ? 3319 : 650 });
+        expect(f.map._maxCanvasSize).toEqual([750, 563]);
         expect(f.canvas.width).toBe(750);
     });
 
-    it("tries smaller native resolutions when encoding fails", async () => {
-        const f = fixture({ encodeMaxWidth: 2100 });
-        await expect(f.capture()).resolves.toMatchObject({ image: "data:image/png;base64,2060" });
-        expect(f.canvas.width).toBe(800);
-    });
-
-    it("backs off from the effective size if encoding fails on a clamped buffer", async () => {
-        const f = fixture({ mapMaxHeight: 1200, encodeMaxWidth: 1400 });
-        await expect(f.capture()).resolves.toMatchObject({ image: "data:image/png;base64,1400" });
-        expect(f.map.setPixelRatio.mock.calls[1]).toEqual([1.5]);
-        expect(f.canvas.width).toBe(800);
-    });
-
-    it.each([
-        { failedEncodeWidth: -1, pixels: 1146, ppi: 150 },
-        { failedEncodeWidth: 1146, pixels: 1074, ppi: 141 },
-    ])("prefers the Compact target or a settled retry near it to a larger DPR2 preview ($pixels px)", async ({
-        failedEncodeWidth, pixels, ppi,
-    }) => {
-        const f = fixture({ devicePixelRatio: 2, failedEncodeWidth });
-        const capture = await f.capture(194, 150);
-        expect(capture).toMatchObject({ image: `data:image/png;base64,${pixels}`, pixelWidth: pixels });
-        expect(printMapEffectivePpi(capture.pixelWidth, 194)).toBe(ppi);
-        expect(f.map.setPixelRatio.mock.calls[0]).toEqual([1146 / 800]);
-        expect(f.map.setPixelRatio).toHaveBeenLastCalledWith(null);
-        expect(f.map.getPixelRatio()).toBe(2);
-        expect([f.canvas.width, f.canvas.height]).toEqual([1600, 1200]);
-        expect(f.listeners()).toBe(0);
-    });
-
-    it.each([
-        { maxWidth: 1032, pixels: 1032 },
-        { maxWidth: 1031, pixels: 1600 },
-    ])("applies the 90% cutoff when both Compact candidates only painted ($maxWidth px retry)", async ({
-        maxWidth, pixels,
-    }) => {
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-        const f = fixture({ autoPaint: false, devicePixelRatio: 2, selfClampDrawingBuffer: true });
-        const capture = f.capture(194, 150);
-        f.frame(false);
-        f.setDrawingBufferMaxWidth(maxWidth);
-        await vi.advanceTimersByTimeAsync(900);
-        expect(f.canvas.width).toBe(maxWidth);
-        f.setDrawingBufferMaxWidth(Infinity);
-        f.frame(false);
-        await vi.advanceTimersByTimeAsync(3500);
-        expect(f.canvas.toDataURL).toHaveLastReturnedWith(`data:image/png;base64,${maxWidth}`);
-        await expect(capture).resolves.toMatchObject({ image: `data:image/png;base64,${pixels}`, pixelWidth: pixels });
-        expect([f.canvas.width, f.canvas.height]).toEqual([1600, 1200]);
-        expect(f.listeners()).toBe(0);
-        expect(vi.getTimerCount()).toBe(0);
-    });
-
-    it.each([
-        { previewSettled: true, pixels: 1600, ppi: 209 },
-        { previewSettled: false, pixels: 573, ppi: 75 },
-    ])("compares preview readiness after Compact encoding failure and retry timeout ($pixels px)", async ({
-        previewSettled, pixels, ppi,
-    }) => {
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-        const f = fixture({ autoPaint: false, devicePixelRatio: 2, failedEncodeWidth: 1146 });
-        const capture = f.capture(194, 150);
-        f.frame(previewSettled);
-        if (!previewSettled) await vi.advanceTimersByTimeAsync(900);
-        await Promise.resolve();
-        expect(f.canvas.width).toBe(1146);
-        f.frame();
-        await Promise.resolve();
-        expect(f.canvas.toDataURL).toHaveLastReturnedWith("data:,");
-        expect(f.canvas.width).toBe(573);
-        f.frame();
-        await Promise.resolve();
-        expect(f.canvas.toDataURL).toHaveLastReturnedWith("data:image/png;base64,573");
-        expect(f.canvas.width).toBe(860);
-        f.frame(false);
-        await vi.advanceTimersByTimeAsync(3500);
-        const result = await capture;
-        expect(result).toMatchObject({ image: `data:image/png;base64,${pixels}`, pixelWidth: pixels });
-        expect(printMapEffectivePpi(result.pixelWidth, 194)).toBe(ppi);
-        expect(f.map.setPixelRatio).toHaveBeenLastCalledWith(null);
-        expect(f.map.getPixelRatio()).toBe(2);
-        expect([f.canvas.width, f.canvas.height]).toEqual([1600, 1200]);
-        expect(f.listeners()).toBe(0);
-        expect(vi.getTimerCount()).toBe(0);
-    });
-
-    it("can use a rendered frame at the deadline if the preview hadn't settled either", async () => {
-        vi.useFakeTimers();
-        const f = fixture({ autoPaint: false });
+    it.each(["removed", "viewport changed"])("rejects a map that was %s and cleans up", async (reason) => {
+        const f = fixture();
         const capture = f.capture();
-        f.frame(false);
-        await vi.advanceTimersByTimeAsync(1000);
-        expect(f.canvas.width).toBe(3319);
-        f.frame(false);
-        await vi.advanceTimersByTimeAsync(5000);
-        await expect(capture).resolves.toMatchObject({ image: "data:image/png;base64,3319" });
-        expect(f.listeners()).toBe(0);
-        expect(vi.getTimerCount()).toBe(0);
-    });
-
-    it("keeps an idle preview when the export only painted while tiles were pending", async () => {
-        vi.useFakeTimers();
-        const f = fixture({ autoPaint: false });
-        const capture = f.capture();
-        f.frame();
-        await Promise.resolve();
-        f.frame(false);
-        await vi.advanceTimersByTimeAsync(5000);
-        await expect(capture).resolves.toMatchObject({ image: "data:image/png;base64,800" });
-        expect(f.map.getPixelRatio()).toBe(1);
-        expect(f.listeners()).toBe(0);
-        expect(vi.getTimerCount()).toBe(0);
-    });
-
-    it("does not use a frame invalidated by a resize before the deadline", async () => {
-        vi.useFakeTimers();
-        const f = fixture({ autoPaint: false });
-        const capture = f.capture();
-        f.frame();
-        await Promise.resolve();
-        f.frame(false);
-        f.map.resize();
-        await vi.advanceTimersByTimeAsync(5000);
-        await expect(capture).resolves.toMatchObject({ image: "data:image/png;base64,800" });
-        expect(f.map.getPixelRatio()).toBe(1);
-        expect(f.listeners()).toBe(0);
-        expect(vi.getTimerCount()).toBe(0);
-    });
-
-    it("rejects even encodable frames if there are no visible pixels", async () => {
-        const f = fixture({ visible: false });
-        await expect(f.capture()).rejects.toThrow("did not render an image");
-        expect(f.canvas.toDataURL).not.toHaveBeenCalled();
-        expect(f.map.setPixelRatio).toHaveBeenLastCalledWith(null);
-        expect(f.listeners()).toBe(0);
-    });
-
-    it.each([
-        { devicePixelRatio: 1, widthMm: 281, ppi: 300, previewWidth: 800 },
-        { devicePixelRatio: 2, widthMm: 194, ppi: 150, previewWidth: 1600 },
-    ])("uses the same-layout preview after context loss at $ppi ppi and restores the ratio", async ({
-        devicePixelRatio, widthMm, ppi, previewWidth,
-    }) => {
-        const f = fixture({ autoPaint: false, devicePixelRatio });
-        const capture = f.capture(widthMm, ppi);
-        f.frame();
-        await Promise.resolve();
-        f.loseContext();
-        f.dispatchContextLost();
-        await expect(capture).resolves.toMatchObject({ image: `data:image/png;base64,${previewWidth}` });
-        expect(f.map.setPixelRatio).toHaveBeenLastCalledWith(null);
-        expect(f.map.getPixelRatio()).toBe(devicePixelRatio);
-        expect(f.listeners()).toBe(0);
-        f.restoreContext();
-        expect(f.canvas.width).toBe(previewWidth);
-    });
-
-    it("keeps the preview cap when WebGL is lost before MapLibre handles the event", async () => {
-        const f = fixture({ autoPaint: false, selfClampDrawingBuffer: true, devicePixelRatio: 2 });
-        const previewCap = f.map._maxCanvasSize;
-        const capture = f.capture(194);
-        f.frame();
-        await Promise.resolve();
-        expect(f.canvas.width).toBe(2291);
-
-        // WebGL already reports loss, but MapLibre can still run resize().
-        f.loseContext();
-        expect([f.gl.drawingBufferWidth, f.gl.drawingBufferHeight]).toEqual([0, 0]);
-        f.frame();
-        await expect(capture).resolves.toMatchObject({ image: "data:image/png;base64,1600" });
-        expect(f.map.setPixelRatio).toHaveBeenLastCalledWith(null);
-        expect(f.canvas.width).toBe(0);
-        expect(f.map._maxCanvasSize).toBe(previewCap);
-        expect(f.map.triggerRepaint).toHaveBeenCalledTimes(2);
-        expect(f.listeners()).toBe(0);
-
-        f.dispatchContextLost();
-        f.restoreContext();
-        expect(f.map.getPixelRatio()).toBe(2);
-        expect([f.canvas.width, f.canvas.height]).toEqual([1600, 1200]);
-    });
-
-    it("keeps a real buffer limit measured during the live preview restore", async () => {
-        const f = fixture({ autoPaint: false, selfClampDrawingBuffer: true, devicePixelRatio: 2 });
-        const capture = f.capture(194);
-        f.frame();
-        await Promise.resolve();
-        f.setDrawingBufferMaxWidth(1200);
-        f.frame();
-        await expect(capture).resolves.toMatchObject({ image: "data:image/png;base64,2291" });
-        expect(f.gl.isContextLost()).toBe(false);
-        expect(f.map.getPixelRatio()).toBe(2);
-        expect(f.map._maxCanvasSize).toEqual([1200, 900]);
-        expect([f.canvas.width, f.canvas.height]).toEqual([1200, 900]);
-    });
-
-    it("cancels on removal without attempting to resize the removed map", async () => {
-        const f = fixture({ autoPaint: false });
-        const capture = f.capture();
-        f.frame();
-        await Promise.resolve();
-        f.fire("remove");
-        await expect(capture).rejects.toThrow("removed");
-        expect(f.map.setPixelRatio.mock.calls).toEqual([[3319 / 800]]);
-        expect(f.listeners()).toBe(0);
+        await f.startExport();
+        if (reason === "removed") f.fire("remove");
+        else {
+            f.viewport.clientWidth++;
+            f.map.resize();
+            f.paint();
+        }
+        await expect(capture).rejects.toThrow(reason);
+        expect(f.map.setPixelRatio.mock.calls).toEqual(reason === "removed" ? [[target]] : [[target], [null]]);
+        f.expectCleanup();
     });
 });
