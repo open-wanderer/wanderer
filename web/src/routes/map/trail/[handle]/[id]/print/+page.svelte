@@ -764,6 +764,7 @@
                     bind:this={mapWithElevation}
                     {showGrid}
                     elevationProfileContainer="elevation-profile"
+                    printElevationProfile
                     mapOptions={{ canvasContextAttributes: { preserveDrawingBuffer: true } }}
                 ></MapWithElevationMaplibre>
             </div>

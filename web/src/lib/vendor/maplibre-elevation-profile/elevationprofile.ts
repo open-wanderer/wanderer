@@ -191,6 +191,10 @@ export type ElevationProfileOptions = {
      */
     profileLineColor?: string | null;
     /**
+     * Use darker slope colors for the profile line on a light background.
+     */
+    profileLineHighContrast?: boolean;
+    /**
      * Width of the elevation profile line.
      *
      * Default: `1.5`
@@ -203,6 +207,11 @@ export type ElevationProfileOptions = {
      * Default: `"#66ccff22"`
      */
     profileBackgroundColor?: string | null;
+    /**
+     * At creation, fill below the line with its slope colors at 0x22 alpha.
+     * Overrides profileBackgroundColor.
+     */
+    profileFillFollowsLine?: boolean;
     /**
      * Display the tooltip folowing the pointer.
      *
@@ -375,6 +384,13 @@ const elevationProfileDefaultOptions: ElevationProfileOptions = {
     zoom: true
 };
 
+// Keep the slope hues in order while giving each stop at least 3:1 contrast
+// against white and the pale print fill.
+const highContrastGradeColors = [
+    "#0d0887", "#3e049c", "#6300a7", "#8606a6", "#a62098", "#c03a83",
+    "#c24c64", "#bc5b49", "#b36732", "#a67221", "#977e16", "#838812",
+];
+
 /**
  * Elevation profile chart
  */
@@ -412,7 +428,7 @@ export class ElevationProfile {
 
     private width?: number
     private height?: number
-    private gradient?: CanvasGradient;
+    private gradients?: { stroke: CanvasGradient; fill?: CanvasGradient };
 
 
     constructor(
@@ -460,13 +476,12 @@ export class ElevationProfile {
                         yAxisID: "y",
                         data: [],
                         pointRadius: 0,
-                        fill: !!this.settings.profileBackgroundColor,
-                        borderColor: (context) => {
-                            const chart = context.chart;
-                            return this.gradientFromElevation(chart)
-                        },
+                        fill: !!(this.settings.profileFillFollowsLine || this.settings.profileBackgroundColor),
+                        borderColor: ({ chart }) => this.gradientsFromElevation(chart)?.stroke,
                         // borderColor: this.settings.profileLineColor ?? "#0000",
-                        backgroundColor: this.settings.profileBackgroundColor ?? "#0000",
+                        backgroundColor: this.settings.profileFillFollowsLine
+                            ? ({ chart }) => this.gradientsFromElevation(chart)?.fill ?? "#0000"
+                            : this.settings.profileBackgroundColor ?? "#0000",
                         tension: 0.1,
                         spanGaps: true,
 
@@ -807,7 +822,7 @@ export class ElevationProfile {
         return null;
     }
 
-    gradientFromElevation(chart: Chart, force: boolean = false) {
+    private gradientsFromElevation(chart: Chart, force: boolean = false) {
         const ctx = chart.ctx;
         const chartArea = chart.chartArea;
 
@@ -822,39 +837,48 @@ export class ElevationProfile {
             return;
         }
 
-        if (!this.gradient || this.width !== chartWidth || this.height !== chartHeight || force) {
+        if (!this.gradients || this.width !== chartWidth || this.height !== chartHeight || force) {
             this.width = chartWidth;
             this.height = chartHeight;
 
-            this.gradient = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0) as CanvasGradient;
+            const gradeColors = this.settings.profileLineHighContrast ? highContrastGradeColors : this.gradeColor;
+            const stroke = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0);
+            const fill = this.settings.profileFillFollowsLine
+                ? ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0)
+                : undefined;
+            const addStop = (offset: number, color: string) => {
+                stroke.addColorStop(offset, color);
+                fill?.addColorStop(offset, `${color}22`);
+            };
 
-            this.gradient.addColorStop(0, this.gradeColor[0])
+            addStop(0, gradeColors[0]);
 
-            let prevColor = this.gradeColor[0];
+            let prevColor = gradeColors[0];
             for (let i = 0; i < this.grade.length; i++) {
                 const grade = ~~(Math.abs(this.grade[i]) / 2.5);
 
                 let color;
                 if (grade < 1) {
-                    color = this.gradeColor[0]
+                    color = gradeColors[0]
                 }
                 else if (grade > 10) {
-                    color = this.gradeColor[11];
+                    color = gradeColors[11];
                 } else {
-                    color = this.gradeColor[grade];
+                    color = gradeColors[grade];
                 }
 
 
                 if (color !== prevColor) {
                     const percentDone = this.cumulatedDistance[i] / this.cumulatedDistance[this.cumulatedDistance.length - 1]
-                    this.gradient.addColorStop(percentDone, color);
+                    addStop(percentDone, color);
 
                     prevColor = color;
                 }
 
             }
+            this.gradients = { stroke, fill };
         }
-        return this.gradient;
+        return this.gradients;
     }
 
     createWindowExtractLineString(): LineString {
@@ -903,7 +927,9 @@ export class ElevationProfile {
             ...this.settings,
             ...options,
         };
-        this.chart.data.datasets[0].backgroundColor = this.settings.profileBackgroundColor ?? "#0000";
+        if (!this.settings.profileFillFollowsLine) {
+            this.chart.data.datasets[0].backgroundColor = this.settings.profileBackgroundColor ?? "#0000";
+        }
         this.chart.options.scales!.x!.ticks!.color = this.settings.labelColor;
 
         this.chart.options.scales!.y!.grid!.color = this.settings.elevationGridColor;
@@ -1064,9 +1090,14 @@ export class ElevationProfile {
             (pos) => pos[2]
         );
 
-        const gradient = this.gradientFromElevation(this.chart, true);
-        if (gradient) {
-            this.chart.data.datasets[0].borderColor = gradient
+        if (this.settings.profileLineHighContrast || this.settings.profileFillFollowsLine) {
+            // Keep the scriptable colors so they use the new chart area on data updates and resize.
+            this.gradients = undefined;
+        } else {
+            const stroke = this.gradientsFromElevation(this.chart, true)?.stroke;
+            if (stroke) {
+                this.chart.data.datasets[0].borderColor = stroke
+            }
         }
 
         if (
