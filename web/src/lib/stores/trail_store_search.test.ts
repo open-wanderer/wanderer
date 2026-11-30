@@ -29,7 +29,7 @@ describe("native trail search", () => {
         const body = JSON.parse(String(request.mock.calls[0][1]?.body));
         expect(body.q).toBe("Bern");
         expect(body.options).toMatchObject({ page: 3, hitsPerPage: 12, sort: ["distance:asc"] });
-        for (const clause of ["difficulty_grade IN [1]", "category_id IN ['hiking']", "tags = 'alpine'", "_geoRadius(46, 7, 25000)", "max_lat >= 45 AND min_lat <= 49"]) {
+        for (const clause of ["difficulty IN [1]", "category_id IN ['hiking']", "tags = 'alpine'", "_geoRadius(46, 7, 25000)", "max_lat >= 45 AND min_lat <= 49"]) {
             expect(body.options.filter).toContain(clause);
         }
         expect(body).not.toHaveProperty("context");
@@ -93,9 +93,9 @@ describe("native trail search", () => {
     });
 
     it.each([
-        { difficulty: [1], includeUnrated: undefined, clause: "difficulty_grade IN [1]" },
-        { difficulty: [], includeUnrated: true, clause: "difficulty_grade IS NULL" },
-        { difficulty: [1], includeUnrated: true, clause: "(difficulty_grade IN [1] OR difficulty_grade IS NULL)" },
+        { difficulty: [1], includeUnrated: undefined, clause: "difficulty IN [1]" },
+        { difficulty: [], includeUnrated: true, clause: "difficulty IS NULL" },
+        { difficulty: [1], includeUnrated: true, clause: "(difficulty IN [1] OR difficulty IS NULL)" },
     ] satisfies (Pick<TrailFilter, "difficulty" | "includeUnrated"> & { clause: string })[])("passes $clause to the map marker search", async ({ difficulty, includeUnrated, clause }) => {
         const request = vi.fn(async (_url: RequestInfo | URL, _options?: RequestInit) => Response.json({ type: "FeatureCollection", features: [], totalHits: 7 }));
         const result = await trails_search_map_data(new LngLat(11, 49), new LngLat(5, 45), { ...filter, difficulty, includeUnrated }, 8, request);
@@ -124,13 +124,13 @@ describe("trail difficulty search", () => {
         { saved: [0, 1, 2], expected: [0, 1, 2], clause: undefined },
         { saved: [2, 0, 1], expected: [2, 0, 1], clause: undefined },
         { saved: ["difficult", "easy", "moderate", "easy"], expected: [2, 0, 1], clause: undefined },
-        { saved: [0], expected: [0], clause: "difficulty_grade IN [0]" },
-        { saved: [1, 2], expected: [1, 2], clause: "difficulty_grade IN [1,2]" },
-        { saved: [0, 1, 1], expected: [0, 1], clause: "difficulty_grade IN [0,1]" },
-        { saved: [1, 1, 1], expected: [1], clause: "difficulty_grade IN [1]" },
-        { saved: [], includeUnrated: true, expected: [], selected: [null], clause: "difficulty_grade IS NULL" },
-        { saved: [2, "easy", 2], includeUnrated: true, expected: [2, 0], selected: [0, 2, null], clause: "(difficulty_grade IN [0,2] OR difficulty_grade IS NULL)" },
-        { saved: [2, 0, 1], includeUnrated: false, expected: [2, 0, 1], selected: [0, 1, 2], clause: "difficulty_grade IN [0,1,2]" },
+        { saved: [0], expected: [0], clause: "difficulty IN [0]" },
+        { saved: [1, 2], expected: [1, 2], clause: "difficulty IN [1,2]" },
+        { saved: [0, 1, 1], expected: [0, 1], clause: "difficulty IN [0,1]" },
+        { saved: [1, 1, 1], expected: [1], clause: "difficulty IN [1]" },
+        { saved: [], includeUnrated: true, expected: [], selected: [null], clause: "difficulty IS NULL" },
+        { saved: [2, "easy", 2], includeUnrated: true, expected: [2, 0], selected: [0, 2, null], clause: "(difficulty IN [0,2] OR difficulty IS NULL)" },
+        { saved: [2, 0, 1], includeUnrated: false, expected: [2, 0, 1], selected: [0, 1, 2], clause: "difficulty IN [0,1,2]" },
         { saved: [0, 1, 2], includeUnrated: true, expected: [0, 1, 2], selected: [0, 1, 2, null], clause: undefined },
         { saved: [], includeUnrated: false, expected: [], selected: [], clause: undefined },
         { saved: [], includeUnrated: "true", expected: [], selected: [], clause: undefined },
@@ -146,32 +146,33 @@ describe("trail difficulty search", () => {
         expect(sanitizeTrailFilter(JSON.parse(JSON.stringify(restored)), defaults)).toEqual(restored);
         await trails_search_filter(restored, 1, 12, request);
         const { options } = JSON.parse(String(request.mock.calls[0][1]?.body));
-        expect(options.filter).not.toContain("difficulty IN");
         if (clause) {
             expect(options.filter).toContain(` AND ${clause} AND author = author1`);
         } else {
-            expect(options.filter).not.toContain("difficulty_grade");
+            expect(options.filter).not.toContain("difficulty");
         }
     });
 
-    it.each(["+", "-"] as const)("sorts by the authoritative grade for direction %s", async (sortOrder) => {
+    it.each(["+", "-"] as const)("sorts by difficulty for direction %s", async (sortOrder) => {
         const request = vi.fn(async (_url: RequestInfo | URL, _options?: RequestInit) =>
             Response.json({ hits: [], page: 1, totalPages: 0 }),
         );
         await trails_search_filter({ ...defaults, sort: "difficulty", sortOrder }, 1, 12, request);
         const { options } = JSON.parse(String(request.mock.calls[0][1]?.body));
-        expect(options.sort).toEqual([`difficulty_grade:${sortOrder === "+" ? "asc" : "desc"}`]);
-        expect(options.attributesToRetrieve).toEqual(expect.arrayContaining(["difficulty", "difficulty_grade"]));
+        expect(options.sort).toEqual([`difficulty:${sortOrder === "+" ? "asc" : "desc"}`]);
+        expect(options.attributesToRetrieve).toContain("difficulty");
+        expect(options.attributesToRetrieve).not.toContain("difficulty_grade");
     });
 
-    it("requests grades but keeps the legacy sort name for federated profiles", async () => {
+    it("uses the same difficulty projection and sort for federated profiles", async () => {
         const request = vi.fn(async (_url: RequestInfo | URL, _options?: RequestInit) =>
             Response.json({ hits: [], page: 1, totalPages: 0 }),
         );
         await profile_trails_index("@hiker@remote.example", { ...defaults, sort: "difficulty" }, 1, 12, request);
         const { options } = JSON.parse(String(request.mock.calls[0][1]?.body));
         expect(options.sort).toEqual(["difficulty:asc"]);
-        expect(options.attributesToRetrieve).toEqual(expect.arrayContaining(["difficulty", "difficulty_grade"]));
+        expect(options.attributesToRetrieve).toContain("difficulty");
+        expect(options.attributesToRetrieve).not.toContain("difficulty_grade");
         expect(options).not.toHaveProperty("filter");
     });
 
@@ -183,7 +184,7 @@ describe("trail difficulty search", () => {
                     { geometry: { coordinates: [8, 48] }, properties: { id: "lightweight-marker", is_large: false } },
                 ] })
                 : Response.json({ results: [{ hits: [
-                    { id: "unrated-detail", _geo: { lat: 47, lng: 8 }, difficulty: 0, difficulty_grade: null },
+                    { id: "unrated-detail", _geo: { lat: 47, lng: 8 }, difficulty: null },
                 ] }] }),
         );
         const { mapTrails } = await trails_search_map_data(new LngLat(11, 49), new LngLat(5, 45), defaults, 8, request);
@@ -194,7 +195,8 @@ describe("trail difficulty search", () => {
         const cluster = JSON.parse(String(request.mock.calls[0][1]?.body));
         expect(cluster.filterText).not.toContain("difficulty");
         const details = JSON.parse(String(request.mock.calls[1][1]?.body));
-        expect(details.queries[0].attributesToRetrieve).toEqual(expect.arrayContaining(["difficulty", "difficulty_grade"]));
+        expect(details.queries[0].attributesToRetrieve).toContain("difficulty");
+        expect(details.queries[0].attributesToRetrieve).not.toContain("difficulty_grade");
     });
 });
 

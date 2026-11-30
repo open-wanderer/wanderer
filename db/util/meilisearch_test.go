@@ -82,14 +82,13 @@ func TestDocumentFromTrailRecordDifficulty(t *testing.T) {
 	trail.Collection().Fields.Add(&core.TextField{Name: "difficulty"})
 	for _, tc := range []struct {
 		name, difficulty string
-		wantGrade        string // JSON value (including null, not a missing field)
-		wantLegacy       string
+		want             string // JSON value (including null, not a missing field)
 	}{
-		{"easy", "easy", "0", "0"},
-		{"moderate", "moderate", "1", "1"},
-		{"difficult", "difficult", "2", "2"},
-		{"empty", "", "null", "0"},
-		{"unexpected", "n/a", "null", "0"},
+		{"easy", "easy", "0"},
+		{"moderate", "moderate", "1"},
+		{"difficult", "difficult", "2"},
+		{"empty", "", "null"},
+		{"unexpected", "n/a", "null"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			trail.Set("difficulty", tc.difficulty)
@@ -105,8 +104,11 @@ func TestDocumentFromTrailRecordDifficulty(t *testing.T) {
 			if err := json.Unmarshal(encoded, &fields); err != nil {
 				t.Fatal(err)
 			}
-			if grade, legacy := string(fields["difficulty_grade"]), string(fields["difficulty"]); grade != tc.wantGrade || legacy != tc.wantLegacy {
-				t.Fatalf("difficulty_grade = %q, difficulty = %q; want %q, %q", grade, legacy, tc.wantGrade, tc.wantLegacy)
+			if got := string(fields["difficulty"]); got != tc.want {
+				t.Fatalf("difficulty = %q; want %q", got, tc.want)
+			}
+			if _, exists := fields["difficulty_grade"]; exists {
+				t.Fatal("the search document must only expose difficulty")
 			}
 			if got := trail.GetString("difficulty"); got != tc.difficulty {
 				t.Fatalf("building the search document changed the stored value to %q", got)

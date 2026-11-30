@@ -6,7 +6,9 @@ import { error, type RequestEvent } from "@sveltejs/kit";
  * /api/v1/search/{index}:
  *   post:
  *     summary: Search Meilisearch index
- *     description: Performs a search on a specific Meilisearch index
+ *     description: >
+ *       Performs a search on a specific Meilisearch index. On the trails index, difficulty is 0 (easy), 1 (moderate), 2 (difficult), or null (not specified).
+ *       Use `difficulty IS NULL` for unrated trails. Sorting on difficulty places unrated trails after rated trails within the same relevance rank in either direction.
  *     tags:
  *       - Search
  *     parameters:

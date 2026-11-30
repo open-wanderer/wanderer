@@ -343,8 +343,7 @@ interface TrailSearchResult {
     elevation_loss: number;
     duration: number;
     moving_duration?: number;
-    difficulty?: 0 | 1 | 2;
-    difficulty_grade?: 0 | 1 | 2 | null;
+    difficulty: 0 | 1 | 2 | null;
     category: string;
     category_id?: string | null;
     category_icon?: string;
@@ -386,7 +385,6 @@ export const defaultTrailSearchAttributes = [
     "duration",
     "moving_duration",
     "difficulty",
-    "difficulty_grade",
     "category",
     "category_id",
     "category_icon",

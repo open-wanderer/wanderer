@@ -67,13 +67,21 @@ describe.each([
     });
 });
 
-it("forwards the legacy sort unchanged and accepts hits without grades from an older peer", async () => {
+it("forwards the difficulty filter and sort unchanged and preserves nullable difficulty", async () => {
+    const remoteHits = [
+        { id: "easy", thumbnail: "", iri: "", difficulty: 0 },
+        { id: "unrated", thumbnail: "", iri: "", difficulty: null },
+    ];
     external.fetchExternalJson.mockReset().mockResolvedValue({
-        status: 200, ok: true, json: { hits: [{ id: "trail1", thumbnail: "", iri: "", difficulty: 0 }] },
+        status: 200, ok: true, json: { hits: remoteHits },
     });
     const body = {
         q: "",
-        options: { sort: ["difficulty:desc"], attributesToRetrieve: ["id", "difficulty", "difficulty_grade"] },
+        options: {
+            filter: "(difficulty IN [0] OR difficulty IS NULL)",
+            sort: ["difficulty:desc"],
+            attributesToRetrieve: ["id", "difficulty"],
+        },
     };
 
     const response = await searchTrails(event(body));
@@ -84,7 +92,8 @@ it("forwards the legacy sort unchanged and accepts hits without grades from an o
         expect.objectContaining({ body }),
     );
     const { hits } = await response.json();
-    expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatchObject({ id: "trail1", difficulty: 0 });
-    expect(hits[0]).not.toHaveProperty("difficulty_grade");
+    expect(hits).toMatchObject([
+        { id: "easy", difficulty: 0 },
+        { id: "unrated", difficulty: null },
+    ]);
 });

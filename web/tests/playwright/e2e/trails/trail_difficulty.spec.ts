@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Locator } from '@playwright/test';
+import type { APIRequestContext, Locator } from '@playwright/test';
+import type { SearchParams } from 'meilisearch';
 import { expect, test, type Page } from '../../fixtures';
 import { mockEmptyGeocoding } from '../search_helpers';
 
@@ -29,11 +30,17 @@ function waitForDifficultySearch(page: Page, clause?: string, cluster = false) {
         if (new URL(response.url()).pathname !== `/api/v1/search/trails${cluster ? '/cluster' : ''}`) return false;
         const body = response.request().postDataJSON();
         const filter = cluster ? body?.filterText : body?.options?.filter;
-        return typeof filter === 'string' && (clause ? filter.includes(` AND ${clause}`) : !filter.includes('difficulty_grade'));
+        return typeof filter === 'string' && (clause ? filter.includes(` AND ${clause}`) : !filter.includes('difficulty'));
     });
 }
 
-test('an unrated GPX trail stays unrated after editing and has its own search filter', async ({ page, context }) => {
+async function searchHits(request: APIRequestContext, options: SearchParams, path = '/api/v1/search/trails', q = '') {
+    const response = await request.post(path, { data: { q, options } });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).hits as { id: string; name?: string; difficulty: 0 | 1 | 2 | null }[];
+}
+
+test('an unrated GPX trail stays unrated after editing and has its own search filter', async ({ page, context, playwright, baseURL }) => {
     test.setTimeout(90_000); // Leave time for asynchronous indexing and fixture cleanup.
     await mockEmptyGeocoding(context);
     await context.route('**/styles/ofm.json', route => route.fulfill({ json: {
@@ -53,9 +60,9 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
 
     // Use the real multipart API to store the GPX and an unset difficulty,
     // the same persisted state as a provider import without a rating.
-    async function addTrail(name: string, difficulty?: string) {
+    async function addTrail(name: string, difficulty?: string, isPublic = true) {
         const response = await page.request.put('/api/v1/trail/form', { multipart: {
-            name, author: actor.id, public: 'true', lat: '47', lon: '8',
+            name, author: actor.id, public: String(isPublic), lat: '47', lon: '8',
             ...(difficulty ? { difficulty } : {}),
             gpx: { name: 'ridge.gpx', mimeType: 'application/gpx+xml', buffer: track },
         } });
@@ -70,7 +77,8 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
         expect(unrated.difficulty).toBe('');
         const easy = await addTrail(fixtureName('graded'), 'easy');
         const moderate = await addTrail(fixtureName('moderate'), 'moderate');
-        const fixtureFilter = `id IN ['${unrated.id}','${easy.id}']`;
+        const difficult = await addTrail(fixtureName('difficult'), 'difficult');
+        const fixtureFilter = `id IN [${createdTrailIds.map(id => `'${id}'`).join(',')}]`;
         const updatedName = fixtureName('edited');
         await page.goto(`/trail/edit/${unrated.id}`, { waitUntil: 'networkidle' });
         await page.locator('#trail-form input[name="name"]').fill(updatedName);
@@ -83,39 +91,31 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
         const stored = await (await page.request.get(`/api/v1/trail/${unrated.id}`)).json();
         expect(stored).toMatchObject({ name: updatedName, difficulty: '' });
 
+        const easyHit = { id: easy.id, name: easy.name, difficulty: 0 };
+        const moderateHit = { id: moderate.id, name: moderate.name, difficulty: 1 };
+        const difficultHit = { id: difficult.id, name: difficult.name, difficulty: 2 };
+        const unratedHit = { id: unrated.id, name: updatedName, difficulty: null };
+        const ascending = [easyHit, moderateHit, difficultHit, unratedHit];
+        const descending = [difficultHit, moderateHit, easyHit, unratedHit];
         // Wait for the edit's index update, not just the original document.
-        // Both hits must still match the legacy numeric Easy filter.
-        await expect.poll(async () => {
-            const response = await page.request.post('/api/v1/search/trails', { data: {
-                q: '',
-                options: {
-                    filter: `${fixtureFilter} AND difficulty IN [0]`,
-                    sort: ['difficulty:asc'],
-                    attributesToRetrieve: ['id', 'name', 'difficulty', 'difficulty_grade'],
-                },
-            } });
-            expect(response.ok(), await response.text()).toBeTruthy();
-            return (await response.json()).hits;
-        }, { timeout: 20_000 }).toEqual(expect.arrayContaining([
-            { id: unrated.id, name: updatedName, difficulty: 0, difficulty_grade: null },
-            { id: easy.id, name: easy.name, difficulty: 0, difficulty_grade: 0 },
-        ]));
+        await expect.poll(() => searchHits(page.request, {
+            filter: fixtureFilter, sort: ['difficulty:asc'], attributesToRetrieve: ['id', 'name', 'difficulty'],
+        }), { timeout: 20_000 }).toEqual(ascending);
 
-        // Profile requests keep the peer-compatible sort name, but an explicit
-        // grade projection lets the local origin sort rated trails first.
-        const sorted = await page.request.post('/api/v1/profile/@Test/trails', { data: {
-            q: '',
-            options: {
-                filter: fixtureFilter,
-                attributesToRetrieve: ['id', 'difficulty', 'difficulty_grade'],
-                sort: ['difficulty:asc', 'name:asc'],
-            },
-        } });
-        expect(sorted.ok(), await sorted.text()).toBeTruthy();
-        expect((await sorted.json()).hits).toEqual([
-            { id: easy.id, difficulty: 0, difficulty_grade: 0 },
-            { id: unrated.id, difficulty: 0, difficulty_grade: null },
-        ]);
+        for (const [direction, expected] of [['asc', ascending], ['desc', descending]] as const) {
+            const options = { filter: fixtureFilter, sort: [`difficulty:${direction}`] };
+            const hits = await searchHits(page.request, options);
+            expect(hits).toMatchObject(expected);
+            for (const hit of hits) expect(hit).not.toHaveProperty('difficulty_grade');
+            // Equal-relevance matches on a profile use the same difficulty sort
+            // without requiring a special projection.
+            expect(await searchHits(page.request, options, '/api/v1/profile/@Test/trails', 'Difficulty regression'))
+                .toMatchObject(expected);
+        }
+        const [bestMatch] = await searchHits(page.request, {
+            filter: fixtureFilter, sort: ['difficulty:asc'],
+        }, '/api/v1/search/trails', 'Difficulty regression edited');
+        expect(bestMatch).toMatchObject(unratedHit);
 
         await page.goto(`/trail/view/@Test/${unrated.id}`);
         const info = page.locator('.trail-info-panel-header');
@@ -126,9 +126,19 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
 
         await page.goto('/lists/edit/new');
         const listSearch = page.getByPlaceholder('Search trails...');
+        const listSearchResponse = (q: string) => page.waitForResponse(response =>
+            new URL(response.url()).pathname === '/api/v1/search/trails'
+            && response.request().method() === 'POST'
+            && response.request().postDataJSON()?.q === q,
+        );
         async function addToList(name: string) {
+            const searched = listSearchResponse(name);
             await listSearch.fill(name);
-            await page.locator('.menu-item').getByText(name, { exact: true }).click();
+            expect((await searched).ok()).toBeTruthy();
+            // Wait for this query's top hit, not an item in the preceding menu.
+            const reset = listSearchResponse('');
+            await page.locator('.menu-item').first().getByText(name, { exact: true }).click();
+            await (await reset).finished();
             return page.getByRole('heading', { name, exact: true }).locator('..');
         }
         await expectNoDifficulty(await addToList(updatedName));
@@ -168,7 +178,7 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
         const closePicker = () => page.getByRole('button', { name: 'Close search', exact: true }).click();
         const listReady = () => expect(page.locator('.result-content')).toHaveAttribute('aria-busy', 'false');
         let dropdown = await openDifficulty(page);
-        const easySearch = waitForDifficultySearch(page, 'difficulty_grade IN [0]');
+        const easySearch = waitForDifficultySearch(page, 'difficulty IN [0]');
         await dropdown.getByRole('button', { name: 'Easy', exact: true }).click();
         await closePicker();
         expect((await easySearch).ok()).toBeTruthy();
@@ -177,7 +187,7 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
         await expect(row(updatedName)).toHaveCount(0);
 
         dropdown = await openDifficulty(page, 'Easy');
-        const allRatedSearch = waitForDifficultySearch(page, 'difficulty_grade IN [0,1,2]');
+        const allRatedSearch = waitForDifficultySearch(page, 'difficulty IN [0,1,2]');
         await dropdown.getByRole('button', { name: 'Moderate', exact: true }).click();
         await dropdown.getByRole('button', { name: 'Difficult', exact: true }).click();
         await closePicker();
@@ -192,14 +202,14 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
         await expect(difficultyChip).toHaveCount(0);
 
         dropdown = await openDifficulty(page);
-        const unratedClause = 'difficulty_grade IS NULL';
+        const unratedClause = 'difficulty IS NULL';
         const unratedSearch = waitForDifficultySearch(page, unratedClause);
-        await dropdown.getByRole('button', { name: 'No difficulty', exact: true }).click();
-        await expect(dropdown.getByRole('button', { name: 'Difficulty', exact: true })).toHaveText('No difficulty');
+        await dropdown.getByRole('button', { name: 'Not specified', exact: true }).click();
+        await expect(dropdown.getByRole('button', { name: 'Difficulty', exact: true })).toHaveText('Not specified');
         await closePicker();
         expect((await unratedSearch).ok()).toBeTruthy();
         await listReady();
-        await expect(difficultyChip).toHaveText('No difficulty');
+        await expect(difficultyChip).toHaveText('Not specified');
         await expect(row(updatedName)).toBeVisible();
         await expect(row(easy.name)).toHaveCount(0);
         await expect(row(moderate.name)).toHaveCount(0);
@@ -211,15 +221,15 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
         await expect(row(updatedName)).toBeVisible();
         await expect(row(easy.name)).toHaveCount(0);
 
-        dropdown = await openDifficulty(page, 'No difficulty');
-        await expect(dropdown.getByRole('button', { name: 'No difficulty', exact: true })).toHaveAttribute('aria-pressed', 'true');
-        const mixedClause = '(difficulty_grade IN [0] OR difficulty_grade IS NULL)';
+        dropdown = await openDifficulty(page, 'Not specified');
+        await expect(dropdown.getByRole('button', { name: 'Not specified', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        const mixedClause = '(difficulty IN [0] OR difficulty IS NULL)';
         const mixedSearch = waitForDifficultySearch(page, mixedClause);
         await dropdown.getByRole('button', { name: 'Easy', exact: true }).click();
         await closePicker();
         expect((await mixedSearch).ok()).toBeTruthy();
         await listReady();
-        await expect(difficultyChip).toHaveText('Easy, No difficulty');
+        await expect(difficultyChip).toHaveText('Easy, Not specified');
         await expect(row(updatedName)).toBeVisible();
         await expect(row(easy.name)).toBeVisible();
         await expect(row(moderate.name)).toHaveCount(0);
@@ -231,12 +241,12 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
         await expect(mapResults.getByRole('heading', { name: easy.name, exact: true })).toBeVisible();
         await expect(mapResults.getByRole('heading', { name: updatedName, exact: true })).toBeVisible();
 
-        dropdown = await openDifficulty(page, 'Easy, No difficulty');
+        dropdown = await openDifficulty(page, 'Easy, Not specified');
         const unratedMarkers = waitForDifficultySearch(page, unratedClause, true);
         await dropdown.getByRole('button', { name: 'Easy', exact: true }).click();
         await closePicker();
         expect((await unratedMarkers).ok()).toBeTruthy();
-        await expect(difficultyChip).toHaveText('No difficulty');
+        await expect(difficultyChip).toHaveText('Not specified');
         await expect(mapResults.getByRole('heading', { name: easy.name, exact: true })).toHaveCount(0);
         await expect(mapResults.getByRole('heading', { name: updatedName, exact: true })).toBeVisible();
 
@@ -247,9 +257,9 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
 
         await page.goBack();
         await expect(page).toHaveURL('/trails');
-        await expect(difficultyChip).toHaveText('Easy, No difficulty');
+        await expect(difficultyChip).toHaveText('Easy, Not specified');
 
-        dropdown = await openDifficulty(page, 'Easy, No difficulty');
+        dropdown = await openDifficulty(page, 'Easy, Not specified');
         const allOptionsSearch = waitForDifficultySearch(page);
         await dropdown.getByRole('button', { name: 'Moderate', exact: true }).click();
         await dropdown.getByRole('button', { name: 'Difficult', exact: true }).click();
@@ -267,6 +277,33 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
         await listReady();
         const savedFilter = await page.evaluate(() => JSON.parse(localStorage.getItem('trailListFilter')!));
         expect(savedFilter).not.toHaveProperty('includeUnrated');
+
+        // An explicit empty form value must clear an indexed rating, without
+        // exposing the now-unrated private trail to an anonymous search.
+        const privateTrail = await addTrail(fixtureName('private'), 'difficult', false);
+        const privateFilter = `id = '${privateTrail.id}'`;
+        const attributesToRetrieve = ['id', 'difficulty'];
+        await expect.poll(() => searchHits(page.request, { filter: privateFilter, attributesToRetrieve }), {
+            timeout: 20_000,
+        }).toEqual([{ id: privateTrail.id, difficulty: 2 }]);
+        const cleared = await page.request.post(`/api/v1/trail/form/${privateTrail.id}`, { multipart: { difficulty: '' } });
+        expect(cleared.ok(), await cleared.text()).toBeTruthy();
+        expect(await cleared.json()).toMatchObject({ difficulty: '', public: false });
+        const mixed = {
+            filter: `(${fixtureFilter} OR ${privateFilter}) AND ${mixedClause}`,
+            attributesToRetrieve,
+            sort: ['difficulty:asc'],
+        };
+        const visibleHits = [{ id: easy.id, difficulty: 0 }, { id: unrated.id, difficulty: null }];
+        await expect.poll(() => searchHits(page.request, mixed), { timeout: 20_000 }).toEqual(expect.arrayContaining([
+            ...visibleHits, { id: privateTrail.id, difficulty: null },
+        ]));
+        const visitor = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+        try {
+            expect(await searchHits(visitor, mixed)).toEqual(visibleHits);
+        } finally {
+            await visitor.dispose();
+        }
     } finally {
         for (const id of createdTrailIds) {
             try {

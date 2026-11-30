@@ -76,8 +76,7 @@ async function searchTrailResults(
         filterText += ` AND (${buildTrailSearchBoundsFilter(bounds)})`;
     }
 
-    const sort = filter.sort === "difficulty" ? "difficulty_grade"
-        : filter.sort === "relevance" && !filter.q.trim() ? "created" : filter.sort;
+    const sort = filter.sort === "relevance" && !filter.q.trim() ? "created" : filter.sort;
     const response = await f("/api/v1/search/trails", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -712,8 +711,7 @@ export async function searchResultToTrailList(hits: Hits<TrailSearchResult>): Pr
     for (const h of hits) {
         const created = Number(h.created || 0);
         const date = Number(h.date || 0);
-        // Older peers omit the grade; an explicit null from a new peer is authoritative.
-        const grade = Object.hasOwn(h, "difficulty_grade") ? h.difficulty_grade : h.difficulty;
+        const difficulty = h.difficulty;
         const category = h.category_id ? categoryById.get(h.category_id) : undefined;
         const subcategory = h.subcategory_id
             ? subcategoryById.get(h.subcategory_id)
@@ -735,7 +733,7 @@ export async function searchResultToTrailList(hits: Hits<TrailSearchResult>): Pr
             created: new Date(created * 1000).toISOString(),
             date: new Date(date * 1000).toISOString(),
             description: h.description,
-            difficulty: grade === 0 ? "easy" : grade === 1 ? "moderate" : grade === 2 ? "difficult" : undefined,
+            difficulty: difficulty === 0 ? "easy" : difficulty === 1 ? "moderate" : difficulty === 2 ? "difficult" : undefined,
             distance: h.distance,
             duration: h.duration,
             moving_duration: h.moving_duration,
@@ -804,8 +802,8 @@ export function buildFilterText(user: AuthRecord, filter: TrailFilter, includeGe
     const difficulties = activeTrailDifficultyOptions(filter);
     if (difficulties.length) {
         const grades = difficulties.flatMap(({ value }) => value === null ? [] : [value]);
-        const rated = grades.length ? `difficulty_grade IN [${grades.join(",")}]` : "";
-        const unrated = grades.length < difficulties.length ? "difficulty_grade IS NULL" : "";
+        const rated = grades.length ? `difficulty IN [${grades.join(",")}]` : "";
+        const unrated = grades.length < difficulties.length ? "difficulty IS NULL" : "";
         filterText += ` AND ${rated && unrated ? `(${rated} OR ${unrated})` : rated || unrated}`;
     }
 

@@ -39,7 +39,7 @@ const MAX_REMOTE_SEARCH_BYTES = 8 * 1024 * 1024;
  *                 type: object
  *     responses:
  *       200:
- *         description: Meilisearch response with trail results
+ *         description: Meilisearch response with trail results. When returned, difficulty is 0 (easy), 1 (moderate), 2 (difficult), or null (not specified).
  *         content:
  *           application/json:
  *             schema:
@@ -70,19 +70,7 @@ export async function POST(event: RequestEvent) {
                 data.options?.filter,
                 `author = ${actor.id}`,
             ]);
-            const options = { ...data.options, filter };
-            // Keep the sort name understood by older peers on the wire. Only
-            // upgrade it at the origin when the client explicitly asks for grades.
-            if (Array.isArray(options.attributesToRetrieve)
-                && options.attributesToRetrieve.includes("difficulty_grade")
-                && Array.isArray(options.sort)) {
-                options.sort = options.sort.map((sort: unknown) =>
-                    sort === "difficulty:asc" || sort === "difficulty:desc"
-                        ? sort.replace("difficulty:", "difficulty_grade:")
-                        : sort,
-                );
-            }
-            r = await event.locals.ms.index("trails").search(data.q, options);
+            r = await event.locals.ms.index("trails").search(data.q, { ...data.options, filter });
         } else {
             const origin = new URL(actor.iri).origin
             const url = `${origin}/api/v1/profile/${actor.preferred_username}/trails?` + event.url.searchParams
