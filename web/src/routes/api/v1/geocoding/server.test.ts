@@ -108,36 +108,36 @@ describe.each([
         expect(options.credentials).toBe("omit");
         expect(options.redirect).toBe("manual");
         expect([...new Headers(options.headers)]).toEqual([
-            ["x-forwarded-for", "203.0.113.7"], ["x-internal-secret", secret],
+            ["x-forwarded-for", "203.0.113.7"], ["x-internal-secret", secret], [privacyHeader, "public-allowed"],
         ]);
         expect(options.signal).toBeInstanceOf(AbortSignal);
     });
 
     it.each([
-        ["unset", undefined, undefined, false],
-        ["shipped default", "https://nominatim.openstreetmap.org", undefined, false],
-        ["default with case, trailing dot and omitted scheme", " NOMINATIM.OpenStreetMap.ORG./ ", undefined, false],
-        ["legacy public default", undefined, "https://nominatim.openstreetmap.org/", false],
-        ["canonical takes precedence", "https://nominatim.openstreetmap.org", "https://private.test", false],
-        ["canonical private", "https://operator:private-credential@private.test", "https://nominatim.openstreetmap.org", true],
-        ["legacy private", undefined, "http://private.test/path", true],
-        ["canonical blank takes precedence", "", "https://nominatim.openstreetmap.org", true],
-        ["legacy blank", undefined, " \t", true],
-        ["invalid URL", "https:///nominatim.openstreetmap.org", undefined, true],
-        ["invalid port", "https://nominatim.openstreetmap.org:65536", undefined, true],
-        ["lookalike host", "https://nominatim.openstreetmap.org.private.test", undefined, true],
-        ["hostname in credentials", "https://nominatim.openstreetmap.org@private.test", undefined, true],
-        ["empty credentials on public host", "https://@nominatim.openstreetmap.org", undefined, true],
-        ["custom path on public host", "https://nominatim.openstreetmap.org/private/..", undefined, true],
-        ["custom port on public host", "https://nominatim.openstreetmap.org:8443", undefined, true],
-        ["empty query on public host", "https://nominatim.openstreetmap.org?", undefined, true],
-    ] as const)("derives the private-required signal from %s, not visitor headers", async (
-        _name, canonical, legacy, requiresPrivate,
+        ["unset", undefined, undefined, "public-allowed"],
+        ["shipped default", "https://nominatim.openstreetmap.org", undefined, "public-allowed"],
+        ["default with case, trailing dot and omitted scheme", " NOMINATIM.OpenStreetMap.ORG./ ", undefined, "public-allowed"],
+        ["legacy public default", undefined, "https://nominatim.openstreetmap.org/", "public-allowed"],
+        ["canonical takes precedence", "https://nominatim.openstreetmap.org", "https://private.test", "public-allowed"],
+        ["canonical private", "https://operator:private-credential@private.test", "https://nominatim.openstreetmap.org", "private-required"],
+        ["legacy private", undefined, "http://private.test/path", "private-required"],
+        ["canonical blank takes precedence", "", "https://nominatim.openstreetmap.org", "private-required"],
+        ["legacy blank", undefined, " \t", "private-required"],
+        ["invalid URL", "https:///nominatim.openstreetmap.org", undefined, "private-required"],
+        ["invalid port", "https://nominatim.openstreetmap.org:65536", undefined, "private-required"],
+        ["lookalike host", "https://nominatim.openstreetmap.org.private.test", undefined, "private-required"],
+        ["hostname in credentials", "https://nominatim.openstreetmap.org@private.test", undefined, "private-required"],
+        ["empty credentials on public host", "https://@nominatim.openstreetmap.org", undefined, "private-required"],
+        ["custom path on public host", "https://nominatim.openstreetmap.org/private/..", undefined, "private-required"],
+        ["custom port on public host", "https://nominatim.openstreetmap.org:8443", undefined, "private-required"],
+        ["empty query on public host", "https://nominatim.openstreetmap.org?", undefined, "private-required"],
+    ] as const)("derives the privacy mode from %s, not visitor headers", async (
+        _name, canonical, legacy, mode,
     ) => {
         privateEnv.NOMINATIM_URL = canonical;
         privateEnv.PUBLIC_NOMINATIM_URL = legacy;
         const { event } = requestEvent(endpoint, query, {
-            headers: { [privacyHeader]: "visitor-override" },
+            headers: { [privacyHeader]: mode === "private-required" ? "public-allowed" : "private-required" },
         });
         const fetch = mockFetch();
 
@@ -147,8 +147,7 @@ describe.each([
         expect(url.origin).toBe("https://pocketbase.test");
         expect([...url.searchParams]).toEqual(Object.entries(expected));
         expect([...new Headers(options.headers)]).toEqual([
-            ["x-internal-secret", secret],
-            ...(requiresPrivate ? [[privacyHeader, "private-required"]] : []),
+            ["x-internal-secret", secret], [privacyHeader, mode],
         ]);
     });
 
@@ -160,7 +159,9 @@ describe.each([
         const response = await get(event);
 
         expect(response.status).toBe(200);
-        expect(new Headers(fetch.mock.calls[0][1].headers).has("x-forwarded-for")).toBe(false);
+        const headers = new Headers(fetch.mock.calls[0][1].headers);
+        expect(headers.has("x-forwarded-for")).toBe(false);
+        expect(headers.get(privacyHeader)).toBe("public-allowed");
     });
 
     it.each([200, 204])("keeps empty backend result (HTTP %s) as a successful empty JSON object for anonymous callers", async status => {

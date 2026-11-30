@@ -13,7 +13,7 @@ const DB_PRIVACY_HEADER = "X-Wanderer-Geocoding-Privacy";
 const PUBLIC_NOMINATIM_HOST = "nominatim.openstreetmap.org";
 
 function requiresPrivateNominatim() {
-    // Match the old precedence, including Vite's dotenv settings. Only the flag goes to db.
+    // Match the old precedence, including Vite's dotenv settings. Only the mode goes to db.
     const value = NOMINATIM_URL ?? PUBLIC_NOMINATIM_URL;
     if (value === undefined) {
         return false;
@@ -65,10 +65,10 @@ export async function proxyGeocoding(event: RequestEvent, endpoint: "search" | "
         const url = new URL(event.locals.pb.buildURL(`/geocoding/${endpoint}`));
         url.search = params.toString();
         const signal = AbortSignal.any([event.request.signal, AbortSignal.timeout(PROXY_TIMEOUT_MS)]);
-        const headers = new Headers({ "X-Internal-Secret": POCKETBASE_PROXY_SECRET });
-        if (requiresPrivateNominatim()) {
-            headers.set(DB_PRIVACY_HEADER, "private-required");
-        }
+        const headers = new Headers({
+            "X-Internal-Secret": POCKETBASE_PROXY_SECRET,
+            [DB_PRIVACY_HEADER]: requiresPrivateNominatim() ? "private-required" : "public-allowed",
+        });
         const address = clientAddress(event);
         if (address) {
             headers.set("X-Forwarded-For", address);

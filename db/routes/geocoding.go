@@ -22,6 +22,7 @@ const (
 
 	geocodingPrivacyHeader   = "X-Wanderer-Geocoding-Privacy"
 	geocodingPrivateRequired = "private-required"
+	geocodingPublicAllowed   = "public-allowed"
 )
 
 // wandererVersion is set at link time by db/Dockerfile. An empty value identifies a dev build.
@@ -72,24 +73,23 @@ func geocodingProxyAccess(client *geocoding.Client) func(*core.RequestEvent) err
 			e.Response.Header().Set(geocodingFailureHeader, geocodingProxyAuthFailure)
 			return e.UnauthorizedError("Unauthorized", nil)
 		}
+		// Require an explicit mode from the authenticated proxy so that a dropped
+		// header can't authorize use of a public upstream.
+		values := e.Request.Header.Values(geocodingPrivacyHeader)
+		if len(values) != 1 || (values[0] != geocodingPrivateRequired && values[0] != geocodingPublicAllowed) {
+			e.App.Logger().Warn("Geocoding blocked: invalid privacy signal from web",
+				"category", "invalid_privacy_signal")
+			return geocodingFailure(e, http.StatusBadGateway)
+		}
 		if client == nil {
 			return geocodingFailure(e, http.StatusBadGateway)
 		}
-		// Only check the signal from the authenticated web proxy. Unknown or
-		// ambiguous values must not permit a request to reach any upstream.
-		if values := e.Request.Header.Values(geocodingPrivacyHeader); len(values) != 0 {
-			if len(values) != 1 || (values[0] != "" && values[0] != geocodingPrivateRequired) {
-				e.App.Logger().Warn("Geocoding blocked: invalid privacy signal from web",
-					"category", "invalid_privacy_signal")
-				return geocodingFailure(e, http.StatusBadGateway)
-			}
-			if values[0] == geocodingPrivateRequired && client.UsesPublicService() {
-				warnPrivateRequired.Do(func() {
-					e.App.Logger().Warn("Geocoding blocked: configure a private NOMINATIM_URL on db or remove the obsolete web-only setting to use public Nominatim",
-						"category", "private_nominatim_required")
-				})
-				return geocodingFailure(e, http.StatusBadGateway)
-			}
+		if values[0] == geocodingPrivateRequired && client.UsesPublicService() {
+			warnPrivateRequired.Do(func() {
+				e.App.Logger().Warn("Geocoding blocked: configure a private NOMINATIM_URL on db or remove the obsolete web-only setting to use public Nominatim",
+					"category", "private_nominatim_required")
+			})
+			return geocodingFailure(e, http.StatusBadGateway)
 		}
 		return e.Next()
 	}

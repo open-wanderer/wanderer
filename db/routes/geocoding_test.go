@@ -90,15 +90,17 @@ func TestGeocodingRequiresInternalProxy(t *testing.T) {
 	handler := geocodingTestRouter(t)
 	for _, path := range []string{"/geocoding/search?q=place", "/geocoding/reverse?lat=1&lon=2"} {
 		for _, secret := range []string{"", "wrong-proxy-secret"} {
-			res := geocodingRequest(t, handler, path, secret, "unknown-privacy-value")
-			if res.Code != http.StatusUnauthorized || res.Header().Get(geocodingFailureHeader) != geocodingProxyAuthFailure {
-				t.Fatalf("%s with no matching secret did not return a marked 401", path)
+			for _, privacy := range [][]string{nil, {"unknown-privacy-value"}, {geocodingPublicAllowed}} {
+				res := geocodingRequest(t, handler, path, secret, privacy...)
+				if res.Code != http.StatusUnauthorized || res.Header().Get(geocodingFailureHeader) != geocodingProxyAuthFailure {
+					t.Fatalf("%s with privacy values %q but no matching secret did not return a marked 401", path, privacy)
+				}
 			}
 		}
 	}
 	t.Setenv("POCKETBASE_PROXY_SECRET", "")
 	for _, path := range []string{"/geocoding/search", "/geocoding/reverse"} {
-		res := geocodingRequest(t, handler, path, geocodingTestSecret)
+		res := geocodingRequest(t, handler, path, geocodingTestSecret, geocodingPublicAllowed)
 		if res.Code != http.StatusUnauthorized || res.Header().Get(geocodingFailureHeader) != geocodingProxyAuthFailure {
 			t.Fatalf("%s with no configured secret did not return a marked 401", path)
 		}
@@ -131,17 +133,18 @@ func TestGeocodingFixedPathsAndQueryWhitelist(t *testing.T) {
 		path   string
 		target string
 		params url.Values
+		mode   string
 	}{
 		{"/geocoding/search?q=Berg+%26+湖&q=ignored&limit=0x10&limit=NaN&lat=2",
-			"/fixture/geo/search", url.Values{"q": {"Berg & 湖"}, "limit": {"0x10"}}},
+			"/fixture/geo/search", url.Values{"q": {"Berg & 湖"}, "limit": {"0x10"}}, geocodingPrivateRequired},
 		{"/geocoding/search?q=+&limit=",
-			"/fixture/geo/search", url.Values{"q": {" "}}},
+			"/fixture/geo/search", url.Values{"q": {" "}}, geocodingPrivateRequired},
 		{"/geocoding/reverse?lat=%2BInfinity&lat=1&lon=0b10&lon=ignored&q=other",
-			"/fixture/geo/reverse", url.Values{"lat": {"+Infinity"}, "lon": {"0b10"}}},
+			"/fixture/geo/reverse", url.Values{"lat": {"+Infinity"}, "lon": {"0b10"}}, geocodingPublicAllowed},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			path := tc.path + "&format=json&addressdetails=0&url=http://ignored.test/&fields=type"
-			res := geocodingRequest(t, handler, path, geocodingTestSecret, geocodingPrivateRequired)
+			res := geocodingRequest(t, handler, path, geocodingTestSecret, tc.mode)
 			assertGeocodingResponse(t, res, http.StatusCreated, geocodingCollection)
 			var got request
 			select {
@@ -155,7 +158,7 @@ func TestGeocodingFixedPathsAndQueryWhitelist(t *testing.T) {
 				t.Fatalf("unexpected upstream request: %s %s %v", got.method, got.path, got.query)
 			}
 			for _, header := range []string{"Cookie", "Authorization", "X-Internal-Secret", "X-Forwarded-For", geocodingPrivacyHeader} {
-				if got.header.Get(header) != "" {
+				if len(got.header.Values(header)) != 0 {
 					t.Errorf("%s was sent to the upstream", header)
 				}
 			}
@@ -164,9 +167,9 @@ func TestGeocodingFixedPathsAndQueryWhitelist(t *testing.T) {
 			}
 		})
 	}
-	assertGeocodingResponse(t, geocodingRequest(t, handler, "/geocoding/search?q=&q=valid", geocodingTestSecret),
+	assertGeocodingResponse(t, geocodingRequest(t, handler, "/geocoding/search?q=&q=valid", geocodingTestSecret, geocodingPublicAllowed),
 		http.StatusBadRequest, `{"message":"Missing query parameter: q"}`)
-	assertGeocodingResponse(t, geocodingRequest(t, handler, "/geocoding/reverse?lat=1", geocodingTestSecret),
+	assertGeocodingResponse(t, geocodingRequest(t, handler, "/geocoding/reverse?lat=1", geocodingTestSecret, geocodingPublicAllowed),
 		http.StatusBadRequest, `{"message":"Missing query parameter: lat or lon"}`)
 	if len(upstreamRequests) != 0 {
 		t.Fatal("missing required query values reached the upstream")
@@ -263,7 +266,7 @@ func TestGeocodingUpstreamStatusAndRedaction(t *testing.T) {
 		{"empty", http.StatusOK, "{}"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			res := geocodingRequest(t, handler, "/geocoding/search?q="+tc.query, geocodingTestSecret)
+			res := geocodingRequest(t, handler, "/geocoding/search?q="+tc.query, geocodingTestSecret, geocodingPublicAllowed)
 			assertGeocodingResponse(t, res, tc.status, tc.body)
 			if res.Header().Get("Location") != "" || res.Header().Get("Retry-After") != "" {
 				t.Fatal("upstream redirect or retry headers were exposed")
@@ -274,13 +277,13 @@ func TestGeocodingUpstreamStatusAndRedaction(t *testing.T) {
 		t.Fatal("an upstream redirect was followed")
 	}
 	for _, path := range []string{"/geocoding/search?q=upstream-auth", "/geocoding/reverse?lat=99&lon=1"} {
-		res := geocodingRequest(t, handler, path, geocodingTestSecret)
+		res := geocodingRequest(t, handler, path, geocodingTestSecret, geocodingPublicAllowed)
 		assertGeocodingResponse(t, res, http.StatusUnauthorized, geocodingErrorJSON)
 		if res.Header().Get(geocodingFailureHeader) != "" || res.Header().Get("WWW-Authenticate") != "" {
 			t.Fatal("upstream authentication headers were exposed")
 		}
 	}
-	assertGeocodingResponse(t, geocodingRequest(t, handler, "/geocoding/reverse?lat=0&lon=0", geocodingTestSecret),
+	assertGeocodingResponse(t, geocodingRequest(t, handler, "/geocoding/reverse?lat=0&lon=0", geocodingTestSecret, geocodingPublicAllowed),
 		http.StatusOK, noAddress)
 }
 
@@ -345,6 +348,7 @@ func TestGeocodingRequestContextCancelsUpstream(t *testing.T) {
 	handler := geocodingTestRouter(t)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/geocoding/search?q=slow", nil)
 	req.Header.Set("X-Internal-Secret", geocodingTestSecret)
+	req.Header.Set(geocodingPrivacyHeader, geocodingPrivateRequired)
 	res := httptest.NewRecorder()
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
@@ -401,6 +405,11 @@ func assertGeocodingLog(t *testing.T, output *bytes.Buffer, want map[string]any)
 }
 
 func TestGeocodingProxyAccessBeforeUpstream(t *testing.T) {
+	const (
+		publicAllowed = "public-allowed"
+		publicURL     = "https://NOMINATIM.openstreetmap.org.:8443/path"
+		privateURL    = "https://nominatim.openstreetmap.org.example"
+	)
 	t.Setenv("POCKETBASE_PROXY_SECRET", geocodingTestSecret)
 	t.Setenv("NOMINATIM_URL", "")
 	t.Setenv("PUBLIC_NOMINATIM_URL", "")
@@ -422,13 +431,20 @@ func TestGeocodingProxyAccessBeforeUpstream(t *testing.T) {
 		privacy     []string
 		warning     map[string]any
 	}{
-		{"implicit public is blocked", "", []string{geocodingPrivateRequired}, requiredWarning},
-		{"explicit public is blocked", "https://NOMINATIM.openstreetmap.org.:8443/path", []string{geocodingPrivateRequired}, requiredWarning},
-		{"private is allowed", "https://nominatim.openstreetmap.org.example", []string{geocodingPrivateRequired}, nil},
-		{"absent signal is allowed", "", nil, nil},
-		{"empty signal is allowed", "", []string{""}, nil},
-		{"unknown signal is blocked even for private", "http://private.test", []string{"visitor-sensitive-value"}, badSignalWarning},
-		{"duplicate signal is blocked", "", []string{"", "visitor-sensitive-value"}, badSignalWarning},
+		{"private required blocks implicit public", "", []string{geocodingPrivateRequired}, requiredWarning},
+		{"private required blocks explicit public", publicURL, []string{geocodingPrivateRequired}, requiredWarning},
+		{"private required permits private", privateURL, []string{geocodingPrivateRequired}, nil},
+		{"public allowed permits implicit public", "", []string{publicAllowed}, nil},
+		{"public allowed permits explicit public", publicURL, []string{publicAllowed}, nil},
+		{"public allowed permits private", privateURL, []string{publicAllowed}, nil},
+		{"missing signal on public", "", nil, badSignalWarning},
+		{"missing signal on private", privateURL, nil, badSignalWarning},
+		{"empty signal", "", []string{""}, badSignalWarning},
+		{"unknown signal on private", privateURL, []string{"visitor-sensitive-value"}, badSignalWarning},
+		{"incorrect case", "", []string{"PUBLIC-ALLOWED"}, badSignalWarning},
+		{"identical duplicate signals", "", []string{publicAllowed, publicAllowed}, badSignalWarning},
+		{"conflicting duplicate signals", "", []string{geocodingPrivateRequired, publicAllowed}, badSignalWarning},
+		{"coalesced signals", "", []string{geocodingPrivateRequired + ", " + publicAllowed}, badSignalWarning},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.dbURL != "" {
@@ -453,7 +469,11 @@ func TestGeocodingProxyAccessBeforeUpstream(t *testing.T) {
 				event := &core.RequestEvent{App: app, Event: router.Event{Request: req, Response: res}}
 				// A sentinel next handler proves which requests may reach an
 				// upstream, without any attempt to dial public Nominatim.
-				err := h.Trigger(event, func(e *core.RequestEvent) error { return e.NoContent(http.StatusNoContent) })
+				reachedNext := false
+				err := h.Trigger(event, func(e *core.RequestEvent) error {
+					reachedNext = true
+					return e.NoContent(http.StatusNoContent)
+				})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -461,6 +481,12 @@ func TestGeocodingProxyAccessBeforeUpstream(t *testing.T) {
 					assertGeocodingResponse(t, res, http.StatusBadGateway, geocodingErrorJSON)
 				} else {
 					assertGeocodingResponse(t, res, http.StatusNoContent, "")
+				}
+				if wantNext := tc.warning == nil; reachedNext != wantNext {
+					t.Fatalf("%s: next handler called = %t, want %t", path, reachedNext, wantNext)
+				}
+				if res.Header().Get(geocodingFailureHeader) != "" {
+					t.Fatal("a valid internal secret should not produce an authentication marker")
 				}
 				want := tc.warning
 				if i != 0 && want["category"] == "private_nominatim_required" {

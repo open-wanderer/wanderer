@@ -150,6 +150,7 @@ async function isolated(dir, dbBin, meiliBin) {
             ["blank-web-canonical", {}, { NOMINATIM_URL: "", PUBLIC_NOMINATIM_URL: `https://${host}` }, 502, [0, 0]],
             ["explicit-public-db", { NOMINATIM_URL: `https://${host}` }, { NOMINATIM_URL: privateURL }, 502, [0, 0]],
             ["migrated", { NOMINATIM_URL: privateURL }, { NOMINATIM_URL: privateURL }, 200, [0, 2]],
+            ["db-only", { NOMINATIM_URL: privateURL }, {}, 200, [0, 2]],
             ["public-default", {}, {}, 200, [2, 0]],
             ["wrong-proxy-secret", { NOMINATIM_URL: privateURL }, { POCKETBASE_PROXY_SECRET: "wrong-fixture-secret" }, 502, [0, 0]],
         ]) {
@@ -168,7 +169,7 @@ async function isolated(dir, dbBin, meiliBin) {
                 assert.equal(envModule.status, 200);
                 const publicEnv = await envModule.text();
                 assert.match(publicEnv, /\bPUBLIC_POCKETBASE_URL\b/);
-                assert.doesNotMatch(publicEnv, /NOMINATIM_URL|private-required|X-Wanderer-Geocoding|internal_proxy_auth/i);
+                assert.doesNotMatch(publicEnv, /NOMINATIM_URL|private-required|public-allowed|X-Wanderer-Geocoding|internal_proxy_auth/i);
                 assert(!publicEnv.includes(String(fixturePort)), `${name}: public env exposed the private fixture port`);
                 assert(!publicEnv.includes("legacy-geocoding-fixture"), `${name}: public env exposed the legacy fixture marker`);
                 for (const endpoint of [`search?q=${encodeURIComponent(query)}&limit=0x10`, "reverse?lat=%2B4.75e1&lon=0xB"]) {
@@ -179,6 +180,16 @@ async function isolated(dir, dbBin, meiliBin) {
                     assert.deepEqual(await res.json(), expectedStatus === 200 ? collection : failure, name);
                     assert.equal(res.headers.get("X-Wanderer-Geocoding-Failure"), null);
                     assert.equal(res.headers.get("X-Wanderer-Geocoding-Privacy"), null);
+                    if (name === "web-only") {
+                        // Simulate a dropped privacy header while proxy authentication survives.
+                        const withoutMode = await fetch(`${dbOrigin}/geocoding/${endpoint}`, {
+                            headers: { "X-Internal-Secret": sharedSecret },
+                            redirect: "error", signal: AbortSignal.timeout(10_000),
+                        });
+                        assert.equal(withoutMode.status, 502, "db accepted a request without a privacy mode");
+                        assert.deepEqual(await withoutMode.json(), failure);
+                        assert.equal(withoutMode.headers.get("X-Wanderer-Geocoding-Failure"), null);
+                    }
                 }
                 assert.deepEqual([publicDials, privateDials], expectedDials, `${name}: unexpected fixture connections`);
                 if (expectedStatus === 502 && name !== "wrong-proxy-secret") {
