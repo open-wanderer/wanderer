@@ -16,6 +16,7 @@
         formatHTMLAsText,
         formatTimeHHMM,
     } from "#lib/util/format_util.ts";
+    import { fitPdfElevationProfile } from "#lib/util/print_elevation_layout.ts";
     import { observePrintMap } from "#lib/util/print_map_capture.ts";
     import { createRect, createText } from "#lib/util/svg_util.ts";
     import QrCodeWithLogo from "#lib/vendor/qr-code-with-logos/index.js";
@@ -257,7 +258,7 @@
                 "FAST",
             );
             let currentHeight = docImgHeight + 11;
-            const elevationProfileHeight = currentHeight + 6 - 11;
+            const profileTop = docImgHeight + 6;
 
             // Waypoints
             const canvasContainer = mapToPrint.getCanvasContainer();
@@ -413,6 +414,18 @@
                 currentHeight,
             );
 
+            const title = { text: $trail.name, x: 8, offset: 6 };
+            const location = {
+                text: $trail.location || "-",
+                x: 12,
+                offset: title.offset + 5,
+            };
+            const logoWidth = 32;
+            const logoHeight = logoWidth * (64 / 212);
+            const logoLeft = width - 8 - logoWidth;
+            const footerBottom = height - 4;
+            const logoTop = footerBottom - logoHeight;
+
             // Elevation profile
             const elevationChartCanvas = document.getElementById(
                 "elevation-profile-chart",
@@ -420,29 +433,60 @@
             const dimensions = elevationChartCanvas.getBoundingClientRect();
             const ratio = dimensions.height / dimensions.width;
 
-            doc.addImage(
-                elevationChartCanvas.toDataURL("image/png"),
-                width - 79.3 - 8,
-                elevationProfileHeight,
-                79.3,
-                79.3 * ratio,
-            );
+            // Use the complete image box, not just the plotted area.
+            let profile = {
+                width: 79.3,
+                height: 79.3 * ratio,
+                separatorY: currentHeight + 5,
+            };
+            if (Number.isFinite(profile.height) && profile.height > 0) {
+                const clearance = 2;
+                const linePitch = doc.getLineHeight() / doc.internal.scaleFactor;
+                const footerLimit = ({ text, x, offset }: typeof title) =>
+                    text.split(/\r\n|\r|\n/).reduce((limit, line, index) => {
+                        // Text can sit beside the logo, but has to clear it if
+                        // their horizontal bounds meet. Allow for descenders.
+                        const right = x + doc.getTextWidth(line);
+                        const bottom = right + clearance > logoLeft ? logoTop : footerBottom;
+                        return Math.min(
+                            limit,
+                            bottom - clearance - offset - index * linePitch,
+                        );
+                    }, footerBottom);
+                const locationLimit = footerLimit(location);
+                doc.setFont("IBMPlexSans-SemiBold", "bold");
+                const titleLimit = footerLimit(title);
+                doc.setFont("IBMPlexSans-Regular", "normal");
+
+                profile = fitPdfElevationProfile(
+                    { top: profileTop, width: profile.width, height: profile.height },
+                    profile.separatorY,
+                    Math.min(titleLimit, locationLimit),
+                );
+            }
+            if (profile.width > 0) {
+                doc.addImage(
+                    elevationChartCanvas.toDataURL("image/png"),
+                    width - profile.width - 8,
+                    profileTop,
+                    profile.width,
+                    profile.height,
+                );
+            }
 
             // Separator
-            currentHeight += 5;
+            const { separatorY } = profile;
             doc.setDrawColor(232, 234, 237);
-            doc.line(8, currentHeight, width - 8, currentHeight);
-            currentHeight += 6;
+            doc.line(8, separatorY, width - 8, separatorY);
 
             // Trail name & location
             doc.setTextColor(0, 0, 0);
             doc.setFont("IBMPlexSans-SemiBold", "bold");
-            doc.text($trail.name, 8, currentHeight);
+            doc.text(title.text, title.x, separatorY + title.offset);
             doc.setFont("fa-solid-900", "normal");
-            currentHeight += 5;
-            doc.text("\uf3c5", 8, currentHeight);
+            doc.text("\uf3c5", title.x, separatorY + location.offset);
             doc.setFont("IBMPlexSans-Regular", "normal");
-            doc.text($trail.location || "-", 12, currentHeight);
+            doc.text(location.text, location.x, separatorY + location.offset);
 
             // End of page
             currentHeight = height;
@@ -450,15 +494,12 @@
             // Logo
             const logo = new Image();
             logo.src = "/imgs/logo_text_dark.png";
-            const logoRatio = 64 / 212;
-            const logoWidth = 32;
-            const logoHeight = logoWidth * logoRatio;
 
             function addLogo() {
                 doc.addImage(
                     logo,
-                    width - 8 - logoWidth,
-                    height - 4 - logoHeight,
+                    logoLeft,
+                    logoTop,
                     logoWidth,
                     logoHeight,
                 );
