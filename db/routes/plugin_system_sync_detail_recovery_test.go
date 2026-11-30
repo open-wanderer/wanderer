@@ -197,6 +197,124 @@ func TestPluginSyncRecoversFatalDetailBeforeImportAndDeduplicates(t *testing.T) 
 	}
 }
 
+func TestPluginSyncResolvesFatalDetailGapsWhenSourceReappears(t *testing.T) {
+	missed := pluginsystem.TrailImportSource{ExternalID: "reappeared", URL: "https://example.test/old"}
+	reappeared := pluginsystem.TrailImportSource{Provider: "komoot", ExternalID: missed.ExternalID, URL: "https://example.test/new"}
+	otherProvider := pluginsystem.TrailImportSource{Provider: "other", ExternalID: missed.ExternalID, URL: missed.URL}
+	otherID := pluginsystem.TrailImportSource{Provider: "komoot", ExternalID: "different-item"}
+	for _, scenario := range []struct {
+		name       string
+		misses     []pluginsystem.TrailImportSource
+		summary    pluginsystem.TrailImportSource
+		detail     pluginsystem.TrailImportSource
+		incomplete bool
+	}{
+		{"same_source", []pluginsystem.TrailImportSource{missed}, reappeared, reappeared, false},
+		{"other_provider_still_missing", []pluginsystem.TrailImportSource{otherProvider, missed}, reappeared, reappeared, true},
+		{"different_detail_does_not_resolve_summary", []pluginsystem.TrailImportSource{missed}, reappeared, otherID, true},
+		{"detail_source_resolves_gap", []pluginsystem.TrailImportSource{missed}, otherProvider, reappeared, false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			f, instance, plugin := newDetailRecoveryFixture(t)
+			instance.Set("last_error", map[string]any{"code": "sync_incomplete"})
+			if err := f.app.Save(instance); err != nil {
+				t.Fatal(err)
+			}
+
+			firstPage := pluginSystemListOutput{HasMore: true, State: map[string]any{"next": true}}
+			for _, source := range scenario.misses {
+				firstPage.Items = append(firstPage.Items, pluginsystem.TrailSummary{Source: source})
+			}
+			nextPage, failedDetails := false, 0
+			useDetailRecoveryRuntime(t, func(context.Context, pluginsystem.RequestPolicyContext) (pluginsystem.RuntimeSession, error) {
+				return syncLimitTestSession{call: func(_ context.Context, export string, data []byte) ([]byte, error) {
+					switch export {
+					case "list_routes":
+						var input pluginSystemListInput
+						if err := json.Unmarshal(data, &input); err != nil {
+							t.Fatal(err)
+						}
+						if input.State["next"] != true {
+							return json.Marshal(firstPage)
+						}
+						nextPage = true
+						return json.Marshal(pluginSystemListOutput{Items: []pluginsystem.TrailSummary{{Source: scenario.summary}}})
+					case "get_route_detail":
+						if !nextPage {
+							failedDetails++
+							return nil, detailRecoveryFatal
+						}
+						return detailRecoveryItem(pluginsystem.TrailSummary{Source: scenario.detail})
+					case "list_activities":
+						return detailRecoveryList(false)
+					default:
+						t.Fatalf("unexpected export %q", export)
+						return nil, nil
+					}
+				}}, nil
+			})
+
+			result, err := syncPluginInstance(t.Context(), f.app, nil, plugin, instance)
+			if failedDetails != 2*len(scenario.misses) || result == nil || result.Imported != 1 || result.Skipped != len(scenario.misses) {
+				t.Fatalf("failed details=%d, result=%#v, err=%v", failedDetails, result, err)
+			}
+			checkDetailRecoveryImports(t, f.app, scenario.detail.ExternalID)
+			var wantErr error
+			if scenario.incomplete {
+				wantErr = errPluginSyncIncomplete
+			}
+			if !errors.Is(err, wantErr) {
+				t.Fatalf("sync error=%v, want %v", err, wantErr)
+			}
+			stored := f.stored(t, instance.Id)
+			lastError := pluginsystem.JSONMapFromRecord(stored, "last_error")
+			if stored.GetString("status") != "configured" || stored.GetDateTime("last_sync_at").IsZero() != scenario.incomplete ||
+				(scenario.incomplete && lastError["code"] != "sync_incomplete") || (!scenario.incomplete && len(lastError) != 0) {
+				t.Fatalf("unexpected sync state: status=%q, last_error=%v, last_sync_at=%v",
+					stored.GetString("status"), lastError, stored.Get("last_sync_at"))
+			}
+		})
+	}
+}
+
+func TestPluginSyncKeepsBoundedReadmissionAfterFatalDetailForPersistedSource(t *testing.T) {
+	f, instance, plugin := newDetailRecoveryFixture(t)
+	opens, details := 0, 0
+	useDetailRecoveryRuntime(t, func(ctx context.Context, _ pluginsystem.RequestPolicyContext) (pluginsystem.RuntimeSession, error) {
+		opens++
+		if opens > 1 {
+			deadline, ok := ctx.Deadline()
+			if !ok || time.Until(deadline) > 30*time.Second || ctx.Err() != nil {
+				t.Fatalf("replacement admission did not get a short deadline: %s, %v", deadline, ctx.Err())
+			}
+		}
+		return syncLimitTestSession{call: func(_ context.Context, export string, data []byte) ([]byte, error) {
+			switch export {
+			case "list_routes":
+				// The second detail is not covered by the batch's pre-import lookup.
+				return detailRecoveryList(false, "saved", "saved")
+			case "list_activities":
+				return detailRecoveryList(false, "saved")
+			case "get_route_detail":
+				details++
+				if details > 1 {
+					return nil, detailRecoveryFatal
+				}
+				return detailRecoveryItem(detailRecoveryInput(t, data).Summary)
+			default:
+				t.Fatalf("unexpected export %q", export)
+				return nil, nil
+			}
+		}}, nil
+	})
+
+	result, err := syncPluginInstance(t.Context(), f.app, nil, plugin, instance)
+	if err != nil || result == nil || result.Imported != 1 || result.Skipped != 2 || opens != 3 || details != 3 {
+		t.Fatalf("sync of duplicate: result=%#v, opens=%d, detail calls=%d, err=%v", result, opens, details, err)
+	}
+	checkDetailRecoveryImports(t, f.app, "saved")
+}
+
 func TestPluginSyncBoundsFailedDetailRetriesAcrossPagesAndCapabilities(t *testing.T) {
 	f, instance, plugin := newDetailRecoveryFixture(t)
 	f.app.OnRecordUpdate().BindFunc(func(e *core.RecordEvent) error {

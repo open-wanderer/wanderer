@@ -327,7 +327,7 @@ func syncPluginInstance(ctx context.Context, app core.App, client meilisearch.Se
 		result.Skipped += capResult.Skipped
 	}
 
-	if sessions.lastMissedFatalDetail.ExternalID != "" {
+	if len(sessions.missingImports) != 0 {
 		err := setPluginInstanceStatusAfterSyncError(ctx, app, instance, errPluginSyncIncomplete)
 		if errors.Is(err, errPluginSyncIncomplete) {
 			return result, err
@@ -360,6 +360,11 @@ type capabilitySyncResult struct {
 	Skipped  int
 }
 
+type pluginSyncSourceKey struct {
+	provider   string
+	externalID string
+}
+
 type pluginSyncRuntimeSession struct {
 	runtime        pluginsystem.Runtime
 	plugin         pluginsystem.LocalPlugin
@@ -368,7 +373,10 @@ type pluginSyncRuntimeSession struct {
 	openGeneration uint64
 
 	// These span all pages and capabilities, not a single worker's lifetime.
-	failedDetailRetries   int
+	failedDetailRetries int
+	missingImports      map[pluginSyncSourceKey]struct{}
+
+	// Keep the last failure for lazy worker re-admission even if its source is no longer missing.
 	lastMissedFatalDetail pluginsystem.TrailImportSource
 }
 
@@ -550,6 +558,9 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 			}
 		}
 
+		// The lookup predates this batch's imports. Remember their identities so
+		// a later duplicate detail failure doesn't count as a missing import.
+		confirmedInBatch := map[pluginSyncSourceKey]struct{}{}
 		for _, summary := range summaries {
 			if summary.Source.ExternalID == "" {
 				continue
@@ -562,7 +573,9 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 			if pluginInstanceSwitchedOff(app, instance.Id) {
 				return nil, errPluginInstanceSwitchedOff
 			}
+			summaryKey := pluginSyncSourceKey{provider: summary.Source.Provider, externalID: summary.Source.ExternalID}
 			if existingIDsByProvider[summary.Source.Provider][summary.Source.ExternalID] {
+				delete(sessions.missingImports, summaryKey)
 				result.Skipped++
 				if providerCategoryBackfillsRemaining > 0 {
 					ref := providerCategoryBackfillCandidatesByProvider[summary.Source.Provider][summary.Source.ExternalID]
@@ -609,6 +622,12 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 				}
 				if err != nil {
 					sessions.lastMissedFatalDetail = summary.Source
+					if _, confirmed := confirmedInBatch[summaryKey]; !confirmed {
+						if sessions.missingImports == nil {
+							sessions.missingImports = make(map[pluginSyncSourceKey]struct{})
+						}
+						sessions.missingImports[summaryKey] = struct{}{}
+					}
 					fatal = pluginsystem.IsRuntimeSessionFatalError(err)
 					reason := "retry_budget_exhausted"
 					if retryAllowed {
@@ -645,6 +664,12 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 			})
 			if err != nil {
 				return nil, err
+			}
+			if imported.Created || imported.Skipped {
+				// ImportTrail saves or deduplicates the detail source, not the summary source.
+				itemKey := pluginSyncSourceKey{provider: item.Source.Provider, externalID: item.Source.ExternalID}
+				delete(sessions.missingImports, itemKey)
+				confirmedInBatch[itemKey] = struct{}{}
 			}
 			if imported.Created {
 				result.Imported++
