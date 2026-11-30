@@ -211,6 +211,7 @@
   "error-merging-trail": "Fehler beim Verknüpfen der Routen",
   "error-posting-comment": "Fehler beim Posten des Kommentars",
   "error-printing-map": "Fehler beim Drucken der Karte",
+  "error-printing-profile": "Diese Route kann nicht gedruckt werden, weil ihr Höhenprofil nicht dargestellt werden konnte.",
   "error-reading-file": "Fehler beim Lesen der Datei",
   "error-saving-list": "Fehler beim Speichern der Liste",
   "error-saving-settings": "Fehler beim Speichern der Einstellungen",

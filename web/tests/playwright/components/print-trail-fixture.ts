@@ -168,7 +168,7 @@ export async function openPrintTrail(page: Page, origin: string, hasGpx = true) 
         return map?.loaded() && !map.isMoving() && (!id || (
             map.getLayer(id) && map.isSourceLoaded(id) && document.querySelector('#ruler rect') &&
             document.querySelector<HTMLImageElement>('#qrcode')?.naturalWidth &&
-            document.querySelector<HTMLCanvasElement>('#elevation-profile-chart')?.width
+            document.querySelector('#print-elevation-svg')
         ));
     }, hasGpx ? trailId : null, { timeout: 20_000 });
     if (hasGpx) {

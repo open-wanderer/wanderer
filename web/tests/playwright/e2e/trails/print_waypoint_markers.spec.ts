@@ -1,6 +1,6 @@
 import { expect, test } from '../../fixtures';
 
-test('omits chart waypoint markers only in the print preview', async ({ page, context }) => {
+test('shows the linked waypoint on both maps and only on the interactive profile', async ({ page, context }) => {
     await context.route('**/styles/ofm.json', route => route.fulfill({ json: {
         version: 8,
         sources: {},
@@ -45,11 +45,13 @@ test('omits chart waypoint markers only in the print preview', async ({ page, co
         await expect(page.locator(mapMarker)).toBeVisible();
 
         await page.goto(`${trailPath}/print`);
-        await expect(page.locator('#elevation-profile-chart')).toBeVisible();
+        const profile = page.locator('#elevation-profile svg#print-elevation-svg');
+        await expect(profile).toBeVisible();
+        await expect(profile.locator('.profile-axis text').first()).toBeVisible();
         await expect(page.locator(`#paper ${mapMarker}`)).toBeVisible();
         // The ruler appears when the loaded trail is fitted, after profile data is set.
         await expect(page.locator('#ruler text').first()).toBeVisible();
-        await expect(page.locator('#elevation-profile .wp-marker')).toHaveCount(0);
+        await expect(page.locator('#paper #elevation-profile-chart, #paper .wp-marker, #paper #waypoint-container')).toHaveCount(0);
     } finally {
         const deleted = await page.request.delete(`/api/v1/trail/${id}`);
         expect.soft(deleted.ok(), await deleted.text()).toBeTruthy();

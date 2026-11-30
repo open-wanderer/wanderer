@@ -58,7 +58,7 @@ const test = base.extend<{ printCanvas: Locator }>({
         try {
             await page.goto(`/map/trail/${handle}/${id}/print`);
             await expect(printButton(page)).toBeEnabled();
-            await expect(page.locator('#elevation-profile-chart')).toBeVisible();
+            await expect(page.locator('#print-elevation-svg')).toBeVisible();
             await expect.poll(() => page.locator('#qrcode').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
             await page.evaluate(async () => {
                 // The PDF footer reads this logo from the browser cache.

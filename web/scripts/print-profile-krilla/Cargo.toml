@@ -1,0 +1,20 @@
+[package]
+name = "print-profile-krilla"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.92"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+krilla = "=0.8.2"
+krilla-svg = "=0.8.1"
+usvg = "=0.47.0"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

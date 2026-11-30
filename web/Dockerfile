@@ -1,3 +1,12 @@
+# Browser WASM is independent of the architecture of the final Node image.
+FROM --platform=$BUILDPLATFORM rust:1.92.0-slim-bookworm@sha256:f1f73538ebe623fd3673a35aff3df358ae1084c64c55646516e5b17b321b6c9b AS print-profile-wasm
+
+WORKDIR /app/scripts/print-profile-krilla
+
+COPY scripts/print-profile-krilla/Cargo.toml scripts/print-profile-krilla/Cargo.lock scripts/print-profile-krilla/compile-wasm.sh ./
+COPY scripts/print-profile-krilla/src ./src
+RUN bash compile-wasm.sh
+
 FROM node:22-alpine AS build-env
 
 WORKDIR /app
@@ -6,6 +15,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+COPY --from=print-profile-wasm /app/src/lib/util/print-profile/generated/print_profile_krilla.wasm ./src/lib/util/print-profile/generated/print_profile_krilla.wasm
 RUN npm run build
 
 FROM node:22-alpine

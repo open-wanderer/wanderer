@@ -24,6 +24,7 @@ db-build-docker: db-build
 
 .PHONY: web-install
 web-install:
+	cd web && npm run build:print-profile-wasm
 	cd web && npm install
 
 .PHONY: web-playwright-install

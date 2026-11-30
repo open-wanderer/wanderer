@@ -1,12 +1,4 @@
-import type {
-    Feature,
-    FeatureCollection,
-    GeoJsonObject,
-    GeometryObject,
-    LineString,
-    MultiLineString,
-    Position,
-} from "geojson";
+import type { GeoJsonObject, LineString, Position } from "geojson";
 
 import { Chart, registerables } from "chart.js";
 import zoomPlugin from "chartjs-plugin-zoom";
@@ -15,7 +7,8 @@ import { CrosshairPlugin } from "chartjs-plugin-crosshair";
 
 import type { Waypoint } from "#lib/models/waypoint.ts";
 import { formatTimeHHMM } from "#lib/util/format_util.ts";
-import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, smoothElevations, waypointTrackIndex } from "./tools";
+import { MIN_STORED_DISTANCE_METERS, waypointTrackIndex } from "./tools";
+import { highContrastGradeColors, prepareProfileData, profileGradeStops, profileTickValue } from "./profile-data";
 
 // The crosshair plugin only initializes `chart.crosshair` for charts with a
 // cartesian x scale, but several of its hooks dereference it unconditionally.
@@ -38,72 +31,8 @@ const guardedCrosshairPlugin = (() => {
     return plugin;
 })();
 
-const FEET_PER_METER = 3.28084;
-const MILES_PER_METER = 0.000621371;
 const KILOMETERS_HOUR_PER_METER_SECOND = 3.6
 const MILES_HOUR_PER_METER_SECOND = 2.23694
-
-function extractLineStrings(
-    geoJson: GeoJsonObject
-): { lineStrings: Array<LineString | MultiLineString>, times: Date[], timesComplete: boolean } {
-    const lineStrings: Array<LineString | MultiLineString> = [];
-    const times: Date[] = [];
-    // GPX points without a time become null, which `new Date` reads as 1970.
-    let timesComplete = true;
-
-    function extractFromGeometry(geometry: GeometryObject) {
-        if (geometry.type === "LineString" || geometry.type === "MultiLineString") {
-            lineStrings.push(geometry as LineString | MultiLineString);
-        }
-    }
-
-    function extractFromFeature(feature: Feature) {
-        if (feature.geometry) {
-            extractFromGeometry(feature.geometry);
-        }
-        if (feature.properties?.coordinateProperties?.times) {
-            const coordinateTimes = feature.properties?.coordinateProperties?.times.map((t: string) => new Date(t))
-            times.push(...coordinateTimes)
-            timesComplete &&= feature.properties.coordinateProperties.times.every((t: string | null) => !!t);
-        }
-    }
-
-    function extractFromFeatureCollection(collection: FeatureCollection) {
-        for (const feature of collection.features) {
-            if (feature.type === "Feature") {
-                extractFromFeature(feature);
-            } else if (feature.type === "FeatureCollection") {
-                extractFromFeatureCollection(feature as unknown as FeatureCollection); // had to add unknown
-            }
-        }
-    }
-
-    if (geoJson.type === "Feature") {
-        extractFromFeature(geoJson as Feature);
-    } else if (geoJson.type === "FeatureCollection") {
-        extractFromFeatureCollection(geoJson as FeatureCollection);
-    } else {
-        // It's a single geometry
-        extractFromGeometry(geoJson as GeometryObject);
-    }
-
-    return { lineStrings, times, timesComplete };
-}
-
-function geoJsonObjectToPositionsAndTimes(geoJson: GeoJsonObject): { positions: Position[], times: Date[], timesComplete: boolean } {
-    const { lineStrings, times, timesComplete } = extractLineStrings(geoJson);
-    const positionsGroups: Position[][] = [];
-
-    for (let i = 0; i < lineStrings.length; i += 1) {
-        const feature = lineStrings[i];
-        if (feature.type === "LineString") {
-            positionsGroups.push(feature.coordinates);
-        } else if (feature.type === "MultiLineString") {
-            positionsGroups.push(feature.coordinates.flat());
-        }
-    }
-    return { positions: positionsGroups.flat(), times, timesComplete };
-}
 
 /**
  * Event data to `onMove` and `onClick` callback
@@ -171,12 +100,6 @@ export type ElevationProfileOptions = {
      * Default: `true`
      */
     displayDistanceLabels?: boolean;
-    /**
-     * Display the HTML waypoint markers over the chart (not on the map).
-     *
-     * Default: `true`
-     */
-    displayWaypointMarkers?: boolean;
     /**
      * Display the distance and elevation units alongside the labels.
      *
@@ -390,13 +313,6 @@ const elevationProfileDefaultOptions: ElevationProfileOptions = {
     zoom: true
 };
 
-// Keep the slope hues in order while giving each stop at least 3:1 contrast
-// against white and the pale print fill.
-const highContrastGradeColors = [
-    "#0d0887", "#3e049c", "#6300a7", "#8606a6", "#a62098", "#c03a83",
-    "#c24c64", "#bc5b49", "#b36732", "#a67221", "#977e16", "#838812",
-];
-
 /**
  * Elevation profile chart
  */
@@ -565,7 +481,7 @@ export class ElevationProfile {
                             color: this.settings.labelColor,
                             maxRotation: 0,
                             callback: (value) => {
-                                const roundedValue = ~~((value as number) * 100) / 100;
+                                const roundedValue = profileTickValue(value as number);
                                 return this.settings.displayUnits
                                     ? `${roundedValue} ${distanceUnit}`
                                     : roundedValue;
@@ -588,7 +504,7 @@ export class ElevationProfile {
                             color: this.settings.labelColor,
 
                             callback: (value) => {
-                                const roundedValue = ~~((value as number) * 100) / 100;
+                                const roundedValue = profileTickValue(value as number);
                                 return this.settings.displayUnits
                                     ? `${roundedValue} ${elevationUnit}`
                                     : roundedValue;
@@ -720,7 +636,6 @@ export class ElevationProfile {
                 {
                     id: "waypointPlugin",
                     afterDraw: (chart, args, options) => {
-                        if (this.settings.displayWaypointMarkers === false) return;
                         const waypointContainer = document.getElementById("waypoint-container") as HTMLDivElement;
                         waypointContainer.innerHTML = ""; // Clear previous ticks
 
@@ -853,35 +768,9 @@ export class ElevationProfile {
             const fill = this.settings.profileFillFollowsLine
                 ? ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0)
                 : undefined;
-            const addStop = (offset: number, color: string) => {
+            for (const [offset, color] of profileGradeStops(this.grade, this.cumulatedDistance, gradeColors)) {
                 stroke.addColorStop(offset, color);
                 fill?.addColorStop(offset, `${color}22`);
-            };
-
-            addStop(0, gradeColors[0]);
-
-            let prevColor = gradeColors[0];
-            for (let i = 0; i < this.grade.length; i++) {
-                const grade = ~~(Math.abs(this.grade[i]) / 2.5);
-
-                let color;
-                if (grade < 1) {
-                    color = gradeColors[0]
-                }
-                else if (grade > 10) {
-                    color = gradeColors[11];
-                } else {
-                    color = gradeColors[grade];
-                }
-
-
-                if (color !== prevColor) {
-                    const percentDone = this.cumulatedDistance[i] / this.cumulatedDistance[this.cumulatedDistance.length - 1]
-                    addStop(percentDone, color);
-
-                    prevColor = color;
-                }
-
             }
             this.gradients = { stroke, fill };
         }
@@ -965,133 +854,54 @@ export class ElevationProfile {
     }
 
     async setData(data: GeoJsonObject, waypoints?: Waypoint[]) {
-        // Concatenates the positions that may come from multiple LineStrings or MultiLineString
-        const { positions, times, timesComplete } = geoJsonObjectToPositionsAndTimes(data);
-
-        this.times = times;
-        this.timesComplete = timesComplete;
-
-        const windowSize = Math.min(25, Math.ceil(positions.length / 100));
-        this.elevatedPositions = smoothElevations(positions, windowSize);
-
-        this.cumulatedDistance = haversineCumulatedDistanceWgs84(
-            this.elevatedPositions
-        );
-
-        // Conversion of distance to miles and elevation to feet
-        if (this.settings.unit === "imperial") {
-            this.cumulatedDistanceAdjustedUnit = this.cumulatedDistance.map(
-                (dist) => dist * MILES_PER_METER
-            );
-            this.elevatedPositionsAdjustedUnit = this.elevatedPositions.map((pos) => [
-                pos[0],
-                pos[1],
-                pos[2] * FEET_PER_METER,
-            ]);
-            this.cumulatedDPlus = this.cumulatedDPlus.map(
-                (ele) => ele * FEET_PER_METER
-            );
-        } else {
-            this.cumulatedDistanceAdjustedUnit = this.cumulatedDistance.map(
-                (dist) => dist / 1000
-            ); // we still need to convert distance to km
-            this.elevatedPositionsAdjustedUnit = this.elevatedPositions;
-        }
+        const profile = prepareProfileData(data, this.settings.unit);
+        this.times = profile.times;
+        this.timesComplete = profile.timesComplete;
+        this.elevatedPositions = profile.elevated;
+        this.elevatedPositionsAdjustedUnit = profile.adjusted;
+        this.cumulatedDistance = profile.distanceMeters;
+        this.cumulatedDistanceAdjustedUnit = profile.distances;
 
         this.cumulatedDPlus = [];
-        this.grade = [];
+        this.grade = profile.grade;
         this.waypoints = waypoints ?? [];
         this.waypointPositions = [];
 
         let cumulatedDPlus = 0;
         let cumulatedTime = 0;
 
-        const minSegmentDistance = (this.cumulatedDistance.at(-1) ?? 1000) / 100;
-        let segmentStartIndex = 0;
-
         this.placeWaypoints();
 
-        for (let i = 0; i < this.elevatedPositions.length; i++) {
+        for (let i = 2; i < this.elevatedPositions.length; i++) {
             const elevation = this.elevatedPositions[i][2];
-            const time = this.times[i]
-            if (i > 1) {
-                const elevationPrevious = this.elevatedPositions[i - 1][2];
-                const elevationDelta = elevation - elevationPrevious;
-                const segmentDistance =
-                    this.cumulatedDistance[i] - this.cumulatedDistance[segmentStartIndex];
-                cumulatedDPlus += Math.max(0, elevationDelta);
-                this.cumulatedDPlus.push(cumulatedDPlus);
-
-                if (time) {
-                    const timePrevious = this.times[i - 1];
-                    const timeDelta = (time.getTime() - timePrevious.getTime()) / (1000);
-                    cumulatedTime += timeDelta;
-                    this.cumulatedTime.push(cumulatedTime)
-                }
-
-
-                // Check if the segment distance is greater than or equal to the minimum threshold
-                if (segmentDistance >= minSegmentDistance || i === this.elevatedPositions.length - 1) {
-                    // Calculate the grade for the consolidated segment
-                    const elevationStart = this.elevatedPositions[segmentStartIndex][2];
-                    const elevationEnd = this.elevatedPositions[i][2];
-                    const elevationDelta = elevationEnd - elevationStart;
-                    const gradePercent = (elevationDelta / segmentDistance) * 100; // Grade as a percentage
-
-                    let speed;
-                    if (this.times.length) {
-                        const distanceStart = this.cumulatedDistance[segmentStartIndex]
-                        const distanceEnd = this.cumulatedDistance[i]
-                        const distanceDelta = distanceEnd - distanceStart
-
-                        const timeStart = this.times[segmentStartIndex]
-                        const timeEnd = this.times[i]
-                        if (timeStart && timeEnd) {
-                            const timeDelta = (timeEnd.getTime() - timeStart.getTime()) / 1000
-
-                            speed = (distanceDelta / timeDelta)
-                            if (this.settings.unit === "imperial") {
-                                speed = speed * MILES_HOUR_PER_METER_SECOND
-                            } else {
-                                speed = speed * KILOMETERS_HOUR_PER_METER_SECOND;
-                            }
-                        }
-
-                    }
-
-
-                    // Apply the same grade to all positions within this segment
-                    for (let j = segmentStartIndex; j <= i; j++) {
-                        this.grade.push(gradePercent);
-                        if (speed) {
-                            this.speed.push(speed)
-                        }
-                    }
-
-                    // Move to the next segment
-                    segmentStartIndex = i + 1;
-                }
+            const elevationPrevious = this.elevatedPositions[i - 1][2];
+            cumulatedDPlus += Math.max(0, elevation - elevationPrevious);
+            this.cumulatedDPlus.push(cumulatedDPlus);
+            const time = this.times[i];
+            if (time) {
+                const timePrevious = this.times[i - 1];
+                cumulatedTime += (time.getTime() - timePrevious.getTime()) / 1000;
+                this.cumulatedTime.push(cumulatedTime);
             }
         }
-
-        this.grade.push(this.grade.at(-1) ?? 0);
         this.cumulatedDPlus.push(cumulatedDPlus);
 
-
-        let minElevation = +Infinity;
-        let maxElevation = -Infinity;
-
-        for (let i = 0; i < this.elevatedPositionsAdjustedUnit.length; i += 1) {
-            if (this.elevatedPositionsAdjustedUnit[i][2] < minElevation) {
-                minElevation = this.elevatedPositionsAdjustedUnit[i][2];
-            }
-
-            if (this.elevatedPositionsAdjustedUnit[i][2] > maxElevation) {
-                maxElevation = this.elevatedPositionsAdjustedUnit[i][2];
+        const speedFactor = this.settings.unit === "imperial"
+            ? MILES_HOUR_PER_METER_SECOND
+            : KILOMETERS_HOUR_PER_METER_SECOND;
+        for (const { start, end } of profile.gradeSegments) {
+            const timeStart = this.times[start];
+            const timeEnd = this.times[end];
+            if (timeStart && timeEnd) {
+                const distance = this.cumulatedDistance[end] - this.cumulatedDistance[start];
+                const time = (timeEnd.getTime() - timeStart.getTime()) / 1000;
+                const speed = (distance / time) * speedFactor;
+                if (speed) {
+                    for (let i = start; i <= end; i++) this.speed.push(speed);
+                }
             }
         }
 
-        const elevationPadding = (maxElevation - minElevation) * 0.1;
         this.chart.data.labels = this.cumulatedDistanceAdjustedUnit;
         this.chart.data.datasets[0].data = this.elevatedPositionsAdjustedUnit.map(
             (pos) => pos[2]
@@ -1119,8 +929,8 @@ export class ElevationProfile {
                 ];
 
 
-            this.chart.options.scales.y.min = minElevation - elevationPadding;
-            this.chart.options.scales.y.max = maxElevation + elevationPadding;
+            this.chart.options.scales.y.min = profile.elevationDomain[0];
+            this.chart.options.scales.y.max = profile.elevationDomain[1];
         }
         this.chart.update();
     }

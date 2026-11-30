@@ -14,8 +14,8 @@ git clone https://github.com/open-wanderer/wanderer.git --branch v{version} --si
 ```
 2. Install dependencies:
     - **Go** ≥ 1.23.0
-    - **Node.js** ≥ 18.17.0
-    - **npm** ≥ 8.15.0
+    - **Node.js** with **npm** (frontend build). Node.js 22.23.4 with its bundled npm is a tested choice; other versions must satisfy the web dependencies' engine requirements.
+    - [**Rustup**](https://rustup.rs/) (frontend build only)
 
 ## meilisearch
 
@@ -38,21 +38,20 @@ This will generate a `pocketbase` binary in the `wanderer/db` folder.
 
 ## Web
 
-Build the frontend using:
+Build the frontend from the checkout root (`wanderer/`). If you are still in
+`db/` after building PocketBase, run `cd ..` first.
 
 ```bash
-cd wanderer/web
-npm ci --omit=dev
-npm run build
+npm --prefix web ci --include=dev
+npm --prefix web run build:print-profile-wasm
+npm --prefix web run build
 ```
+
+The frontend build needs development dependencies, including Vite.
+The WASM build command installs Rust 1.92.0 and the browser WASM target if
+needed. Rust is not needed to run the built server or use the web app.
 
 You should see a `build/` directory in `wanderer/web`.
-
-If `vitest` is not installed, add it manually:
-
-```bash
-npm i -s vitest
-```
 
 ## Launch
 
@@ -91,17 +90,17 @@ Make sure you replace `MEILI_MASTER_KEY` with a secure value before going to pro
 
 ## Updating
 
-To update to the latest version stop the running application and run:
+To update to the latest version, stop the running application and run the
+following from the checkout root (`wanderer/`):
 
 ```bash
 git pull origin main
 
-cd wanderer/db
-go mod tidy && go build
+(cd db && go mod tidy && go build)
 
-cd wanderer/web
-npm ci --omit=dev
-npm run build
+npm --prefix web ci --include=dev
+npm --prefix web run build:print-profile-wasm
+npm --prefix web run build
 ```
 
 Then re-run the launch script. Always review the [changelog](/changelog) for breaking changes.

@@ -6,6 +6,7 @@
     import Select from "#lib/components/base/select.svelte";
     import LogoText from "#lib/components/logo/logo_text.svelte";
     import MapWithElevationMaplibre from "#lib/components/trail/map_with_elevation_maplibre.svelte";
+    import PrintElevationProfile from "#lib/components/trail/print_elevation_profile.svelte";
     import { haversineDistance } from "#lib/models/gpx/utils.ts";
     import type { Settings } from "#lib/models/settings.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
@@ -18,22 +19,47 @@
     } from "#lib/util/format_util.ts";
     import { fitPdfElevationProfile } from "#lib/util/print_elevation_layout.ts";
     import {
+        layoutPrintProfile,
+        preparePrintProfile,
+    } from "#lib/util/print-profile/print_profile_layout.ts";
+    import {
+        downloadPrintPdf,
+        PrintProfilePdf,
+        snapshotPrintProfile,
+        type PrintProfilePlacement,
+    } from "#lib/util/print-profile/print_profile_pdf.ts";
+    import {
         capturePrintMap,
         printMapEffectivePpi,
     } from "#lib/util/print_map_capture.ts";
     import { createRect, createText } from "#lib/util/svg_util.ts";
     import QrCodeWithLogo from "#lib/vendor/qr-code-with-logos/index.js";
+    import type { FeatureCollection } from "geojson";
     import { jsPDF } from "jspdf";
     import * as M from "maplibre-gl";
-    import { onMount, tick } from "svelte";
+    import { onDestroy, onMount, tick } from "svelte";
     import { _ } from "svelte-i18n";
 
     let map: M.Map | undefined = $state();
     let mapWithElevation: MapWithElevationMaplibre | undefined = $state();
     let pendingMapLayout: Promise<void> | undefined;
     let showGrid: boolean = $state(true);
+    let profileData = $state.raw<FeatureCollection | null | undefined>(null);
+    let profileBounds = $state<DOMRectReadOnly>();
+    let profileSvg = $state<SVGSVGElement>();
+    let profilePdf: PrintProfilePdf | undefined;
 
-    const settings: Settings = page.data.settings;
+    const settings: Settings | null | undefined = page.data.settings;
+    const profileUnit = settings?.unit ?? "metric";
+    let preparedProfile = $derived(preparePrintProfile(profileData, profileUnit));
+    let profileCssWidth = $derived(profileBounds?.width);
+    // Derive the mark data before ChartCore. Reading its context scales to
+    // select rows would feed mark registrations back into those same scales.
+    let printProfile = $derived(layoutPrintProfile(preparedProfile, profileCssWidth));
+    let printProfileUnavailable = $derived(
+        printProfile.kind === "pending" || printProfile.kind === "invalid" ||
+        (printProfile.kind === "ready" && !profileSvg),
+    );
 
     const paperSizes: { text: string; value: keyof typeof paperDimensions }[] =
         [
@@ -107,6 +133,7 @@
             },
         });
     });
+    onDestroy(() => profilePdf?.dispose());
 
     function faUnicode(name: string) {
         var testI = document.createElement("i");
@@ -189,9 +216,23 @@
         });
     }
 
+    function reportPrintError(
+        mapToPrint: M.Map,
+        error: unknown,
+        message: "error-printing-map" | "error-printing-profile",
+    ) {
+        if (mapToPrint !== map || !mapToPrint.getCanvas().isConnected) return;
+        console.error(error);
+        show_toast({
+            icon: "close",
+            type: "error",
+            text: $_(message),
+        });
+    }
+
     async function print() {
         const mapToPrint = map;
-        if (!mapToPrint || printLoading) {
+        if (!mapToPrint || printLoading || printProfileUnavailable) {
             return;
         }
         printLoading = true;
@@ -200,7 +241,7 @@
             const mapCanvas = mapToPrint.getCanvas();
             if (mapToPrint !== map || !mapCanvas.isConnected) return;
             await waitForMapToSettle(mapToPrint);
-            if (mapToPrint !== map || !mapCanvas.isConnected) return;
+            if (mapToPrint !== map || !mapCanvas.isConnected || printProfileUnavailable) return;
             // Use the refitted/current camera; the capture helper waits for
             // live frames and restores preview DPR after its temporary resize.
             mapToPrint.stop();
@@ -238,7 +279,7 @@
                 docImgWidth,
                 mapResolutionPresets[selectedMapResolution].ppi,
             );
-            if (mapToPrint !== map || !mapCanvas.isConnected) return;
+            if (mapToPrint !== map || !mapCanvas.isConnected || printProfileUnavailable) return;
             updateScale(mapToPrint);
             doc.addImage(
                 capture.image,
@@ -420,19 +461,17 @@
             const logoTop = footerBottom - logoHeight;
 
             // Elevation profile
-            const elevationChartCanvas = document.getElementById(
-                "elevation-profile-chart",
-            ) as HTMLCanvasElement;
-            const dimensions = elevationChartCanvas.getBoundingClientRect();
-            const ratio = dimensions.height / dimensions.width;
+            let separatorY = currentHeight + 5;
+            let profile: PrintProfilePlacement | undefined;
+            if (printProfile.kind === "ready") {
+                let snapshot: ReturnType<typeof snapshotPrintProfile>;
+                try {
+                    snapshot = snapshotPrintProfile(profileSvg);
+                } catch (error) {
+                    reportPrintError(mapToPrint, error, "error-printing-profile");
+                    return;
+                }
 
-            // Use the complete image box, not just the plotted area.
-            let profile = {
-                width: 79.3,
-                height: 79.3 * ratio,
-                separatorY: currentHeight + 5,
-            };
-            if (Number.isFinite(profile.height) && profile.height > 0) {
                 const clearance = 2;
                 const linePitch = doc.getLineHeight() / doc.internal.scaleFactor;
                 const footerLimit = ({ text, x, offset }: typeof title) =>
@@ -451,24 +490,28 @@
                 const titleLimit = footerLimit(title);
                 doc.setFont("IBMPlexSans-Regular", "normal");
 
-                profile = fitPdfElevationProfile(
-                    { top: profileTop, width: profile.width, height: profile.height },
-                    profile.separatorY,
+                // Fit the full mounted SVG, including its axes, before the worker overlays it.
+                const profileWidth = 79.3;
+                const fit = fitPdfElevationProfile(
+                    { top: profileTop, width: profileWidth, height: profileWidth / snapshot.aspectRatio },
+                    separatorY,
                     Math.min(titleLimit, locationLimit),
                 );
-            }
-            if (profile.width > 0) {
-                doc.addImage(
-                    elevationChartCanvas.toDataURL("image/png"),
-                    width - profile.width - 8,
-                    profileTop,
-                    profile.width,
-                    profile.height,
-                );
+                if (fit.height <= 0) {
+                    reportPrintError(mapToPrint, new Error("No space for the print elevation profile"), "error-printing-profile");
+                    return;
+                }
+                separatorY = fit.separatorY;
+                profile = {
+                    svg: snapshot.svg,
+                    leftMm: width - fit.width - 8,
+                    topMm: profileTop,
+                    widthMm: fit.width,
+                    heightMm: fit.height,
+                };
             }
 
             // Separator
-            const { separatorY } = profile;
             doc.setDrawColor(232, 234, 237);
             doc.line(8, separatorY, width - 8, separatorY);
 
@@ -591,16 +634,25 @@
 
             addLogo();
 
-            doc.save($trail.name + ".pdf");
+            const fileName = $trail.name + ".pdf";
+            if (profile) {
+                const basePdf = doc.output("arraybuffer");
+                let pdf: ArrayBuffer;
+                try {
+                    profilePdf ??= new PrintProfilePdf();
+                    pdf = await profilePdf.embed(basePdf, profile);
+                } catch (error) {
+                    reportPrintError(mapToPrint, error, "error-printing-profile");
+                    return;
+                }
+                if (mapToPrint !== map || !mapCanvas.isConnected) return;
+                downloadPrintPdf(pdf, fileName);
+            } else {
+                doc.save(fileName);
+            }
             lastExportPpi = printMapEffectivePpi(capture.pixelWidth, docImgWidth);
-        } catch (e) {
-            if (mapToPrint !== map || !mapToPrint.getCanvas().isConnected) return;
-            console.error(e);
-            show_toast({
-                icon: "close",
-                type: "error",
-                text: $_("error-printing-map"),
-            });
+        } catch (error) {
+            reportPrintError(mapToPrint, error, "error-printing-map");
         } finally {
             printLoading = false;
         }
@@ -815,12 +867,15 @@
             >
         </div>
 
+        {#if printProfile.kind === "invalid"}
+            <p role="alert" class="text-sm">{$_("error-printing-profile")}</p>
+        {/if}
         <!-- Keep focus and the accessible label while print() guards re-entry. -->
         <button
             type="button"
             class="relative mt-2 flex items-center justify-center btn-primary"
             class:btn-disabled={printLoading}
-            disabled={!map}
+            disabled={!map || printProfileUnavailable}
             aria-disabled={printLoading}
             aria-busy={printLoading}
             onclick={print}
@@ -853,9 +908,8 @@
                     bind:map
                     bind:this={mapWithElevation}
                     {showGrid}
-                    elevationProfileContainer="elevation-profile"
-                    printElevationProfile
-                    showElevationWaypointMarkers={false}
+                    showElevation={false}
+                    onactivegpxchange={(data) => profileData = data}
                     mapOptions={{ canvasContextAttributes: { preserveDrawingBuffer: true } }}
                 ></MapWithElevationMaplibre>
             </div>
@@ -898,7 +952,12 @@
                 <div
                     class="min-w-0 basis-full relative text-xs"
                     id="elevation-profile"
-                ></div>
+                    bind:contentRect={profileBounds}
+                >
+                    {#if printProfile.kind === "ready"}
+                        <PrintElevationProfile profile={printProfile.profile} unit={profileUnit} bind:svg={profileSvg} />
+                    {/if}
+                </div>
             </div>
             <div class="pt-4 border-t border-t-input-border z-10">
                 <div class="float-right"><LogoText height={48}></LogoText></div>

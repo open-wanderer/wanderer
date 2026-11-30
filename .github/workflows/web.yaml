@@ -26,6 +26,10 @@ jobs:
       - run: npm ci
         working-directory: web
 
+      - name: Build print profile WASM for host checks and tests
+        working-directory: web
+        run: npm run build:print-profile-wasm
+
       - name: Generate and validate OpenAPI
         working-directory: web
         run: |

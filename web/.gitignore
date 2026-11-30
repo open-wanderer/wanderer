@@ -3,6 +3,7 @@ node_modules
 /build
 /.svelte-kit
 /package
+/scripts/print-profile-krilla/target/
 static/docs/api/wanderer.openapi.json
 .env
 .env.*

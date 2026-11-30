@@ -45,11 +45,23 @@ env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o pocketbase_amd64
 
 ### Frontend
 
-For the frontend there are no further caveats. Simply run `npm run build`.
+For a web-only checkout, install [Rustup](https://rustup.rs/) and run the
+following from `web/` before starting Vite, running web checks, or running the
+print component tests:
+
+```bash
+npm ci
+npm run build:print-profile-wasm
+```
+
+`make web-install` from the repository root also builds the WASM and installs
+the npm dependencies. Rerun `npm run build:print-profile-wasm` if you change the
+Rust renderer under `web/scripts/print-profile-krilla/`. With the generated
+asset in place, run `npm run build` from `web/` to build the frontend.
 
 ### Docker
 
-To create local docker images of <span class="-tracking-[0.075em]">wanderer</span> simply run the script below. These will work as drop-in replacements for the ones hosted on docker hub. This will only work if you have already completed the steps above.
+To create local docker images of <span class="-tracking-[0.075em]">wanderer</span> simply run the script below. These will work as drop-in replacements for the ones hosted on docker hub. Build the PocketBase binary first. The web image builds the WASM in its own Rust stage and does not require a host Rust setup.
 
 ```bash
 # db

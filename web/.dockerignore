@@ -7,3 +7,9 @@
 !static
 !tsconfig.json
 !cron.sh
+!scripts/print-profile-krilla/Cargo.toml
+!scripts/print-profile-krilla/Cargo.lock
+!scripts/print-profile-krilla/check-wasm.js
+!scripts/print-profile-krilla/compile-wasm.sh
+!scripts/print-profile-krilla/src
+src/lib/util/print-profile/generated/*.wasm

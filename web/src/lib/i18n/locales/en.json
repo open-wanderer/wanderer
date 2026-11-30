@@ -217,6 +217,7 @@
   "error-merging-trail": "Error linking trails",
   "error-posting-comment": "Error posting comment",
   "error-printing-map": "Error printing map",
+  "error-printing-profile": "Cannot print this trail because its elevation profile could not be drawn.",
   "error-reading-file": "Error reading file",
   "error-saving-list": "Error saving list",
   "error-saving-settings": "Error saving settings",

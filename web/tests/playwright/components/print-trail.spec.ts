@@ -71,7 +71,7 @@ async function expectPortraitPdf(download: Download, captures: Frame[]) {
     const bytes = await readFile(await download.path());
     const pdf = bytes.toString('latin1');
     expect(pdf.startsWith('%PDF-')).toBe(true);
-    const pageBox = pdf.match(/^\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]$/m);
+    const pageBox = pdf.match(/^\/MediaBox \[ *0 0 ([\d.]+) ([\d.]+) *\]$/m);
     if (!pageBox) throw new Error('Missing page dimensions in downloaded PDF');
     const [paperWidth, paperHeight] = pageBox.slice(1).map(Number);
     expect([paperWidth, paperHeight].map(pt => Math.round(pt * 25.4 / 72))).toEqual([210, 297]);

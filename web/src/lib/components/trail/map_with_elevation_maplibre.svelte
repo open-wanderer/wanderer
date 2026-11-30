@@ -53,8 +53,7 @@
             | ((marker: M.Marker, wpId?: string) => void)
             | undefined;
         elevationProfileContainer?: string | HTMLDivElement | undefined;
-        printElevationProfile?: boolean;
-        showElevationWaypointMarkers?: boolean;
+        onactivegpxchange?: (data: FeatureCollection | undefined) => void;
         mapOptions?: Partial<M.MapOptions> | undefined;
         activeTrail?: number | null;
         clusterTrails?: boolean;
@@ -100,8 +99,7 @@
         scalePosition = "top-left",
         fitBounds = "instant",
         elevationProfileContainer = undefined,
-        printElevationProfile = false,
-        showElevationWaypointMarkers = true,
+        onactivegpxchange,
         mapOptions = undefined,
         activeTrail = $bindable(0),
         clusterTrails = false,
@@ -177,6 +175,12 @@
     let gpxDataMap = $derived(mapData[0]);
     let clusterData = $derived(mapData[1]);
     let previewData = $derived(mapData[2]);
+
+    $effect(() => {
+        if (!onactivegpxchange) return;
+        const id = activeTrail === null ? undefined : trails[activeTrail]?.id;
+        onactivegpxchange(id ? gpxDataMap[id] : undefined);
+    });
 
     $effect(() => {
         // Track dependencies for Svelte 5
@@ -930,9 +934,6 @@
     }
 
     function toggleEpcTheme() {
-        // The print palette is fixed when the control is created.
-        if (printElevationProfile) return;
-
         if ($theme == "dark") {
             epc?.toggleTheme({
                 profileBackgroundColor: "#191b24",
@@ -962,11 +963,9 @@
             lat: 0,
             zoom: 1,
         };
-        const ElevationProfileControl = (
-            await import(
-                "#lib/vendor/maplibre-elevation-profile/elevationprofile-control.ts"
-            )
-        ).ElevationProfileControl;
+        const control = showElevation
+            ? await import("#lib/vendor/maplibre-elevation-profile/elevationprofile-control.ts")
+            : undefined;
 
         if (!mapContainer) {
             return;
@@ -1035,31 +1034,16 @@
             map.addControl(switcherControl);
         }
 
-        if (showElevation) {
-            epc = new ElevationProfileControl({
+        if (showElevation && control) {
+            epc = new control.ElevationProfileControl({
                 visible: false,
-                ...(printElevationProfile
-                    ? {
-                          profileFillFollowsLine: true,
-                          profileLineHighContrast: true,
-                          labelColor: "#000c",
-                          elevationGridColor: "#0002",
-                          crosshairColor: "#0005",
-                          tooltipBackgroundColor: "#fff",
-                          tooltipTextColor: "#000",
-                      }
-                    : {
-                          profileBackgroundColor:
-                              $theme == "light" ? "#242734" : "#191b24",
-                          tooltipBackgroundColor:
-                              $theme == "light" ? "#fff" : "#242734",
-                          tooltipTextColor: $theme == "light" ? "#000" : "#fff",
-                      }),
+                profileBackgroundColor: $theme == "light" ? "#242734" : "#191b24",
+                tooltipBackgroundColor: $theme == "light" ? "#fff" : "#242734",
+                tooltipTextColor: $theme == "light" ? "#000" : "#fff",
                 backgroundColor: "bg-menu-background/90",
                 unit: page.data.settings?.unit ?? "metric",
                 profileLineWidth: 3,
                 displayDistanceGrid: true,
-                displayWaypointMarkers: showElevationWaypointMarkers,
                 tooltipDisplayDPlus: false,
                 zoom: false,
                 container: elevationProfileContainer,
