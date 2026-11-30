@@ -55,8 +55,10 @@ The app is organized into four tabs plus a central action button:
 
 Servers that use the asset API need the first app release after `app-v0.1.0-beta.25`
 to show and upload photos. App releases up to and including `app-v0.1.0-beta.25`
-cannot show or upload photos on these servers; update the app before upgrading
-your server.
+cannot show photos on these servers. When you upload a route with photos, these
+versions send legacy multipart photo fields. The server rejects the entire route
+request before saving anything, not just the photos. Update the app before
+upgrading your server.
 
 The updated app chooses the photo workflow automatically and also works with
 older app-compatible servers. If it cannot confirm the server's photo support,

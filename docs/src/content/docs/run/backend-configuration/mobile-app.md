@@ -63,8 +63,10 @@ Users pick your instance from the public server list on wanderer.to or type its 
 Servers that return `{"assetApi":true}` from `GET /api/v1/capabilities` require
 photo uploads and removals through the asset API. Use the first app release after
 `app-v0.1.0-beta.25` to show and upload photos on these servers. App releases up to
-and including `app-v0.1.0-beta.25` cannot show or upload their photos; users should
-update the app before the server is upgraded.
+and including `app-v0.1.0-beta.25` cannot show photos. When they upload a route with
+photos, they send legacy multipart photo fields. The server rejects the entire
+route request with HTTP 400 (`trail_photos_form_field_removed`) before any write,
+not just the photo upload. Have users update the app before upgrading the server.
 
 The updated app discovers this capability automatically for each server and
 session. It uses the asset API when the marker is present and keeps the existing
@@ -74,6 +76,13 @@ or a 404, means the marker is absent. Other responses leave support unknown: the
 app retains pending photo changes on the device and retries discovery while
 metadata saves continue. Pending uploads also survive a server upgrade because
 the app chooses the workflow when sending them.
+
+On app-compatible older servers, browsing and uploading photos work as before.
+Updating an already downloaded trail requires a fresh, verifiable list of its
+photos and waypoints. Download may also need this verification when trail or
+waypoint data already exists on the device. Some older servers cannot confirm
+that list, even for a trail with no photos or waypoints. Until the app can
+verify the list, it leaves the existing offline copy unchanged.
 
 Relative photo URLs are resolved against the server address. Private photos use
 the session cookie only on that server's host; previously downloaded trails

@@ -102,12 +102,19 @@ There is no voice guidance in the beta. Directions are shown in the banner at th
 
 ## Photo API compatibility
 
-**Photos stopped displaying or uploading after a server upgrade.**
-App releases up to and including `app-v0.1.0-beta.25` cannot show or upload photos
-on servers that use the asset API. Install the first app release after
-`app-v0.1.0-beta.25`. It also supports older app-compatible servers.
+**Photos stopped displaying or a route with photos failed to upload after a server upgrade.**
+App releases up to and including `app-v0.1.0-beta.25` cannot show photos on servers
+that use the asset API. If you upload a route with photos, the app sends legacy
+multipart photo fields and the server rejects the entire request before it writes
+anything. Install the first app release after `app-v0.1.0-beta.25`, then retry the
+route upload. The updated app also supports older app-compatible servers.
 
 If the updated app cannot confirm the server's photo support, pending photo
 changes stay on the device while it retries. Trail details can still be saved.
 Check your connection and retry once the instance is reachable. Administrators
 can check [photo API compatibility](/run/backend-configuration/mobile-app#photo-api-compatibility).
+
+**Update cannot verify the photo and waypoint list for a downloaded trail.**
+Some older servers cannot confirm a fresh list of the trail's photos and
+waypoints, even if it has neither. Until the app can verify the list, it leaves
+the existing offline copy unchanged. You can keep using that copy.
