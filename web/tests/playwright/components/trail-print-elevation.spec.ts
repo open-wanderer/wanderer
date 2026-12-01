@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { svelte, vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
@@ -15,6 +15,12 @@ const trail = {
     id: 'trail0000000001', name: 'Fixture trail', location: 'Fixture valley',
     lat: 47, lon: 8, distance: 4200, duration: 3600, elevation_gain: 560, elevation_loss: 265,
     expand: { gpx_data: `<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>${track}</trkseg></trk></gpx>` },
+};
+// Long footer text and wide stats exercise the proportional PDF profile fit.
+const fittedTrail = {
+    ...trail,
+    distance: 150200, duration: 360000, elevation_gain: 10500, elevation_loss: 11400,
+    location: 'Fixture mountains / North ridge / Lower valley / West foothills / Southern plateau / High basin / Eastern spur / Upper pass',
 };
 
 // Mount the actual print page and map independently of SvelteKit's data loading.
@@ -34,7 +40,8 @@ async function buildFixture() {
                 if (id === '\0$app/env') return 'export const browser = true;';
                 if (id === '\0fixture:trail') return `
                     import { writable } from 'svelte/store';
-                    export const trail = writable(${JSON.stringify(trail)});
+                    export const trail = writable(location.search === '?fit-profile'
+                        ? ${JSON.stringify(fittedTrail)} : ${JSON.stringify(trail)});
                 `;
                 if (id === '\0fixture:entry') return `
                     import { mount, tick } from 'svelte';
@@ -65,10 +72,51 @@ async function buildFixture() {
                         gradients.get(this)?.stops.push({ offset, color });
                     };
 
+                    const chartId = 'elevation-profile-chart';
+                    const toDataURL = HTMLCanvasElement.prototype.toDataURL;
+                    const capture = { attempts: [], failNext: false };
+                    let drawn;
+                    let exportDraws = 0;
+                    function raster() {
+                        const chart = Chart.getChart(chartId);
+                        const { canvas, currentDevicePixelRatio, config } = chart;
+                        const { width, height } = canvas.getBoundingClientRect();
+                        return {
+                            css: [width, height],
+                            logical: [chart.width, chart.height],
+                            pixels: [canvas.width, canvas.height],
+                            style: canvas.style.cssText,
+                            dpr: currentDevicePixelRatio,
+                            configuredDpr: config.options.devicePixelRatio ?? null,
+                        };
+                    }
+                    Chart.register({
+                        id: 'observeProfileRaster',
+                        afterDraw({canvas, ctx, config}) {
+                            if (canvas.id !== chartId) return;
+                            drawn = [canvas.width, canvas.height, ctx.getTransform().a];
+                            if (config.options.devicePixelRatio !== undefined) exportDraws++;
+                        },
+                    });
+                    HTMLCanvasElement.prototype.toDataURL = function (...args) {
+                        if (this.id === chartId) {
+                            capture.attempts.push({ frame: raster(), drawn, exportDraws });
+                            exportDraws = 0;
+                            if (capture.failNext) {
+                                capture.failNext = false;
+                                throw new Error('Injected profile encoding failure');
+                            }
+                        }
+                        return toDataURL.apply(this, args);
+                    };
+
                     const target = document.getElementById('fixture');
                     if (location.pathname.endsWith('/print')) mount(Print, { target });
                     else mount(Map, { target, props: { trails: [get(trail)] } });
                     window.elevationFixture = {
+                        capture,
+                        raster,
+                        previewPng: () => toDataURL.call(Chart.getChart(chartId).canvas),
                         async toggleTheme() { toggleTheme(); await tick(); },
                         setTrack(gpx_data) {
                             trail.update(data => ({ ...data, expand: { ...data.expand, gpx_data } }));
@@ -143,8 +191,19 @@ type RenderedProfile = {
     plotWidth: number;
     borderWidth: number;
 };
+type RasterFrame = {
+    css: number[];
+    logical: number[];
+    pixels: number[];
+    style: string;
+    dpr: number;
+    configuredDpr: number | null;
+};
 type FixtureWindow = Window & {
     elevationFixture?: {
+        capture: { attempts: { frame: RasterFrame; drawn: number[]; exportDraws: number }[]; failNext: boolean };
+        raster: () => RasterFrame;
+        previewPng: () => string;
         toggleTheme: () => Promise<void>;
         setTrack: (gpx: string) => void;
         profile: () => RenderedProfile | undefined;
@@ -155,7 +214,7 @@ type FixtureWindow = Window & {
 let assets: Awaited<ReturnType<typeof buildFixture>>;
 test.beforeAll(async () => { assets = await buildFixture(); });
 
-async function openFixture(page: Page, theme: Theme, print: boolean) {
+async function openFixture(page: Page, theme: Theme, print: boolean, fitProfile = false) {
     page.on('pageerror', error => { throw error; });
     await page.route('**/*', async route => {
         const url = new URL(route.request().url());
@@ -183,7 +242,7 @@ async function openFixture(page: Page, theme: Theme, print: boolean) {
         }
         return route.fulfill({ status: 404 });
     });
-    await page.goto(`${origin}/map/trail/fixture/${trail.id}${print ? '/print' : ''}`);
+    await page.goto(`${origin}/map/trail/fixture/${trail.id}${print ? '/print' : ''}${fitProfile ? '?fit-profile' : ''}`);
 }
 
 function expectGradientFill({ fill, stroke, plotWidth }: RenderedProfile) {
@@ -208,6 +267,176 @@ async function expectFillPixels(page: Page) {
             }
         }
     }
+}
+
+async function expectChartInteraction(page: Page) {
+    const chart = page.locator('#elevation-profile-chart');
+    const marker = page.locator('#elevation-marker');
+    await chart.hover({ position: { x: 40, y: 50 } });
+    await expect(marker).toHaveCSS('opacity', '1');
+    const position = await marker.evaluate(el => getComputedStyle(el).transform);
+    await chart.hover({ position: { x: 150, y: 50 } });
+    await expect(marker).not.toHaveCSS('transform', position);
+    await page.getByRole('button', { name: 'Print!', exact: true }).hover();
+    await expect(marker).toHaveCSS('opacity', '0');
+}
+
+function pdfImagePlacement(pdf: string, image: string) {
+    const placements = [...pdf.matchAll(new RegExp(`^([\\d.]+) 0 0 ([\\d.]+) ([-\\d.]+) ([-\\d.]+) cm\\n/${image} Do$`, 'gm'))];
+    expect(placements, `Expected one jsPDF placement for ${image}`).toHaveLength(1);
+    const [width, height, left, bottom] = placements[0].slice(1).map(pt => Number(pt) * 25.4 / 72);
+    return { width, height, left, bottom };
+}
+
+test('exports the full preview profile box when there is room in landscape', async ({ page }, testInfo) => {
+    await openFixture(page, 'light', true);
+    const chart = page.locator('#paper #elevation-profile-chart');
+    await expect(chart).toBeVisible();
+    const preview = () => chart.evaluate(el => {
+        const paper = el.closest('#paper')!;
+        const chart = el.getBoundingClientRect();
+        const map = paper.querySelector('canvas.maplibregl-canvas')!.getBoundingClientRect();
+        return {
+            pageWidth: paper.getBoundingClientRect().width,
+            width: chart.width,
+            height: chart.height,
+            gap: Math.max(0, chart.top - map.bottom),
+        };
+    });
+    const portrait = await preview();
+    await page.locator('#print-orientation').selectOption('landscape');
+    await expect.poll(async () => (await preview()).width).toBeGreaterThan(portrait.width);
+    await expect.poll(() => page.locator('#qrcode').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    await page.evaluate(async () => {
+        const logo = new Image();
+        logo.src = '/imgs/logo_text_dark.png';
+        await logo.decode();
+    });
+
+    const layout = await preview();
+    expect(layout.width / layout.pageWidth).toBeGreaterThan(0.5);
+    const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Print!', exact: true }).click(),
+    ]);
+    const path = testInfo.outputPath('landscape.pdf');
+    await download.saveAs(path);
+    const pdf = await readFile(path, 'latin1');
+    // jsPDF paints the map first and the profile after the QR code.
+    const map = pdfImagePlacement(pdf, 'I0');
+    const profile = pdfImagePlacement(pdf, 'I2');
+    const mmPerCssPixel = 297 / layout.pageWidth;
+    expect(profile.width).toBeCloseTo(layout.width * mmPerCssPixel, 5);
+    expect(profile.height).toBeCloseTo(layout.height * mmPerCssPixel, 5);
+    expect(profile.left + profile.width).toBeCloseTo(297 - 8, 5);
+    expect(map.bottom - (profile.bottom + profile.height)).toBeCloseTo(layout.gap * mmPerCssPixel, 5);
+    expect(await preview()).toEqual(layout);
+});
+
+for (const { dpr, paper, mm, targetPpi } of [
+    { dpr: 1, paper: 'a4', mm: [210, 297], targetPpi: 300 },
+    { dpr: 2, paper: 'letter', mm: [215.9, 279.4], targetPpi: 300 },
+    { dpr: 2, paper: 'letter', mm: [215.9, 279.4], targetPpi: 150 },
+]) {
+    test.describe(`browser DPR ${dpr}`, () => {
+        test.use({ deviceScaleFactor: dpr });
+        test(`downloads a native ${targetPpi} ppi profile after an immediate change to ${paper}`, async ({ page }, testInfo) => {
+            await openFixture(page, 'light', true, true);
+            await expect.poll(() => page.evaluate(() => (window as FixtureWindow).elevationFixture?.profile())).toBeDefined();
+            await expect.poll(() => page.locator('#qrcode').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+            await page.evaluate(async () => {
+                const logo = new Image();
+                logo.src = '/imgs/logo_text_dark.png';
+                await logo.decode();
+            });
+            const button = page.getByRole('button', { name: 'Print!', exact: true });
+            const size = page.locator('#print-paper-size');
+            if (targetPpi === 150) await page.locator('#print-map-resolution').selectOption('compact');
+            const raster = () => page.evaluate(() => (window as FixtureWindow).elevationFixture!.raster());
+            const previewPng = () => page.evaluate(() => (window as FixtureWindow).elevationFixture!.previewPng());
+            const previewA4 = await raster();
+            if (paper === 'letter') {
+                await size.selectOption('letter');
+                await expect.poll(async () => (await raster()).css[0]).toBeGreaterThan(previewA4.css[0]);
+            }
+            const preview = await raster();
+            const png = await previewPng();
+            expect(preview).toMatchObject({ dpr, configuredDpr: null });
+            const downloads: string[] = [];
+            page.on('download', file => downloads.push(file.suggestedFilename()));
+
+            if (dpr === 1) {
+                await page.evaluate(() => { (window as FixtureWindow).elevationFixture!.capture.failNext = true; });
+                const failure = page.waitForEvent('console', message =>
+                    message.type() === 'error' && message.text().includes('Injected profile encoding failure'));
+                await button.click();
+                await failure;
+                await expect(button).toHaveAttribute('aria-busy', 'false');
+                expect(downloads).toHaveLength(0);
+                expect(await raster()).toEqual(preview);
+                expect(await previewPng()).toBe(png);
+                await expectChartInteraction(page);
+            }
+
+            await size.selectOption(paper === 'a4' ? 'letter' : 'a4');
+            await expect.poll(async () => (await raster()).css[0]).not.toBe(preview.css[0]);
+            const [download] = await Promise.all([
+                page.waitForEvent('download'),
+                size.evaluate((select: HTMLSelectElement, paper) => {
+                    select.value = paper;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                    document.querySelector<HTMLButtonElement>('.print-details button')!.click();
+                }, paper),
+            ]);
+            const path = testInfo.outputPath('profile.pdf');
+            await download.saveAs(path);
+            await expect(button).toHaveAttribute('aria-busy', 'false');
+            expect(await raster()).toEqual(preview);
+            expect(await previewPng()).toBe(png);
+            await expectChartInteraction(page);
+            expect(downloads).toEqual(['Fixture trail.pdf']);
+
+            // jsPDF paints the profile after the map and QR code. Read its
+            // placement in points and the native pixel size of that XObject.
+            const pdf = await readFile(path, 'latin1');
+            const mediaBox = pdf.match(/^\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]$/m);
+            expect(mediaBox!.slice(1).map(pt => Number(pt) * 25.4 / 72)).toEqual(mm.map(n => expect.closeTo(n, 6)));
+            const profileBox = pdfImagePlacement(pdf, 'I2');
+            const paperWidth = await page.locator('#paper').evaluate(el => el.getBoundingClientRect().width);
+            expect(profileBox.width).toBeLessThan(preview.css[0] * mm[0] / paperWidth);
+            expect(profileBox.width / profileBox.height).toBeCloseTo(preview.css[0] / preview.css[1], 6);
+            // The location reaches the logo's column in these fixtures. The
+            // fitted chart ends 5 mm before the latest safe separator.
+            const logo = pdfImagePlacement(pdf, 'I3');
+            expect(profileBox.bottom - (logo.bottom + logo.height)).toBeCloseTo(5 + 11 + 2, 6);
+            const imageDictionary = (id: string) =>
+                pdf.match(new RegExp(`^${id} obj\\n<<\\n([\\s\\S]+?)\\n>>\\nstream\\n`, 'm'))![1];
+            const profileImage = imageDictionary(pdf.match(/^\/I2 (\d+ 0) R$/m)![1]);
+            const mask = imageDictionary(profileImage.match(/^\/SMask (\d+ 0) R$/m)![1]);
+            for (const image of [profileImage, mask]) {
+                expect(image).toContain('/Filter /FlateDecode');
+            }
+            const pixels = profileImage.match(/^\/Width (\d+)\n\/Height (\d+)$/m)!.slice(1).map(Number);
+            for (const [axis, sizeMm] of [profileBox.width, profileBox.height].entries()) {
+                const minimum = Math.ceil(sizeMm / 25.4 * targetPpi);
+                expect(pixels[axis]).toBeGreaterThanOrEqual(minimum);
+                expect(pixels[axis]).toBeLessThanOrEqual(minimum + 2);
+            }
+
+            const attempts = await page.evaluate(() => (window as FixtureWindow).elevationFixture!.capture.attempts);
+            expect(attempts).toHaveLength(dpr === 1 ? 2 : 1);
+            for (const { frame, drawn, exportDraws } of attempts) {
+                expect(frame).toMatchObject({ logical: preview.logical, pixels });
+                // Chart.js may round the transient CSS box; the restored preview above must match exactly.
+                frame.css.forEach((css, axis) => expect(Math.abs(css - preview.css[axis])).toBeLessThan(0.1));
+                if (targetPpi === 150) expect(frame.dpr).toBeLessThan(dpr);
+                else expect(frame.dpr).toBeGreaterThan(dpr);
+                expect(exportDraws).toBe(1);
+                expect(drawn.slice(0, 2)).toEqual(pixels);
+                expect(drawn[2]).toBeCloseTo(frame.dpr, 6);
+            }
+        });
+    });
 }
 
 for (const initialTheme of ['light', 'dark'] as const) {
