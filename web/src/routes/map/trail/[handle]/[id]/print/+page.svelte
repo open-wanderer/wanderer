@@ -469,75 +469,77 @@
             const logoTop = footerBottom - logoHeight;
 
             // Elevation profile
-            const elevationChartCanvas = document.getElementById(
-                "elevation-profile-chart",
-            ) as HTMLCanvasElement;
-            const dimensions = elevationChartCanvas.getBoundingClientRect();
-            // Use the complete image box, not just the plotted area.
-            const profileWidth = dimensions.width * mmPerCssPixel;
-            const profileHeight = dimensions.height * mmPerCssPixel;
-            if (
-                !Number.isFinite(profileWidth) || profileWidth <= 0 ||
-                !Number.isFinite(profileHeight) || profileHeight <= 0
-            ) {
-                // A hidden profile still uses the existing export error path.
-                throw new Error("Unable to render elevation profile at print resolution");
-            }
-            const previewGap = dimensions.top - mapCanvas.getBoundingClientRect().bottom;
-            const profileTop = mapTop + docImgHeight + Math.max(0, previewGap * mmPerCssPixel);
-            const profileRight = width - 8;
-            // Leave 1 mm beside the PDF details; ruler labels can extend past the preview column.
-            const availableWidth = profileRight - detailsRight - 1;
-            let profile = {
-                width: 0,
-                height: 0,
-                separatorY: currentHeight + 5,
-            };
-            if (availableWidth > 0) {
-                const horizontalFit = Math.min(1, availableWidth / profileWidth);
-                const clearance = 2;
-                const linePitch = doc.getLineHeight() / doc.internal.scaleFactor;
-                const footerLimit = ({ text, x, offset }: typeof title) =>
-                    text.split(/\r\n|\r|\n/).reduce((limit, line, index) => {
-                        // Text can sit beside the logo, but has to clear it if
-                        // their horizontal bounds meet. Allow for descenders.
-                        const right = x + doc.getTextWidth(line);
-                        const bottom = right + clearance > logoLeft ? logoTop : footerBottom;
-                        return Math.min(
-                            limit,
-                            bottom - clearance - offset - index * linePitch,
-                        );
-                    }, footerBottom);
-                const locationLimit = footerLimit(location);
-                doc.setFont("IBMPlexSans-SemiBold", "bold");
-                const titleLimit = footerLimit(title);
-                doc.setFont("IBMPlexSans-Regular", "normal");
+            let separatorY = currentHeight + 5;
+            const profileContainer = document.getElementById("elevation-profile");
+            // The control hides the container, but leaves its chart mounted.
+            if (profileContainer && window.getComputedStyle(profileContainer).display !== "none") {
+                const elevationChartCanvas = profileContainer.querySelector<HTMLCanvasElement>(
+                    "#elevation-profile-chart",
+                );
+                if (!elevationChartCanvas) {
+                    throw new Error("Elevation profile is not ready to print");
+                }
+                const dimensions = elevationChartCanvas.getBoundingClientRect();
+                // Use the complete image box, not just the plotted area.
+                const profileWidth = dimensions.width * mmPerCssPixel;
+                const profileHeight = dimensions.height * mmPerCssPixel;
+                if (
+                    !Number.isFinite(profileWidth) || profileWidth <= 0 ||
+                    !Number.isFinite(profileHeight) || profileHeight <= 0
+                ) {
+                    throw new Error("Unable to render elevation profile at print resolution");
+                }
+                const previewGap = dimensions.top - mapCanvas.getBoundingClientRect().bottom;
+                const profileTop = mapTop + docImgHeight + Math.max(0, previewGap * mmPerCssPixel);
+                const profileRight = width - 8;
+                // Leave 1 mm beside the PDF details; ruler labels can extend past the preview column.
+                const availableWidth = profileRight - detailsRight - 1;
+                if (availableWidth > 0) {
+                    const horizontalFit = Math.min(1, availableWidth / profileWidth);
+                    const clearance = 2;
+                    const linePitch = doc.getLineHeight() / doc.internal.scaleFactor;
+                    const footerLimit = ({ text, x, offset }: typeof title) =>
+                        text.split(/\r\n|\r|\n/).reduce((limit, line, index) => {
+                            // Text can sit beside the logo, but has to clear it if
+                            // their horizontal bounds meet. Allow for descenders.
+                            const right = x + doc.getTextWidth(line);
+                            const bottom = right + clearance > logoLeft ? logoTop : footerBottom;
+                            return Math.min(
+                                limit,
+                                bottom - clearance - offset - index * linePitch,
+                            );
+                        }, footerBottom);
+                    const locationLimit = footerLimit(location);
+                    doc.setFont("IBMPlexSans-SemiBold", "bold");
+                    const titleLimit = footerLimit(title);
+                    doc.setFont("IBMPlexSans-Regular", "normal");
 
-                profile = fitPdfElevationProfile(
-                    {
-                        top: profileTop,
-                        width: profileWidth * horizontalFit,
-                        height: profileHeight * horizontalFit,
-                    },
-                    profile.separatorY,
-                    Math.min(titleLimit, locationLimit),
-                );
-            }
-            if (profile.width > 0) {
-                doc.addImage(
-                    captureElevationProfile(elevationChartCanvas, profile, targetPpi),
-                    "PNG",
-                    profileRight - profile.width,
-                    profileTop,
-                    profile.width,
-                    profile.height,
-                    undefined,
-                    "FAST",
-                );
+                    const profile = fitPdfElevationProfile(
+                        {
+                            top: profileTop,
+                            width: profileWidth * horizontalFit,
+                            height: profileHeight * horizontalFit,
+                        },
+                        separatorY,
+                        Math.min(titleLimit, locationLimit),
+                    );
+                    separatorY = profile.separatorY;
+                    if (profile.width > 0) {
+                        doc.addImage(
+                            captureElevationProfile(elevationChartCanvas, profile, targetPpi),
+                            "PNG",
+                            profileRight - profile.width,
+                            profileTop,
+                            profile.width,
+                            profile.height,
+                            undefined,
+                            "FAST",
+                        );
+                    }
+                }
             }
 
             // Separator
-            const { separatorY } = profile;
             doc.setDrawColor(232, 234, 237);
             doc.line(8, separatorY, width - 8, separatorY);
 
