@@ -1,18 +1,16 @@
 package main
 
 import (
-	"bytes"
-	"encoding/base64"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
+	"slices"
 	"testing"
 
-	"github.com/meilisearch/meilisearch-go"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/filesystem"
+	"pocketbase/internal/routepreview"
 	"pocketbase/services/trailmerge"
 	"pocketbase/util"
+
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
 )
 
 func TestRepeatedTrailMergesLinkRealPhotosToEntriesAndKeepTargetGallery(t *testing.T) {
@@ -22,90 +20,62 @@ func TestRepeatedTrailMergesLinkRealPhotosToEntriesAndKeepTargetGallery(t *testi
 			owner := f.localActor("owner")
 			target := f.save("trails", map[string]any{"name": "Target", "author": owner.Id})
 			shared := f.save("trails", map[string]any{"name": "Shared preview", "author": owner.Id})
-			raw, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
-			if err != nil {
-				t.Fatal(err)
-			}
-			savePhoto := func(generated bool) *core.Record {
-				name := "route.png"
-				metadata := map[string]any{}
-				if generated {
-					name = "wanderer-route-preview.png"
-					metadata["generated"] = map[string]any{"kind": "route-preview"}
-				}
-				file, err := filesystem.NewFileFromBytes(raw, name)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return f.save("assets", map[string]any{"type": "photo", "storage_mode": "copy", "author": owner.Id, "file": file, "metadata": metadata})
-			}
-			targetPhoto := savePhoto(false)
-			f.save("trail_assets", map[string]any{"trail": target.Id, "asset": targetPhoto.Id, "is_thumbnail": true})
-
+			raw := mergeOriginalBytes(t)
+			cover := saveMergePhoto(t, f, owner, "cover.webp", raw)
+			f.save("trail_assets", map[string]any{"trail": target.Id, "asset": cover.Id, "is_thumbnail": true})
 			f.bindHooks()
-			search := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusAccepted)
-				_, _ = w.Write([]byte(`{"taskUid":1,"status":"enqueued"}`))
-			}))
-			defer search.Close()
-			selected := targetPhoto.Id
+			search := mergeTestSearch(t)
+
 			for i := range 4 {
-				source := f.save("trails", map[string]any{"name": fmt.Sprintf("Source%d", i), "description": fmt.Sprintf("Source%d", i), "author": owner.Id, "date": "2026-01-01 00:00:00.000Z"})
-				preview, real := savePhoto(true), savePhoto(false)
-				f.save("trail_assets", map[string]any{"trail": source.Id, "asset": preview.Id})
+				text := fmt.Sprintf("Source%d", i)
+				source := f.save("trails", map[string]any{
+					"name": text, "description": text, "author": owner.Id, "date": "2026-01-01 00:00:00.000Z",
+					"gpx": mergeFile(t, []byte(placeholderGPX), "route.gpx"),
+				})
+				preview := requireProvenMergePreview(t, f, source)
+				sourcePreview := placeholderLinks(t, f.app, source)[0]
+				rendered := readMergeStoredBytes(t, f.app, preview, "file")
+				var sharedPreview *core.Record
 				if i == 0 {
-					f.save("trail_assets", map[string]any{"trail": shared.Id, "asset": preview.Id})
+					sharedPreview = f.save("trail_assets", map[string]any{"trail": shared.Id, "asset": preview.Id})
 				}
-				f.save("trail_assets", map[string]any{"trail": source.Id, "asset": real.Id})
-				if err := trailmerge.Merge(f.app, meilisearch.New(search.URL), t.Context(), owner, source.Id, target.Id, trailmerge.MergeSettings{Photos: true, Delete: deleteSource}, func(*core.Record) {}); err != nil {
+				var real, realLink *core.Record
+				if i < 3 {
+					real = saveMergePhoto(t, f, owner, "route.webp", raw)
+					realLink = seedMergeTrailLink(t, f, source, real, "2026-01-01 00:00:00.000Z")
+				}
+				if err := trailmerge.Merge(f.app, search, t.Context(), owner, source.Id, target.Id,
+					trailmerge.MergeSettings{Photos: true, Delete: deleteSource}, func(*core.Record) {}); err != nil {
 					t.Fatal(err)
 				}
-				links, err := f.app.FindRecordsByFilter("trail_assets", "trail={:trail} && is_thumbnail=true", "", -1, 0, map[string]any{"trail": target.Id})
-				if err != nil || len(links) != 1 || links[0].GetString("asset") != selected {
-					t.Fatalf("selected real thumbnail changed: %v %v", links, err)
+				assertMergeCover(t, f, target, cover)
+				entry := findMergeEntry(t, f.app, target.Id, text)
+				assertMergeStoredBytes(t, f.app, entry, "gpx", []byte(placeholderGPX))
+				if real != nil {
+					if links := placeholderLinks(t, f.app, entry); len(links) != 1 || links[0].GetString("asset") != real.Id {
+						t.Fatal("new entry must link only the original, not the proven preview")
+					}
+					assertMergeStoredBytes(t, f.app, real, "file", raw)
+				} else if regenerated := requireProvenMergePreview(t, f, entry); regenerated.Id == preview.Id {
+					t.Fatal("primary entry reused the source's proven preview instead of rendering its own")
 				}
-				photos, err := util.PhotoAssetsForTarget(f.app, "trail", target.Id, -1)
-				if err != nil {
-					t.Fatal(err)
+				if f.exists(source) != !deleteSource || f.exists(sourcePreview) != !deleteSource ||
+					realLink != nil && f.exists(realLink) != !deleteSource {
+					t.Fatalf("source and source links must follow delete=%t", deleteSource)
 				}
-				if len(photos) != 1 || photos[0].Id != targetPhoto.Id {
-					t.Fatalf("merge changed target gallery: %v", photos)
+				if sharedPreview != nil && !f.exists(sharedPreview) {
+					t.Fatal("merge removed the other trail's preview link")
 				}
-				entries, err := f.app.FindRecordsByFilter("summit_logs", "trail={:trail} && text={:text}", "", -1, 0, map[string]any{"trail": target.Id, "text": fmt.Sprintf("Source%d", i)})
-				if err != nil || len(entries) != 1 {
-					t.Fatalf("merged entries=%d want=1: %v", len(entries), err)
+				keepPreview := !deleteSource || sharedPreview != nil
+				if f.exists(preview) != keepPreview {
+					t.Fatalf("proven source preview should remain=%t", keepPreview)
 				}
-				entryPhotos, err := util.PhotoAssetsForTarget(f.app, "summit_log", entries[0].Id, -1)
-				if err != nil || len(entryPhotos) != 1 || entryPhotos[0].Id != real.Id {
-					t.Fatalf("new entry must link only the source real photo: %v %v", entryPhotos, err)
-				}
-				// Cascades retain shared files and remove only exclusive source previews.
-				if f.exists(preview) != (i == 0) {
-					t.Fatalf("source preview cleanup delete=%t shared=%t exists=%t", deleteSource, i == 0, f.exists(preview))
-				}
-				fs, err := f.app.NewFilesystem()
-				if err != nil {
-					t.Fatal(err)
-				}
-				expectedPhoto := real
-				if i == 0 {
-					expectedPhoto = preview
-				}
-				reader, err := fs.GetReader(expectedPhoto.BaseFilesPath() + "/" + expectedPhoto.GetString("file"))
-				if err != nil {
-					fs.Close()
-					t.Fatal(err)
-				}
-				var content bytes.Buffer
-				_, err = content.ReadFrom(reader)
-				reader.Close()
-				fs.Close()
-				if err != nil || !bytes.Equal(content.Bytes(), raw) {
-					t.Fatal("merge lost stored photo bytes")
+				if keepPreview {
+					assertMergeStoredBytes(t, f.app, preview, "file", rendered)
+				} else {
+					waitForMergeFileRemoval(t, f.app, preview, "file")
 				}
 			}
-
 		})
 	}
 }
@@ -113,50 +83,90 @@ func TestRepeatedTrailMergesLinkRealPhotosToEntriesAndKeepTargetGallery(t *testi
 func TestTrailMergeLinksOnlySourceRealPhotosToEntryAndKeepsCover(t *testing.T) {
 	f := newRecordHooksFixture(t)
 	owner := f.localActor("owner")
-	source := f.save("trails", map[string]any{"name": "Source", "description": "Source outing", "author": owner.Id, "date": "2026-01-01 00:00:00.000Z"})
+	f.bindHooks()
+	source := saveMergeSource(t, f, owner)
+	requireProvenMergePreview(t, f, source)
 	target := f.save("trails", map[string]any{"name": "Target", "author": owner.Id})
-	raw, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+	raw := mergeOriginalBytes(t)
+	cover := saveMergePhoto(t, f, owner, "cover.webp", raw)
+	f.save("trail_assets", map[string]any{"trail": target.Id, "asset": cover.Id, "is_thumbnail": true})
+	ordinary := saveMergePhoto(t, f, owner, "ordinary.webp", raw)
+	filenameOnly := saveMergePhoto(t, f, owner, "wanderer-route-preview.webp", raw)
+	if !util.IsGeneratedRoutePreviewAsset(filenameOnly) || routepreview.FileProof(filenameOnly) != "" {
+		t.Fatal("reserved filename must look like a preview without authenticating it")
+	}
+	// Insertion order differs from the gallery order read by the merge.
+	seedMergeTrailLink(t, f, source, ordinary, "2026-01-03 00:00:00.000Z")
+	seedMergeTrailLink(t, f, source, filenameOnly, "2026-01-02 00:00:00.000Z")
+
+	want := []string{filenameOnly.Id, ordinary.Id}
+	var attached []string
+	f.app.OnRecordCreate("summit_log_assets").BindFunc(func(e *core.RecordEvent) error {
+		if id := e.Record.GetString("asset"); slices.Contains(want, id) {
+			attached = append(attached, id)
+		}
+		return e.Next()
+	})
+	if err := trailmerge.Merge(f.app, mergeTestSearch(t), t.Context(), owner, source.Id, target.Id,
+		trailmerge.MergeSettings{Photos: true, Delete: true}, func(*core.Record) {}); err != nil {
+		t.Fatal(err)
+	}
+	// Writes within one batch can share a millisecond; observe transfer
+	// order from the hook rather than relying on the DB's timestamp ties.
+	if !slices.Equal(attached, want) {
+		t.Fatalf("source photo attachment order was %v, want %v", attached, want)
+	}
+	entry := findMergeEntry(t, f.app, target.Id, mergeSourceText)
+	photos, err := util.PhotoAssetsForTarget(f.app, "summit_log", entry.Id, -1)
+	if err != nil || len(photos) != len(want) {
+		t.Fatalf("target entry photos=%v err=%v", photos, err)
+	}
+	for _, photo := range photos {
+		if !slices.Contains(want, photo.Id) {
+			t.Fatalf("unexpected photo %s on merged entry", photo.Id)
+		}
+		assertMergeStoredBytes(t, f.app, photo, "file", raw)
+	}
+	assertMergeCover(t, f, target, cover)
+}
+
+func saveMergePhoto(t *testing.T, f *recordHooksFixture, owner *core.Record, name string, raw []byte) *core.Record {
+	t.Helper()
+	return f.save("assets", map[string]any{
+		"author": owner.Id, "type": "photo", "storage_mode": "copy", "file": mergeFile(t, raw, name),
+	})
+}
+
+func seedMergeTrailLink(t *testing.T, f *recordHooksFixture, trail, asset *core.Record, created string) *core.Record {
+	t.Helper()
+	// Model stored mixed state without running the link hook, which would
+	// otherwise displace the proven preview before the merge can see it.
+	id := core.GenerateDefaultRandomId()
+	if _, err := f.app.DB().Insert("trail_assets", dbx.Params{
+		"id": id, "trail": trail.Id, "asset": asset.Id, "created": created, "updated": created, "is_thumbnail": false,
+	}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	link, err := f.app.FindRecordById("trail_assets", id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	photo := func(name string, generated bool) *core.Record {
-		file, err := filesystem.NewFileFromBytes(raw, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		metadata := map[string]any{}
-		if generated {
-			metadata["generated"] = map[string]any{"kind": "route-preview"}
-		}
-		return f.save("assets", map[string]any{"author": owner.Id, "type": "photo", "storage_mode": "copy", "file": file, "metadata": metadata})
+	return link
+}
+
+func requireProvenMergePreview(t *testing.T, f *recordHooksFixture, parent *core.Record) *core.Record {
+	t.Helper()
+	preview := onlyGeneratedPlaceholder(t, f.app, parent)
+	if routepreview.FileProof(preview) == "" {
+		t.Fatal("renderer did not persist proof for its exact original")
 	}
-	real, preview, cover := photo("real.png", false), photo("preview.png", true), photo("cover.png", false)
-	f.save("trail_assets", map[string]any{"trail": source.Id, "asset": real.Id})
-	f.save("trail_assets", map[string]any{"trail": source.Id, "asset": preview.Id})
-	f.save("trail_assets", map[string]any{"trail": target.Id, "asset": cover.Id, "is_thumbnail": true})
-	before, err := util.PhotoAssetsForTarget(f.app, "trail", source.Id, -1)
-	if err != nil || len(before) != 2 {
-		t.Fatalf("source fixture must contain real photo and preview: %v %v", before, err)
-	}
-	search := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusAccepted)
-		_, _ = w.Write([]byte(`{"taskUid":1,"status":"enqueued"}`))
-	}))
-	defer search.Close()
-	if err := trailmerge.Merge(f.app, meilisearch.New(search.URL), t.Context(), owner, source.Id, target.Id, trailmerge.MergeSettings{Photos: true}, func(*core.Record) {}); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := f.app.FindRecordsByFilter("summit_logs", "trail={:trail}", "", -1, 0, map[string]any{"trail": target.Id})
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("created entries=%v error=%v", entries, err)
-	}
-	linked, err := util.PhotoAssetsForTarget(f.app, "summit_log", entries[0].Id, -1)
-	if err != nil || len(linked) != 1 || linked[0].Id != real.Id {
-		t.Fatalf("entry photos must contain only the source real photo: %v %v", linked, err)
-	}
-	gallery, err := f.app.FindRecordsByFilter("trail_assets", "trail={:trail}", "", -1, 0, map[string]any{"trail": target.Id})
-	if err != nil || len(gallery) != 1 || gallery[0].GetString("asset") != cover.Id || !gallery[0].GetBool("is_thumbnail") {
-		t.Fatalf("target gallery or cover changed: %v %v", gallery, err)
+	return preview
+}
+
+func assertMergeCover(t *testing.T, f *recordHooksFixture, trail, cover *core.Record) {
+	t.Helper()
+	gallery := placeholderLinks(t, f.app, trail)
+	if len(gallery) != 1 || gallery[0].GetString("asset") != cover.Id || !gallery[0].GetBool("is_thumbnail") {
+		t.Fatal("merge changed the target trail gallery or cover")
 	}
 }

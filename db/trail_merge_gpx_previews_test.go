@@ -43,7 +43,7 @@ func TestTrailMergeGPXEntriesKeepOnePreviewAndRealPhotos(t *testing.T) {
 				target := f.save("trails", map[string]any{"name": "Ridge", "author": owner.Id, "gpx": gpx()})
 				f.bindHooks()
 				previewLog := f.save("summit_logs", map[string]any{"trail": source.Id, "author": author.Id, "text": "Route preview entry", "date": "2026-02-01 00:00:00.000Z", "gpx": gpx()})
-				sourcePreview := onlyGeneratedPlaceholder(t, f.app, previewLog)
+				sourcePreview := requireProvenMergePreview(t, f, previewLog)
 				realLog := f.save("summit_logs", map[string]any{"trail": source.Id, "author": author.Id, "text": "Photo entry", "date": "2026-03-01 00:00:00.000Z", "gpx": gpx()})
 				raw, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
 				if err != nil {
@@ -59,7 +59,7 @@ func TestTrailMergeGPXEntriesKeepOnePreviewAndRealPhotos(t *testing.T) {
 					real := f.save("assets", map[string]any{"type": "photo", "storage_mode": "copy", "author": author.Id, "file": file, "lat": 46.6, "lon": 7.2})
 					realIDs[real.Id] = true
 					f.save("summit_log_assets", map[string]any{"summit_log": realLog.Id, "asset": real.Id})
-					primary := f.photo(owner)
+					primary := saveMergePhoto(t, f, owner, fmt.Sprintf("source%d.png", i), raw)
 					sourceIDs[primary.Id] = true
 					f.save("trail_assets", map[string]any{"trail": source.Id, "asset": primary.Id})
 				}
@@ -92,7 +92,7 @@ func TestTrailMergeGPXEntriesKeepOnePreviewAndRealPhotos(t *testing.T) {
 					return logs[0]
 				}
 				mergedPreviewLog := mergedLog("Route preview entry")
-				mergedPreview := onlyGeneratedPlaceholder(t, f.app, mergedPreviewLog)
+				mergedPreview := requireProvenMergePreview(t, f, mergedPreviewLog)
 				if mergedPreview.Id == sourcePreview.Id {
 					t.Fatal("merged entry reused the source's generated preview")
 				}

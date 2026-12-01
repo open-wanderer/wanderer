@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	pub "github.com/go-ap/activitypub"
 	"github.com/meilisearch/meilisearch-go"
@@ -16,6 +17,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 
 	"pocketbase/federation"
+	"pocketbase/internal/routepreview"
 	"pocketbase/util"
 )
 
@@ -25,6 +27,9 @@ const (
 	SuggestModeMaintenance             = "maintenance-groups"
 	maintenanceLocationBucketDegrees   = 0.003
 	maintenanceLocationToleranceMeters = 500.0
+	// Shared across copy metadata checks while the merge holds the SQLite writer.
+	// Existing GPX and file copying do not use or draw from this budget.
+	mergePhotoStorageBudget = 5 * time.Second
 )
 
 var (
@@ -36,6 +41,7 @@ var (
 	ErrMissingSourceTrailID     = errors.New("trail_merge_missing_source_trail_id")
 	ErrSourceActorMismatch      = errors.New("trail_merge_source_actor_mismatch")
 	ErrMergeNotAllowed          = errors.New("trail_merge_not_allowed")
+	ErrPhotoTransferFailed      = errors.New("trail_merge_photo_transfer_failed")
 )
 
 type MergeSettings struct {
@@ -86,14 +92,15 @@ type SuggestGroupsResponse struct {
 }
 
 type mergeContext struct {
-	App         core.App
-	Client      meilisearch.ServiceManager
-	Actor       *core.Record
-	ActorID     string
-	Target      *core.Record
-	Source      *core.Record
-	Settings    MergeSettings
-	AssetCopies map[string]string
+	App          core.App
+	Client       meilisearch.ServiceManager
+	Actor        *core.Record
+	ActorID      string
+	Target       *core.Record
+	Source       *core.Record
+	Settings     MergeSettings
+	AssetCopies  map[string]string
+	PhotoStorage *mergePhotoStorageChecks
 }
 
 type mergeSideEffects struct {
@@ -206,14 +213,15 @@ func Merge(app core.App, client meilisearch.ServiceManager, ctx context.Context,
 		}
 
 		mergeCtx := mergeContext{
-			App:         txApp,
-			Client:      client,
-			Actor:       actor,
-			ActorID:     actor.Id,
-			Target:      target,
-			Source:      source,
-			Settings:    settings,
-			AssetCopies: make(map[string]string),
+			App:          txApp,
+			Client:       client,
+			Actor:        actor,
+			ActorID:      actor.Id,
+			Target:       target,
+			Source:       source,
+			Settings:     settings,
+			AssetCopies:  make(map[string]string),
+			PhotoStorage: &mergePhotoStorageChecks{parent: ctx, remaining: mergePhotoStorageBudget},
 		}
 
 		sideEffects, err := mergeTrailIntoTarget(mergeCtx)
@@ -1211,7 +1219,7 @@ func mergeTrailIntoTarget(ctx mergeContext) (mergeSideEffects, error) {
 	}
 
 	if ctx.Settings.SummitLog {
-		summitLogIDs, err := mergeExistingSummitLogs(ctx)
+		summitLogIDs, err := mergeExistingSummitLogs(ctx, summitLogID)
 		if err != nil {
 			return sideEffects, err
 		}
@@ -1274,24 +1282,14 @@ func createTrailSummitLog(ctx mergeContext) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if err := util.WithDeferredTargetSync(ctx.App, func() error {
-			for _, photo := range photos {
-				if util.IsGeneratedRoutePreviewAsset(photo) {
-					continue
-				}
-				if err := linkMergeAsset(ctx, "summit_log_assets", "summit_log", record.Id, photo.Id); err != nil {
-					return err
-				}
-			}
-			return nil
-		}); err != nil {
+		if err := linkMergeAssets(ctx, record.Id, photos, true); err != nil {
 			return "", err
 		}
 	}
 	return record.Id, nil
 }
 
-func mergeExistingSummitLogs(ctx mergeContext) ([]string, error) {
+func mergeExistingSummitLogs(ctx mergeContext, primaryID string) ([]string, error) {
 	logs, err := ctx.App.FindRecordsByFilter(
 		"summit_logs",
 		"trail={:trail}",
@@ -1307,6 +1305,11 @@ func mergeExistingSummitLogs(ctx mergeContext) ([]string, error) {
 
 	for _, sourceLog := range logs {
 		if isPrimaryTrailSummitLog(ctx.Source, sourceLog) {
+			if ctx.Settings.Photos && ctx.Settings.Delete {
+				if err := verifySkippedPrimaryPhotos(ctx, sourceLog.Id, primaryID); err != nil {
+					return nil, err
+				}
+			}
 			continue
 		}
 
@@ -1653,57 +1656,197 @@ func reassignSummitLogAssets(ctx mergeContext, sourceSummitLogID string, targetS
 	if err != nil {
 		return err
 	}
-	return util.WithDeferredTargetSync(ctx.App, func() error {
-		for _, link := range links {
-			assetID := link.GetString("asset")
-			if targetSummitLog.GetString("gpx") != "" {
-				asset, err := ctx.App.FindRecordById("assets", assetID)
-				if err != nil {
-					return err
-				}
-				// The saved GPX has already rendered this entry's own preview.
-				if util.IsGeneratedRoutePreviewAsset(asset) {
-					continue
-				}
+	assets := make([]*core.Record, 0, len(links))
+	for _, link := range links {
+		asset, err := ctx.App.FindRecordById("assets", link.GetString("asset"))
+		if err != nil {
+			return err
+		}
+		assets = append(assets, asset)
+	}
+	// A cloned GPX can render its own preview. Without GPX retain the old
+	// attachment behavior even for a proven preview.
+	return linkMergeAssets(ctx, targetSummitLog.Id, assets, targetSummitLog.GetString("gpx") != "")
+}
+
+func linkMergeAssets(ctx mergeContext, targetID string, assets []*core.Record, skipPreviews bool) error {
+	var required []mergePhotoLink
+	if err := util.WithDeferredTargetSync(ctx.App, func() error {
+		for _, asset := range assets {
+			proven := routepreview.FileProof(asset) != ""
+			if skipPreviews && proven {
+				continue
 			}
-			if err := linkMergeAsset(ctx, "summit_log_assets", "summit_log", targetSummitLog.Id, assetID); err != nil {
+			mustTransfer := ctx.Settings.Photos && ctx.Settings.Delete && asset.GetString("type") == "photo" && !proven
+			linkedID, err := linkMergeAsset(ctx, targetID, asset)
+			if err != nil {
+				if mustTransfer {
+					return fmt.Errorf("%w: photo %s: %w", ErrPhotoTransferFailed, asset.Id, err)
+				}
 				return err
+			}
+			if mustTransfer {
+				if linkedID == "" {
+					return fmt.Errorf("%w: photo %s could not be linked to summit log %s", ErrPhotoTransferFailed, asset.Id, targetID)
+				}
+				required = append(required, mergePhotoLink{assetID: linkedID, copied: linkedID != asset.Id})
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	// Check the committed-to-be links after the deferred placeholder hooks,
+	// not just a successful Save. The source still exists in this transaction.
+	return ctx.verifyMergedPhotos(targetID, required)
 }
 
-func linkMergeAsset(ctx mergeContext, collection, field, targetID, assetID string) error {
-	asset, err := ctx.App.FindRecordById("assets", assetID)
+func verifySkippedPrimaryPhotos(ctx mergeContext, sourceLogID, primaryID string) error {
+	photos, err := util.PhotoAssetsForTarget(ctx.App, "summit_log", sourceLogID, -1)
 	if err != nil {
 		return err
 	}
+	var required []mergePhotoLink
+	for _, photo := range photos {
+		if routepreview.FileProof(photo) != "" {
+			continue
+		}
+		id := photo.Id
+		if photo.GetString("author") != ctx.ActorID {
+			id = ctx.AssetCopies[mergeAssetCopyKey(photo)]
+		}
+		if id == "" {
+			return fmt.Errorf("%w: photo %s on skipped summit log %s was not carried to the primary entry", ErrPhotoTransferFailed, photo.Id, sourceLogID)
+		}
+		// A copy already carried to the primary entry was verified there.
+		required = append(required, mergePhotoLink{assetID: id})
+	}
+	// Matching outing metadata is not permission to move unique attachments
+	// from a skipped entry (which can even have a different author).
+	return ctx.verifyMergedPhotos(primaryID, required)
+}
+
+type mergePhotoLink struct {
+	assetID string
+	copied  bool
+}
+
+type mergePhotoStorageChecks struct {
+	parent    context.Context
+	remaining time.Duration
+	verified  map[string]struct{}
+}
+
+func (checks *mergePhotoStorageChecks) size(fs *filesystem.System, key string) (int64, error) {
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(checks.parent, checks.remaining)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+
+	fs.SetContext(ctx)
+	attributes, err := fs.Attributes(key)
+	checks.remaining -= time.Since(started)
+	if err != nil {
+		return 0, err
+	}
+	// PocketBase's local filesystem does not interrupt an in-progress stat.
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if checks.remaining <= 0 {
+		return 0, context.DeadlineExceeded
+	}
+	return attributes.Size, nil
+}
+
+func (ctx mergeContext) verifyMergedPhotos(targetID string, required []mergePhotoLink) error {
+	if len(required) == 0 {
+		return nil
+	}
+	photos, err := util.PhotoAssetsForTarget(ctx.App, "summit_log", targetID, -1)
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]*core.Record, len(photos))
+	for _, photo := range photos {
+		byID[photo.Id] = photo
+	}
+	var fs *filesystem.System
+	for _, link := range required {
+		id := link.assetID
+		photo := byID[id]
+		if photo == nil {
+			return fmt.Errorf("%w: photo %s is missing from summit log %s", ErrPhotoTransferFailed, id, targetID)
+		}
+		// Relinking the same asset preserves its exact reference without
+		// moving storage or attempting to repair any pre-existing damage.
+		if !link.copied {
+			continue
+		}
+		if _, checked := ctx.PhotoStorage.verified[id]; checked {
+			continue
+		}
+		file := photo.GetString("file")
+		if file == "" {
+			return fmt.Errorf("%w: photo %s has no stored original", ErrPhotoTransferFailed, id)
+		}
+		if fs == nil {
+			fs, err = ctx.App.NewFilesystem()
+			if err != nil {
+				return fmt.Errorf("%w: %w", ErrPhotoTransferFailed, err)
+			}
+			defer fs.Close()
+		}
+		size, err := ctx.PhotoStorage.size(fs, photo.BaseFilesPath()+"/"+file)
+		if err != nil {
+			return fmt.Errorf("%w: cannot verify stored photo %s: %w", ErrPhotoTransferFailed, id, err)
+		}
+		if size <= 0 {
+			return fmt.Errorf("%w: stored photo %s is empty", ErrPhotoTransferFailed, id)
+		}
+		if ctx.PhotoStorage.verified == nil {
+			ctx.PhotoStorage.verified = make(map[string]struct{})
+		}
+		ctx.PhotoStorage.verified[id] = struct{}{}
+	}
+	return nil
+}
+
+func mergeAssetCopyKey(asset *core.Record) string {
+	return asset.Id + ":" + asset.GetString("author")
+}
+
+// An empty ID with no error is the historical best-effort skip when a
+// foreign asset cannot be copied. Destructive photo merges must reject it.
+func linkMergeAsset(ctx mergeContext, targetID string, asset *core.Record) (string, error) {
+	assetID := asset.Id
 	if asset.GetString("author") != ctx.ActorID {
 		if asset.GetString("storage_mode") != "copy" {
-			return nil
+			return "", nil
 		}
 		copyAuthor := asset.GetString("author")
 		if copyAuthor == "" {
-			return ErrMissingActor
+			return "", ErrMissingActor
 		}
 
-		// A photo shared between the source trail and a contributor's log
-		// needs independently owned copies for their different new targets.
-		copyKey := assetID + ":" + copyAuthor
+		// Preserve the photo's ownership and reuse its copy for other links
+		// created by this merge.
+		copyKey := mergeAssetCopyKey(asset)
 		if copiedID := ctx.AssetCopies[copyKey]; copiedID != "" {
 			assetID = copiedID
 		} else {
 			file, err := cloneRecordFile(ctx.App, asset, "file")
 			if err != nil {
-				return err
+				return "", err
 			}
 			if file == nil {
-				return nil
+				return "", nil
 			}
 			var metadata map[string]any
 			if err := asset.UnmarshalJSONField("metadata", &metadata); err != nil {
-				return err
+				return "", err
 			}
 			delete(metadata, "remote")
 			delete(metadata, "source_record")
@@ -1715,7 +1858,7 @@ func linkMergeAsset(ctx mergeContext, collection, field, targetID, assetID strin
 				"taken_at": asset.GetDateTime("taken_at"), "metadata": metadata,
 			})
 			if err := ctx.App.Save(copy); err != nil {
-				return err
+				return "", err
 			}
 			assetID = copy.Id
 			if ctx.AssetCopies != nil {
@@ -1723,6 +1866,9 @@ func linkMergeAsset(ctx mergeContext, collection, field, targetID, assetID strin
 			}
 		}
 	}
-	_, err = util.EnsureAssetLink(ctx.App, collection, field, targetID, assetID)
-	return err
+	link, err := util.EnsureAssetLink(ctx.App, "summit_log_assets", "summit_log", targetID, assetID)
+	if err != nil || link == nil {
+		return "", err
+	}
+	return assetID, nil
 }
