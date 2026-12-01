@@ -4,14 +4,17 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"pocketbase/internal/routepreview"
 	"pocketbase/services/routeimage"
 	"pocketbase/util"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/security"
 )
 
 type placeholderWriteKey struct{}
+type renderedRoutePreviewKey struct{}
 
 // RoutePlaceholderHandler keeps a route's generated asset in step with the
 // saved GPX. Other metadata edits leave the image alone.
@@ -124,22 +127,24 @@ func syncRoutePlaceholder(ctx context.Context, app core.App, target *core.Record
 	if err != nil {
 		return err
 	}
-	var generated []*core.Record
-	real := false
+	var proven []*core.Record
+	hasRetainedPhoto := false
 	for _, link := range links {
 		asset, err := app.FindRecordById("assets", link.GetString("asset"))
 		if err != nil {
 			return err
 		}
-		if util.IsGeneratedRoutePreviewAsset(asset) {
-			generated = append(generated, link)
+		if routepreview.FileProof(asset) != "" {
+			proven = append(proven, link)
 		} else {
-			real = true
+			// A filename or legacy display label is not proof that a photo
+			// can be unlinked. Treat unproven previews as retained photos.
+			hasRetainedPhoto = true
 		}
 	}
 	ctx = context.WithValue(ctx, placeholderWriteKey{}, true)
 	drop := func() error {
-		for _, link := range generated {
+		for _, link := range proven {
 			if err := app.DeleteWithContext(ctx, link); err != nil {
 				return err
 			}
@@ -149,10 +154,10 @@ func syncRoutePlaceholder(ctx context.Context, app core.App, target *core.Record
 		}
 		return nil
 	}
-	if real {
+	if hasRetainedPhoto {
 		return drop()
 	}
-	if target.GetString("gpx") == "" || (!changed && len(generated) > 0) {
+	if target.GetString("gpx") == "" || (!changed && len(proven) > 0) {
 		return nil
 	}
 	file, err := routeimage.PlaceholderFile(app, target)
@@ -166,9 +171,11 @@ func syncRoutePlaceholder(ctx context.Context, app core.App, target *core.Record
 		return err
 	}
 	asset := core.NewRecord(assets)
+	asset.Id = security.RandomStringWithAlphabet(core.DefaultIdLength, core.DefaultIdAlphabet)
 	asset.Load(map[string]any{"author": target.GetString("author"), "type": "photo", "storage_mode": "copy", "remote_status": "available", "file": file,
-		"metadata": map[string]any{"generated": map[string]any{"kind": "route-preview"}}})
-	if err := app.SaveWithContext(ctx, asset); err != nil {
+		"metadata":                map[string]any{"generated": map[string]any{"kind": routepreview.Kind}},
+		util.AssetProvenanceField: map[string]any{util.AssetRoutePreviewProofKey: asset.BaseFilesPath() + "/" + file.Name}})
+	if err := app.SaveWithContext(context.WithValue(ctx, renderedRoutePreviewKey{}, asset), asset); err != nil {
 		return err
 	}
 	if err := drop(); err != nil {

@@ -4,9 +4,10 @@
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { assetIdFromPhotoURL, expandedPhotoAssets, isGeneratedRoutePreviewAsset } from "#lib/util/asset_link_util.ts";
     import { ASSET_UPLOAD_ACCEPT, convertAssetUploadFile, isAssetUploadImage, isSupportedAssetUpload } from "#lib/util/asset_upload_util.ts";
-    import { extractPhotoExifMetadata, type GPSCoordinates, type PhotoExifMetadata } from "#lib/util/exif_util.ts";
+    import { extractPhotoExifMetadata, type GPSCoordinates } from "#lib/util/exif_util.ts";
     import { getFileURL } from "#lib/util/file_util.ts";
     import { photoFilePreview } from "#lib/util/photo_preview_util.ts";
+    import { onDestroy } from "svelte";
     import { _ } from "svelte-i18n";
     import PhotoCard from "./photo_card.svelte";
 
@@ -19,6 +20,7 @@
         showThumbnailControls?: boolean;
         showExifControls?: boolean;
         maxSizeBytes?: number;
+        trailEditor?: boolean;
         onexif?: (src: string, coordinates?: GPSCoordinates) => void | Promise<void>;
     }
 
@@ -31,10 +33,34 @@
         showThumbnailControls = true,
         showExifControls = false,
         maxSizeBytes = 20971520,
+        trailEditor = false,
         onexif,
     }: Props = $props();
 
     let photoPreviews: string[] = $state([]);
+    let saving = $state(false);
+    let offerUpload = $state(false);
+    const pendingSelections = new Set<Promise<void>>();
+    const preparationFailures = new Map<string, symbol>();
+    const lifetime = new AbortController();
+    const trailPreparationTimeoutMs = 30_000;
+
+    onDestroy(() => lifetime.abort());
+
+    // The trail editor takes a snapshot after all picks made before Save settle.
+    // Lock synchronously, including while those picks are still being prepared.
+    export async function beginSave(): Promise<string[]> {
+        saving = true;
+        offerUpload = false;
+        await Promise.all(pendingSelections);
+        const failed = [...preparationFailures.keys()];
+        preparationFailures.clear();
+        return failed;
+    }
+
+    export function endSave() {
+        saving = false;
+    }
 
     // A generated route preview is only the thumbnail of a trail without other
     // photos (thumbnailPhotoIndex in asset_link_util.ts). While the editor
@@ -58,10 +84,12 @@
         return () => { canceled = true; };
     });
 
-    let offerUpload: boolean = $state(false);
-
     function handlePhotoDragOver(e: DragEvent) {
         e.preventDefault();
+        if (saving) {
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+            return;
+        }
         offerUpload = true;
     }
 
@@ -72,26 +100,82 @@
     function handlePhotoDrop(e: DragEvent) {
         e.preventDefault();
         offerUpload = false;
-        handlePhotoSelection(e.dataTransfer?.files);
+        if (saving) return;
+        void handlePhotoSelection(Array.from(e.dataTransfer?.files ?? []));
     }
 
     function openPhotoBrowser() {
+        if (saving) return;
         document.getElementById(`${id}-photo-input`)!.click();
     }
 
-    async function handlePhotoSelection(files?: FileList | null) {
-        if (!files) {
-            files = (
-                document.getElementById(`${id}-photo-input`) as HTMLInputElement
-            ).files;
-        }
+    function handlePhotoInput(e: Event & { currentTarget: HTMLInputElement }) {
+        const files = Array.from(e.currentTarget.files ?? []);
+        if (trailEditor) e.currentTarget.value = "";
+        void handlePhotoSelection(files);
+    }
 
-        if (!files) {
-            return;
+    async function handlePhotoSelection(files: File[]) {
+        if (saving || !files.length) return;
+        const earlierFailures = trailEditor ? new Map(preparationFailures) : undefined;
+        const preparation = preparePhotos(files, earlierFailures);
+        if (trailEditor) pendingSelections.add(preparation);
+        try {
+            await preparation;
+        } finally {
+            pendingSelections.delete(preparation);
         }
+    }
 
+    async function preparePhoto(file: File, signal?: AbortSignal) {
+        const metadata = isAssetUploadImage(file) ? await extractPhotoExifMetadata(file) : undefined;
+        signal?.throwIfAborted();
+        const photo = await convertAssetUploadFile(file);
+        return { photo, metadata };
+    }
+
+    async function prepareTrailPhoto(file: File) {
+        // heic2any may never settle on a FileReader/worker error. It has no
+        // cancel API; only the winning result can enter the selection below.
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        const aborted = new Promise<never>((_, reject) =>
+            controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true }),
+        );
+        lifetime.signal.addEventListener("abort", abort, { once: true });
+        const timer = setTimeout(abort, trailPreparationTimeoutMs);
+        try {
+            return await Promise.race([preparePhoto(file, controller.signal), aborted]);
+        } finally {
+            clearTimeout(timer);
+            lifetime.signal.removeEventListener("abort", abort);
+        }
+    }
+
+    function retireReplacedFailure(name: string, earlierFailures: Map<string, symbol>) {
+        const stem = (filename: string) => filename.replace(/\.[^.]+$/, "");
+        const nameStem = stem(name);
+        // A later pick may deliberately replace a file with the same name,
+        // or with the same stem in a readable format. An ambiguous stem
+        // isn't enough to identify which failure was replaced.
+        const candidates = earlierFailures.has(name) ? [name] :
+            [...earlierFailures.keys()].filter(failed => nameStem !== "" && nameStem === stem(failed));
+        if (candidates.length !== 1) return;
+        const failed = candidates[0];
+        if (preparationFailures.get(failed) === earlierFailures.get(failed)) {
+            preparationFailures.delete(failed);
+        }
+    }
+
+    function rememberPreparationFailure(file: File) {
+        if (trailEditor) preparationFailures.set(file.name, Symbol());
+    }
+
+    async function preparePhotos(files: File[], earlierFailures?: Map<string, symbol>) {
         for (const file of files) {
+            if (trailEditor && lifetime.signal.aborted) return;
             if (file.size > maxSizeBytes) {
+                rememberPreparationFailure(file);
                 show_toast({
                     type: "error",
                     text: $_("file-too-big", {
@@ -102,33 +186,34 @@
                 continue;
             }
             if (!isSupportedAssetUpload(file)) {
+                rememberPreparationFailure(file);
                 show_toast({ type: "error", text: $_("photo-file-type-not-supported", { values: { file: file.name } }), icon: "close" });
                 continue;
             }
 
             try {
-                let metadata: PhotoExifMetadata | undefined;
-                if (isAssetUploadImage(file)) {
-                    metadata = await extractPhotoExifMetadata(file);
-                }
-
-                const photoFile = await convertAssetUploadFile(file);
-                markAssetFileMetadata(photoFile, metadata);
-                if (!photoFiles) {
-                    photoFiles = [];
-                }
-                photoFiles = [...photoFiles, photoFile];
+                const { photo, metadata } = await (trailEditor ? prepareTrailPhoto(file) : preparePhoto(file));
+                if (trailEditor && lifetime.signal.aborted) return;
+                markAssetFileMetadata(photo, metadata);
+                photoFiles = [...(photoFiles ?? []), photo];
+                // Do not retire a failure raised after this selection started,
+                // including a failing sibling or a repeated failure at Save.
+                if (earlierFailures) retireReplacedFailure(file.name, earlierFailures);
             } catch {
+                if (trailEditor && lifetime.signal.aborted) return;
+                rememberPreparationFailure(file);
                 show_toast({ type: "error", text: $_("photo-conversion-failed", { values: { file: file.name } }), icon: "close" });
             }
         }
     }
 
     function makePhotoThumbnail(index: number) {
+        if (saving) return;
         thumbnail = index;
     }
 
     function handlePhotoDelete(index: number) {
+        if (saving) return;
         if (thumbnail == index) {
             thumbnail = 0;
         } else if (thumbnail > index) {
@@ -157,7 +242,7 @@
 </script>
 
 <div
-    class="flex gap-x-4 max-w-full shrink-0 rounded-xl {offerUpload
+    class="flex gap-x-4 max-w-full shrink-0 rounded-xl {offerUpload && !saving
         ? 'outline-dashed outline-input-border'
         : ''}"
     role="dialog"
@@ -166,28 +251,30 @@
     ondragleave={handlePhotoDragLeave}
     ondrop={handlePhotoDrop}
 >
-    <button aria-label="Open photo browser" class="btn-secondary h-32 w-32 shrink-0 grow-0 basis-auto" type="button" onclick={openPhotoBrowser}><i class="fa fa-plus"></i></button>
-    <input
-        type="file"
-        id="{id}-photo-input"
-        accept={ASSET_UPLOAD_ACCEPT}
-        multiple={true}
-        style="display: none;"
-        onchange={() => handlePhotoSelection()}
-    />
-    <div class="flex overflow-x-auto gap-x-3 w-full">
-        {#each (photos ?? []).concat(photoPreviews) as photo, i}
-            <div class="shrink-0 grow-0 basis-auto">
-                <PhotoCard
-                    src={i >= (photos?.length ?? 0) ? photo : getFileURL(parent, photo, "600x0")}
-                    ondelete={() => handlePhotoDelete(i)}
-                    isThumbnail={thumbnail === i}
-                    onthumbnail={() => makePhotoThumbnail(i)}
-                    onexif={(src) => handlePhotoExif(i, src)}
-                    showThumbnailControls={showThumbnailControls && !(hasRealPhoto && routePreviews.has(photo))}
-                    {showExifControls}
-                ></PhotoCard>
-            </div>
-        {/each}
-    </div>
+    <fieldset class="contents" disabled={saving}>
+        <button aria-label="Open photo browser" class="btn-secondary h-32 w-32 shrink-0 grow-0 basis-auto" type="button" onclick={openPhotoBrowser}><i class="fa fa-plus"></i></button>
+        <input
+            type="file"
+            id="{id}-photo-input"
+            accept={ASSET_UPLOAD_ACCEPT}
+            multiple={true}
+            style="display: none;"
+            onchange={handlePhotoInput}
+        />
+        <div class="flex overflow-x-auto gap-x-3 w-full">
+            {#each (photos ?? []).concat(photoPreviews) as photo, i}
+                <div class="shrink-0 grow-0 basis-auto">
+                    <PhotoCard
+                        src={i >= (photos?.length ?? 0) ? photo : getFileURL(parent, photo, "600x0")}
+                        ondelete={() => handlePhotoDelete(i)}
+                        isThumbnail={thumbnail === i}
+                        onthumbnail={() => makePhotoThumbnail(i)}
+                        onexif={(src) => handlePhotoExif(i, src)}
+                        showThumbnailControls={showThumbnailControls && !(hasRealPhoto && routePreviews.has(photo))}
+                        {showExifControls}
+                    ></PhotoCard>
+                </div>
+            {/each}
+        </div>
+    </fieldset>
 </div>

@@ -70,6 +70,7 @@
     import { getCoordinateAtDistance, hasCropInterpolationBasis } from "#lib/models/gpx/crop.ts";
     import { routeToStoredGpx, splitTrackSegmentsAtAnchors, storedDurationMs } from "#lib/util/gpx_segment_util.ts";
 
+    import { beforeNavigate } from "$app/navigation";
     import { page } from "$app/state";
     import emptyStateTrailDark from "#lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
     import emptyStateTrailLight from "#lib/assets/svgs/empty_states/empty_state_trail_light.svg";
@@ -122,9 +123,12 @@
         completionDateValue,
         copyTrailEditorValues,
         initialTrailFormValues,
+        preserveExistingWaypointDistances,
+        sameTrailEditorFields,
+        snapshotTrailEditorFields,
     } from "#lib/util/trail_editor_util.ts";
     import * as M from "maplibre-gl";
-    import { onMount, untrack } from "svelte";
+    import { onDestroy, onMount, untrack } from "svelte";
     import { _, locale } from "svelte-i18n";
     import { backInOut } from "svelte/easing";
     import { fly } from "svelte/transition";
@@ -165,6 +169,18 @@
     let editingBasicInfo: boolean = $state(false);
 
     let photoFiles: File[] = $state([]);
+    let photoPicker: PhotoPicker | undefined;
+    let trailForm: HTMLFormElement;
+    const editorAddress = untrack(() => page.url.pathname + page.url.search);
+    let editorGeneration = 0;
+    let editorDestroyed = false;
+    let editorNeedsReload = false;
+    let routeRevision = 0;
+
+    beforeNavigate(({ from, to }) => {
+        if (from?.url.pathname !== to?.url.pathname || from?.url.search !== to?.url.search) editorGeneration++;
+    });
+    onDestroy(() => { editorDestroyed = true; });
 
     let gpxFile: File | Blob | null = null;
     const manualDifficulty: NonNullable<Trail["difficulty"]> | "" = untrack(
@@ -296,6 +312,17 @@
         );
     }
 
+    function requiresTrailEditorReload(id?: string) {
+        if (editorNeedsReload || page.url.pathname + page.url.search !== editorAddress) return true;
+        const routeId = page.params.id;
+        return (routeId !== "new" || savedAtLeastOnce) &&
+            (!id || $trail.id !== id || (routeId !== "new" && routeId !== id));
+    }
+
+    function showTrailSaveNoWrite(text: string) {
+        show_toast({ type: "error", icon: "close", text }, 10000);
+    }
+
     const {
         form,
         errors,
@@ -315,6 +342,11 @@
             // Felte only fills $errors, and not every field shows its error.
             () => ({
                 onSubmitError: ({ errors }) => {
+                    if (editorDestroyed || loading) return;
+                    if (requiresTrailEditorReload($formData.id)) {
+                        showTrailSaveNoWrite($_("trail-save-editor-reload-required"));
+                        return;
+                    }
                     show_toast({
                         type: "error",
                         icon: "close",
@@ -324,81 +356,148 @@
             }),
         ],
         onSubmit: async (form) => {
+            if (loading || editorDestroyed || !trailForm?.isConnected) return;
+            if (requiresTrailEditorReload(form.id)) {
+                showTrailSaveNoWrite($_("trail-save-editor-reload-required"));
+                return;
+            }
             loading = true;
+            const picker = photoPicker;
+            const generation = editorGeneration;
+            const htmlForm = trailForm;
+            const isCurrentEditor = () => !editorDestroyed && htmlForm.isConnected && editorGeneration === generation &&
+                page.url.pathname + page.url.search === editorAddress;
+            let photoBatch: File[] | undefined;
+            let batchSize = 0;
+            let saveStarted = false;
+            let updateBaseline: Trail | undefined;
+            let publishedResult = false;
+            let routeChangedDuringWrite: (() => boolean) | undefined;
+            let previouslySavedWaypointIds: (string | undefined)[] = [];
+            const publishIfCurrent = (model: Trail) => {
+                if (!isCurrentEditor()) return;
+                publishedResult = true;
+                trail.set(model);
+            };
+            const fieldsWithCurrentRoute = (model: Trail) => {
+                const fields = copyTrailEditorValues(model);
+                if (!routeChangedDuringWrite?.()) return fields;
+                // The write used an earlier route; keep its acknowledged IDs
+                // and attachments, but don't undo a newer edit's metrics.
+                const current = $formData;
+                preserveExistingWaypointDistances(
+                    fields.expand?.waypoints_via_trail,
+                    current.expand?.waypoints_via_trail,
+                    previouslySavedWaypointIds,
+                );
+                const start = valhallaStore.route.flatten().at(0);
+                return {
+                    ...fields,
+                    lat: start?.$.lat ?? current.lat,
+                    lon: start?.$.lon ?? current.lon,
+                    distance: current.distance,
+                    duration: current.duration,
+                    moving_duration: current.moving_duration,
+                    elevation_gain: current.elevation_gain,
+                    elevation_loss: current.elevation_loss,
+                    expand: { ...fields.expand, gpx_data: current.expand?.gpx_data },
+                };
+            };
             try {
-                const htmlForm = document.getElementById(
-                    "trail-form",
-                ) as HTMLFormElement;
-                const formData = new FormData(htmlForm);
-                if (!formData.get("public")) {
+                if (!isCurrentEditor()) return;
+                const creating = page.params.id === "new" && !savedAtLeastOnce;
+                const originalTrail = $trail;
+                const route = valhallaStore.route;
+                const revision = routeRevision;
+                const originalGpxFile = gpxFile;
+                const submittedFields = picker && snapshotTrailEditorFields(form as Trail);
+                form = copyTrailEditorValues(form);
+
+                // Felte captured the statistics at submit. Take the matching
+                // track, start point and other live form inputs before waiting.
+                const publicField = new FormData(htmlForm).get("public");
+                if (!publicField) {
                     form.public = false;
                 }
                 form.photos = (form.photos ?? []).filter(
                     (p) => !p.startsWith("data:image/svg+xml;base64"),
                 );
 
-                form.expand!.gpx_data = routeToStoredGpx(valhallaStore.route);
-                if (
-                    form.expand!.gpx_data &&
-                    (overwriteGPX || (isNewTrail && !savedAtLeastOnce && !gpxFile && routeHasTrackPoints()))
-                ) {
-                    gpxFile = new Blob([form.expand!.gpx_data], {
-                        type: "text/xml",
-                    });
-                }
-
                 // A crop, reverse or deleted leg moves the start of the route.
-                const startPoint = valhallaStore.route.flatten().at(0);
+                const startPoint = route.flatten().at(0);
                 if (startPoint) {
                     form.lat = startPoint.$.lat;
                     form.lon = startPoint.$.lon;
                 }
+                const storedGpx = routeToStoredGpx(route);
+                form.expand!.gpx_data = storedGpx;
+                const submissionGpx = storedGpx && (overwriteGPX || (creating && !originalGpxFile && startPoint))
+                    ? new Blob([storedGpx], { type: "text/xml" }) : originalGpxFile;
 
-                if (page.params.id === "new" && !savedAtLeastOnce) {
-                    const createdTrail = await trails_create(
-                        form as Trail,
-                        photoFiles,
-                        gpxFile,
-                    );
-                    setFields({
-                        ...copyTrailEditorValues(createdTrail),
-                        completed_at: completionDateValue(createdTrail.completed_at),
-                    });
-                    trail.set(createdTrail);
-                } else {
-                    const updatedTrail = await trails_update(
-                        $trail,
-                        form as Trail,
-                        photoFiles,
-                        gpxFile,
-                        undefined,
-                        true,
-                    );
-                    setFields({
-                        ...copyTrailEditorValues(updatedTrail),
-                        completed_at: completionDateValue(updatedTrail.completed_at),
-                    });
+                const failedPhotos = picker ? await picker.beginSave() : [];
+                if (!isCurrentEditor()) return;
+                if (requiresTrailEditorReload(form.id)) {
+                    showTrailSaveNoWrite($_("trail-save-editor-reload-required"));
+                    return;
                 }
-                photoFiles = [];
+                if (failedPhotos.length) {
+                    showTrailSaveNoWrite($_("trail-save-photo-preparation-failed", { values: { files: failedPhotos.join(", ") } }));
+                    return;
+                }
+                if (revision !== routeRevision || route !== valhallaStore.route || originalGpxFile !== gpxFile) {
+                    showTrailSaveNoWrite($_("trail-save-route-changed-during-photo-preparation"));
+                    return;
+                }
+                if (submittedFields && (!sameTrailEditorFields(submittedFields, snapshotTrailEditorFields($formData as Trail)) ||
+                    new FormData(htmlForm).get("public") !== publicField)) {
+                    showTrailSaveNoWrite($_("trail-save-form-changed-during-photo-preparation"));
+                    return;
+                }
+                photoBatch = [...photoFiles];
+                batchSize = photoBatch.length;
+                // Store retries mutate their baseline as they acknowledge work.
+                // Only publish that private attempt state to the same editor.
+                updateBaseline = creating ? undefined : copyTrailEditorValues(originalTrail);
+                previouslySavedWaypointIds = updateBaseline?.expand?.waypoints_via_trail?.map((point) => point.id) ?? [];
+                gpxFile = submissionGpx;
+                routeChangedDuringWrite = () =>
+                    revision !== routeRevision || route !== valhallaStore.route || submissionGpx !== gpxFile;
+                saveStarted = true;
 
-                savedAtLeastOnce = true;
-                savedPublic = !!form.public;
-                startPublic = !!form.public;
+                const saved = updateBaseline
+                    ? await trails_update(updateBaseline, form as Trail, photoBatch, submissionGpx, undefined, true, publishIfCurrent)
+                    : await trails_create(form as Trail, photoBatch, submissionGpx, undefined, undefined, publishIfCurrent);
+                if (isCurrentEditor()) {
+                    setFields({
+                        ...fieldsWithCurrentRoute(saved),
+                        completed_at: completionDateValue(saved.completed_at),
+                    });
+                    if (creating) trail.set(saved);
+                    savedAtLeastOnce = true;
+                    savedPublic = !!form.public;
+                    startPublic = !!form.public;
+                }
                 show_toast({
                     type: "success",
                     icon: "check",
                     text: $_("trail-saved-successfully"),
                 });
             } catch (e) {
-                const savedTrail = e instanceof APIError ? e.detail?.savedTrail as Trail | undefined : undefined;
-                if (savedTrail?.id) {
-                    form.id = savedTrail.id;
-                    $formData.id = savedTrail.id;
-                    trail.set(savedTrail);
-                    savedAtLeastOnce = true;
+                if (isCurrentEditor()) {
+                    const savedTrail = e instanceof APIError ? e.detail?.savedTrail as Trail | undefined : undefined;
+                    if (savedTrail?.id) {
+                        form.id = savedTrail.id;
+                        $formData.id = savedTrail.id;
+                        trail.set(savedTrail);
+                        savedAtLeastOnce = true;
+                    } else if (updateBaseline && !publishedResult) {
+                        trail.set(updateBaseline);
+                    }
+                    form.photos = shownTrailPhotos(form as Trail);
+                    setFields(fieldsWithCurrentRoute(form as Trail));
+                } else if (!saveStarted) {
+                    return;
                 }
-                form.photos = shownTrailPhotos(form as Trail);
-                setFields(copyTrailEditorValues(form));
                 console.error(e);
 
                 const assetError = e instanceof APIError && e.detail?.importError instanceof APIError
@@ -410,6 +509,17 @@
                         ? $_("photo-upload-not-replayed") : $_("error-saving-trail"),
                 });
             } finally {
+                // The store removes a prefix from its private batch: confirmed
+                // files (and any separately reported terminal key conflict).
+                if (isCurrentEditor()) {
+                    if (photoBatch && photoBatch.length < batchSize) {
+                        photoFiles.splice(0, batchSize - photoBatch.length);
+                    }
+                } else if (saveStarted) {
+                    // A reused instance must not retry an unreconciled attempt.
+                    editorNeedsReload = true;
+                }
+                picker?.endSave();
                 loading = false;
             }
         },
@@ -1688,6 +1798,7 @@
     }
 
     function updateTrailWithRouteData(movingDuration?: number) {
+        routeRevision++;
         cropPreview = null;
         overwriteGPX = true;
         routeSegments = [...(valhallaStore.route.trk?.at(0)?.trkseg ?? [])];
@@ -1738,10 +1849,6 @@
         const t: Trail = JSON.parse(JSON.stringify($formData));
         t.expand!.gpx = valhallaStore.route;
         mapTrail = [t];
-    }
-
-    function routeHasTrackPoints() {
-        return valhallaStore.route.flatten().length > 0;
     }
 
     function handleSearchClick(item: SearchItem) {
@@ -2073,6 +2180,7 @@
 <main class="grid grid-cols-1 md:grid-cols-[400px_1fr]">
     <form
         id="trail-form"
+        bind:this={trailForm}
         class="overflow-y-auto overflow-x-hidden flex flex-col gap-4 px-8 order-1 md:order-0 mt-8 md:mt-0"
         use:form
     >
@@ -2372,7 +2480,9 @@
         <h3 class="text-xl font-semibold">{$_("photos")}</h3>
         <PhotoPicker
             id="trail"
+            trailEditor
             parent={$formData}
+            bind:this={photoPicker}
             bind:photos={() => $formData.photos ?? [], (value) => $formData.photos = value}
             bind:thumbnail={$formData.thumbnail}
             bind:photoFiles

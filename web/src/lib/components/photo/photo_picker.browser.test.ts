@@ -3,6 +3,7 @@ import { fromStore, get, writable } from "svelte/store";
 import { addMessages, init } from "svelte-i18n";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Trail } from "#lib/models/trail.ts";
+import * as uploads from "#lib/util/asset_upload_util.ts";
 import * as files from "#lib/util/file_util.ts";
 import Harness, { type PhotoPickerFormApi } from "./photo_picker_form_harness.svelte";
 import PhotoPicker from "./photo_picker.svelte";
@@ -18,7 +19,7 @@ const second = "second.jpg";
 const mounted: ReturnType<typeof mount>[] = [];
 
 beforeAll(() => {
-    addMessages("en", { "delete": "Delete", "make-thumbnail": "Make thumbnail" });
+    addMessages("en", { "delete": "Delete", "make-thumbnail": "Make thumbnail", "photo-conversion-failed": "Could not prepare {file}" });
     init({ fallbackLocale: "en", initialLocale: "en" });
 });
 
@@ -26,6 +27,7 @@ afterEach(async () => {
     await Promise.all(mounted.splice(0).map((component) => unmount(component)));
     document.body.replaceChildren();
     vi.restoreAllMocks();
+    vi.useRealTimers();
 });
 
 function mountForm() {
@@ -46,22 +48,25 @@ async function removePhoto(target: HTMLElement, index: number) {
     await tick();
 }
 
-function mountUploads(uploads: File[]) {
-    const formData = writable({ photos: [] as string[], _photos: uploads });
+function mountUploads(picked: File[], trailEditor = false) {
+    const formData = writable({ photos: [] as string[], _photos: picked });
     const values = fromStore(formData);
     const target = document.createElement("div");
     document.body.append(target);
-    mounted.push(mount(PhotoPicker, { target, props: {
+    const picker = mount(PhotoPicker, { target, props: {
         id: "uploads",
+        trailEditor,
         get parent() { return values.current; },
         get photos() { return values.current.photos; },
         set photos(photos) { formData.update((value) => ({ ...value, photos })); },
         get photoFiles() { return values.current._photos; },
         set photoFiles(_photos) { formData.update((value) => ({ ...value, _photos: _photos ?? [] })); },
-    } }));
+    } });
+    mounted.push(picker);
     flushSync();
     return {
         target,
+        picker,
         uploads: () => get(formData)._photos,
         replace(next: File[]) {
             formData.update((value) => ({ ...value, _photos: next }));
@@ -69,6 +74,137 @@ function mountUploads(uploads: File[]) {
         },
     };
 }
+
+function selectFiles(target: HTMLElement, ...files: File[]) {
+    const input = target.querySelector<HTMLInputElement>("input[type=file]")!;
+    Object.defineProperty(input, "files", { configurable: true, value: files });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+}
+
+describe("PhotoPicker trail save lock", () => {
+    it("waits for overlapping picks and prevents changes through the DOM until unlocked", async () => {
+        const form = mountUploads([], true);
+        const first = new File(["first"], "first.jpg", { type: "image/jpeg" });
+        const second = new File(["second"], "second.jpg", { type: "image/jpeg" });
+        const ignored = new File(["ignored"], "ignored.jpg", { type: "image/jpeg" });
+        const finish = new Map<File, () => void>();
+        const convert = vi.spyOn(uploads, "convertAssetUploadFile").mockImplementation(file =>
+            new Promise(resolve => finish.set(file, () => resolve(file))),
+        );
+        selectFiles(form.target, first);
+        selectFiles(form.target, second);
+        await vi.waitFor(() => expect(convert).toHaveBeenCalledTimes(2));
+
+        const ready = vi.fn();
+        const waiting = form.picker.beginSave().then(ready);
+        flushSync();
+        expect(form.target.querySelector('[aria-label="Open photo browser"]')?.matches(":disabled")).toBe(true);
+        selectFiles(form.target, ignored);
+        finish.get(first)!();
+        await vi.waitFor(() => expect(form.target.querySelector('[aria-label="Delete photo"]')?.matches(":disabled")).toBe(true));
+        form.target.querySelector('[aria-label="Delete photo"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        expect(ready).not.toHaveBeenCalled();
+        expect(form.uploads()[0]).toBe(first);
+
+        finish.get(second)!();
+        await waiting;
+        expect(ready).toHaveBeenCalledWith([]);
+        expect(form.uploads()).toHaveLength(2);
+        expect(form.uploads()[0]).toBe(first);
+        expect(form.uploads()[1]).toBe(second);
+        expect(convert).toHaveBeenCalledTimes(2);
+        form.picker.endSave();
+        flushSync();
+        expect(form.target.querySelector('[aria-label="Open photo browser"]')?.matches(":disabled")).toBe(false);
+    });
+
+    it("reports a completed preparation failure once and keeps the good File for a retry", async () => {
+        const form = mountUploads([], true);
+        const good = new File(["good"], "good.jpg", { type: "image/jpeg" });
+        const broken = new File(["broken"], "broken.heic", { type: "image/heic" });
+        const convert = vi.spyOn(uploads, "convertAssetUploadFile")
+            .mockRejectedValueOnce(new Error("Invalid image"))
+            .mockResolvedValueOnce(good);
+        selectFiles(form.target, broken, good);
+        await vi.waitFor(() => expect(form.uploads()).toHaveLength(1));
+        expect(await form.picker.beginSave()).toEqual([broken.name]);
+        form.picker.endSave();
+        expect(await form.picker.beginSave()).toEqual([]);
+        expect(form.uploads()[0]).toBe(good);
+        expect(convert).toHaveBeenCalledTimes(2);
+        form.picker.endSave();
+    });
+
+    it("bounds each trail preparation and discards late resolution without discarding siblings", async () => {
+        vi.useFakeTimers();
+        const form = mountUploads([], true);
+        const stalled = new File(["stalled"], "stalled.heic", { type: "image/heic" });
+        const converted = new File(["late photo"], "stalled.jpg", { type: "image/jpeg" });
+        const good = new File(["good"], "good.jpg", { type: "image/jpeg" });
+        let release: (file: File) => void;
+        const convert = vi.spyOn(uploads, "convertAssetUploadFile")
+            .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+            .mockResolvedValueOnce(good);
+        selectFiles(form.target, stalled, good);
+
+        const pendingSave = form.picker.beginSave();
+        await vi.waitFor(() => expect(convert).toHaveBeenCalledWith(stalled));
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(await pendingSave).toEqual([stalled.name]);
+        expect(form.uploads()).toEqual([good]);
+        form.picker.endSave();
+        release!(converted);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(form.uploads()).toEqual([good]);
+        expect(form.uploads()[0]).toBe(good);
+    });
+
+    it("coalesces failed names without letting a replacement hide a newer failure during Save", async () => {
+        const form = mountUploads([], true);
+        const broken = new File(["bad"], "retake.heic", { type: "image/heic" });
+        const replacement = new File(["new"], "retake.jpg", { type: "image/jpeg" });
+        const firstGood = new File(["good"], "first.jpg", { type: "image/jpeg" });
+        const nextGood = new File(["good"], "next.jpg", { type: "image/jpeg" });
+        let finishReplacement: (file: File) => void;
+        let failDuringSave: (e: Error) => void;
+        vi.spyOn(uploads, "convertAssetUploadFile")
+            .mockRejectedValueOnce(new Error("Previous failed pick"))
+            .mockResolvedValueOnce(firstGood)
+            .mockImplementationOnce(() => new Promise(resolve => { finishReplacement = resolve; }))
+            .mockImplementationOnce(() => new Promise((_, reject) => { failDuringSave = reject; }))
+            .mockResolvedValueOnce(nextGood);
+        selectFiles(form.target, broken, firstGood);
+        await vi.waitFor(() => expect(form.uploads()).toEqual([firstGood]));
+        selectFiles(form.target, replacement);
+        await vi.waitFor(() => expect(finishReplacement).toBeTypeOf("function"));
+        selectFiles(form.target, broken, nextGood);
+        await vi.waitFor(() => expect(failDuringSave).toBeTypeOf("function"));
+
+        const pendingSave = form.picker.beginSave();
+        failDuringSave!(new Error("Now failed during Save"));
+        await vi.waitFor(() => expect(form.uploads()).toEqual([firstGood, nextGood]));
+        finishReplacement!(replacement);
+        expect(await pendingSave).toEqual([broken.name]);
+        expect(form.uploads()).toEqual([firstGood, nextGood, replacement]);
+        form.picker.endSave();
+    });
+
+    it("does not apply the trail deadline to modal photo processing", async () => {
+        vi.useFakeTimers();
+        const form = mountUploads([]);
+        const picked = new File(["selected"], "modal.heic", { type: "image/heic" });
+        const converted = new File(["converted"], "modal.jpg", { type: "image/jpeg" });
+        let release: (file: File) => void;
+        const convert = vi.spyOn(uploads, "convertAssetUploadFile")
+            .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        selectFiles(form.target, picked);
+        await vi.waitFor(() => expect(convert).toHaveBeenCalledWith(picked));
+        await vi.advanceTimersByTimeAsync(35_000);
+        release!(converted);
+        await vi.waitFor(() => expect(form.uploads()[0]).toBe(converted));
+    });
+});
 
 function controlledPreviews() {
     const pending: { file: File; resolve: (value: string) => void }[] = [];

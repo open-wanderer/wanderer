@@ -806,6 +806,10 @@
   "photo-file-type-not-supported": "The photo format of {file} is not supported. Choose JPEG, PNG, WebP, SVG, HEIC/HEIF, MP4, WebM, or OGG.",
   "device-photo-file-type-not-supported": "The device photo {file} is not supported. Choose JPEG, PNG, APNG, WebP, HEIC or HEIF images.",
   "photo-conversion-failed": "The photo {file} could not be converted. Other selected photos will still be processed.",
+  "trail-save-photo-preparation-failed": "No changes were saved. These files could not be prepared: {files}. Replace them or save again to continue without them.",
+  "trail-save-route-changed-during-photo-preparation": "No changes were saved because the route changed while photos were being prepared. Save again to use the updated route.",
+  "trail-save-form-changed-during-photo-preparation": "No changes were saved because the editor changed while photos were being prepared. Save again to use your latest edits.",
+  "trail-save-editor-reload-required": "No changes were saved. Reopen the editor for this trail before saving.",
   "photo-upload-not-replayed": "One photo was not re-added. Check the current photo list.",
   "photo-conversion-progress": "Processing photo {current} / {total}: {file}"
 }

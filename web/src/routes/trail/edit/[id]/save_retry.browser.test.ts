@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Trail } from "#lib/models/trail.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import { componentFunctions } from "../../../../../tests/component_script_test_util.ts";
-import { copyTrailEditorValues, initialTrailFormValues } from "#lib/util/trail_editor_util.ts";
+import { copyTrailEditorValues, initialTrailFormValues, sameTrailEditorFields, snapshotTrailEditorFields } from "#lib/util/trail_editor_util.ts";
 import { currentUser } from "#lib/stores/user_store.ts";
 import { shownTrailPhotos, trails_create, trails_update } from "#lib/stores/trail_store.ts";
 
@@ -20,6 +20,13 @@ const copiedID = "copied000000001";
 const copiedPhoto = `/api/v1/files/assets/${copiedID}/copied.jpg`;
 function saved(photos: string[] = []): Trail {
     return Object.assign(new Trail("Outing", { id: "trail000000001", photos, thumbnail: 0, public: false }), { author: actor });
+}
+function editorIdentity(id: string | undefined) {
+    const url = new URL(`/trail/edit/${id}`, "https://a.example");
+    return {
+        page: { url, params: { id }, data: {} }, editorAddress: url.pathname, editorGeneration: 0,
+        editorDestroyed: false, editorNeedsReload: false, routeRevision: 0, trailForm: document.getElementById("trail-form"),
+    };
 }
 const mounted: ReturnType<typeof mount>[] = [];
 afterEach(async () => { await Promise.all(mounted.splice(0).map(component => unmount(component))); vi.unstubAllGlobals(); vi.restoreAllMocks(); currentUser.set(null); document.body.replaceChildren(); });
@@ -74,15 +81,14 @@ it.each(["update-refresh", "create-waypoint"] as const)("retains completed photo
     document.body.innerHTML = '<form id="trail-form"></form>';
     let felte!: ReturnType<typeof createForm<EditorValues>>;
     const files = [new File(["photo"], "outing.jpg", { type: "image/jpeg" })];
-    mounted.push(mount(ComponentScriptTestHost, { target: document.body, props: { setup: () => componentFunctions("src/routes/trail/edit/[id]/+page.svelte", ["form"], {
+    mounted.push(mount(ComponentScriptTestHost, { target: document.body, props: { setup: () => componentFunctions("src/routes/trail/edit/[id]/+page.svelte", ["form", "requiresTrailEditorReload", "showTrailSaveNoWrite"], {
         createForm: (config: Parameters<typeof createForm<EditorValues>>[0]) => (felte = createForm<EditorValues>(config)),
         initialTrailFormValues, untrack, data: { trail: initial }, defaultCategoryId: () => "",
         validator: () => () => ({}), ClientTrailCreateSchema: {},
         loading: false, document, FormData, valhallaStore: { route: { flatten: () => [] } },
-        routeToStoredGpx: () => undefined, overwriteGPX: false, isNewTrail: mode === "create-waypoint",
-        savedAtLeastOnce: false, gpxFile: null, routeHasTrackPoints: () => false,
-        page: { params: { id: mode === "create-waypoint" ? "new" : baseline.id }, data: {} },
-        trails_create, trails_update, photoFiles: files, copyTrailEditorValues,
+        routeToStoredGpx: () => undefined, overwriteGPX: false, savedAtLeastOnce: false, gpxFile: null,
+        ...editorIdentity(mode === "create-waypoint" ? "new" : baseline.id),
+        trails_create, trails_update, photoFiles: files, photoPicker: undefined, copyTrailEditorValues, sameTrailEditorFields, snapshotTrailEditorFields,
         completionDateValue: (value: unknown) => value,
         trail: { set: (value: Trail) => Object.assign(baseline, value) }, $trail: baseline, $formData: initial,
         savedPublic: false, startPublic: false, show_toast: vi.fn(), $_: (key: string) => key,
@@ -171,15 +177,14 @@ it.each([
     document.body.innerHTML = '<form id="trail-form"></form>';
     const showToast = vi.fn();
     let felte!: ReturnType<typeof createForm<EditorValues>>;
-    mounted.push(mount(ComponentScriptTestHost, { target: document.body, props: { setup: () => componentFunctions("src/routes/trail/edit/[id]/+page.svelte", ["form"], {
+    mounted.push(mount(ComponentScriptTestHost, { target: document.body, props: { setup: () => componentFunctions("src/routes/trail/edit/[id]/+page.svelte", ["form", "requiresTrailEditorReload", "showTrailSaveNoWrite"], {
         createForm: (config: Parameters<typeof createForm<EditorValues>>[0]) => (felte = createForm<EditorValues>(config)),
         initialTrailFormValues, untrack, data: { trail: initial }, defaultCategoryId: () => "",
         validator: () => () => ({}), ClientTrailCreateSchema: {},
         loading: false, document, FormData, valhallaStore: { route: { flatten: () => [] } },
-        routeToStoredGpx: () => undefined, overwriteGPX: false, isNewTrail: mode === "create",
-        savedAtLeastOnce: false, gpxFile: null, routeHasTrackPoints: () => false,
-        page: { params: { id: mode === "create" ? "new" : baseline.id }, data: {} },
-        trails_create, trails_update, photoFiles: files, copyTrailEditorValues,
+        routeToStoredGpx: () => undefined, overwriteGPX: false, savedAtLeastOnce: false, gpxFile: null,
+        ...editorIdentity(mode === "create" ? "new" : baseline.id),
+        trails_create, trails_update, photoFiles: files, photoPicker: undefined, copyTrailEditorValues, sameTrailEditorFields, snapshotTrailEditorFields,
         completionDateValue: (value: unknown) => value,
         trail: { set: (value: Trail) => Object.assign(baseline, value) }, $trail: baseline, $formData: initial,
         savedPublic: false, startPublic: false, show_toast: showToast, $_: (key: string) => key,
