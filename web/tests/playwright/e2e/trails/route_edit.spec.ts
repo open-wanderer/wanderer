@@ -12,13 +12,15 @@ const gpx = (name: string, lat: number, points = 6) => `<?xml version="1.0"?><gp
     Array.from({ length: points }, (_, i) => `<trkpt lat="${(lat + i * 0.001).toFixed(4)}" lon="11.0000"><ele>${500 + i * 10}</ele><time>2024-05-01T10:${String(i).padStart(2, '0')}:00Z</time></trkpt>`).join('')
 }</trkseg></trk></gpx>`;
 
-async function recordedTrail(page: Page, name: string) {
+async function recordedTrail(page: Page, name: string, difficulty?: string) {
     const upload = await page.request.put('/api/v1/trail/upload', {
         multipart: { file: { name: 'track.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx(name, 47)) }, ignoreDuplicates: 'true' },
     });
     expect(upload.ok(), await upload.text()).toBeTruthy();
     const { id } = await upload.json();
-    const update = await page.request.post(`/api/v1/trail/form/${id}`, { multipart: { moving_duration: '5000' } });
+    const update = await page.request.post(`/api/v1/trail/form/${id}`, {
+        multipart: { moving_duration: '5000', ...(difficulty ? { difficulty } : {}) },
+    });
     expect(update.ok(), await update.text()).toBeTruthy();
     return id as string;
 }
@@ -36,23 +38,34 @@ async function save(page: Page) {
     expect((await response).status()).toBe(200);
 }
 
-test('replacing a route with a file saves the track and its metrics', async ({ page }) => {
-    const id = await recordedTrail(page, 'Replaced');
-    const before = await stored(page, id);
-    await openEditor(page, id);
+for (const selectedGrade of [undefined, 'difficult']) {
+    const rating = selectedGrade ? 'the grade selected in the editor' : 'the stored grade';
+    test(`replacing a route with a file saves its metrics and preserves ${rating}`, async ({ page }) => {
+        const id = await recordedTrail(page, 'Replaced', 'moderate');
+        try {
+            const before = await stored(page, id);
+            await openEditor(page, id);
+            if (selectedGrade) {
+                await page.getByLabel('Difficulty', { exact: true }).selectOption(selectedGrade);
+            }
 
-    await page.getByRole('button', { name: 'Reset route' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Reset route' }).click();
-    await page.locator('#fileInput').setInputFiles({ name: 'other.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx('Other', 48, 3)) });
-    await expect(page.getByRole('button', { name: 'Stop editing' })).toBeVisible();
-    await save(page);
+            await page.getByRole('button', { name: 'Reset route' }).click();
+            await page.getByRole('dialog').getByRole('button', { name: 'Reset route' }).click();
+            await page.locator('#fileInput').setInputFiles({ name: 'other.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx('Other', 48, 3)) });
+            await expect(page.getByRole('button', { name: 'Stop editing' })).toBeVisible();
+            await save(page);
 
-    const after = await stored(page, id);
-    expect(after.lat).toBe(48);
-    expect(after.distance).toBeLessThan(before.distance);
-    expect(after.moving_duration).toBe(0);
-    expect(after.gpx).not.toBe(before.gpx);
-});
+            const after = await stored(page, id);
+            expect(after.lat).toBe(48);
+            expect(after.distance).toBeLessThan(before.distance);
+            expect(after.moving_duration).toBe(0);
+            expect(after.gpx).not.toBe(before.gpx);
+            expect(after.difficulty).toBe(selectedGrade ?? 'moderate');
+        } finally {
+            await expect.soft(await page.request.delete(`/api/v1/trail/${id}`)).toBeOK();
+        }
+    });
+}
 
 test('a validation failure is visible', async ({ page }) => {
     const id = await recordedTrail(page, 'Invalid');

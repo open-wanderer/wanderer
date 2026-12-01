@@ -385,7 +385,8 @@
  *           format: date-time
  *         difficulty:
  *           type: string
- *           enum: [easy, moderate, difficult]
+ *           enum: [easy, moderate, difficult, '']
+ *           description: An empty string (`""`) means the trail is ungraded.
  *         lat:
  *           type: number
  *           minimum: -90
@@ -472,7 +473,8 @@
  *           format: date-time
  *         difficulty:
  *           type: string
- *           enum: [easy, moderate, difficult]
+ *           enum: [easy, moderate, difficult, '']
+ *           description: Omit this field or send an empty string (`""`) to create an ungraded trail. In JSON, an empty string is treated like an omitted value.
  *         lat:
  *           type: number
  *           minimum: -90
@@ -535,7 +537,8 @@
  *           format: date-time
  *         difficulty:
  *           type: string
- *           enum: [easy, moderate, difficult]
+ *           enum: [easy, moderate, difficult, '']
+ *           description: In multipart requests, send an empty string (`""`) to clear the grade or omit the field to keep it. In JSON requests, an empty string is treated as omitted and does not clear the grade.
  *         lat:
  *           type: number
  *           minimum: -90

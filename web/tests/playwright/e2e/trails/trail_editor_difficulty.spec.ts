@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import en from '../../../../src/lib/i18n/locales/en.json' with { type: 'json' };
 import { expect, test, type Page } from '../../fixtures';
 
-const difficultyField = (page: Page) => page.locator('#trail-form select[name="difficulty"]');
+const difficultyField = (page: Page) =>
+    page.locator('#trail-form').getByRole('combobox', { name: en.difficulty, exact: true });
+
+test.use({ locale: 'en-US' });
 
 // Keep the editor and trail API real without relying on external tiles or avatars.
 test.beforeEach(async ({ context }) => {
@@ -14,22 +18,28 @@ test.beforeEach(async ({ context }) => {
     }));
 });
 
-async function saveAndReadTrail(page: Page, id: string) {
+async function saveAndExpectTrail(page: Page, id: string, expected: { name: string; difficulty: string }) {
     const saved = page.waitForResponse(response =>
         new URL(response.url()).pathname === `/api/v1/trail/form/${id}`
         && response.request().method() === 'POST',
     );
-    const save = page.getByRole('button', { name: 'Save Trail', exact: true });
+    const save = page.getByRole('button', { name: en['save-trail'], exact: true });
     await save.click();
-    expect((await saved).status()).toBe(200);
+    const response = await saved;
+    expect(response.status()).toBe(200);
+    const request = response.request();
+    const multipart = await new Response(request.postData(), {
+        headers: { 'content-type': request.headers()['content-type'] },
+    }).formData();
+    expect(multipart.get('difficulty')).toBe(expected.difficulty);
     await expect(save).toBeEnabled();
 
     const stored = await page.request.get(`/api/v1/trail/${id}`);
     await expect(stored).toBeOK();
-    return stored.json();
+    expect(await stored.json()).toMatchObject(expected);
 }
 
-test('the editor retains a stored grade and can clear and restore it', async ({ page }) => {
+test('the editor retains a stored grade and can change, clear and restore it', async ({ page }) => {
     const profile = await page.request.get('/api/v1/profile/@Test');
     await expect(profile).toBeOK();
     const { actor } = await profile.json();
@@ -44,28 +54,31 @@ test('the editor retains a stored grade and can clear and restore it', async ({ 
         await page.goto(`/trail/edit/${id}`, { waitUntil: 'networkidle' });
         const difficulty = difficultyField(page);
         await expect(difficulty).toHaveValue('moderate');
-        const blank = difficulty.locator('option').first();
-        await expect(blank).toHaveAttribute('value', '');
-        await expect(blank).toHaveJSProperty('textContent', '');
-        await expect(blank).toHaveJSProperty('label', '');
-        await expect(blank).toBeEnabled();
-        await expect(blank).toHaveAccessibleName('No difficulty');
-        await expect(difficulty).toHaveAccessibleName('Difficulty');
+        const unrated = difficulty.locator('option').first();
+        await expect(unrated).toHaveAttribute('value', '');
+        await expect(unrated).toHaveJSProperty('label', en['no-difficulty']);
+        await expect(unrated).toBeEnabled();
 
         const editedName = `${name} edited`;
         await page.locator('#trail-form input[name="name"]').fill(editedName);
-        expect(await saveAndReadTrail(page, id)).toMatchObject({ name: editedName, difficulty: 'moderate' });
+        await saveAndExpectTrail(page, id, { name: editedName, difficulty: 'moderate' });
         await expect(difficulty).toHaveValue('moderate');
 
-        await difficulty.selectOption('');
-        expect(await saveAndReadTrail(page, id)).toMatchObject({ name: editedName, difficulty: '' });
-        await expect(difficulty).toHaveValue('');
+        await difficulty.selectOption('easy');
+        await saveAndExpectTrail(page, id, { name: editedName, difficulty: 'easy' });
+        await expect(difficulty).toHaveValue('easy');
+
+        await difficulty.press('Home');
+        await expect(unrated).toHaveJSProperty('selected', true);
+        await saveAndExpectTrail(page, id, { name: editedName, difficulty: '' });
+        await expect(unrated).toHaveJSProperty('selected', true);
 
         await page.reload({ waitUntil: 'networkidle' });
-        await expect(blank).toHaveJSProperty('selected', true);
+        await expect(unrated).toHaveJSProperty('selected', true);
 
         await difficulty.selectOption('difficult');
-        expect(await saveAndReadTrail(page, id)).toMatchObject({ name: editedName, difficulty: 'difficult' });
+        await saveAndExpectTrail(page, id, { name: editedName, difficulty: 'difficult' });
+        await expect(difficulty).toHaveValue('difficult');
         await page.reload({ waitUntil: 'networkidle' });
         await expect(difficulty).toHaveValue('difficult');
     } finally {

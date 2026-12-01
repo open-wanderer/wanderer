@@ -1,6 +1,7 @@
 <script lang="ts">
     import Button from "#lib/components/base/button.svelte";
     import Datepicker from "#lib/components/base/datepicker.svelte";
+    import Select from "#lib/components/base/select.svelte";
     import TextField from "#lib/components/base/text_field.svelte";
     import Toggle from "#lib/components/base/toggle.svelte";
     import ListSearchModal from "#lib/components/list/list_search_modal.svelte";
@@ -162,6 +163,15 @@
     let photoFiles: File[] = $state([]);
 
     let gpxFile: File | Blob | null = null;
+    const manualDifficulty: NonNullable<Trail["difficulty"]> | "" = untrack(
+        () => data.trail.difficulty ?? "",
+    );
+    let defaultDifficulty = manualDifficulty;
+    let difficultyEdited = false;
+    const importDifficultyBeforeReset = new WeakMap<
+        (typeof valhallaStore.undoStack)[number],
+        typeof manualDifficulty
+    >();
 
     let drawingActive = $state(false);
     let showWaypointsWhileDrawing = $state(true);
@@ -422,6 +432,24 @@
         setFields("subcategory", selection.subcategory);
     }
 
+    function usesAutomaticDifficulty() {
+        return isNewTrail && !savedAtLeastOnce && !data.duplicateOptions && !difficultyEdited;
+    }
+
+    function setAutomaticDifficulty(difficulty: typeof manualDifficulty) {
+        if (!usesAutomaticDifficulty() || defaultDifficulty === difficulty) return;
+        defaultDifficulty = difficulty;
+        setFields("difficulty", difficulty);
+    }
+
+    onMount(() => {
+        if (!isNewTrail || data.duplicateOptions) return;
+        // Remember an explicit grade change, even if the user later picks Easy again.
+        return formData.subscribe(({ difficulty }) => {
+            if ((difficulty ?? "") !== defaultDifficulty) difficultyEdited = true;
+        });
+    });
+
     onMount(async () => {
         clearAnchors();
         clearRoute();
@@ -512,7 +540,12 @@
                 // updateTrailWithRouteData for why it is 0, not undefined.
                 setFields("moving_duration", 0);
             } else {
-                setFields(copyTrailEditorValues(parseResult.trail));
+                const useFileDefault = usesAutomaticDifficulty();
+                if (useFileDefault) defaultDifficulty = parseResult.trail.difficulty ?? "";
+                setFields({
+                    ...copyTrailEditorValues(parseResult.trail),
+                    difficulty: useFileDefault ? defaultDifficulty : $formData.difficulty,
+                });
             }
             $formData.id = prevId ?? cryptoRandomString({ length: 15 });
             $formData.expand!.gpx_data = gpxData;
@@ -1474,6 +1507,15 @@
     function resetTrail() {
         resetRoute();
 
+        // Discarding the imported track restores the manual default. Tie that
+        // change to this reset so an undo can restore the import default.
+        const previousDefault = defaultDifficulty;
+        setAutomaticDifficulty(manualDifficulty);
+        const entry = valhallaStore.undoStack.at(-1);
+        if (entry && previousDefault !== defaultDifficulty) {
+            importDifficultyBeforeReset.set(entry, previousDefault);
+        }
+
         // No explicit preview reset needed: updateTrailWithRouteData() is the
         // single invalidation point and every route mutation funnels through it.
         updateTrailWithRouteData();
@@ -2178,6 +2220,10 @@
 
     function undoRouteEdit() {
         const entry = undo();
+        const importDefault = entry && importDifficultyBeforeReset.get(entry);
+        if (importDefault !== undefined) {
+            setAutomaticDifficulty(importDefault);
+        }
         if (entry?.reversesRoute) {
             mirrorWaypointDistances();
         }
@@ -2195,6 +2241,9 @@
 
     function redoRouteEdit() {
         const entry = redo();
+        if (entry && importDifficultyBeforeReset.has(entry)) {
+            setAutomaticDifficulty(manualDifficulty);
+        }
         if (entry?.reversesRoute) {
             mirrorWaypointDistances();
         }
@@ -2454,32 +2503,21 @@
             multiple
             chips
         ></Combobox>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-y-4">
-            <div>
-                <label for="difficulty" class="block text-sm font-medium pb-1">
-                    {$_("difficulty")}
-                </label>
-                <select
-                    id="difficulty"
-                    name="difficulty"
-                    value={$formData.difficulty ?? ""}
-                    class="block bg-input-background h-10 px-4 border-r-8 border-transparent outline-1 outline-input-border rounded-md focus:outline-input-border-focus transition-colors"
-                    class:outline-red-400={($errors.difficulty?.length ?? 0) > 0}
-                    class:bg-input-background-error={($errors.difficulty?.length ?? 0) > 0}
-                >
-                    <option value="" aria-label={$_("no-difficulty")}></option>
-                    <option value="easy">{$_("easy")}</option>
-                    <option value="moderate">{$_("moderate")}</option>
-                    <option value="difficult">{$_("difficult")}</option>
-                </select>
-                {#if $errors.difficulty}
-                    <span class="select-error text-xs text-red-400">
-                        {$errors.difficulty instanceof Array
-                            ? $_($errors.difficulty[0])
-                            : $errors.difficulty}
-                    </span>
-                {/if}
-            </div>
+        <div class="grid grid-cols-1 gap-y-4">
+            <!-- Felte owns the value and writes it from the native change event. -->
+            <Select
+                id="difficulty"
+                name="difficulty"
+                label={$_("difficulty")}
+                error={$errors.difficulty}
+                bind:value={() => $formData.difficulty ?? "", () => {}}
+                items={[
+                    { text: $_("no-difficulty"), value: "" },
+                    { text: $_("easy"), value: "easy" },
+                    { text: $_("moderate"), value: "moderate" },
+                    { text: $_("difficult"), value: "difficult" },
+                ]}
+            ></Select>
             <CategoryPicker
                 value={categorySelectValue}
                 hiddenInputs
