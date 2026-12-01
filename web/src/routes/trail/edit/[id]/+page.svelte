@@ -163,6 +163,15 @@
     let photoFiles: File[] = $state([]);
 
     let gpxFile: File | Blob | null = null;
+    const manualDifficulty: NonNullable<Trail["difficulty"]> | "" = untrack(
+        () => data.trail.difficulty ?? "",
+    );
+    let defaultDifficulty = manualDifficulty;
+    let difficultyEdited = false;
+    const importDifficultyBeforeReset = new WeakMap<
+        (typeof valhallaStore.undoStack)[number],
+        typeof manualDifficulty
+    >();
 
     let drawingActive = $state(false);
     let showWaypointsWhileDrawing = $state(true);
@@ -423,6 +432,24 @@
         setFields("subcategory", selection.subcategory);
     }
 
+    function usesAutomaticDifficulty() {
+        return isNewTrail && !savedAtLeastOnce && !data.duplicateOptions && !difficultyEdited;
+    }
+
+    function setAutomaticDifficulty(difficulty: typeof manualDifficulty) {
+        if (!usesAutomaticDifficulty() || defaultDifficulty === difficulty) return;
+        defaultDifficulty = difficulty;
+        setFields("difficulty", difficulty);
+    }
+
+    onMount(() => {
+        if (!isNewTrail || data.duplicateOptions) return;
+        // Remember an explicit grade change, even if the user later picks Easy again.
+        return formData.subscribe(({ difficulty }) => {
+            if ((difficulty ?? "") !== defaultDifficulty) difficultyEdited = true;
+        });
+    });
+
     onMount(async () => {
         clearAnchors();
         clearRoute();
@@ -513,7 +540,12 @@
                 // updateTrailWithRouteData for why it is 0, not undefined.
                 setFields("moving_duration", 0);
             } else {
-                setFields(copyTrailEditorValues(parseResult.trail));
+                const useFileDefault = usesAutomaticDifficulty();
+                if (useFileDefault) defaultDifficulty = parseResult.trail.difficulty ?? "";
+                setFields({
+                    ...copyTrailEditorValues(parseResult.trail),
+                    difficulty: useFileDefault ? defaultDifficulty : $formData.difficulty,
+                });
             }
             $formData.id = prevId ?? cryptoRandomString({ length: 15 });
             $formData.expand!.gpx_data = gpxData;
@@ -1475,6 +1507,15 @@
     function resetTrail() {
         resetRoute();
 
+        // Discarding the imported track restores the manual default. Tie that
+        // change to this reset so an undo can restore the import default.
+        const previousDefault = defaultDifficulty;
+        setAutomaticDifficulty(manualDifficulty);
+        const entry = valhallaStore.undoStack.at(-1);
+        if (entry && previousDefault !== defaultDifficulty) {
+            importDifficultyBeforeReset.set(entry, previousDefault);
+        }
+
         // No explicit preview reset needed: updateTrailWithRouteData() is the
         // single invalidation point and every route mutation funnels through it.
         updateTrailWithRouteData();
@@ -2179,6 +2220,10 @@
 
     function undoRouteEdit() {
         const entry = undo();
+        const importDefault = entry && importDifficultyBeforeReset.get(entry);
+        if (importDefault !== undefined) {
+            setAutomaticDifficulty(importDefault);
+        }
         if (entry?.reversesRoute) {
             mirrorWaypointDistances();
         }
@@ -2196,6 +2241,9 @@
 
     function redoRouteEdit() {
         const entry = redo();
+        if (entry && importDifficultyBeforeReset.has(entry)) {
+            setAutomaticDifficulty(manualDifficulty);
+        }
         if (entry?.reversesRoute) {
             mirrorWaypointDistances();
         }

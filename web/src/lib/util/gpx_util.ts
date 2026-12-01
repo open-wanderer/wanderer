@@ -42,6 +42,8 @@ export async function gpx2trail(gpxString: string, fallbackName?: string, correc
 
 
     const trail = new Trail("");
+    // Easy is a manual-editor default, not a rating inferred from the file.
+    trail.difficulty = undefined;
 
     trail.name = gpx.metadata?.name || gpx.trk?.at(0)?.name || gpx.rte?.at(0)?.name || fallbackName || `trail-${new Date().toISOString()}`;
 

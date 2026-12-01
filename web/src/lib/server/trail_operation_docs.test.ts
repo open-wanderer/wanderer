@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
 import { generateSpec } from "../../../node_modules/sveltekit-openapi-generator/dist/generator.js";
 import { openapiOptions } from "../../../openapi.config.js";
-import { TrailUpdateSchema } from "#lib/models/api/trail_schema.ts";
+import { TrailCreateSchema, TrailUpdateSchema } from "#lib/models/api/trail_schema.ts";
+
+const { outputPath, ...options } = openapiOptions("1.0.0");
+const spec = generateSpec({ rootDir: process.cwd(), ...options, failOnErrors: true });
 
 it("documents trail writes and the successful GPX upload status", () => {
-    const { outputPath, ...options } = openapiOptions("1.0.0");
-    const spec = generateSpec({ rootDir: process.cwd(), ...options, failOnErrors: true });
     expect(spec.paths?.["/api/v1/trail/{id}"]?.post).toMatchObject({
         summary: "Update a trail",
         responses: { "200": { description: "Updated trail" } },
@@ -15,18 +16,25 @@ it("documents trail writes and the successful GPX upload status", () => {
         responses: { "200": { description: "Deleted trail" } },
     });
     const upload = spec.paths?.["/api/v1/trail/upload"]?.put;
-    expect(upload?.responses).toHaveProperty("200");
+    expect(upload?.responses?.["200"]).toMatchObject({
+        content: { "application/json": { schema: { $ref: "#/components/schemas/Trail" } } },
+    });
     expect(upload?.responses).not.toHaveProperty("201");
     const body = upload?.requestBody;
     if (!body || !("content" in body)) throw new Error("Missing upload request body");
     const schema = body.content["multipart/form-data"]?.schema;
-    expect(schema).toMatchObject({ properties: { difficulty: { type: "string", enum: [""] } } });
-    expect(schema).not.toMatchObject({ required: expect.arrayContaining(["difficulty"]) });
+    expect(schema).toMatchObject({
+        required: ["file"],
+        properties: {
+            difficulty: {
+                type: "string", enum: [""],
+                description: expect.stringMatching(/omit.*ungraded/i),
+            },
+        },
+    });
 });
 
 it("matches required JSON update fields without requiring them on multipart routes", () => {
-    const { outputPath, ...options } = openapiOptions("1.0.0");
-    const spec = generateSpec({ rootDir: process.cwd(), ...options, failOnErrors: true });
     type InputSchema = { $ref?: string; required?: string[]; allOf?: InputSchema[] };
     function requiredFields(schema: InputSchema): string[] {
         const referenced = schema.$ref
@@ -57,4 +65,24 @@ it("matches required JSON update fields without requiring them on multipart rout
         expect(multipartInput).toEqual({ $ref: "#/components/schemas/TrailUpdateInput" });
         expect(requiredFields(multipartInput)).not.toContain("name");
     }
+});
+
+it.each([
+    ["Trail", /empty string.*ungraded/i],
+    ["TrailCreateInput", /ungraded.*JSON.*omitted/i],
+    ["TrailUpdateInput", /multipart.*clear.*JSON.*does not clear/i],
+])("documents blank difficulty in %s", (name, description) => {
+    expect(spec.components?.schemas?.[name]).toMatchObject({
+        properties: {
+            difficulty: { type: "string", enum: ["easy", "moderate", "difficult", ""], description: expect.stringMatching(description) },
+        },
+    });
+});
+
+it("accepts blank difficulty in JSON but omits it from the PocketBase write", () => {
+    const input = { name: "Ungraded trail", difficulty: "" };
+    const created = TrailCreateSchema.parse({ ...input, author: "000000000000000", public: false, completed: false });
+    const updated = TrailUpdateSchema.parse(input);
+    expect(JSON.parse(JSON.stringify(created))).not.toHaveProperty("difficulty");
+    expect(JSON.parse(JSON.stringify(updated))).toEqual({ name: input.name });
 });

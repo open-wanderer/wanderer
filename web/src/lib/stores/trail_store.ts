@@ -398,7 +398,10 @@ export async function trails_create(trail: Trail, photos: File[], gpx: File | Bl
 
     trail.author = user.actor
 
-    const formData = objectToFormData(trail, ["expand", "photos", "_duplicatePhotoSource"])
+    const formData = objectToFormData(
+        { ...trail, difficulty: trail.difficulty ?? "" },
+        ["expand", "photos", "_duplicatePhotoSource"],
+    )
 
     if (gpx) {
         formData.set("gpx", gpx);
@@ -658,7 +661,6 @@ export async function trails_upload(
     file: File,
     ignoreDuplicates: boolean = false,
     onProgress?: (progress: number) => void,
-    difficulty?: "",
 ) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
@@ -666,7 +668,6 @@ export async function trails_upload(
         fd.append("name", file.name);
         fd.append("file", file);
         fd.append("ignoreDuplicates", ignoreDuplicates ? "true" : "false")
-        if (difficulty === "") fd.append("difficulty", difficulty);
 
         xhr.open("PUT", "/api/v1/trail/upload", true);
 

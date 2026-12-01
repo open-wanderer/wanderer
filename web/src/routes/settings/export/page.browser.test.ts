@@ -50,7 +50,7 @@ function reply(xhr: XMLHttpRequest, status: number, payload: object) {
     xhr.dispatchEvent(new Event("load"));
 }
 
-it("uploads every selected file unrated, including retries and duplicate overrides", async () => {
+it("leaves difficulty to the upload endpoint for all files, including retries and duplicate overrides", async () => {
     const sent = captureUploads();
     const target = document.body.appendChild(document.createElement("div"));
     const component = mount(Page, { target });
@@ -81,10 +81,10 @@ it("uploads every selected file unrated, including retries and duplicate overrid
         await vi.waitFor(() => expect(firstTask()?.status).toBe("success"));
 
         expect(sent.map(({ form }) => [form.get("name"), form.get("difficulty"), form.get("ignoreDuplicates")])).toEqual([
-            ["first.gpx", "", "false"],
-            ["second.gpx", "", "false"],
-            ["first.gpx", "", "false"],
-            ["first.gpx", "", "true"],
+            ["first.gpx", null, "false"],
+            ["second.gpx", null, "false"],
+            ["first.gpx", null, "false"],
+            ["first.gpx", null, "true"],
         ]);
     } finally {
         await unmount(component);

@@ -14,7 +14,7 @@ import { ClientResponseError } from "pocketbase";
  * /api/v1/trail/upload:
  *   put:
  *     summary: Upload and parse GPX file as trail
- *     description: Uploads a GPX file, parses it to extract trail data, performs duplicate detection, and indexes in search
+ *     description: Uploads a GPX file, extracts trail data, checks for duplicates, and indexes the new trail in search. The trail is created ungraded by default; no difficulty is inferred from the file.
  *     tags:
  *       - Trails
  *     requestBody:
@@ -23,6 +23,7 @@ import { ClientResponseError } from "pocketbase";
  *         multipart/form-data:
  *           schema:
  *             type: object
+ *             required: [file]
  *             properties:
  *               file:
  *                 type: string
@@ -34,7 +35,7 @@ import { ClientResponseError } from "pocketbase";
  *               difficulty:
  *                 type: string
  *                 enum: ['']
- *                 description: Send an empty string to leave difficulty unset. Omitting the field keeps the parser default.
+ *                 description: Omit this field or send an empty string for an ungraded trail. This endpoint does not apply named grades.
  *     responses:
  *       200:
  *         description: Trail created from GPX
@@ -87,7 +88,6 @@ export async function PUT(event: RequestEvent) {
             return { gpxFile, parseResult };
         });
         let trail = parseResult.trail;
-        if (data.get("difficulty") === "") trail.difficulty = undefined;
 
         const ignoreDuplicates = data.get("ignoreDuplicates") === "true"
         if (!ignoreDuplicates) {
