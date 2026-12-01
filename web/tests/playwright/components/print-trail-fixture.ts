@@ -1,10 +1,17 @@
 import { createServer as createHttpServer, type Server } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
 import { expect, type Page } from '@playwright/test';
-import type { Map as MapLibreMap, StyleSpecification } from 'maplibre-gl';
+import type { StyleSpecification } from 'maplibre-gl';
 import { createServer as createViteServer, type ViteDevServer } from 'vite';
 
 export const trailName = 'North-South Print Test';
+export const detailTilePath = '/fixture-tiles/detail/8/134/89.png';
+export const ink = {
+    north: 0xe64a19, south: 0x25813a,
+    start: 0xd80070, middle: 0x009ba8, end: 0x8e4700,
+    detail: 0xf6d261,
+};
 const trailId = 'northsouthtrail';
 const metadataOnlyId = 'nogpxtrail';
 const points = Array.from({ length: 181 }, (_, i): [number, number] => [
@@ -88,17 +95,6 @@ export async function startPrintTrailFixture() {
             root: fileURLToPath(new URL('../../../', import.meta.url)),
             logLevel: 'error',
             server: { middlewareMode: true, hmr: false, ws: false },
-            plugins: [{
-                name: 'print-trail-observer',
-                enforce: 'pre',
-                transform(code, id, options) {
-                    if (options?.ssr || !id.endsWith('/trail/map_with_elevation_maplibre.svelte')) return;
-                    const createMap = 'map = new M.Map(finalMapOptions);';
-                    if (!code.includes(createMap)) throw new Error('Cannot observe the print map instance');
-                    // Expose the real map without wrapping camera or rendering methods.
-                    return code.replace(createMap, `${createMap}\nObject.assign(window, { printTrailMap: map });`);
-                },
-            }],
         });
         return { origin, close };
     } catch (error) {
@@ -107,71 +103,111 @@ export async function startPrintTrailFixture() {
     }
 }
 
-type Frame = {
-    camera: { center: [number, number]; zoom: number; pitch: number; bearing: number };
-    size: { width: number; height: number };
-    bitmap: { width: number; height: number };
-    projected: Array<{ x: number; y: number }>;
-    margin: number;
-};
+const tileSize = 256;
 
-declare global {
-    interface Window {
-        printTrailMap?: MapLibreMap;
-        printFixture: { snapshot: () => Frame; captures: Frame[]; trustedClicks: number };
+function tilePng(pixel: (x: number, y: number) => number) {
+    const chunk = (type: string, bytes: Buffer) => {
+        const result = Buffer.alloc(12 + bytes.length);
+        result.writeUInt32BE(bytes.length);
+        result.write(type, 4);
+        bytes.copy(result, 8);
+        result.writeUInt32BE(crc32(result.subarray(4, -4)), result.length - 4);
+        return result;
+    };
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(tileSize, 0);
+    header.writeUInt32BE(tileSize, 4);
+    header.set([8, 2], 8); // 8-bit RGB
+    const stride = 1 + tileSize * 3;
+    const rows = Buffer.alloc(stride * tileSize);
+    for (let y = 0; y < tileSize; y++) {
+        for (let x = 0; x < tileSize; x++) rows.writeUIntBE(pixel(x, y), y * stride + 1 + x * 3, 3);
     }
+    return Buffer.concat([
+        Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+        chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0)),
+    ]);
+}
+
+const baseTile = tilePng((x, y) => (x < 3 || y < 3 ? 0xdad3c2 : 0xeeeede));
+const detailTile = tilePng(() => ink.detail);
+const hex = (color: number) => '#' + color.toString(16).padStart(6, '0');
+
+function fixtureStyle(origin: string, hasGpx: boolean): StyleSpecification {
+    // Equal-width rectangles at different latitudes give a visible perspective
+    // cue. The two fixtures have different geographic extents, not different maps.
+    const [west, east, north, south, depth] = hasGpx
+        ? [9.84, 10.04, 47.42, 46.93, 0.09]
+        : [-1, 31, 32, -24, 8];
+    return {
+        version: 8,
+        glyphs: `${origin}/fixture-glyphs/{fontstack}/{range}.pbf`,
+        sources: {
+            base: { type: 'raster', tiles: [`${origin}/fixture-tiles/base/{z}/{x}/{y}.png`], tileSize },
+            detail: {
+                type: 'raster', tiles: [`${origin}/fixture-tiles/detail/{z}/{x}/{y}.png`], tileSize,
+                minzoom: 8, maxzoom: 8, bounds: [9.68, 47.15, 9.72, 47.20],
+            },
+            references: {
+                type: 'geojson',
+                data: {
+                    type: 'FeatureCollection',
+                    features: [
+                        ...[[north, ink.north], [south, ink.south]].map(([lat, color]) => ({
+                            type: 'Feature' as const,
+                            properties: { color: hex(color) },
+                            geometry: {
+                                type: 'Polygon' as const,
+                                coordinates: [[[west, lat], [east, lat], [east, lat - depth], [west, lat - depth], [west, lat]]],
+                            },
+                        })),
+                        ...(hasGpx ? [
+                            [points[0], ink.start], [points[90], ink.middle], [points.at(-1)!, ink.end],
+                        ] as const : []).map(([coordinates, color]) => ({
+                            type: 'Feature' as const,
+                            properties: { color: hex(color) },
+                            geometry: { type: 'Point' as const, coordinates },
+                        })),
+                    ],
+                },
+            },
+        },
+        layers: [
+            { id: 'fixture-background', type: 'background', paint: { 'background-color': '#eeeede' } },
+            { id: 'fixture-base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 0 } },
+            // Zooming out from the fitted trail brings this one real tile into
+            // view. The test can delay just its response without changing the map.
+            { id: 'fixture-detail', type: 'raster', source: 'detail', maxzoom: 8, paint: { 'raster-fade-duration': 0 } },
+            { id: 'fixture-landmarks', type: 'fill', source: 'references', paint: { 'fill-color': ['get', 'color'] } },
+            {
+                id: 'fixture-trail-references', type: 'circle', source: 'references',
+                paint: { 'circle-color': ['get', 'color'], 'circle-radius': 9 },
+            },
+        ],
+    };
 }
 
 export async function openPrintTrail(page: Page, origin: string, hasGpx = true) {
-    const style: StyleSpecification = {
-        version: 8,
-        glyphs: `${origin}/fixture-glyphs/{fontstack}/{range}.pbf`,
-        sources: {},
-        layers: [{ id: 'fixture-background', type: 'background', paint: { 'background-color': '#eeeede' } }],
-    };
+    const style = fixtureStyle(origin, hasGpx);
     await page.route('**/*', route => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort('blockedbyclient');
         if (url.pathname === '/styles/ofm.json') return route.fulfill({ json: style });
+        if (url.pathname.startsWith('/fixture-tiles/')) {
+            return route.fulfill({ contentType: 'image/png', body: url.pathname === detailTilePath ? detailTile : baseTile });
+        }
         if (url.pathname.startsWith('/fixture-glyphs/')) {
             return route.fulfill({ contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
         }
         return route.continue();
     });
-    await page.addInitScript((points) => {
-        const snapshot = (): Frame => {
-            const map = window.printTrailMap!;
-            const { clientWidth: width, clientHeight: height, width: bitmapWidth, height: bitmapHeight } = map.getCanvas();
-            const projected = points.map(point => {
-                const { x, y } = map.project(point);
-                return { x, y };
-            });
-            return {
-                camera: { center: map.getCenter().toArray(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() },
-                size: { width, height },
-                bitmap: { width: bitmapWidth, height: bitmapHeight },
-                projected,
-                margin: Math.min(...projected.flatMap(({ x, y }) => [x, width - x, y, height - y])),
-            };
-        };
-        window.printFixture = { snapshot, captures: [], trustedClicks: 0 };
-        const toDataURL = HTMLCanvasElement.prototype.toDataURL;
-        HTMLCanvasElement.prototype.toDataURL = function (...args) {
-            if (this === window.printTrailMap?.getCanvas()) window.printFixture.captures.push(snapshot());
-            return toDataURL.apply(this, args);
-        };
-    }, points);
 
     expect((await page.goto(`${origin}/map/trail/local/${hasGpx ? trailId : metadataOnlyId}/print`))?.status()).toBe(200);
-    await page.waitForFunction(id => {
-        const map = window.printTrailMap;
-        return map?.loaded() && !map.isMoving() && (!id || (
-            map.getLayer(id) && map.isSourceLoaded(id) && document.querySelector('#ruler rect') &&
-            document.querySelector<HTMLImageElement>('#qrcode')?.naturalWidth &&
-            document.querySelector<HTMLCanvasElement>('#elevation-profile-chart')?.width
-        ));
-    }, hasGpx ? trailId : null, { timeout: 20_000 });
+    await expect(page.locator('.maplibregl-canvas')).toBeVisible({ timeout: 20_000 });
     if (hasGpx) {
+        await expect(page.locator('#ruler rect').first()).toBeAttached();
+        await expect(page.locator('#elevation-profile-chart')).toBeVisible();
+        await expect.poll(() => page.locator('#qrcode').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
         // The PDF embeds this static asset synchronously; warm its same-origin image cache.
         await page.evaluate(async () => {
             const logo = new Image();
