@@ -1,6 +1,7 @@
 <script lang="ts">
     import Button from "#lib/components/base/button.svelte";
     import Datepicker from "#lib/components/base/datepicker.svelte";
+    import Select from "#lib/components/base/select.svelte";
     import TextField from "#lib/components/base/text_field.svelte";
     import Toggle from "#lib/components/base/toggle.svelte";
     import ListSearchModal from "#lib/components/list/list_search_modal.svelte";
@@ -2454,32 +2455,21 @@
             multiple
             chips
         ></Combobox>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-y-4">
-            <div>
-                <label for="difficulty" class="block text-sm font-medium pb-1">
-                    {$_("difficulty")}
-                </label>
-                <select
-                    id="difficulty"
-                    name="difficulty"
-                    value={$formData.difficulty ?? ""}
-                    class="block bg-input-background h-10 px-4 border-r-8 border-transparent outline-1 outline-input-border rounded-md focus:outline-input-border-focus transition-colors"
-                    class:outline-red-400={($errors.difficulty?.length ?? 0) > 0}
-                    class:bg-input-background-error={($errors.difficulty?.length ?? 0) > 0}
-                >
-                    <option value="" aria-label={$_("no-difficulty")}></option>
-                    <option value="easy">{$_("easy")}</option>
-                    <option value="moderate">{$_("moderate")}</option>
-                    <option value="difficult">{$_("difficult")}</option>
-                </select>
-                {#if $errors.difficulty}
-                    <span class="select-error text-xs text-red-400">
-                        {$errors.difficulty instanceof Array
-                            ? $_($errors.difficulty[0])
-                            : $errors.difficulty}
-                    </span>
-                {/if}
-            </div>
+        <div class="grid grid-cols-1 gap-y-4">
+            <!-- Felte owns the value and writes it from the native change event. -->
+            <Select
+                id="difficulty"
+                name="difficulty"
+                label={$_("difficulty")}
+                error={$errors.difficulty}
+                bind:value={() => $formData.difficulty ?? "", () => {}}
+                items={[
+                    { text: $_("no-difficulty"), value: "" },
+                    { text: $_("easy"), value: "easy" },
+                    { text: $_("moderate"), value: "moderate" },
+                    { text: $_("difficult"), value: "difficult" },
+                ]}
+            ></Select>
             <CategoryPicker
                 value={categorySelectValue}
                 hiddenInputs
