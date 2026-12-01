@@ -16,7 +16,7 @@
     "openapi:validate": "node scripts/validate-openapi.js"
   },
   "devDependencies": {
-    "@apidevtools/swagger-parser": "12.1.0",
+    "@apidevtools/swagger-parser": "13.1.0",
     "@playwright/test": "^1.64.1",
     "@sveltejs/adapter-node": "^6.0.0",
     "@sveltejs/enhanced-img": "^1.0.0",
