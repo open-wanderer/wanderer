@@ -5,6 +5,7 @@
     import GPX from "#lib/models/gpx/gpx.ts";
     import { summitLog } from "#lib/stores/summit_log_store.ts";
     import { fetchGPX } from "#lib/stores/trail_store.ts";
+    import { assetIdFromPhotoURL } from "#lib/util/asset_link_util.ts";
     import { cloneDeep } from "#lib/util/deep_util.ts";
     import { validator } from "#lib/vendor/felte-validator-zod/index.ts";
     import { createForm } from "felte";
@@ -14,24 +15,45 @@
     import Modal from "../base/modal.svelte";
     import Textarea from "../base/textarea.svelte";
     import PhotoPicker from "../photo/photo_picker.svelte";
+    import { createModalPhotoSave } from "../photo/modal_photo_save.svelte.ts";
     import TrailPicker from "../trail/trail_picker.svelte";
     import type { SummitLog } from "#lib/models/summit_log.ts";
     import Editor from "../base/editor.svelte";
     import Button from "../base/button.svelte";
     interface Props {
         children?: Snippet<[any]>;
-        onsave?: (summitLog: SummitLog) => void | boolean | Promise<void | boolean>;
+        onsave?: (summitLog: SummitLog, isCurrent: () => boolean, removedPhotoIds: ReadonlySet<string>) => void | boolean | Promise<void | boolean>;
     }
 
     let { children, onsave }: Props = $props();
 
     let modal: Modal;
-    let saving = $state(false);
-    let openGeneration = 0;
+    let photoPicker = $state.raw<PhotoPicker>();
+    const photoSave = createModalPhotoSave(() => modal?.isOpen() ?? false);
+    let visiblePhotoIds = new Set<string>();
+    let removedPhotoIds = new Set<string>();
+
+    function rememberVisiblePhotos(photos: string[] | undefined) {
+        for (const photo of photos ?? []) {
+            const id = assetIdFromPhotoURL(photo);
+            if (id) visiblePhotoIds.add(id);
+        }
+    }
 
     export function openModal() {
-        openGeneration++;
+        photoSave.open();
+        const { _photos, _gpx, ...fields } = $summitLog;
+        visiblePhotoIds = new Set();
+        removedPhotoIds = new Set();
+        rememberVisiblePhotos(fields.photos);
+        // Snapshot what this session shows, not what a later list refresh sees.
+        setFields({ ...cloneDeep(fields), _photos: _photos?.slice(), _gpx });
         modal.openModal();
+    }
+
+    function closeModal() {
+        photoSave.close();
+        modal.closeModal();
     }
 
     const ClientSummitLogCreateSchema = SummitLogCreateSchema.extend({
@@ -46,39 +68,34 @@
             .optional(),
     });
 
-    const { form, errors, data, setFields } = createForm<
+    const { form, errors, data, setFields, handleSubmit } = createForm<
         z.infer<typeof ClientSummitLogCreateSchema>
     >({
         initialValues: $summitLog,
         extend: validator({ schema: ClientSummitLogCreateSchema }),
-        onSubmit: async (form) => {
-            if (saving) return;
-            saving = true;
-            const generation = openGeneration;
-            try {
-                const shouldClose = await onsave?.(form);
-                // Closing/reopening must not let this save overwrite a new draft.
-                // Read live state: a native close event can be queued past reopen.
-                if (generation !== openGeneration || !modal?.isOpen()) return;
-                if (shouldClose === false) setFields(form);
-                else modal.closeModal!();
-            } finally {
-                saving = false;
-            }
+        onSubmit: async (form, { event }) => {
+            const isCurrent = photoSave.getSubmitGuard(event);
+            if (!isCurrent?.()) return;
+            const shouldClose = await onsave?.(form, isCurrent, removedPhotoIds);
+            if (!isCurrent()) return;
+            if (shouldClose === false) {
+                // Only this open session can learn from its own retry state.
+                setFields(form);
+                rememberVisiblePhotos(form.photos);
+            } else closeModal();
         },
     });
 
-    $effect(() => {
-        const { _photos, ...fields } = $summitLog;
-        // Keep pending upload identities while isolating the modal's selection.
-        setFields({ ...cloneDeep(fields), _photos: _photos?.slice() });
-    });
-
-    $effect(() => {
-        if ($summitLog._gpx) {
-            $data._gpx = $summitLog._gpx;
+    function setPickedPhotoURLs(photos: string[]) {
+        const selected = new Set(photos.map(assetIdFromPhotoURL));
+        // Only picker actions authorize removal. A partial response might
+        // itself omit a previously visible photo; that is not user intent.
+        for (const photo of $data.photos ?? []) {
+            const id = assetIdFromPhotoURL(photo);
+            if (id && visiblePhotoIds.has(id) && !selected.has(id)) removedPhotoIds.add(id);
         }
-    });
+        $data.photos = photos;
+    }
 
     let gpxLoading = $state(false);
 
@@ -151,12 +168,14 @@
     title={$data.id ? $_("edit-entry") : $_("add-entry")}
     size="md:min-w-2xl"
     bind:this={modal}
+    onclose={photoSave.onClose}
 >
     {#snippet children()}
         {@render children_render?.({ openModal })}
     {/snippet}
     {#snippet content()}
-        <form id="summit-log-form" class="modal-content space-y-4" use:form>
+        <form id="summit-log-form" class="modal-content space-y-4" use:form
+            onsubmitcapture={(event) => photoSave.submit(event, photoPicker, handleSubmit)}>
             <div class="flex">
                 <Datepicker
                     name="date"
@@ -172,13 +191,19 @@
                 >
                     {$_("photos")}
                 </label>
-                <PhotoPicker
-                    id="summitlog-photo-input"
-                    parent={$data}
-                    bind:photos={() => $data.photos ?? [], (value) => $data.photos = value}
-                    bind:photoFiles={$data._photos}
-                    showThumbnailControls={false}
-                ></PhotoPicker>
+                {#if photoSave.session}
+                    {#key photoSave.session}
+                        <PhotoPicker
+                            id="summitlog-photo-input"
+                            parent={$data}
+                            bind:this={photoPicker}
+                            modalSession={photoSave.session}
+                            bind:photos={() => $data.photos ?? [], setPickedPhotoURLs}
+                            bind:photoFiles={$data._photos}
+                            showThumbnailControls={false}
+                        ></PhotoPicker>
+                    {/key}
+                {/if}
             </div>
             <div class="flex gap-4 items-end">
                 {#if $data.expand}
@@ -204,11 +229,11 @@
     {/snippet}
     {#snippet footer()}
         <div class="flex items-center gap-4">
-            <button class="btn-secondary" onclick={() => modal.closeModal()}
+            <button class="btn-secondary" onclick={closeModal}
                 >{$_("cancel")}</button
             >
-            <Button primary type="submit" form="summit-log-form" loading={saving}
-                aria-label={$_("save")} aria-busy={saving}>
+            <Button primary type="submit" form="summit-log-form" loading={photoSave.saving}
+                aria-label={$_("save")} aria-busy={photoSave.saving}>
                 {$_("save")}
             </Button>
         </div>

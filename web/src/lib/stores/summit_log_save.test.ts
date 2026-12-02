@@ -91,6 +91,26 @@ function server(options: { failLinkAt?: number; failDeleteAt?: number } = {}) {
 afterEach(() => { vi.unstubAllGlobals(); currentUser.set(null); });
 
 describe("summit log partial saves", () => {
+    it("uses current links and asset identity, not stale URLs, for direct draft removals", async () => {
+        const remote = server();
+        const old = { ...log(false), id: "existing0000001", _assetLinks: undefined, _gpx: undefined, expand: undefined };
+        const keep = "keep00000000001";
+        const remove = "drop00000000001";
+        const unseen = "newp00000000001";
+        const absent = "gone00000000001";
+        remote.logs.set(old.id, { ...old, photos: [photoURL(remove), photoURL(unseen), photoURL(keep)] });
+
+        const draft = { ...old, photos: [`${photoURL(keep)}?thumb=600x0`, photoURL(absent)] };
+        const saved = await summit_logs_update({ removedPhotoIds: new Set([remove]) }, draft);
+
+        expect(saved.photos).toEqual([photoURL(unseen), photoURL(keep)]);
+        expect(draft.photos).toEqual(saved.photos);
+        expect(remote.logs.get(old.id)?.photos).toEqual(saved.photos);
+        expect(remote.request.mock.calls.filter(([, request]) => request?.method === "DELETE").map(([url]) => url))
+            .toEqual([`/api/v1/assets/${remove}?summit_log=${old.id}`]);
+        expect(remote.counts).toMatchObject({ updates: 1, uploads: 0, links: 0, deletes: 1 });
+    });
+
     it.each([true, false])("keeps a created entry and its GPX after photo failure (local photo: %s)", async (withLocal) => {
         const remote = server({ failLinkAt: 1 });
         const pending = log(withLocal);

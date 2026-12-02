@@ -38,6 +38,20 @@ export async function summit_logs_index(filter?: SummitLogFilter, handle?: strin
     return fetchedSummitLogs;
 }
 
+export async function summit_logs_get(id: string): Promise<SummitLog> {
+    const response = await fetch(`/api/v1/summit-log/${id}?` + new URLSearchParams({
+        expand: "author,summit_log_assets_via_summit_log.asset",
+    }), { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) {
+        const { message, detail } = await response.json();
+        throw new APIError(response.status, message, detail);
+    }
+    const entry: SummitLog = await response.json();
+    // Match index and form responses without shifting the stored calendar day.
+    entry.date = entry.date?.substring(0, 10) ?? "";
+    return entry;
+}
+
 export async function summit_logs_create(summitLog: SummitLog, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, user?: AuthRecord) {
     user ??= get(currentUser)
     if (!user) {
@@ -109,17 +123,22 @@ function summitLogGPXFile(summitLog: SummitLog): File | Blob | undefined {
     }
 }
 
-export async function summit_logs_update(oldSummitLog: SummitLog, newSummitLog: SummitLog, deferRemovedPhotos?: AssetRemovalDeferral, deferComplete?: (complete: () => Promise<void>) => void) {
+// The trail editor still diffs its staged inventory. The direct dialog passes
+// only photo IDs it showed and the user explicitly removed.
+type SummitLogPhotoBaseline = SummitLog | { removedPhotoIds: ReadonlySet<string> };
+
+export async function summit_logs_update(baseline: SummitLogPhotoBaseline, newSummitLog: SummitLog, deferRemovedPhotos?: AssetRemovalDeferral, deferComplete?: (complete: () => Promise<void>) => void) {
     const user = get(currentUser)
     if (!user) {
         throw Error("Unauthenticated")
     }
 
-    return withFederationSaveBatch("summit-log", newSummitLog.id, () => updateSummitLogWithAssets(oldSummitLog, newSummitLog, user, deferRemovedPhotos), undefined, undefined, false, deferComplete);
+    return withFederationSaveBatch("summit-log", newSummitLog.id, () => updateSummitLogWithAssets(baseline, newSummitLog, user, deferRemovedPhotos), undefined, undefined, false, deferComplete);
 }
 
-async function updateSummitLogWithAssets(oldSummitLog: SummitLog, newSummitLog: SummitLog, user: NonNullable<AuthRecord>, deferRemovedPhotos?: AssetRemovalDeferral) {
-    const previousPhotos = [...(oldSummitLog.photos ?? [])];
+async function updateSummitLogWithAssets(baseline: SummitLogPhotoBaseline, newSummitLog: SummitLog, user: NonNullable<AuthRecord>, deferRemovedPhotos?: AssetRemovalDeferral) {
+    const oldSummitLog = "removedPhotoIds" in baseline ? undefined : baseline;
+    const previousPhotos = [...(oldSummitLog?.photos ?? [])];
     newSummitLog.author = user.actor
 
     const formData = objectToFormData(newSummitLog, ["expand", "gpx", "photos", "_photos", "_gpx", "_assetLinks"])
@@ -143,6 +162,9 @@ async function updateSummitLogWithAssets(oldSummitLog: SummitLog, newSummitLog: 
     }
 
     const model: SummitLog = await r.json();
+    const draft = "removedPhotoIds" in baseline
+        ? directDraftPhotos(model.photos ?? [], newSummitLog.photos, baseline.removedPhotoIds)
+        : undefined;
     try {
         model.photos = await assets_attach_to_target({
             files: newSummitLog._photos,
@@ -153,21 +175,28 @@ async function updateSummitLogWithAssets(oldSummitLog: SummitLog, newSummitLog: 
                 summit_log: model.id,
             },
             uploadActor: user.actor,
-            existingPhotos: newSummitLog.photos ?? oldSummitLog.photos,
+            existingPhotos: draft?.kept ?? newSummitLog.photos ?? oldSummitLog?.photos,
         });
     } catch (cause) {
         const attachedPhotos: string[] = cause instanceof APIError ? cause.detail?.attachedPhotos ?? [] : [];
-        model.photos = [...new Set([...(oldSummitLog.photos ?? []), ...savedAttachedPhotos(attachedPhotos, newSummitLog, cause)])];
+        const linked = draft?.linked ?? oldSummitLog?.photos ?? [];
+        model.photos = [...new Set([...linked, ...savedAttachedPhotos(attachedPhotos, newSummitLog, cause)])];
+        const retryPhotos = draft?.kept ?? newSummitLog.photos ?? [];
         throw savedSummitLogFailure(cause, newSummitLog, model, remainingSummitLogAttachments(newSummitLog, cause), [
-            ...new Set([...(newSummitLog.photos ?? []), ...attachedPhotos]),
+            ...new Set([...retryPhotos, ...attachedPhotos]),
         ]);
     }
     const selectedPhotos = [...model.photos];
+    let removals = previousPhotos;
+    if (draft?.removed.length) {
+        const selectedIds = new Set(selectedPhotos.map(assetIdFromPhotoURL));
+        removals = draft.removed.filter(photo => !selectedIds.has(assetIdFromPhotoURL(photo)));
+    }
     const removePhotos = async () => {
         try {
-            await assets_delete_removed(previousPhotos, selectedPhotos, { summit_log: model.id });
+            await assets_delete_removed(removals, selectedPhotos, { summit_log: model.id });
         } catch (cause) {
-            model.photos = [...new Set([...previousPhotos, ...selectedPhotos])];
+            model.photos = [...new Set([...(draft?.linked ?? previousPhotos), ...selectedPhotos])];
             throw savedSummitLogFailure(cause, newSummitLog, model, {}, selectedPhotos);
         }
 
@@ -176,6 +205,20 @@ async function updateSummitLogWithAssets(oldSummitLog: SummitLog, newSummitLog: 
     else await removePhotos();
 
     return applySavedSummitLog(newSummitLog, model, {});
+}
+
+function directDraftPhotos(linked: string[], selected: string[] | undefined, removedIds: ReadonlySet<string>) {
+    // Use the POST's current link inventory, not the row snapshot (which may
+    // not include photos from a detached create, or may have stale URLs).
+    const kept: string[] = [];
+    const removed: string[] = [];
+    const selectedIds = new Set(selected?.map(assetIdFromPhotoURL));
+    for (const photo of linked) {
+        const id = assetIdFromPhotoURL(photo);
+        if (selected && id && removedIds.has(id) && !selectedIds.has(id)) removed.push(photo);
+        else kept.push(photo);
+    }
+    return { linked, kept, removed };
 }
 
 // The attached photos start with those the form already had. The ones linked

@@ -830,7 +830,7 @@
         );
     }
 
-    async function saveWaypoint(savedWaypoint: Waypoint) {
+    async function saveWaypoint(savedWaypoint: Waypoint, isCurrent: () => boolean) {
         const editedWaypointIndex =
             $formData.expand!.waypoints_via_trail?.findIndex(
                 (s) => s.id == savedWaypoint.id,
@@ -841,7 +841,10 @@
             return true;
         }
 
-        const matchingWaypoint = await findMergeableWaypoint(savedWaypoint);
+        const matchingWaypoint = await findMergeableWaypoint(savedWaypoint, isCurrent);
+        // The lookup itself doesn't save anything. Don't accept the old
+        // draft or open the merge prompt if its dialog was dismissed.
+        if (!isCurrent()) return false;
         if (matchingWaypoint) {
             pendingWaypointMerge = {
                 incoming: savedWaypoint,
@@ -856,7 +859,7 @@
         return true;
     }
 
-    async function findMergeableWaypoint(savedWaypoint: Waypoint) {
+    async function findMergeableWaypoint(savedWaypoint: Waypoint, isCurrent: () => boolean) {
         const existingWaypoints = getExistingWaypointClusterInputs();
 
         if (!existingWaypoints.length) {
@@ -890,6 +893,7 @@
                 (wp) => wp.id === matchingCluster.waypoint,
             );
         } catch (e) {
+            if (!isCurrent()) return;
             show_toast(
                 {
                     type: "error",

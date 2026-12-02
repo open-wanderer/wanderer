@@ -190,7 +190,7 @@ describe("PhotoPicker trail save lock", () => {
         form.picker.endSave();
     });
 
-    it("does not apply the trail deadline to modal photo processing", async () => {
+    it("does not apply the editor deadline to an unguarded picker", async () => {
         vi.useFakeTimers();
         const form = mountUploads([]);
         const picked = new File(["selected"], "modal.heic", { type: "image/heic" });

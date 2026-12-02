@@ -9,6 +9,7 @@
     import { photoFilePreview } from "#lib/util/photo_preview_util.ts";
     import { onDestroy } from "svelte";
     import { _ } from "svelte-i18n";
+    import { replacedPreparationFailure, type ModalPhotoSession } from "./modal_photo_save.svelte.ts";
     import PhotoCard from "./photo_card.svelte";
 
     interface Props {
@@ -21,6 +22,7 @@
         showExifControls?: boolean;
         maxSizeBytes?: number;
         trailEditor?: boolean;
+        modalSession?: ModalPhotoSession;
         onexif?: (src: string, coordinates?: GPSCoordinates) => void | Promise<void>;
     }
 
@@ -34,6 +36,7 @@
         showExifControls = false,
         maxSizeBytes = 20971520,
         trailEditor = false,
+        modalSession,
         onexif,
     }: Props = $props();
 
@@ -43,11 +46,12 @@
     const pendingSelections = new Set<Promise<void>>();
     const preparationFailures = new Map<string, symbol>();
     const lifetime = new AbortController();
-    const trailPreparationTimeoutMs = 30_000;
+    const photoPreparationTimeoutMs = 30_000;
+    let tracksPreparation = $derived(trailEditor || modalSession !== undefined);
 
     onDestroy(() => lifetime.abort());
 
-    // The trail editor takes a snapshot after all picks made before Save settle.
+    // Editors take a snapshot after all picks made before Save settle.
     // Lock synchronously, including while those picks are still being prepared.
     export async function beginSave(): Promise<string[]> {
         saving = true;
@@ -111,15 +115,16 @@
 
     function handlePhotoInput(e: Event & { currentTarget: HTMLInputElement }) {
         const files = Array.from(e.currentTarget.files ?? []);
-        if (trailEditor) e.currentTarget.value = "";
+        if (tracksPreparation) e.currentTarget.value = "";
         void handlePhotoSelection(files);
     }
 
     async function handlePhotoSelection(files: File[]) {
         if (saving || !files.length) return;
-        const earlierFailures = trailEditor ? new Map(preparationFailures) : undefined;
-        const preparation = preparePhotos(files, earlierFailures);
-        if (trailEditor) pendingSelections.add(preparation);
+        const session = modalSession;
+        const earlierFailures = tracksPreparation ? new Map(preparationFailures) : undefined;
+        const preparation = preparePhotos(files, earlierFailures, session);
+        if (tracksPreparation) pendingSelections.add(preparation);
         try {
             await preparation;
         } finally {
@@ -134,48 +139,45 @@
         return { photo, metadata };
     }
 
-    async function prepareTrailPhoto(file: File) {
+    async function prepareBoundedPhoto(file: File, lifetimeSignal: AbortSignal) {
         // heic2any may never settle on a FileReader/worker error. It has no
         // cancel API; only the winning result can enter the selection below.
+        lifetimeSignal.throwIfAborted();
         const controller = new AbortController();
         const abort = () => controller.abort();
         const aborted = new Promise<never>((_, reject) =>
             controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true }),
         );
-        lifetime.signal.addEventListener("abort", abort, { once: true });
-        const timer = setTimeout(abort, trailPreparationTimeoutMs);
+        lifetimeSignal.addEventListener("abort", abort, { once: true });
+        const timer = setTimeout(abort, photoPreparationTimeoutMs);
         try {
             return await Promise.race([preparePhoto(file, controller.signal), aborted]);
         } finally {
             clearTimeout(timer);
-            lifetime.signal.removeEventListener("abort", abort);
+            lifetimeSignal.removeEventListener("abort", abort);
         }
     }
 
     function retireReplacedFailure(name: string, earlierFailures: Map<string, symbol>) {
-        const stem = (filename: string) => filename.replace(/\.[^.]+$/, "");
-        const nameStem = stem(name);
         // A later pick may deliberately replace a file with the same name,
         // or with the same stem in a readable format. An ambiguous stem
         // isn't enough to identify which failure was replaced.
-        const candidates = earlierFailures.has(name) ? [name] :
-            [...earlierFailures.keys()].filter(failed => nameStem !== "" && nameStem === stem(failed));
-        if (candidates.length !== 1) return;
-        const failed = candidates[0];
-        if (preparationFailures.get(failed) === earlierFailures.get(failed)) {
+        const failed = replacedPreparationFailure(name, earlierFailures.keys());
+        if (failed !== undefined && preparationFailures.get(failed) === earlierFailures.get(failed)) {
             preparationFailures.delete(failed);
         }
     }
 
-    function rememberPreparationFailure(file: File) {
-        if (trailEditor) preparationFailures.set(file.name, Symbol());
-    }
-
-    async function preparePhotos(files: File[], earlierFailures?: Map<string, symbol>) {
+    async function preparePhotos(files: File[], earlierFailures?: Map<string, symbol>, session?: ModalPhotoSession) {
+        const isCurrent = () => !earlierFailures ||
+            (!lifetime.signal.aborted && (!session || session.isCurrent()));
+        const rememberFailure = (file: File) => {
+            if (earlierFailures) preparationFailures.set(file.name, Symbol());
+        };
         for (const file of files) {
-            if (trailEditor && lifetime.signal.aborted) return;
+            if (!isCurrent()) return;
             if (file.size > maxSizeBytes) {
-                rememberPreparationFailure(file);
+                rememberFailure(file);
                 show_toast({
                     type: "error",
                     text: $_("file-too-big", {
@@ -186,22 +188,25 @@
                 continue;
             }
             if (!isSupportedAssetUpload(file)) {
-                rememberPreparationFailure(file);
+                rememberFailure(file);
                 show_toast({ type: "error", text: $_("photo-file-type-not-supported", { values: { file: file.name } }), icon: "close" });
                 continue;
             }
 
             try {
-                const { photo, metadata } = await (trailEditor ? prepareTrailPhoto(file) : preparePhoto(file));
-                if (trailEditor && lifetime.signal.aborted) return;
+                const { photo, metadata } = await (earlierFailures
+                    ? prepareBoundedPhoto(file, session?.signal ?? lifetime.signal)
+                    : preparePhoto(file));
+                if (!isCurrent()) return;
                 markAssetFileMetadata(photo, metadata);
                 photoFiles = [...(photoFiles ?? []), photo];
                 // Do not retire a failure raised after this selection started,
                 // including a failing sibling or a repeated failure at Save.
                 if (earlierFailures) retireReplacedFailure(file.name, earlierFailures);
+                session?.notePrepared(file.name);
             } catch {
-                if (trailEditor && lifetime.signal.aborted) return;
-                rememberPreparationFailure(file);
+                if (!isCurrent()) return;
+                rememberFailure(file);
                 show_toast({ type: "error", text: $_("photo-conversion-failed", { values: { file: file.name } }), icon: "close" });
             }
         }
@@ -233,6 +238,7 @@
     }
 
     function handlePhotoExif(index: number, src: string) {
+        if (saving) return;
         const fileIndex = index - (photos?.length ?? 0);
         const coordinates = fileIndex >= 0 ? assetFileCoordinatesFor(photoFiles?.[fileIndex]) : undefined;
         // Thumbnails carry no EXIF data, so saved photos are read from the original file.
@@ -278,3 +284,14 @@
         </div>
     </fieldset>
 </div>
+{#if modalSession}
+    <div role="alert" aria-atomic="true">
+        {#if modalSession.failedFiles.length}
+            <p class="mt-2 rounded-md border border-red-400 px-3 py-2 text-sm">
+                {$_("trail-save-photo-preparation-failed", {
+                    values: { files: modalSession.failedFiles.join(", ") },
+                })}
+            </p>
+        {/if}
+    </div>
+{/if}
