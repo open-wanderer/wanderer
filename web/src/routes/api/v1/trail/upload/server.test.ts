@@ -2,9 +2,9 @@ import type { RequestEvent } from "@sveltejs/kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const external = vi.hoisted(() => ({
-    fromFile: vi.fn(), gpx2trail: vi.fn(), searchLocationReverse: vi.fn(), trails_create: vi.fn(),
+    fromUpload: vi.fn(), gpx2trail: vi.fn(), searchLocationReverse: vi.fn(), trails_create: vi.fn(),
 }));
-vi.mock("#lib/util/gpx_util.ts", () => ({ fromUpload: external.fromFile, gpx2trail: external.gpx2trail }));
+vi.mock("#lib/util/gpx_util.ts", () => ({ fromUpload: external.fromUpload, gpx2trail: external.gpx2trail }));
 vi.mock("#lib/stores/search_store.ts", () => ({ searchLocationReverse: external.searchLocationReverse }));
 vi.mock("#lib/stores/trail_store.ts", () => ({ trails_create: external.trails_create }));
 
@@ -13,13 +13,13 @@ import { PUT } from "./+server";
 const trail = { name: "New upload", distance: 1000, elevation_gain: 200, elevation_loss: 150, lat: 47, lon: 8 };
 const duplicate = { id: "existing", name: "Existing route", author_name: "another-author", domain: "remote.example" };
 
-function request(hits: unknown[] = [], options: { force?: boolean; authenticated?: boolean; difficulty?: string | Blob } = {}) {
+function request(hits: unknown[] = [], options: { force?: boolean; authenticated?: boolean; file?: File; difficulty?: (string | File)[] } = {}) {
     const search = vi.fn().mockResolvedValue({ hits });
     const index = vi.fn(() => ({ search }));
     const form = new FormData();
-    form.set("file", new File(["<gpx/>"], "upload.gpx"));
+    form.set("file", options.file ?? new File(["<gpx/>"], "upload.gpx"));
     if (options.force) form.set("ignoreDuplicates", "true");
-    if (options.difficulty !== undefined) form.set("difficulty", options.difficulty);
+    for (const value of options.difficulty ?? []) form.append("difficulty", value);
     const event = {
         request: new Request("http://localhost/api/v1/trail/upload", { method: "PUT", body: form }),
         locals: {
@@ -35,7 +35,7 @@ function request(hits: unknown[] = [], options: { force?: boolean; authenticated
 describe("upload of a file without positions", () => {
     it("answers 400 and creates no trail", async () => {
         vi.resetAllMocks();
-        external.fromFile.mockResolvedValue({ gpxData: "<gpx/>", gpxFile: new Blob(["<gpx/>"]) });
+        external.fromUpload.mockResolvedValue({ gpxData: "<gpx/>", gpxFile: new Blob(["<gpx/>"]) });
         external.gpx2trail.mockResolvedValue({ trail: { ...trail }, gpx: { hasPositions: () => false } });
 
         const response = await PUT(request().event);
@@ -48,7 +48,7 @@ describe("upload of a file without positions", () => {
 describe("upload of a file with positions", () => {
     beforeEach(() => {
         vi.resetAllMocks();
-        external.fromFile.mockResolvedValue({ gpxData: "<gpx/>", gpxFile: new Blob(["<gpx/>"]) });
+        external.fromUpload.mockResolvedValue({ gpxData: "<gpx/>", gpxFile: new Blob(["<gpx/>"]) });
         external.gpx2trail.mockResolvedValue({ trail: { ...trail }, gpx: { hasPositions: () => true } });
         external.searchLocationReverse.mockResolvedValue("Test location");
         external.trails_create.mockResolvedValue({ id: "created" });
@@ -86,42 +86,62 @@ describe("upload of a file with positions", () => {
     });
 
     it.each([
-        { label: "omitted", difficulty: undefined },
-        { label: "an empty string", difficulty: "" },
-        { label: "a named grade", difficulty: "difficult" },
-        { label: "an arbitrary grade", difficulty: "extreme" },
-        { label: "whitespace", difficulty: " " },
-        { label: "an empty file part", difficulty: new Blob([]) },
-    ])("does not assign a grade when the upload field is $label", async ({ difficulty }) => {
-        const { gpx2trail } = await vi.importActual<typeof import("#lib/util/gpx_util.ts")>("#lib/util/gpx_util.ts");
-        const gpxData = '<gpx><trk><type>difficult</type><trkseg><trkpt lat="47" lon="8"/></trkseg></trk></gpx>';
-        external.fromFile.mockResolvedValue({ gpxData, gpxFile: new Blob([gpxData]) });
-        external.gpx2trail.mockImplementation(gpx2trail);
-
-        const response = await PUT(request([], { difficulty }).event);
-
-        expect(response.status).toBe(200);
-        expect(external.trails_create).toHaveBeenCalledOnce();
-        expect(external.trails_create.mock.calls[0][0].difficulty).toBeUndefined();
-    });
-
-    it("writes an empty difficulty in the create form for a watcher-style upload", async () => {
+        { label: "omitted", difficulty: [], expected: "" },
+        { label: "empty", difficulty: [""], expected: "" },
+        { label: "easy", difficulty: ["easy"], expected: "easy" },
+        { label: "moderate", difficulty: ["moderate"], expected: "moderate" },
+        { label: "difficult", difficulty: ["difficult"], expected: "difficult" },
+    ])("persists the expected difficulty when the upload field is $label", async ({ difficulty, expected }) => {
+        const { fromUpload, gpx2trail } = await vi.importActual<typeof import("#lib/util/gpx_util.ts")>("#lib/util/gpx_util.ts");
         const { trails_create } = await vi.importActual<typeof import("#lib/stores/trail_store.ts")>("#lib/stores/trail_store.ts");
+        external.fromUpload.mockImplementation(fromUpload);
+        external.gpx2trail.mockImplementation(gpx2trail);
         external.trails_create.mockImplementation(trails_create);
-        const { event, index } = request([], { force: true });
-        const fetch = vi.mocked(event.fetch);
-        fetch.mockResolvedValue(Response.json({ id: "created", difficulty: "" }));
+
+        const gpxData = `<gpx><metadata><name>New upload</name></metadata><trk><type>difficult</type><trkseg>
+            <trkpt lat="0" lon="8"><ele>10</ele></trkpt><trkpt lat="0" lon="8.01"><ele>20</ele></trkpt>
+        </trkseg></trk></gpx>`;
+        const file = new File([gpxData], "upload.gpx", { type: "application/gpx+xml" });
+        const { event, index } = request([], { file, difficulty, force: true });
+        const fetch = vi.mocked(event.fetch).mockImplementation(async (url, init) => {
+            if (url === "/api/v1/valhalla/height") return Response.json({ height: [] });
+            if (String(url).startsWith("/api/v1/trail/form?") && init?.method === "PUT" && init.body instanceof FormData) {
+                return Response.json({
+                    id: "created", name: init.body.get("name"), difficulty: init.body.get("difficulty"),
+                });
+            }
+            throw new Error(`Unexpected request to ${url}`);
+        });
 
         const response = await PUT(event);
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toMatchObject({ difficulty: "" });
-        expect(index).not.toHaveBeenCalled();
-        expect(fetch).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/api\/v1\/trail\/form\?/), {
+        expect(await response.json()).toMatchObject({ id: "created", name: "New upload", difficulty: expected });
+        expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/v1\/trail\/form\?/), {
             method: "PUT", body: expect.any(FormData),
         });
-        const body = fetch.mock.calls[0][1]?.body as FormData;
-        expect(body.get("difficulty")).toBe("");
+        expect(index).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { label: "an unknown grade", difficulty: ["extreme"] },
+        { label: "a differently cased grade", difficulty: ["Moderate"] },
+        { label: "whitespace", difficulty: [" "] },
+        { label: "a padded grade", difficulty: [" easy "] },
+        { label: "a file part even if it contains a grade", difficulty: [new File(["easy"], "grade.txt")] },
+        { label: "a repeated grade", difficulty: ["easy", "easy"] },
+        { label: "both a blank and a named grade", difficulty: ["", "difficult"] },
+    ])("rejects $label before parsing or saving the file", async ({ difficulty }) => {
+        const { event, index } = request([], { difficulty });
+
+        const response = await PUT(event);
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ message: expect.stringMatching(/^Invalid difficulty/) });
+        expect(external.fromUpload).not.toHaveBeenCalled();
+        expect(external.gpx2trail).not.toHaveBeenCalled();
+        expect(index).not.toHaveBeenCalled();
+        expect(external.trails_create).not.toHaveBeenCalled();
     });
 
     it.each([{ lat: 0, lon: 8 }, { lat: 47, lon: 0 }])("keeps zero coordinates for %j", async (coordinates) => {
@@ -153,10 +173,10 @@ describe("upload of a file with positions", () => {
     });
 
     it("requires authentication even for force upload", async () => {
-        const { event, index } = request([], { authenticated: false, force: true });
+        const { event, index } = request([], { authenticated: false, force: true, difficulty: ["extreme"] });
         expect((await PUT(event)).status).toBe(401);
         expect(index).not.toHaveBeenCalled();
-        expect(external.fromFile).not.toHaveBeenCalled();
+        expect(external.fromUpload).not.toHaveBeenCalled();
         expect(external.trails_create).not.toHaveBeenCalled();
     });
 

@@ -20,6 +20,9 @@ it("documents trail writes and the successful GPX upload status", () => {
         content: { "application/json": { schema: { $ref: "#/components/schemas/Trail" } } },
     });
     expect(upload?.responses).not.toHaveProperty("201");
+    expect(upload?.responses?.["400"]).toMatchObject({
+        description: expect.stringMatching(/invalid difficulty/i),
+    });
     const body = upload?.requestBody;
     if (!body || !("content" in body)) throw new Error("Missing upload request body");
     const schema = body.content["multipart/form-data"]?.schema;
@@ -27,7 +30,7 @@ it("documents trail writes and the successful GPX upload status", () => {
         required: ["file"],
         properties: {
             difficulty: {
-                type: "string", enum: [""],
+                type: "string", enum: ["easy", "moderate", "difficult", ""],
                 description: expect.stringMatching(/omit.*ungraded/i),
             },
         },
