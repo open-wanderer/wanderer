@@ -73,7 +73,15 @@ func ComputeTrailGeometry(app core.App, r *core.Record) (*TrailGeometry, error) 
 		}
 	}
 
-	gpxData.SimplifyTracks(50)
+	if hasPoints {
+		geometry.MinLat = minLat
+		geometry.MaxLat = maxLat
+		geometry.MinLon = minLon
+		geometry.MaxLon = maxLon
+		geometry.BoundingBoxDiagonal = HaversineDistance(minLat, minLon, maxLat, maxLon)
+	}
+
+	gpxData.SimplifyTracks(simplifyTolerance(geometry.BoundingBoxDiagonal))
 	coordinates := make([][]float64, 0)
 	for _, trk := range gpxData.Tracks {
 		for _, seg := range trk.Segments {
@@ -84,15 +92,13 @@ func ComputeTrailGeometry(app core.App, r *core.Record) (*TrailGeometry, error) 
 	}
 	geometry.Polyline = string(polyline.EncodeCoords(coordinates))
 
-	if hasPoints {
-		geometry.MinLat = minLat
-		geometry.MaxLat = maxLat
-		geometry.MinLon = minLon
-		geometry.MaxLon = maxLon
-		geometry.BoundingBoxDiagonal = HaversineDistance(minLat, minLon, maxLat, maxLon)
-	}
-
 	return geometry, nil
+}
+
+// simplifyTolerance is in meters, about 2 px when the trail fills the map. A
+// fixed 50 m is wider than a street corner, which shows on a short trail.
+func simplifyTolerance(diagonal float64) float64 {
+	return min(max(diagonal*0.002, 5), 50)
 }
 
 func ComputePolyline(app core.App, r *core.Record) (string, error) {
