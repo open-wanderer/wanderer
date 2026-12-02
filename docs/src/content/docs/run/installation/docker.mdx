@@ -92,10 +92,6 @@ docker compose up -d
 
 Always consult the [changelog](/changelog) before updating, in case of breaking changes.
 
-The trail search index rebuilds automatically on the first start after this upgrade. Search results may be incomplete during the rebuild, but stored ratings are unchanged.
-
-Unrated search hits now return `difficulty: null`. Older web instances may display unrated trails from an upgraded federated peer as **Difficult**. Older native app versions may fail to load search results that include unrated trails. Update the app when you update your server.
-
 ## Verify the Installation
 
 Regardless of the installation method, once everything is running you should be able to access <span class="-tracking-[0.075em]">wanderer</span> at:
