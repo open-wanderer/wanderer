@@ -278,7 +278,7 @@ abstract class TrailFilter with _$TrailFilter {
     required List<Category> category,
     @Default(<Subcategory>[]) List<Subcategory> subcategory,
     required List<Tag> tags,
-    required List<int> difficulty, // 0, 1, 2
+    required List<TrailDifficulty?> difficulty,
     ActorSearchResult? author,
     bool? public,
     bool? shared,
@@ -308,6 +308,17 @@ abstract class TrailFilter with _$TrailFilter {
   }) = _TrailFilter;
 
   const TrailFilter._();
+
+  /// Null represents the selectable "Not specified" difficulty.
+  static const difficultyOptions = <TrailDifficulty?>[
+    ...TrailDifficulty.values,
+    null,
+  ];
+
+  /// Both an empty selection and selecting every option leave difficulty
+  /// unrestricted. Selecting only the rated grades excludes ungraded trails.
+  bool get hasDifficultyFilter =>
+      difficulty.isNotEmpty && !difficultyOptions.every(difficulty.contains);
 
   /// The character set a trail id must fall within to be interpolated into a
   /// Meilisearch filter string. PocketBase ids are alphanumeric; federated
@@ -358,11 +369,19 @@ abstract class TrailFilter with _$TrailFilter {
       parts.add('elevation_loss <= ${elevationLossMax.ceil()}');
     }
 
-    // With all grades selected (the default) there is no difficulty
-    // restriction; an IN clause would exclude ungraded trails.
-    if (difficulty.isNotEmpty &&
-        difficulty.length < TrailDifficulty.values.length) {
-      parts.add('difficulty IN [${difficulty.join(",")}]');
+    if (hasDifficultyFilter) {
+      final grades = TrailDifficulty.values
+          .where(difficulty.contains)
+          .map((grade) => grade.index)
+          .join(',');
+      const unrated = 'difficulty IS NULL';
+      if (grades.isEmpty) {
+        parts.add(unrated);
+      } else {
+        final rated = 'difficulty IN [$grades]';
+        // Keep the OR inside the other filters (e.g. author/visibility).
+        parts.add(difficulty.contains(null) ? '($rated OR $unrated)' : rated);
+      }
     }
 
     if (actor != null) {

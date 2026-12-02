@@ -14,7 +14,7 @@ import { ClientResponseError } from "pocketbase";
  * /api/v1/trail/upload:
  *   put:
  *     summary: Upload and parse GPX file as trail
- *     description: Uploads a GPX file, extracts trail data, checks for duplicates, and indexes the new trail in search. The trail is created ungraded by default; no difficulty is inferred from the file.
+ *     description: Uploads a GPX file, extracts trail data, checks for duplicates, and indexes the new trail in search. A supplied grade is stored; difficulty is not inferred from the file.
  *     tags:
  *       - Trails
  *     requestBody:
@@ -34,8 +34,8 @@ import { ClientResponseError } from "pocketbase";
  *                 type: boolean
  *               difficulty:
  *                 type: string
- *                 enum: ['']
- *                 description: Omit this field or send an empty string for an ungraded trail. This endpoint does not apply named grades.
+ *                 enum: [easy, moderate, difficult, '']
+ *                 description: Optional single text field. Omit it or send an empty string for an ungraded trail.
  *     responses:
  *       200:
  *         description: Trail created from GPX
@@ -44,7 +44,7 @@ import { ClientResponseError } from "pocketbase";
  *             schema:
  *               $ref: '#/components/schemas/Trail'
  *       400:
- *         description: Bad Request - Invalid or empty GPX file
+ *         description: Bad Request - invalid or empty GPX file, invalid multipart body, duplicate trail, or invalid difficulty
  *       401:
  *         description: Unauthorized
  *       413:
@@ -69,6 +69,15 @@ export async function PUT(event: RequestEvent) {
             throw e;
         });
 
+        const difficulties = data.getAll("difficulty");
+        const [difficulty = ""] = difficulties;
+        if (difficulties.length > 1 || (difficulty !== "" && difficulty !== "easy" && difficulty !== "moderate" && difficulty !== "difficult")) {
+            throw new ClientResponseError({
+                status: 400,
+                response: { message: "Invalid difficulty: expected a single text value (easy, moderate, difficult, or empty)" },
+            });
+        }
+
         const { gpxFile, parseResult } = await withParseSlot(async () => {
             const { gpxData, gpxFile } = await fromUpload(data.get("file") as Blob)
 
@@ -88,6 +97,9 @@ export async function PUT(event: RequestEvent) {
             return { gpxFile, parseResult };
         });
         let trail = parseResult.trail;
+        if (difficulty !== "") {
+            trail.difficulty = difficulty;
+        }
 
         const ignoreDuplicates = data.get("ignoreDuplicates") === "true"
         if (!ignoreDuplicates) {

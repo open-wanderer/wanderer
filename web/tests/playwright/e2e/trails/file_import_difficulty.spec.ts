@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import type { Response } from '@playwright/test';
+import type { APIResponse, Response } from '@playwright/test';
 import { expect, test, type Page } from '../../fixtures';
 
 test.beforeEach(async ({ context }) => {
@@ -29,20 +29,33 @@ function waitForUpload(page: Page) {
         && response.request().method() === 'PUT', { timeout: 45_000 });
 }
 
-async function assertUngradedTrail(page: Page, upload: Response, name: string) {
+async function assertStoredDifficulty(page: Page, upload: APIResponse | Response, name: string, difficulty: string) {
     expect(upload.ok(), await upload.text()).toBeTruthy();
     const result = await upload.json();
 
     try {
-        expect(result).toMatchObject({ name, difficulty: '' });
+        expect(result).toMatchObject({ name, difficulty });
         const stored = await page.request.get(`/api/v1/trail/${result.id}`);
         expect(stored.ok(), await stored.text()).toBeTruthy();
-        expect(await stored.json()).toMatchObject({ name, difficulty: '' });
+        expect(await stored.json()).toMatchObject({ name, difficulty });
     } finally {
         const deleted = await page.request.delete(`/api/v1/trail/${result.id}`);
         await expect.soft(deleted).toBeOK();
     }
 }
+
+test('a direct API upload stores an explicitly supplied difficulty', async ({ page }) => {
+    test.setTimeout(60_000); // Allow the optional elevation lookup to time out.
+    const name = `API upload ${randomUUID()}`;
+    const upload = await page.request.put('/api/v1/trail/upload', {
+        multipart: {
+            file: { name: 'track.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpxForImport(name)) },
+            difficulty: 'moderate',
+            ignoreDuplicates: 'true',
+        },
+    });
+    await assertStoredDifficulty(page, upload, name, 'moderate');
+});
 
 test('Create → From file uploads a GPX directly and stores no difficulty', async ({ page }) => {
     test.setTimeout(60_000); // Allow the optional elevation lookup to time out.
@@ -59,7 +72,7 @@ test('Create → From file uploads a GPX directly and stores no difficulty', asy
             name: `${name}.gpx`, mimeType: 'application/gpx+xml', buffer: Buffer.from(gpxForImport(name)),
         }),
     ]);
-    await assertUngradedTrail(page, upload, name);
+    await assertStoredDifficulty(page, upload, name, '');
     await expect(page).toHaveURL('/settings/export');
 });
 
@@ -83,5 +96,5 @@ test('Create → From URL imports a GPX and stores no difficulty', async ({ page
         waitForUpload(page),
         dialog.getByRole('button', { name: 'Import', exact: true }).click(),
     ]);
-    await assertUngradedTrail(page, upload, name);
+    await assertStoredDifficulty(page, upload, name, '');
 });

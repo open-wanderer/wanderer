@@ -1228,10 +1228,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     int count = 0;
     if (current.category.isNotEmpty) count++;
     if (current.tags.isNotEmpty) count++;
-    if (current.difficulty.length != defaultFilter.difficulty.length ||
-        !current.difficulty.every(defaultFilter.difficulty.contains)) {
-      count++;
-    }
+    if (current.hasDifficultyFilter) count++;
     if (current.author != null) count++;
     if (current.public != defaultFilter.public) count++;
     if (current.private != defaultFilter.private) count++;

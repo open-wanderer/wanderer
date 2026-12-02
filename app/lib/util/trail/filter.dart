@@ -43,9 +43,9 @@ import 'package:wanderer/models/trail.dart';
 /// imposes no upper bound (and cannot silently drop a trail whose distance
 /// exceeds device-derived offline bounds).
 ///
-/// `Trail.difficulty` is a `TrailDifficulty` enum whose index maps to the
-/// filter's 0/1/2; a trail with an unknown (null) difficulty only passes while
-/// all three are selected. `Trail.category`/`Trail.subcategory` hold record IDs.
+/// `Trail.difficulty` matches the selected grades, including null for
+/// ungraded trails, unless difficulty is unrestricted.
+/// `Trail.category`/`Trail.subcategory` hold record IDs.
 List<Trail> applyTrailFilter(
   List<Trail> trails,
   TrailFilter filter, {
@@ -65,13 +65,11 @@ List<Trail> applyTrailFilter(
   final subcategoryIds = filter.subcategory.map((s) => s.id).toSet();
   final hasCategoryConstraint =
       categoryIdsWithoutSub.isNotEmpty || subcategoryIds.isNotEmpty;
+  final hasDifficultyFilter = filter.hasDifficultyFilter;
 
   List<Trail> result = trails.where((trail) {
     // Difficulty
-    final difficulty = trail.difficulty;
-    if (difficulty == null
-        ? filter.difficulty.length < TrailDifficulty.values.length
-        : !filter.difficulty.contains(difficulty.index)) {
+    if (hasDifficultyFilter && !filter.difficulty.contains(trail.difficulty)) {
       return false;
     }
 

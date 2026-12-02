@@ -25,7 +25,7 @@ TrailFilter buildDefaultTrailFilter(TrailFilterValues values) {
     category: [],
     subcategory: [],
     tags: [],
-    difficulty: [0, 1, 2],
+    difficulty: TrailFilter.difficultyOptions,
     author: null,
     public: true,
     shared: true,
