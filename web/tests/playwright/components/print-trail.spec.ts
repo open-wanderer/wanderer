@@ -21,6 +21,8 @@ const paperSize = (page: Page) => page.locator('.print-details select:has(option
 const orientation = (page: Page) => page.locator('.print-details select:has(option[value="portrait"])');
 const description = (page: Page) => page.locator('#description-checkbox');
 const printButton = (page: Page) => page.getByRole('button', { name: 'Print!', exact: true });
+const profileChart = (page: Page) => page.locator('#elevation-profile-chart');
+const endMarker = (page: Page) => page.locator('#paper .maplibregl-marker .fa-flag-checkered');
 const a4 = [210, 297] as const;
 const a4Landscape = [297, 210] as const;
 const letter = [215.9, 279.4] as const;
@@ -46,6 +48,50 @@ async function waitForRaster(page: Page, message: string, ready: (raster: Raster
         return ready(raster);
     }, { message, timeout: 8_000 }).toBe(true);
     return raster!;
+}
+
+function waitForTrailInk(page: Page, visible: boolean) {
+    return waitForRaster(page, `blue trail stroke is ${visible ? 'painted' : 'hidden'}`,
+        raster => !!findInk(raster, 'trail') === visible);
+}
+
+async function paintedPreview(page: Page) {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    return previewRaster(page);
+}
+
+async function holdDetailTile(page: Page) {
+    let requested = false;
+    const release = Promise.withResolvers<void>();
+    await page.route(fixture.origin + detailTilePath, async route => {
+        requested = true;
+        await release.promise;
+        await route.fallback();
+    });
+    return { requested: () => requested, release: release.resolve };
+}
+
+async function zoomOutToHeldTile(page: Page, requested: () => boolean) {
+    const fitted = await waitForRaster(page, 'the fitted map and trail are painted before zooming out',
+        raster => !!cameraCues(raster) && !!findInk(raster, 'trail'));
+    await mapCanvas(page).focus();
+    await page.keyboard.press('-');
+    await waitForCues(page, 'the zoomed-out camera is painted', cues => cues.span < cameraCues(fitted)!.span * 0.7);
+    await expect.poll(requested, { message: 'MapLibre requested the held tile before export' }).toBe(true);
+    const raster = await waitForTrailInk(page, true);
+    expect(findInk(raster, ink.detail), 'the tile is still withheld').toBeUndefined();
+}
+
+async function expectShortcutsWork(page: Page) {
+    await mapCanvas(page).focus();
+    await page.keyboard.down('m');
+    await waitForTrailInk(page, false);
+    await page.keyboard.up('m');
+    await waitForTrailInk(page, true);
+    await page.keyboard.press('p');
+    await expect(profileChart(page)).toBeHidden();
+    await page.keyboard.press('p');
+    await expect(profileChart(page)).toBeVisible();
 }
 
 type Cues = NonNullable<ReturnType<typeof cameraCues>>;
@@ -255,6 +301,146 @@ test('keeps keyboard focus and the chosen camera while exporting only once', asy
     await expect(page.waitForEvent('download', { timeout: 2500 })).rejects.toThrow(/Timeout/);
     expect(downloads).toHaveLength(1);
     await expect(mapCanvas(page)).toHaveAttribute('data-fixture-map-encodes', `${raster.width}x${raster.height}`);
+});
+
+test('ignores map shortcuts started during export, including releases after download', async ({ page }) => {
+    await openPrintTrail(page, fixture.origin);
+    const tile = await holdDetailTile(page);
+    const button = printButton(page);
+    const downloads: Download[] = [];
+    page.on('download', download => downloads.push(download));
+    const encodings = await observeMapEncodings(page);
+
+    try {
+        await zoomOutToHeldTile(page, tile.requested);
+        // Identity of the marker tells us whether an unmatched m release
+        // rebuilt the trail layers even if the raster stayed the same.
+        await endMarker(page).evaluate(marker => { marker.dataset.fixtureOriginal = 'true'; });
+        await button.focus();
+        await page.keyboard.press('Enter');
+        await expect(button).toHaveAttribute('aria-busy', 'true');
+
+        await page.keyboard.down('m');
+        await page.keyboard.down('p');
+        const during = await paintedPreview(page);
+        await expect(button).toHaveAttribute('aria-busy', 'true');
+        await expect(encodings).not.toHaveAttribute('data-fixture-map-encodes', /.+/);
+        expect.soft(findInk(during, 'trail'), 'm must not hide the rendered trail during export').toBeDefined();
+    } finally {
+        tile.release();
+    }
+
+    await expect.poll(() => downloads.length, { timeout: 12_000 }).toBe(1);
+    await expect(button).toHaveAttribute('aria-busy', 'false');
+    // A repeated keydown is still part of the blocked gesture.
+    await page.keyboard.down('m');
+    await page.keyboard.down('p');
+    expect.soft(findInk(await paintedPreview(page), 'trail'), 'held m must not replay after export').toBeDefined();
+    await page.keyboard.up('m');
+    await page.keyboard.up('p');
+    expect.soft(await profileChart(page).isVisible(), 'held p must not toggle on release after export').toBe(true);
+
+    const { raster } = await readPdfMap(downloads[0], a4);
+    expectFullTrack(raster);
+    expect(findInk(raster, ink.detail), 'the PDF map includes the released tile').toBeDefined();
+    await expect(encodings).toHaveAttribute('data-fixture-map-encodes', `${raster.width}x${raster.height}`);
+    await expect(endMarker(page)).toHaveAttribute('data-fixture-original', 'true');
+    await expectShortcutsWork(page);
+    expect(downloads).toHaveLength(1);
+});
+
+test('cancels p held from before export until after download', async ({ page }) => {
+    await openPrintTrail(page, fixture.origin);
+    await waitForTrailInk(page, true);
+    await mapCanvas(page).focus();
+    await page.keyboard.down('p');
+    const button = printButton(page);
+    await button.focus();
+    await Promise.all([
+        page.waitForEvent('download', { timeout: 12_000 }),
+        page.keyboard.press('Enter'),
+    ]);
+    await expect(button).toHaveAttribute('aria-busy', 'false');
+
+    // No repeated keydown: this release belongs to the pre-export press.
+    await page.keyboard.up('p');
+    const chart = profileChart(page);
+    await expect(chart, 'releasing p held across export must not toggle the chart').toBeVisible();
+    await page.keyboard.press('p');
+    await expect(chart).toBeHidden();
+    await page.keyboard.press('p');
+    await expect(chart).toBeVisible();
+});
+
+test('ignores key events without a key from a print form control', async ({ page }) => {
+    await openPrintTrail(page, fixture.origin);
+    const control = description(page);
+    await control.focus();
+    const errors = await control.evaluate(element => {
+        const errors: string[] = [];
+        const record = (event: ErrorEvent) => { errors.push(event.message); };
+        window.addEventListener('error', record);
+        try {
+            // Some browser-generated events named keydown/keyup have no key.
+            element.dispatchEvent(new Event('keydown', { bubbles: true }));
+            element.dispatchEvent(new Event('keyup', { bubbles: true }));
+            return errors;
+        } finally {
+            window.removeEventListener('error', record);
+        }
+    });
+    expect(errors).toEqual([]);
+    await expect(profileChart(page)).toBeVisible();
+});
+
+test('restores a held trail before capture and resumes shortcuts after a failed export', async ({ page }) => {
+    await openPrintTrail(page, fixture.origin);
+    const tile = await holdDetailTile(page);
+    const button = printButton(page);
+    const chart = profileChart(page);
+    const paper = page.locator('#paper');
+    const downloads: Download[] = [];
+    page.on('download', download => downloads.push(download));
+
+    try {
+        await zoomOutToHeldTile(page, tile.requested);
+        await description(page).focus();
+        await page.keyboard.down('m');
+        await page.keyboard.press('p');
+        expect(findInk(await paintedPreview(page), 'trail'), 'm is ignored on an input').toBeDefined();
+        await expect(chart).toBeVisible();
+        await page.keyboard.up('m');
+
+        await mapCanvas(page).focus();
+        await page.keyboard.down('m');
+        await waitForTrailInk(page, false);
+        await page.keyboard.down('p');
+        await button.focus();
+        await page.keyboard.press('Enter');
+        await expect(button).toHaveAttribute('aria-busy', 'true');
+        expect.soft(await endMarker(page).isVisible(), 'the held trail is restored before m is released').toBe(true);
+
+        await page.keyboard.up('m');
+        await page.keyboard.up('p');
+        expect.soft(await chart.isVisible(), 'p released during export must not hide the profile').toBe(true);
+        await waitForTrailInk(page, true);
+        await expect(button).toHaveAttribute('aria-busy', 'true');
+        // Make the preview unmeasurable so the real export takes its error path.
+        await paper.evaluate(element => { element.style.display = 'none'; });
+    } finally {
+        tile.release();
+    }
+
+    try {
+        await expect(page.getByText('Error printing map', { exact: true })).toBeVisible();
+        await expect(button).toHaveAttribute('aria-busy', 'false');
+    } finally {
+        await paper.evaluate(element => { element.style.removeProperty('display'); });
+    }
+    await waitForTrailInk(page, true);
+    await expect(chart).toBeVisible();
+    await expectShortcutsWork(page);
+    expect(downloads).toHaveLength(0);
 });
 
 test('resizes a print preview without GPX without changing its pitched camera', async ({ page }) => {
