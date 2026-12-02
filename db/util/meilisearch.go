@@ -23,7 +23,7 @@ var SearchWriteOptions = &meilisearch.DocumentOptions{PrimaryKey: meilisearch.St
 // and list documents in full but actor documents by preferred_username only,
 // so a change to any other actor field is only picked up through a bump.
 var SearchDocumentVersions = map[string]int{
-	"trails": 5, // Rebuilds with a single, nullable difficulty field.
+	"trails": 4, // Rebuilds with a single, nullable difficulty field.
 	"lists":  2,
 	"actors": 2,
 }
