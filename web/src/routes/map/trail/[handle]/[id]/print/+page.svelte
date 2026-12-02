@@ -758,6 +758,7 @@
                     trails={[$trail]}
                     waypoints={$trail.expand?.waypoints_via_trail}
                     activeTrail={0}
+                    shortcutsPaused={printLoading}
                     onzoom={updateScale}
                     onmoveend={updateScale}
                     bind:map
