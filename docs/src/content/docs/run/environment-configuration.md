@@ -25,7 +25,7 @@ Since we use an unmodified installation of meilisearch you can use all variables
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | --------------------- |
 | ORIGIN                         | Public IP or hostname (including the port) of your <span class="-tracking-[0.075em]">wanderer</span> frontend (must be the same as in the frontend config) | <http://localhost:3000> |
 | POCKETBASE_ENCRYPTION_KEY      | **Required.** Valid 32 character AES key. Used to encrypt secrets. Generate with `openssl rand -hex 16`. Never change it after the first start, or stored secrets can no longer be decrypted |                       |
-| POCKETBASE_PROXY_SECRET        | **Required.** Shared secret authenticating the frontend → backend hop for inbound ActivityPub delivery to user inboxes and the instance inbox. Must be set to the **same** value on both the `db` and `web` services. If unset, inbound federation (including instance federation) is rejected (fail closed). Generate with `openssl rand -hex 32` |                       |
+| POCKETBASE_PROXY_SECRET        | **Required.** Authenticates `web` → `db` requests for inbound ActivityPub delivery and geocoding. Use the **same** value on both services; missing or mismatched values fail closed. Generate with `openssl rand -hex 32`. |                       |
 | POCKETBASE_CRON_SYNC_SCHEDULE  | Valid cron expression. Sets how often installed plugins are synced                                                | 0 2 ** *             |
 | POCKETBASE_PLUGIN_SYNC_COOLDOWN | How long a user waits after starting a sync of a plugin with "Sync now" before they can sync that plugin again, as a duration such as `15m` or `1h`. Counts per plugin, so switching on a second plugin still starts its first sync | `15m` |
 | POCKETBASE_PLUGIN_SYNC_MAX_RUNNING | How many syncs may run at once, counting the scheduled sync, which waits for a free slot. The limit is server-wide. `0` turns "Sync now" off; the scheduled sync still runs. Capped at one below the number of plugin workers (`WANDERER_PLUGIN_WORKER_MAX`, by default the CPU count, at least 2), so one worker stays free for other plugin requests such as sending a trail | `2` |
@@ -110,7 +110,7 @@ failure behavior.
 | ORIGIN                  | Public IP or hostname (including the port) of your <span class="-tracking-[0.075em]">wanderer</span> instance             | http://localhost:3000               |
 | BODY_SIZE_LIMIT         | Adapter ceiling and multipart upload limit; K, M and G suffixes use powers of 1024, `Infinity` permits uploads of any size after sign-in | 2G                                  |
 | PUBLIC_POCKETBASE_URL   | IP or hostname (including the port) of your pocketbase instance                  | http://db:8090                      |
-| POCKETBASE_PROXY_SECRET | **Required.** Shared secret authenticating the frontend → backend hop for inbound ActivityPub delivery to user inboxes and the instance inbox. Must match the value set on the `db` service; instance federation is rejected (fail closed) if it is unset or differs. |                       |
+| POCKETBASE_PROXY_SECRET | **Required.** Use the same shared proxy secret as on `db`. |                       |
 | PUBLIC_DISABLE_SIGNUP   | Disables signup option for new users                                             | false                               |
 | PUBLIC_PRIVATE_INSTANCE | Setting this to true will block visitors from viewing content without an account | false                               |
 | PUBLIC_MAP_MAX_POLYLINES | Maximum number of polylines (route previews) to show simultaneously on the map, based on result density | 100 |
@@ -142,7 +142,7 @@ visitors forge the address used for rate limiting.
 
 Configure PocketBase's [User IP proxy headers](/run/backend-configuration#visitor-ip-addresses)
 and restrict access to the backend as described there. `POCKETBASE_PROXY_SECRET`
-protects federation delivery only and does not authenticate these IP headers.
+does not authenticate these IP headers.
 
 ## Map tiles & assets
 
@@ -156,19 +156,34 @@ These variables configure where the mobile app loads map vector tiles, fonts (gl
 
 ## Geocoding & Routing
 
-These variables configure server-side requests to Valhalla, Nominatim and Overpass.
+| Environment Variable | Service | Description                                                    | Default                            |
+| -------------------- | ------- | -------------------------------------------------------------- | ---------------------------------- |
+| VALHALLA_URL         | `web`   | Valhalla API URL used for auto-routing and elevation data       | https://valhalla1.openstreetmap.de  |
+| NOMINATIM_URL        | `db`    | Nominatim API URL for search and reverse geocoding             | https://nominatim.openstreetmap.org |
+| OVERPASS_API_URL     | `web`   | Overpass API URL used for map points of interest                | https://overpass-api.de             |
 
-| Environment Variable     | Description                                                                 | Default                             |
-| ------------------------ | --------------------------------------------------------------------------- | ----------------------------------- |
-| VALHALLA_URL     | Valhalla API URL used for auto-routing and elevation data       | https://valhalla1.openstreetmap.de  |
-| NOMINATIM_URL    | Nominatim API URL used for (reverse) geocoding                  | https://nominatim.openstreetmap.org |
-| OVERPASS_API_URL | Overpass API URL used for map points of interest                | https://overpass-api.de             |
+If a variable is unset, its service accepts the corresponding legacy
+`PUBLIC_*_URL` variable.
 
-When `*_URL` is unset, the backend falls back to legacy `PUBLIC_*_URL`.
+:::caution[Upgrading a private Nominatim deployment]
+Move any private Nominatim URL set only on `web` (`NOMINATIM_URL` or legacy
+`PUBLIC_NOMINATIM_URL`) to `NOMINATIM_URL` on `db` before upgrading. If a
+private, blank, or invalid Nominatim setting remains on `web` and `db` would
+otherwise use public Nominatim, geocoding returns HTTP 502 rather than sending
+search terms or coordinates there. To use public Nominatim intentionally,
+remove the obsolete Nominatim settings from `web`.
+:::
+
+Use the final URL reachable from `db`; a URL without a scheme uses HTTPS.
+An explicitly empty or invalid Nominatim setting on `db` disables geocoding
+without falling back to the public service.
 
 ## Custom CA certificates
 
 If your API endpoints use certificates signed by a private CA, add the CA bundle and set `NODE_EXTRA_CA_CERTS` for the `web` service.
+If Nominatim uses a certificate signed by a private CA, mount a CA bundle in
+`db` that includes that CA and set `SSL_CERT_FILE` to the bundle's path.
+`NODE_EXTRA_CA_CERTS` does not affect `db`.
 
 | Environment Variable | Description                                                              | Default |
 | -------------------- | ------------------------------------------------------------------------ | ------- |

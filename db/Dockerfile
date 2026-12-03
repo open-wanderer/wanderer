@@ -73,10 +73,18 @@ ARG TARGETOS
 ARG TARGETARCH
 RUN install -d -m 1777 /rootfs/tmp
 
+ARG WANDERER_VERSION
+# Match the version characters allowed by geocoding.NewClient.
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    export LC_ALL=C; \
+    case "$WANDERER_VERSION" in \
+      *[!A-Za-z0-9.+_-]*) \
+        printf '%s\n' 'Invalid WANDERER_VERSION: use only [A-Za-z0-9.+_-] characters or omit it for wanderer/dev.' >&2; \
+        exit 1 ;; \
+    esac; \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -ldflags="-s -w" -o /app/pocketbase
+    go build -ldflags="-s -w -X pocketbase/routes.wandererVersion=${WANDERER_VERSION}" -o /app/pocketbase
 
 # ==========================================
 # 4. FINAL IMAGE (Target Specific: ARM or AMD)
