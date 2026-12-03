@@ -41,6 +41,7 @@
         drawing?: boolean;
         displayWaypoints?: boolean;
         showElevation?: boolean;
+        shortcutsPaused?: boolean;
         showInfoPopup?: boolean;
         showClusterPopups?: boolean;
         showGrid?: boolean;
@@ -90,6 +91,7 @@
         drawing = false,
         displayWaypoints = true,
         showElevation = true,
+        shortcutsPaused = false,
         showInfoPopup = false,
         showClusterPopups = true,
         showGrid = false,
@@ -1177,48 +1179,88 @@
         map?.remove();
     });
 
-    function handleKeydown(e: KeyboardEvent) {
-        const target = e.target as HTMLElement;
+    let shortcutHiddenTrail: { id: string; hadCarets: boolean } | undefined;
+    const cancelledShortcutKeys = new Set<"m" | "p">();
 
-        const isInputField =
+    $effect(() => {
+        if (!shortcutsPaused) {
+            return;
+        }
+        // A held shortcut may not send another keydown until after export.
+        cancelledShortcutKeys.add("m");
+        cancelledShortcutKeys.add("p");
+        if (shortcutHiddenTrail) {
+            // End a momentary hide before export waits for the capture frame,
+            // not when the user releases the key during the capture.
+            untrack(restoreShortcutTrail);
+        }
+    });
+
+    function restoreShortcutTrail() {
+        const hidden = shortcutHiddenTrail;
+        shortcutHiddenTrail = undefined;
+        if (!hidden || !map || trails.length !== 1 || trails[0].id !== hidden.id) {
+            return;
+        }
+        const data = gpxDataMap[hidden.id];
+        if (!data) {
+            return;
+        }
+        if (!map.getLayer(hidden.id)) {
+            addTrailLayer(trails[0], hidden.id, 0, data);
+        }
+        if (hidden.hadCarets && !map.getLayer("direction-carets")) {
+            addCaretLayer(data);
+        }
+    }
+
+    function isInputField(target: EventTarget | null) {
+        return target instanceof HTMLElement && (
             target.tagName === "INPUT" ||
             target.tagName === "TEXTAREA" ||
-            target.isContentEditable;
+            target.isContentEditable
+        );
+    }
 
-        if (isInputField) {
+    function handleKeydown(e: KeyboardEvent) {
+        const key = typeof e.key === "string" ? e.key.toLowerCase() : undefined;
+        if (key !== "m" && key !== "p") {
+            return;
+        }
+        if (shortcutsPaused) {
+            cancelledShortcutKeys.add(key);
+            return;
+        }
+        // Repeats and releases must not replay gestures cancelled by export.
+        if (!e.repeat) {
+            cancelledShortcutKeys.delete(key);
+        }
+        if (cancelledShortcutKeys.has(key) || e.key !== "m" || isInputField(e.target)) {
             return;
         }
 
-        if (e.key == "m") {
-            if (trails.length === 1) {
-                removeCaretLayer();
-                removeTrailLayer(trails[0].id!);
-            }
+        const trailId = trails.length === 1 ? trails[0].id : undefined;
+        if (trailId && trailLayer(trailId)) {
+            shortcutHiddenTrail = { id: trailId, hadCarets: !!layerManager.layers["direction-carets"] };
+            removeCaretLayer();
+            removeTrailLayer(trailId);
         }
     }
 
     function handleKeyup(e: KeyboardEvent) {
-        const target = e.target as HTMLElement;
-
-        const isInputField =
-            target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable;
-
-        if (isInputField) {
+        const key = typeof e.key === "string" ? e.key.toLowerCase() : undefined;
+        if (key !== "m" && key !== "p") {
+            return;
+        }
+        const cancelled = cancelledShortcutKeys.delete(key);
+        if (shortcutsPaused || cancelled || isInputField(e.target)) {
             return;
         }
 
-        if (e.key == "m") {
-            if (trails.length === 1) {
-                const trailId = trails[0].id!;
-                addTrailLayer(trails[0], trailId, 0, gpxDataMap[trailId]);
-                addCaretLayer(gpxDataMap[trailId]);
-            }
-        } else if (e.key == "p") {
-            if (showElevation) {
-                epc?.toggleProfile();
-            }
+        if (e.key === "m") {
+            restoreShortcutTrail();
+        } else if (e.key === "p" && showElevation) {
+            epc?.toggleProfile();
         }
     }
 
