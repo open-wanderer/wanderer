@@ -82,7 +82,7 @@ test.use({
 });
 test.setTimeout(60_000);
 
-async function expectPdf(page: Page, path: string, mapWidthMm: number, pixels: number) {
+async function expectPdf(page: Page, path: string, mapWidthMm: number, pixels: number, profilePpi: number) {
     const [download] = await Promise.all([page.waitForEvent('download'), printButton(page).click()]);
     await download.saveAs(path);
     const pdf = await readFile(path, 'latin1');
@@ -96,6 +96,20 @@ async function expectPdf(page: Page, path: string, mapWidthMm: number, pixels: n
     expect(Number(image![1]), 'PDF map pixel width at the expected resolution').toBe(pixels);
     const points = Number(placement![1]);
     expect(points * 25.4 / 72).toBeCloseTo(mapWidthMm, 4);
+
+    // Check the profile's actual native dimensions against the fitted PDF box,
+    // including when the effective map PPI falls below the selected target.
+    const profilePlacement = pdf.match(/^([\d.]+) 0 0 ([\d.]+) [-\d.]+ [-\d.]+ cm\n\/I2 Do$/m);
+    expect(profilePlacement, 'Downloaded PDF is missing the elevation profile placement').not.toBeNull();
+    const profileId = pdf.match(/^\/I2 (\d+ 0) R$/m)?.[1];
+    const profile = pdf.match(new RegExp(`^${profileId} obj\\n<<\\n/Type /XObject\\n/Subtype /Image\\n/Width (\\d+)\\n/Height (\\d+)$`, 'm'));
+    expect(profile, 'Downloaded PDF is missing the native elevation profile dimensions').not.toBeNull();
+    for (const axis of [1, 2]) {
+        const minimum = Math.ceil(Number(profilePlacement![axis]) * profilePpi / 72);
+        const size = Number(profile![axis]);
+        expect(size).toBeGreaterThanOrEqual(minimum);
+        expect(size).toBeLessThanOrEqual(minimum + 2); // One scalar DPR rounds both axes.
+    }
     await expect(printButton(page)).toHaveAttribute('aria-busy', 'false');
     await expect(page.getByText(/last export:/i)).toHaveCount(0);
 }
@@ -171,15 +185,15 @@ test('paints the enabled grid after base style loads without moving the map', as
     await expect.poll(() => paintedGrid(printCanvas, 237)).toEqual(startup);
 
     const widthMm = await previewWidthMm(printCanvas, 210);
-    await expectPdf(page, info.outputPath('after-style-change.pdf'), widthMm, Math.round(widthMm * 300 / 25.4));
+    await expectPdf(page, info.outputPath('after-style-change.pdf'), widthMm, Math.round(widthMm * 300 / 25.4), 300);
     await grid.selectOption('off');
     await expect.poll(() => paintedGrid(printCanvas, 237)).toEqual({
         tilePainted: true, hasGrid: false, parallels: [], meridians: [],
     });
 });
 
-test('embeds the selected map resolution in portrait and landscape PDFs', async ({ page, printCanvas }, info) => {
-    const resolution = page.getByLabel('Map resolution');
+test('uses the selected print resolution for the map and profile in portrait and landscape PDFs', async ({ page, printCanvas }, info) => {
+    const resolution = page.getByLabel('Print resolution');
     await expect(resolution).toHaveValue('print-quality');
     for (const [orientation, paperWidthMm] of [
         ['portrait', 210], ['landscape', 297],
@@ -189,7 +203,7 @@ test('embeds the selected map resolution in portrait and landscape PDFs', async 
             await resolution.selectOption(preset);
             const widthMm = await previewWidthMm(printCanvas, paperWidthMm);
             const pixels = Math.round(widthMm * ppi / 25.4);
-            await expectPdf(page, info.outputPath(`${orientation}-${preset}.pdf`), widthMm, pixels);
+            await expectPdf(page, info.outputPath(`${orientation}-${preset}.pdf`), widthMm, pixels, ppi);
             const { width, height, cssSize } = await preview(printCanvas);
             expect([width, height]).toEqual(cssSize);
         }
@@ -219,11 +233,11 @@ test('downloads the preview on WebGL loss, then restores it and exports at full 
         observer.observe(canvas, { attributes: true, attributeFilter: ['width'] });
     });
 
-    await expectPdf(page, info.outputPath('preview-fallback.pdf'), widthMm, before.width);
+    await expectPdf(page, info.outputPath('preview-fallback.pdf'), widthMm, before.width, 300);
     await expect(printCanvas).toHaveAttribute('data-print-loss-width', String(pixels));
     await expect(printCanvas).toHaveAttribute('data-print-context-restored', 'true');
     await expect.poll(() => preview(printCanvas)).toEqual(before);
 
-    await expectPdf(page, info.outputPath('after-restoration.pdf'), widthMm, pixels);
+    await expectPdf(page, info.outputPath('after-restoration.pdf'), widthMm, pixels, 300);
     await expect.poll(() => preview(printCanvas)).toEqual(before);
 });

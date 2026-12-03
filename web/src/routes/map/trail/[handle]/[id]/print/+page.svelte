@@ -20,6 +20,7 @@
     import { observePrintMap } from "#lib/util/print_map_capture.ts";
     import { createRect, createText } from "#lib/util/svg_util.ts";
     import QrCodeWithLogo from "#lib/vendor/qr-code-with-logos/index.js";
+    import { Chart } from "chart.js";
     import { jsPDF } from "jspdf";
     import * as M from "maplibre-gl";
     import { onMount, tick } from "svelte";
@@ -70,13 +71,13 @@
         orientations[0].value,
     );
 
-    const mapResolutionPresets = {
-        "print-quality": { ppi: 300, label: "print-map-resolution-quality" },
-        compact: { ppi: 150, label: "print-map-resolution-compact" },
+    const printResolutionPresets = {
+        "print-quality": { ppi: 300, label: "print-resolution-quality" },
+        compact: { ppi: 150, label: "print-resolution-compact" },
     } as const;
-    let selectedMapResolution = $state<keyof typeof mapResolutionPresets>("print-quality");
-    const mapResolutionOptions = $derived(
-        Object.entries(mapResolutionPresets).map(([value, { label, ppi }]) => ({
+    let selectedPrintResolution = $state<keyof typeof printResolutionPresets>("print-quality");
+    const printResolutionOptions = $derived(
+        Object.entries(printResolutionPresets).map(([value, { label, ppi }]) => ({
             text: $_(label, { values: { ppi } }),
             value,
         })),
@@ -186,6 +187,48 @@
         });
     }
 
+    function captureElevationProfile(
+        canvas: HTMLCanvasElement,
+        profile: { width: number; height: number },
+        targetPpi: number,
+    ) {
+        const chart = Chart.getChart(canvas);
+        if (!chart || !chart.width || !chart.height) {
+            throw new Error("Elevation profile is not ready to print");
+        }
+        const { width, height } = chart;
+        const originalDpr = chart.config.options?.devicePixelRatio;
+        const style = canvas.style.cssText;
+        const printPixels = (mm: number) => Math.ceil(mm / 25.4 * targetPpi);
+        const pixelWidth = printPixels(profile.width);
+        const pixelHeight = printPixels(profile.height);
+        // One scalar DPR covers both axes without changing the chart layout.
+        const dpr = Math.max(pixelWidth / width, pixelHeight / height);
+
+        try {
+            chart.options.devicePixelRatio = dpr;
+            // This chart has no animations or resize delay. At the same DPR,
+            // resize would skip the redraw, so draw the existing layout.
+            if (dpr === chart.currentDevicePixelRatio) chart.draw();
+            else chart.resize(width, height);
+            if (canvas.width < pixelWidth || canvas.height < pixelHeight) {
+                throw new Error("Unable to render elevation profile at print resolution");
+            }
+            const image = canvas.toDataURL("image/png");
+            if (image === "data:,") throw new Error("Unable to encode print elevation profile");
+            return image;
+        } finally {
+            // Deleting an unset option keeps Chart.js responsive to browser DPR changes.
+            if (originalDpr === undefined) delete chart.options.devicePixelRatio;
+            else chart.options.devicePixelRatio = originalDpr;
+            try {
+                chart.resize(width, height);
+            } finally {
+                canvas.style.cssText = style;
+            }
+        }
+    }
+
     function bindPrintMap(next: M.Map | null | undefined) {
         if ((next ?? undefined) === map) return;
         printMap?.dispose();
@@ -201,6 +244,7 @@
         if (!mapToPrint || !captureMap || printLoading) {
             return;
         }
+        const targetPpi = printResolutionPresets[selectedPrintResolution].ppi;
         printLoading = true;
         try {
             await pendingMapLayout;
@@ -242,7 +286,7 @@
             const mapTop = 8;
             const capture = await captureMap.capture(
                 docImgWidth,
-                mapResolutionPresets[selectedMapResolution].ppi,
+                targetPpi,
                 ($trail.expand?.gpx || $trail.expand?.gpx_data) ? $trail.id : undefined,
             );
             if (mapToPrint !== map || !mapCanvas.isConnected) return;
@@ -258,7 +302,6 @@
                 "FAST",
             );
             let currentHeight = docImgHeight + 11;
-            const profileTop = docImgHeight + 6;
 
             // Waypoints
             const canvasContainer = mapToPrint.getCanvasContainer();
@@ -316,7 +359,8 @@
 
             // Distance
             currentHeight += 5;
-            let currentWidth = 8 + 24 + 4;
+            const detailsLeft = 8 + 24 + 4;
+            let currentWidth = detailsLeft;
             doc.setFontSize(9);
             doc.setTextColor(107, 114, 128);
             doc.setFont("fa-solid-900", "normal");
@@ -362,15 +406,13 @@
             doc.text("\ue097", currentWidth, currentHeight);
             currentWidth += doc.getTextWidth("\ue098") + 2;
             doc.setFont("IBMPlexSans-Regular", "normal");
-            doc.text(
-                formatElevation($trail.elevation_loss),
-                currentWidth,
-                currentHeight,
-            );
+            const elevationLoss = formatElevation($trail.elevation_loss);
+            doc.text(elevationLoss, currentWidth, currentHeight);
+            let detailsRight = currentWidth + doc.getTextWidth(elevationLoss);
 
             // Ruler
             currentHeight += 6;
-            currentWidth = 8 + 24 + 4;
+            currentWidth = detailsLeft;
             doc.setTextColor(0, 0, 0);
             for (let i = 0; i < rulerSegments.length; i++) {
                 const segment = rulerSegments[i];
@@ -395,6 +437,7 @@
                 if (i == rulerSegments.length - 1) {
                     const endLabel = rulerLabels[i + 1].textContent ?? "";
                     textWidth = doc.getTextWidth(endLabel);
+                    detailsRight = Math.max(detailsRight, currentWidth + textWidth / 2);
                     doc.text(
                         endLabel,
                         currentWidth - textWidth / 2,
@@ -408,11 +451,9 @@
             // Scale
             currentHeight += 12;
             doc.setFillColor(255, 255, 255);
-            doc.text(
-                `Scale:  1 : ${Math.round(scale)}`,
-                8 + 24 + 4,
-                currentHeight,
-            );
+            const scaleLabel = `Scale:  1 : ${Math.round(scale)}`;
+            doc.text(scaleLabel, detailsLeft, currentHeight);
+            detailsRight = Math.max(detailsRight, detailsLeft + doc.getTextWidth(scaleLabel));
 
             const title = { text: $trail.name, x: 8, offset: 6 };
             const location = {
@@ -431,15 +472,28 @@
                 "elevation-profile-chart",
             ) as HTMLCanvasElement;
             const dimensions = elevationChartCanvas.getBoundingClientRect();
-            const ratio = dimensions.height / dimensions.width;
-
             // Use the complete image box, not just the plotted area.
+            const profileWidth = dimensions.width * mmPerCssPixel;
+            const profileHeight = dimensions.height * mmPerCssPixel;
+            if (
+                !Number.isFinite(profileWidth) || profileWidth <= 0 ||
+                !Number.isFinite(profileHeight) || profileHeight <= 0
+            ) {
+                // A hidden profile still uses the existing export error path.
+                throw new Error("Unable to render elevation profile at print resolution");
+            }
+            const previewGap = dimensions.top - mapCanvas.getBoundingClientRect().bottom;
+            const profileTop = mapTop + docImgHeight + Math.max(0, previewGap * mmPerCssPixel);
+            const profileRight = width - 8;
+            // Leave 1 mm beside the PDF details; ruler labels can extend past the preview column.
+            const availableWidth = profileRight - detailsRight - 1;
             let profile = {
-                width: 79.3,
-                height: 79.3 * ratio,
+                width: 0,
+                height: 0,
                 separatorY: currentHeight + 5,
             };
-            if (Number.isFinite(profile.height) && profile.height > 0) {
+            if (availableWidth > 0) {
+                const horizontalFit = Math.min(1, availableWidth / profileWidth);
                 const clearance = 2;
                 const linePitch = doc.getLineHeight() / doc.internal.scaleFactor;
                 const footerLimit = ({ text, x, offset }: typeof title) =>
@@ -459,18 +513,25 @@
                 doc.setFont("IBMPlexSans-Regular", "normal");
 
                 profile = fitPdfElevationProfile(
-                    { top: profileTop, width: profile.width, height: profile.height },
+                    {
+                        top: profileTop,
+                        width: profileWidth * horizontalFit,
+                        height: profileHeight * horizontalFit,
+                    },
                     profile.separatorY,
                     Math.min(titleLimit, locationLimit),
                 );
             }
             if (profile.width > 0) {
                 doc.addImage(
-                    elevationChartCanvas.toDataURL("image/png"),
-                    width - profile.width - 8,
+                    captureElevationProfile(elevationChartCanvas, profile, targetPpi),
+                    "PNG",
+                    profileRight - profile.width,
                     profileTop,
                     profile.width,
                     profile.height,
+                    undefined,
+                    "FAST",
                 );
             }
 
@@ -771,9 +832,9 @@
             <Select
                 id="print-map-resolution"
                 name="print-map-resolution"
-                bind:value={selectedMapResolution}
-                items={mapResolutionOptions}
-                label={$_("print-map-resolution")}
+                bind:value={selectedPrintResolution}
+                items={printResolutionOptions}
+                label={$_("print-resolution")}
                 disabled={printLoading}
             ></Select>
         </div>
