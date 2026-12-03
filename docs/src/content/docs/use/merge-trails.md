@@ -7,7 +7,11 @@ description: Link repeated or duplicate trail recordings into a single target tr
 
 When a trail is merged, the source trail is converted into a summit log entry on the selected target trail. When photos are selected, the source trail’s real photos belong to that new entry. Generated route previews are skipped, and the target trail’s gallery and cover stay unchanged. Depending on the chosen options, existing summit logs, comments, tags and likes can also be merged.
 
-With **Photos** and **Delete linked trails** selected, a merge stops without saving changes or deleting the source if a selected photo cannot be linked or copied. Only previews the server can verify it generated are skipped; a legacy label or filename alone is not enough. Linking an existing photo does not repair a missing original file.
+With **Photos** and **Delete linked trails** selected, a merge stops without saving changes or deleting the source if a selected photo cannot be preserved. The same protection applies to selected **Summit logs** when deleting the source, even if **Photos** is off. Only previews the server can verify it generated are skipped; a legacy label or filename alone is not enough. Linking an existing photo does not repair a missing original file.
+
+Merging does not move waypoints or create new attachments from their photos. With **Photos** and **Delete linked trails** selected, each waypoint original must still have an attachment on the chosen trail, one of its waypoints, or one of its summit logs after the normal photo transfers. Leave **Delete linked trails** unchecked to keep photos that would otherwise lose their waypoint attachment.
+
+**Warning:** A merge with **Delete linked trails** on and **Photos** off can permanently remove source waypoint originals that have no surviving attachment.
 
 ## When to Use Trail Merging
 
@@ -55,6 +59,8 @@ This page is especially useful after large imports or when you want to consolida
 ## Plugins
 
 Plugins can optionally auto-merge imported trails, but only when the backend finds exactly one clear target candidate. This keeps imports conservative and avoids accidentally merging different routes.
+
+The same photo protection applies to auto-merge. If a merge is refused, the imported trail stays separate with its photos.
 
 External references from plugins are preserved during merges, so future imports can still recognize already-linked trails correctly.
 

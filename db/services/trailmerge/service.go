@@ -1239,6 +1239,11 @@ func mergeTrailIntoTarget(ctx mergeContext) (mergeSideEffects, error) {
 	}
 
 	if ctx.Settings.Delete {
+		if ctx.Settings.Photos {
+			if err := verifySurvivingWaypointPhotos(ctx); err != nil {
+				return sideEffects, err
+			}
+		}
 		if err := ctx.App.Delete(ctx.Source); err != nil {
 			return sideEffects, err
 		}
@@ -1282,7 +1287,7 @@ func createTrailSummitLog(ctx mergeContext) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if err := linkMergeAssets(ctx, record.Id, photos, true); err != nil {
+		if err := linkMergeAssets(ctx, record.Id, photos, true, ctx.Settings.Photos && ctx.Settings.Delete); err != nil {
 			return "", err
 		}
 	}
@@ -1305,7 +1310,7 @@ func mergeExistingSummitLogs(ctx mergeContext, primaryID string) ([]string, erro
 
 	for _, sourceLog := range logs {
 		if isPrimaryTrailSummitLog(ctx.Source, sourceLog) {
-			if ctx.Settings.Photos && ctx.Settings.Delete {
+			if ctx.Settings.SummitLog && ctx.Settings.Delete {
 				if err := verifySkippedPrimaryPhotos(ctx, sourceLog.Id, primaryID); err != nil {
 					return nil, err
 				}
@@ -1644,6 +1649,52 @@ func appendUniqueStrings(values []string, additions ...string) []string {
 	return result
 }
 
+// Waypoints are not merged. At this point normal transfers and their deferred
+// syncs have finished, so only a surviving link in the chosen target counts.
+func verifySurvivingWaypointPhotos(ctx mergeContext) error {
+	var photos []*core.Record
+	err := ctx.App.RecordQuery("assets").Where(dbx.NewExp(`type = 'photo' AND id IN (
+		SELECT asset FROM waypoint_assets WHERE waypoint IN (SELECT id FROM waypoints WHERE trail = {:source})
+	)`, dbx.Params{"source": ctx.Source.Id})).All(&photos)
+	if err != nil {
+		return fmt.Errorf("%w: read source waypoint photos: %w", ErrPhotoTransferFailed, err)
+	}
+	originals := slices.DeleteFunc(photos, func(photo *core.Record) bool {
+		return routepreview.FileProof(photo) != ""
+	})
+	if len(originals) == 0 {
+		return nil
+	}
+
+	var targetIDs []string
+	err = ctx.App.DB().NewQuery(`SELECT id FROM assets WHERE type = 'photo' AND id IN (
+		SELECT asset FROM trail_assets WHERE trail = {:target}
+		UNION ALL SELECT asset FROM waypoint_assets WHERE waypoint IN (SELECT id FROM waypoints WHERE trail = {:target})
+		UNION ALL SELECT asset FROM summit_log_assets WHERE summit_log IN (SELECT id FROM summit_logs WHERE trail = {:target})
+	)`).Bind(dbx.Params{"target": ctx.Target.Id}).Column(&targetIDs)
+	if err != nil {
+		return fmt.Errorf("%w: read surviving target photos: %w", ErrPhotoTransferFailed, err)
+	}
+	linked := make(map[string]struct{}, len(targetIDs))
+	for _, id := range targetIDs {
+		linked[id] = struct{}{}
+	}
+	for _, original := range originals {
+		if _, ok := linked[original.Id]; ok {
+			continue
+		}
+		// Only reuse a copy made and verified by this merge. Never infer
+		// equivalence or probe storage to validate an existing attachment.
+		copyID := ctx.AssetCopies[mergeAssetCopyKey(original)]
+		_, verified := ctx.PhotoStorage.verified[copyID]
+		if _, ok := linked[copyID]; ok && verified {
+			continue
+		}
+		return fmt.Errorf("%w: waypoint photo %s has no surviving link on target trail %s", ErrPhotoTransferFailed, original.Id, ctx.Target.Id)
+	}
+	return nil
+}
+
 func reassignSummitLogAssets(ctx mergeContext, sourceSummitLogID string, targetSummitLog *core.Record) error {
 	links, err := ctx.App.FindRecordsByFilter(
 		"summit_log_assets",
@@ -1666,10 +1717,10 @@ func reassignSummitLogAssets(ctx mergeContext, sourceSummitLogID string, targetS
 	}
 	// A cloned GPX can render its own preview. Without GPX retain the old
 	// attachment behavior even for a proven preview.
-	return linkMergeAssets(ctx, targetSummitLog.Id, assets, targetSummitLog.GetString("gpx") != "")
+	return linkMergeAssets(ctx, targetSummitLog.Id, assets, targetSummitLog.GetString("gpx") != "", ctx.Settings.SummitLog && ctx.Settings.Delete)
 }
 
-func linkMergeAssets(ctx mergeContext, targetID string, assets []*core.Record, skipPreviews bool) error {
+func linkMergeAssets(ctx mergeContext, targetID string, assets []*core.Record, skipPreviews, requireOriginals bool) error {
 	var required []mergePhotoLink
 	if err := util.WithDeferredTargetSync(ctx.App, func() error {
 		for _, asset := range assets {
@@ -1677,7 +1728,7 @@ func linkMergeAssets(ctx mergeContext, targetID string, assets []*core.Record, s
 			if skipPreviews && proven {
 				continue
 			}
-			mustTransfer := ctx.Settings.Photos && ctx.Settings.Delete && asset.GetString("type") == "photo" && !proven
+			mustTransfer := requireOriginals && asset.GetString("type") == "photo" && !proven
 			linkedID, err := linkMergeAsset(ctx, targetID, asset)
 			if err != nil {
 				if mustTransfer {

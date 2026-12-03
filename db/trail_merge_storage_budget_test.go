@@ -26,9 +26,20 @@ func TestTrailMergeRelinksExistingPhotosWithoutProbingStorage(t *testing.T) {
 				"author": actor.Id, "type": "photo", "storage_mode": "copy", "file": file,
 			})
 			link := f.save("trail_assets", map[string]any{"trail": source.Id, "asset": asset.Id})
+			point := saveMergeWaypoint(f, source, actor)
+			f.save("waypoint_assets", map[string]any{"waypoint": point.Id, "asset": asset.Id})
 			f.bindHooks()
 			s3 := &stagedS3Fixture{objects: map[string]stagedS3Object{}}
-			bindMergeStorage(t, f, s3.serve)
+			bindMergeStorage(t, f, func(w http.ResponseWriter, r *http.Request) {
+				// Source deletion still cleans up the source record's storage.
+				// It must not read or delete the retained photo's storage.
+				key := strings.TrimPrefix(r.URL.Path, "/test-media/")
+				if strings.HasPrefix(key, asset.BaseFilesPath()) ||
+					strings.HasPrefix(r.URL.Query().Get("prefix"), asset.BaseFilesPath()) {
+					t.Errorf("relinking unexpectedly contacted storage for the original: %s", r.Method)
+				}
+				s3.serve(w, r)
+			})
 
 			if err := trailmerge.Merge(f.app, mergeTestSearch(t), t.Context(), actor, source.Id, target.Id,
 				trailmerge.MergeSettings{Photos: true, Delete: true}, func(*core.Record) {}); err != nil {
@@ -51,6 +62,8 @@ func TestTrailMergeReusedPhotoCopyIsCheckedOnce(t *testing.T) {
 	source, target := saveMergeStorageTrails(f, actor)
 	raw := mergeOriginalBytes(t)
 	asset, _, _ := seedMergeMigratedOriginal(t, f, contributor, source, raw)
+	point := saveMergeWaypoint(f, source, contributor)
+	f.save("waypoint_assets", map[string]any{"waypoint": point.Id, "asset": asset.Id})
 	for i, text := range []string{mergeSourceText, mergeChildText} {
 		date := source.GetString("date")
 		if i != 0 {
