@@ -554,8 +554,8 @@
   },
   "profile_lists_empty_own_title": "Encara no hi ha llistes",
   "profile_lists_empty_own_body": "Les llistes agrupen itineraris en col·leccions, com ara una travessa de diversos dies o els vostres preferits de la zona. Podeu crear-les a l'aplicació web.",
-  "profile_lists_empty_other_title": "No public lists yet",
-  "profile_lists_empty_other_body": "Lists {username} makes public will appear here.",
+  "profile_lists_empty_other_title": "Encara no hi ha llistes públiques",
+  "profile_lists_empty_other_body": "Les llistes que {username} faci públiques apareixeran aquí.",
   "@profile_lists_empty_other_body": {
     "placeholders": {
       "username": {
@@ -563,9 +563,9 @@
       }
     }
   },
-  "profile_following_empty_title": "Not following anyone yet",
-  "profile_following_empty_own_body": "Follow people to stay up to date with their newest public trails, including people on other instances.",
-  "profile_following_empty_other_body": "Accounts {username} follows will appear here.",
+  "profile_following_empty_title": "Encara no segueixes a ningú",
+  "profile_following_empty_own_body": "Segueix persones per estar al dia de les seves rutes públiques més recents, incloent-hi persones d'altres instàncies.",
+  "profile_following_empty_other_body": "Els comptes que segueix {username} apareixeran aquí.",
   "@profile_following_empty_other_body": {
     "placeholders": {
       "username": {
@@ -573,9 +573,9 @@
       }
     }
   },
-  "profile_followers_empty_title": "No followers yet",
-  "profile_followers_empty_own_body": "People who follow you will appear here and stay up to date with your newest public trails.",
-  "profile_followers_empty_other_body": "People who follow {username} will appear here.",
+  "profile_followers_empty_title": "Encara no hi ha seguidors",
+  "profile_followers_empty_own_body": "Les persones que et segueixen apareixeran aquí i estaran al dia de les teves rutes públiques més recents.",
+  "profile_followers_empty_other_body": "Les persones que segueixen {username} apareixeran aquí.",
   "@profile_followers_empty_other_body": {
     "placeholders": {
       "username": {
