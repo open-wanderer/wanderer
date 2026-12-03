@@ -251,6 +251,10 @@
   "no_comments_so_far": "Пока нет комментариев",
   "no_data": "Нет данных",
   "no_description_for_now": "Пока нет описания",
+  "no_difficulty": "Not specified",
+  "@no_difficulty": {
+    "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
+  },
   "no_gps_data_in_image": "No GPS data in image",
   "no_preference": "Любые",
   "no_trails_found": "No trails found",
