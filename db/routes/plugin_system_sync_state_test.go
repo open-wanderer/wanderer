@@ -126,14 +126,18 @@ func TestSyncStatusSaveKeepsChangesMadeDuringTheSync(t *testing.T) {
 	record.Set("status", "disabled")
 	record.Set("config", map[string]any{"planned": false})
 	record.Set("auth", map[string]any{})
+	record.Set("last_error", map[string]any{"code": "rate_limited"})
+	record.Set("retry_not_before", time.Now().Add(time.Hour))
 	if err := f.app.Save(record); err != nil {
 		t.Fatal(err)
 	}
 
 	finished := time.Now()
 	if err := savePluginInstanceSyncState(f.app, startedWith, map[string]any{
-		"status":       "configured",
-		"last_sync_at": finished,
+		"status":           "configured",
+		"last_sync_at":     finished,
+		"last_error":       map[string]any{},
+		"retry_not_before": "",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +150,9 @@ func TestSyncStatusSaveKeepsChangesMadeDuringTheSync(t *testing.T) {
 	}
 	if stored.GetDateTime("last_sync_at").IsZero() {
 		t.Fatal("sync did not record its own field")
+	}
+	if len(pluginsystem.JSONMapFromRecord(stored, "last_error")) != 0 || !stored.GetDateTime("retry_not_before").IsZero() {
+		t.Fatalf("completed sync did not clear previous diagnostics: last_error=%v, retry_not_before=%v", stored.Get("last_error"), stored.Get("retry_not_before"))
 	}
 }
 
@@ -408,7 +415,8 @@ func TestSyncRestoresStatusWhenSwitchedOffDuringTheSync(t *testing.T) {
 			}
 			instanceID := f.instance(t, true, time.Time{})
 			empty, _ := json.Marshal(pluginSystemListOutput{})
-			providerErr := errors.New("provider failed")
+			retryAfter := 120
+			providerErr := pluginsystem.PluginCallError{PluginError: pluginsystem.PluginError{Code: "rate_limited", RetryAfterSeconds: &retryAfter}}
 			// Switch off after the last list result but before the final save.
 			if outcome == "completion" {
 				switchedOff := false
@@ -450,6 +458,7 @@ func TestSyncRestoresStatusWhenSwitchedOffDuringTheSync(t *testing.T) {
 				{Name: "get_route_detail", Version: "v1", Export: "get_route_detail_v1"},
 			}
 
+			started := time.Now()
 			_, err := syncPluginInstance(t.Context(), f.app, nil, plugin, f.stored(t, instanceID))
 			wantErr := errPluginInstanceSwitchedOff
 			if outcome == "error" {
@@ -470,6 +479,15 @@ func TestSyncRestoresStatusWhenSwitchedOffDuringTheSync(t *testing.T) {
 			}
 			if outcome == "switch-off" && (len(pluginsystem.JSONMapFromRecord(stored, "last_error")) != 0 || !stored.GetDateTime("retry_not_before").IsZero()) {
 				t.Fatalf("switch-off recorded as an error: last_error=%v, retry_not_before=%v", stored.Get("last_error"), stored.GetDateTime("retry_not_before"))
+			}
+			if outcome == "error" {
+				retryAt := stored.GetDateTime("retry_not_before").Time()
+				delay := time.Duration(retryAfter) * time.Second
+				if code := pluginsystem.JSONMapFromRecord(stored, "last_error")["code"]; code != "rate_limited" ||
+					retryAt.Before(started.Add(delay-time.Second)) || retryAt.After(time.Now().Add(delay+time.Second)) ||
+					!shouldSkipPluginInstance(stored) {
+					t.Fatalf("provider backoff lost during switch-off: code=%v retry_not_before=%v", code, retryAt)
+				}
 			}
 		})
 	}

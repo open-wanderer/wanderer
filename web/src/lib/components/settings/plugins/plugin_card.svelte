@@ -107,33 +107,18 @@
         <div class="min-h-5 max-w-56 text-xs text-gray-500">
             {#if lastSyncAt}
                 <span
-                    class:text-red-400={error}
                     class="inline-flex min-w-0 items-center gap-2"
-                    title={error
-                        ? $_("plugin-setup-error")
-                        : `${$_("last-sync")}: ${formatLastSyncAt(lastSyncAt)}`}
+                    title={`${$_("last-sync")}: ${formatLastSyncAt(lastSyncAt)}`}
                 >
-                    {#if error}
-                        <i
-                            class="fa fa-triangle-exclamation shrink-0 text-[0.8rem]"
-                            aria-hidden="true"
-                        ></i>
-                    {:else}
-                        <i
-                            class="fa fa-clock shrink-0 text-[0.8rem]"
-                            aria-hidden="true"
-                        ></i>
-                    {/if}
+                    <i class="fa fa-clock shrink-0 text-[0.8rem]" aria-hidden="true"></i>
                     <span class="truncate">{formatLastSyncAt(lastSyncAt)}</span>
                 </span>
-            {:else if error}
-                <span class="inline-flex items-center gap-2 text-red-400" title={$_("plugin-setup-error")}>
-                    <i
-                        class="fa fa-triangle-exclamation shrink-0 text-[0.8rem]"
-                        aria-hidden="true"
-                    ></i>
-                    <span class="truncate">{$_("plugin-setup-error")}</span>
-                </span>
+            {/if}
+            {#if error}
+                <p class="mt-1 flex items-start gap-2 text-red-400">
+                    <i class="fa fa-triangle-exclamation shrink-0 text-[0.8rem]" aria-hidden="true"></i>
+                    <span>{error}</span>
+                </p>
             {/if}
         </div>
     </div>

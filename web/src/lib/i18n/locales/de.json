@@ -351,6 +351,8 @@
   "plugin-error-invalid-request": "Das Plugin hat eine ungültige Anfrage gesendet.",
   "plugin-error-internal": "Das Plugin ist unerwartet fehlgeschlagen.",
   "plugin-error-sync-item-limit-exceeded": "Das Plugin hat mehr Einträge als erlaubt zurückgegeben. Wende dich an den Plugin-Entwickler.",
+  "plugin-error-sync-timeout": "Die Synchronisierung hat ihr Zeitlimit erreicht und wurde beendet. Beim nächsten Lauf werden die übrigen Touren importiert.",
+  "plugin-error-sync-incomplete": "Einige Touren konnten nicht importiert werden. Die nächste Synchronisierung kann es erneut versuchen.",
   "plugin-error-reconnect-required": "Die Plugin-Autorisierung ist abgelaufen. Verbinde das Plugin erneut.",
   "invalid-date": "Ungültiges Datum",
   "invalid-username": "Ungültiger Nutzername",

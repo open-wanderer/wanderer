@@ -85,7 +85,7 @@
         let refreshing = false;
         const refreshAbort = new AbortController();
         const refresh = setInterval(async () => {
-            if (refreshing || !instances.some((instance) => instance.busy || instance.status === "syncing")) return;
+            if (refreshing || !instances.some(syncInProgress)) return;
             refreshing = true;
             try {
                 const beforeRefresh = instances;
@@ -314,10 +314,7 @@
                     },
                 },
             });
-            instances = [
-                ...instances.filter((existing) => existing.id != saved.id),
-                saved,
-            ];
+            instances = replaceInstance(saved);
         } catch (e) {
             show_toast({
                 text: $_("plugin-category-remap-dismiss-error"),
@@ -327,18 +324,6 @@
         } finally {
             pendingCategoryRemap = undefined;
         }
-    }
-
-    function instanceError(instance: PluginInstance | undefined) {
-        if (!instance?.last_error) {
-            return "";
-        }
-        const code = instance.last_error.code?.trim();
-        const message = instance.last_error.message?.trim();
-        if (!code && !message) {
-            return "";
-        }
-        return translatePluginError(code, message);
     }
 
     function instanceForPlugin(plugin: PluginProvider) {
@@ -502,13 +487,28 @@
         plugin: PluginProvider,
         instance: PluginInstance | undefined,
     ) {
-        if (plugin.status === "error") {
-            return pluginSetupError(plugin);
-        }
         if (plugin.status !== "available") {
-            return plugin.error ?? "";
+            return plugin.status === "error" || plugin.error ? $_("plugin-setup-error") : "";
         }
-        return instanceError(instance);
+        if (!instance?.last_error) {
+            return "";
+        }
+        const code = instance.last_error.code?.trim();
+        if (code === "sync_incomplete" && (!instance.enabled || syncInProgress(instance))) {
+            return "";
+        }
+        if (code === "auth_failed" && plugin.auth.type === "oauth2") {
+            return $_("plugin-error-reconnect-required");
+        }
+        if (!code && !instance.last_error.message?.trim()) {
+            return "";
+        }
+        // The card displays this text; use translations, not raw diagnostics.
+        return translatePluginError(code);
+    }
+
+    function syncInProgress(instance: PluginInstance | undefined) {
+        return instance?.busy || instance?.status === "syncing";
     }
 
     function pluginCanSync(plugin: PluginProvider) {
@@ -627,7 +627,7 @@
                         oninfo={() => openPluginInfo(plugin)}
                         onclick={() => openPluginSettings(plugin)}
                         ontoggle={(value) => onPluginToggle(plugin, instance, value)}
-                        syncDisabled={instance?.busy || instance?.status === "syncing"}
+                        syncDisabled={syncInProgress(instance)}
                         onsync={instance?.enabled && !settingsDisabled && pluginCanSync(plugin)
                             ? () => syncPlugin(plugin, instance)
                             : undefined}

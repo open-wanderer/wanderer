@@ -940,18 +940,26 @@ Worker lifetime has three separate limits:
   happens before the next call, not halfway through the current item.
 - `WANDERER_PLUGIN_WORKER_EXPORT_TIMEOUT` (default `2m`) remains a hard per-export
   deadline. Caller cancellation also ends a running export and invalidates its
-  worker. Fatal detail failures are still skipped, not automatically retried.
+  worker.
 
 The host retains the current page cursor and supplies auth and plugin options
 again after recycling, so imports and category backfills can continue without
 losing their position. Plugin-side globals and cached auth do not survive a
 replacement worker; each export must be able to initialize from its input.
 Closing waits for the old process to exit before releasing its worker slot.
-The sync then competes for admission again, waiting up to `5m` (or its caller's
+For normal reopens, the sync waits for admission up to `5m` (or its caller's
 earlier deadline); other callers retain the default `30s` admission timeout.
+For new imports only, a fatal detail call is retried once on a fresh worker
+before writing the trail. Each re-admission during detail recovery, including
+when resuming after a failed item, waits at most `30s`. If no worker is admitted
+within that limit, the run ends as incomplete and already imported trails
+remain. At most three failed detail retries are allowed per sync. If recovery
+leaves trails unimported, the instance stays configured with `sync_incomplete`
+and the next sync can retry the missing trails without duplicating saved imports.
 If the instance is disabled or deleted while a sync waits to reopen its worker,
-the host checks again before starting the next export. This does not cancel an
-already-running detail call or prevent that call's import from finishing.
+the host checks again before starting the next export. This does not cancel
+an already-running detail call, but the host checks again after a detail retry
+before starting its import.
 Recycling is cooperative, not a hard memory limit or a guarantee that a worker
 exits exactly at its maximum age.
 
