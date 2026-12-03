@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 
@@ -81,6 +82,26 @@ void main() {
   });
 
   tearDown(() => container.dispose());
+
+  test('default and reset do not restrict difficulty', () async {
+    final provider = trailFilterProvider('map');
+    final initial = await container.read(provider.future);
+    expect(initial.difficulty, [
+      TrailDifficulty.easy,
+      TrailDifficulty.moderate,
+      TrailDifficulty.difficult,
+      null,
+    ]);
+    expect(initial.hasDifficultyFilter, isFalse);
+    expect(initial.toFilterText(), isNot(contains('difficulty')));
+
+    final notifier = container.read(provider.notifier);
+    notifier.updateFilter((filter) => filter.copyWith(difficulty: [null]));
+    expect(container.read(provider).requireValue.hasDifficultyFilter, isTrue);
+
+    notifier.resetFilter();
+    expect(container.read(provider).requireValue, initial);
+  });
 
   test('rebuilding after an invalidate does not throw', () async {
     final first = await container.read(trailFilterProvider('default').future);

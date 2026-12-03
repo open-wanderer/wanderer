@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/models/category.dart';
+import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/subcategory.dart';
 import 'package:wanderer/models/trail.dart';
 
@@ -11,7 +12,7 @@ TrailFilter _baseFilter() => const TrailFilter(
       category: [],
       subcategory: [],
       tags: [],
-      difficulty: [],
+      difficulty: TrailFilter.difficultyOptions,
       near: TrailNear(radius: 2000),
       distanceMin: 0,
       distanceMax: 100000,
@@ -30,6 +31,56 @@ const _category = Category(id: 'c1', name: 'Hiking');
 const _subcategory = Subcategory(id: 's1', category: 'c1', name: 'Day Hike');
 
 void main() {
+  group('TrailFilter.toFilterText difficulty clause', () {
+    const easy = TrailDifficulty.easy;
+    const moderate = TrailDifficulty.moderate;
+    const difficult = TrailDifficulty.difficult;
+    const rated = [easy, moderate, difficult];
+
+    for (final (name, selection, clause)
+        in const <(String, List<TrailDifficulty?>, String?)>[
+          ('all options in any order', [null, difficult, easy, moderate], null),
+          ('empty selection', [], null),
+          ('all rated only', rated, 'difficulty IN [0,1,2]'),
+          ('rated subset', [easy, difficult], 'difficulty IN [0,2]'),
+          ('ungraded only', [null], 'difficulty IS NULL'),
+          (
+            'ungraded with rated',
+            [null, moderate],
+            '(difficulty IN [1] OR difficulty IS NULL)',
+          ),
+        ]) {
+      test(name, () {
+        final filter = _baseFilter().copyWith(difficulty: selection);
+        expect(filter.hasDifficultyFilter, clause != null);
+        expect(
+          filter.toFilterText(),
+          clause == null
+              ? isNot(contains('difficulty'))
+              : endsWith(' AND $clause'),
+        );
+      });
+    }
+
+    test('mixed difficulty remains grouped with author and visibility', () {
+      final filter = _baseFilter().copyWith(
+        difficulty: [easy, difficult, null],
+        author: const ActorSearchResult(id: 'owner'),
+        public: true,
+        private: false,
+        shared: true,
+      );
+
+      expect(
+        filter.toFilterText(actor: 'viewer'),
+        endsWith(
+          ' AND (difficulty IN [0,2] OR difficulty IS NULL)'
+          ' AND author = owner AND (public = TRUE OR shares = viewer)',
+        ),
+      );
+    });
+  });
+
   group('TrailFilter.toFilterText category/subcategory clause', () {
     test('one category, no subcategories emits category_id IN', () {
       final filter = _baseFilter().copyWith(category: [_category]);

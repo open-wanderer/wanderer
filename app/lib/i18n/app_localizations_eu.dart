@@ -476,6 +476,9 @@ class AppLocalizationsEu extends AppLocalizations {
   String get no_description_for_now => 'Ez dago deskribapenik';
 
   @override
+  String get no_difficulty => 'Not specified';
+
+  @override
   String get no_gps_data_in_image => 'Ez dago GPS daturik irudian';
 
   @override

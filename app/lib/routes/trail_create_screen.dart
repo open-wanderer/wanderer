@@ -21,10 +21,10 @@ import 'package:wanderer/components/base/wanderer_button.dart';
 import 'package:wanderer/components/base/wanderer_date_picker.dart';
 import 'package:wanderer/components/base/wanderer_photo_picker.dart';
 import 'package:wanderer/components/base/wanderer_rich_text_editor.dart';
-import 'package:wanderer/components/base/wanderer_select.dart';
 import 'package:wanderer/components/base/wanderer_text_field.dart';
 import 'package:wanderer/components/trail/category_picker.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
+import 'package:wanderer/components/trail/trail_difficulty_picker.dart';
 import 'package:wanderer/components/trail/track_option_card.dart';
 import 'package:wanderer/components/trail/waypoint_card.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
@@ -490,7 +490,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
       description: values['description'] as String? ?? '',
       public: values['public'] as bool? ?? false,
       completed: values['completed'] as bool? ?? false,
-      difficulty: values['difficulty'] as TrailDifficulty?,
+      difficulty: values[TrailDifficultyPicker.fieldName] as TrailDifficulty?,
       category: categorySelection?.category ?? trail.category,
       subcategory: categorySelection?.subcategory ?? trail.subcategory,
       expand: (trail.expand ?? const TrailExpand()).copyWith(
@@ -1524,22 +1524,7 @@ class TrailForm extends ConsumerWidget {
               subcategory: trail.subcategory,
             ),
             SizedBox(height: 12),
-            WandererSelect<TrailDifficulty>(
-              name: 'difficulty',
-              label: l10n.difficulty,
-              initialValue: trail.difficulty,
-              items: [
-                SelectItem(value: TrailDifficulty.easy, label: l10n.easy),
-                SelectItem(
-                  value: TrailDifficulty.moderate,
-                  label: l10n.moderate,
-                ),
-                SelectItem(
-                  value: TrailDifficulty.difficult,
-                  label: l10n.difficult,
-                ),
-              ],
-            ),
+            TrailDifficultyPicker(difficulty: trail.difficulty),
             SizedBox(height: 12),
 
             FormBuilderField<bool>(

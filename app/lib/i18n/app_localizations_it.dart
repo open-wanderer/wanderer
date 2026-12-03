@@ -477,6 +477,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get no_description_for_now => 'Nessuna descrizione per il momento';
 
   @override
+  String get no_difficulty => 'Not specified';
+
+  @override
   String get no_gps_data_in_image => 'No GPS data in image';
 
   @override

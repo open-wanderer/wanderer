@@ -1,6 +1,7 @@
 {
   "ca": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -29,6 +30,7 @@
 
   "cs": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -57,6 +59,7 @@
 
   "de": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -82,6 +85,7 @@
 
   "es": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -110,6 +114,7 @@
 
   "eu": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -138,6 +143,7 @@
 
   "fr": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -166,6 +172,7 @@
 
   "hu": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -194,6 +201,7 @@
 
   "it": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -222,6 +230,7 @@
 
   "nl": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -250,6 +259,7 @@
 
   "no": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -278,6 +288,7 @@
 
   "pl": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -306,6 +317,7 @@
 
   "pt": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -334,6 +346,7 @@
 
   "ru": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",
@@ -362,6 +375,7 @@
 
   "zh": [
     "filter_category_deselect_hint",
+    "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
     "oauth_provider_unavailable",

@@ -365,6 +365,8 @@ Future<Trail> buildDraftTrail(
 
   trail = trail.copyWith(
     category: category,
+    // Keep the planner/recording default; file imports don't preselect a grade.
+    difficulty: TrailDifficulty.easy,
     // `''` clears the relation — matches trail_create_screen's own
     // subcategory-on-clear convention.
     date: DateTime.now(),

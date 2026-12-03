@@ -387,6 +387,7 @@ void main() {
         expect(pumped.ref.read(toastProvider), isEmpty);
         expect(pendingImportedTrail, isNotNull);
         expect(pendingImportedTrail!.expand?.gpxData, contains('<gpx'));
+        expect(pendingImportedTrail!.difficulty, isNull);
       },
     );
 

@@ -30,7 +30,7 @@ import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 const _deletedId = 'trail_deleted';
 const _keptId = 'trail_kept';
 
-Map<String, dynamic> _hit(String id) => {
+Map<String, dynamic> _hit(String id, {int? difficulty = 0}) => {
   'id': id,
   'author': 'actor_1',
   'author_name': 'tester',
@@ -42,7 +42,7 @@ Map<String, dynamic> _hit(String id) => {
   'elevation_gain': 100.0,
   'elevation_loss': 100.0,
   'duration': 3600.0,
-  'difficulty': 0,
+  'difficulty': difficulty,
   'completed': false,
   'date': 0,
   'created': 0,
@@ -123,7 +123,7 @@ class _RoutingAdapter implements HttpClientAdapter {
     if (path.endsWith('/search/trails')) {
       return ResponseBody.fromString(
         jsonEncode({
-          'hits': [_hit(_deletedId), _hit(_keptId)],
+          'hits': [_hit(_deletedId), _hit(_keptId, difficulty: null)],
         }),
         200,
         headers: {
@@ -224,13 +224,11 @@ void main() {
 
     container.read(trailDeletionsProvider.notifier).announce(_deletedId);
 
-    final ids = container
+    final remaining = container
         .read(mapTrailSearchProvider(authorId: null, filterId: 'map'))
-        .value!
-        .map((t) => t.id)
-        .toList();
-    expect(ids, isNot(contains(_deletedId)));
-    expect(ids, contains(_keptId));
+        .value!;
+    expect(remaining.single.id, _keptId);
+    expect(remaining.single.summaryDifficulty, isNull);
   });
 
   test(

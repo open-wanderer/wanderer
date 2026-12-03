@@ -38,6 +38,7 @@ void main() {
       updated: DateTime(2026),
       movingDuration: 1800,
       category: 'hiking',
+      difficulty: TrailDifficulty.moderate,
       originalGpxData: '<gpx>original</gpx>',
       expand: TrailExpand(
         gpxData: '<gpx>original</gpx>',
@@ -72,6 +73,7 @@ void main() {
       expect(result.name, 'Morning loop');
       expect(result.description, 'typed by the user');
       expect(result.category, 'hiking');
+      expect(result.difficulty, TrailDifficulty.moderate);
       expect(result.movingDuration, 1800);
       expect(result.expand?.waypointsViaTrail, [waypoint]);
       expect(result.originalGpxData, '<gpx>original</gpx>');

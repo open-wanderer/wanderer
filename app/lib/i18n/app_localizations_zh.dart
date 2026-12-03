@@ -474,6 +474,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get no_description_for_now => '暂无描述';
 
   @override
+  String get no_difficulty => 'Not specified';
+
+  @override
   String get no_gps_data_in_image => '图像中没有GPS数据';
 
   @override

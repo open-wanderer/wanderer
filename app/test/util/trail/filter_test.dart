@@ -18,7 +18,7 @@ import 'package:wanderer/util/trail/filter.dart';
 /// (so no upper bound is imposed, per buildDefaultTrailFilter's convention),
 /// no category, no dates.
 TrailFilter _baseFilter({
-  List<int> difficulty = const [0, 1, 2],
+  List<TrailDifficulty?> difficulty = TrailFilter.difficultyOptions,
   List<Category> category = const [],
   List<Subcategory> subcategory = const [],
   double distanceMin = 0,
@@ -102,53 +102,67 @@ const _viaFerrata = Subcategory(
 
 void main() {
   group('difficulty', () {
-    test('drops trails whose difficulty index is not selected', () {
-      final trails = [
-        _trail(name: 'Easy', difficulty: TrailDifficulty.easy),
-        _trail(name: 'Moderate', difficulty: TrailDifficulty.moderate),
-        _trail(name: 'Difficult', difficulty: TrailDifficulty.difficult),
-      ];
+    const easy = TrailDifficulty.easy;
+    const moderate = TrailDifficulty.moderate;
+    const difficult = TrailDifficulty.difficult;
+    const all = ['Easy', 'Moderate', 'Difficult', 'Ungraded'];
+    final trails = [
+      _trail(name: 'Easy', difficulty: easy),
+      _trail(name: 'Moderate', difficulty: moderate),
+      _trail(name: 'Difficult', difficulty: difficult),
+      _trail(name: 'Ungraded', difficulty: null),
+    ];
 
-      final result = applyTrailFilter(trails, _baseFilter(difficulty: [1]));
-
-      expect(result.map((t) => t.name), ['Moderate']);
-    });
-
-    test('keeps an unknown difficulty only while every grade is selected', () {
-      final trails = [
-        _trail(name: 'Easy', difficulty: TrailDifficulty.easy),
-        _trail(name: 'Unknown', difficulty: null),
-      ];
-
-      expect(applyTrailFilter(trails, _baseFilter()).map((t) => t.name), [
-        'Easy',
-        'Unknown',
-      ]);
+    test('default keeps rated and ungraded trails', () {
       expect(
-        applyTrailFilter(
+        applyTrailFilter(trails, _baseFilter()).map((t) => t.name),
+        unorderedEquals(all),
+      );
+    });
+
+    for (final (name, selection, expected)
+        in const <(String, List<TrailDifficulty?>, List<String>)>[
+          ('all options in any order', [null, difficult, easy, moderate], all),
+          ('empty selection', [], all),
+          (
+            'all rated only',
+            [easy, moderate, difficult],
+            ['Easy', 'Moderate', 'Difficult'],
+          ),
+          ('rated subset', [easy, difficult], ['Easy', 'Difficult']),
+          ('ungraded only', [null], ['Ungraded']),
+          ('ungraded with rated', [null, moderate], ['Ungraded', 'Moderate']),
+        ]) {
+      test(name, () {
+        final result = applyTrailFilter(
           trails,
-          _baseFilter(difficulty: [0, 1]),
-        ).map((t) => t.name),
-        ['Easy'],
-      );
-    });
+          _baseFilter(difficulty: selection),
+        );
 
-    test('sorts an unknown difficulty below easy', () {
-      final trails = [
-        _trail(name: 'Easy', difficulty: TrailDifficulty.easy),
-        _trail(name: 'Unknown', difficulty: null),
-      ];
+        expect(result.map((t) => t.name), unorderedEquals(expected));
+      });
+    }
 
-      final result = applyTrailFilter(
-        trails,
-        _baseFilter(
-          sort: TrailFilterSort.difficulty,
-          sortOrder: SortOrder.asc,
-        ),
-      );
+    for (final (sortOrder, expected) in [
+      (SortOrder.asc, ['Easy', 'Moderate', 'Difficult', 'Ungraded']),
+      (SortOrder.desc, ['Difficult', 'Moderate', 'Easy', 'Ungraded']),
+    ]) {
+      test('sorts ungraded trails last with ${sortOrder.name} difficulty', () {
+        final trails = [
+          _trail(name: 'Moderate', difficulty: TrailDifficulty.moderate),
+          _trail(name: 'Ungraded', difficulty: null),
+          _trail(name: 'Difficult', difficulty: TrailDifficulty.difficult),
+          _trail(name: 'Easy', difficulty: TrailDifficulty.easy),
+        ];
 
-      expect(result.map((t) => t.name), ['Unknown', 'Easy']);
-    });
+        final result = applyTrailFilter(
+          trails,
+          _baseFilter(sort: TrailFilterSort.difficulty, sortOrder: sortOrder),
+        );
+
+        expect(result.map((t) => t.name), expected);
+      });
+    }
   });
 
   group('ranges', () {
@@ -386,7 +400,10 @@ void main() {
 
       final result = applyTrailFilter(
         trails,
-        _baseFilter(offlineOnly: true, difficulty: const [0, 1]),
+        _baseFilter(
+          offlineOnly: true,
+          difficulty: const [TrailDifficulty.easy, TrailDifficulty.moderate],
+        ),
         downloadedIds: {'a'},
       );
 

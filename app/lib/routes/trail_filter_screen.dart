@@ -10,6 +10,7 @@ import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/base/wanderer_filter_chip.dart';
 import 'package:wanderer/components/base/wanderer_radio_group.dart';
 import 'package:wanderer/components/base/wanderer_range_slider.dart';
+import 'package:wanderer/components/trail/trail_difficulty_filter_chips.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/global_search_models.dart';
@@ -339,24 +340,8 @@ class _TrailFilterScreenState extends ConsumerState<TrailFilterScreen> {
                 Text(l10n.difficulty, style: TextTheme.of(context).labelLarge),
                 const SizedBox(height: 8),
 
-                WandererFilterChip<int>(
-                  options: [0, 1, 2],
-                  multiple: true,
+                TrailDifficultyFilterChips(
                   selectedValues: f.difficulty,
-                  labelBuilder: (c) {
-                    switch (c) {
-                      case 0:
-                        return l10n.easy;
-                      case 1:
-                        return AppLocalizations.of(context)?.moderate ??
-                            "Moderate";
-                      case 2:
-                        return AppLocalizations.of(context)?.difficult ??
-                            "Difficult";
-                    }
-
-                    return "Unknown";
-                  },
                   onChanged: (difficulty) {
                     ref
                         .read(trailFilterProvider(widget.filterId).notifier)

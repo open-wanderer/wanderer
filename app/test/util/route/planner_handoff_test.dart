@@ -461,6 +461,7 @@ void main() {
       expect(_occurrences(xml, '<trkseg>'), 1);
       expect(_occurrences(xml, '<wanderer:anchor'), 1);
       expect(xml, contains('xmlns:wanderer="$routeAnchorNamespace"'));
+      expect(result.difficulty, TrailDifficulty.easy);
       expect(identical(result.expand!.gpx, gpx), isTrue);
       expect(gpx.trks.single.trksegs, hasLength(2));
       expect(
@@ -480,6 +481,7 @@ void main() {
       final xml = result.expand!.gpxData!;
       expect(_occurrences(xml, '<trkseg>'), 2);
       expect(xml, isNot(contains('wanderer:')));
+      expect(result.difficulty, TrailDifficulty.easy);
     });
 
     testWidgets('passes a supplied category id through', (tester) async {

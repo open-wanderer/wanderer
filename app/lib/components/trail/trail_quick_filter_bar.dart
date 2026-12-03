@@ -8,6 +8,7 @@ import 'package:wanderer/components/base/wanderer_filter_chip.dart';
 import 'package:wanderer/components/base/wanderer_radio_group.dart';
 import 'package:wanderer/components/base/wanderer_range_slider.dart';
 import 'package:wanderer/components/base/wanderer_sort_chip_group.dart';
+import 'package:wanderer/components/trail/trail_difficulty_filter_chips.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/subcategory.dart';
@@ -51,10 +52,6 @@ class TrailQuickFilterBar extends ConsumerWidget {
     return filter.category.isNotEmpty || filter.subcategory.isNotEmpty;
   }
 
-  bool _isDifficultyActive(TrailFilter filter) {
-    return filter.difficulty.length != 3;
-  }
-
   bool _isDistanceActive(TrailFilter filter) {
     return filter.distanceMin > 0 || filter.distanceMax < filter.distanceLimit;
   }
@@ -78,7 +75,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
     return _isSortActive(filter) ||
         _isOfflineActive(filter) ||
         _isCategoryActive(filter) ||
-        _isDifficultyActive(filter) ||
+        filter.hasDifficultyFilter ||
         _isDistanceActive(filter) ||
         _isElevationActive(filter) ||
         _isDateActive(filter) ||
@@ -428,11 +425,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
     );
   }
 
-  void _showDifficultySheet(
-    BuildContext context,
-    WidgetRef ref,
-    TrailFilter filter,
-  ) {
+  void _showDifficultySheet(BuildContext context, TrailFilter filter) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -473,21 +466,8 @@ class TrailQuickFilterBar extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        WandererFilterChip<int>(
-                          options: [0, 1, 2],
-                          multiple: true,
+                        TrailDifficultyFilterChips(
                           selectedValues: currentFilter.difficulty,
-                          labelBuilder: (c) {
-                            switch (c) {
-                              case 0:
-                                return l10n.easy;
-                              case 1:
-                                return l10n.moderate;
-                              case 2:
-                                return l10n.difficult;
-                            }
-                            return 'Unknown';
-                          },
                           onChanged: (selected) {
                             ref
                                 .read(trailFilterProvider(filterId).notifier)
@@ -918,7 +898,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
     final sortActive = filter != null && _isSortActive(filter);
     final offlineActive = filter != null && _isOfflineActive(filter);
     final categoryActive = filter != null && _isCategoryActive(filter);
-    final difficultyActive = filter != null && _isDifficultyActive(filter);
+    final difficultyActive = filter?.hasDifficultyFilter ?? false;
     final elevationActive = filter != null && _isElevationActive(filter);
     final distanceActive = filter != null && _isDistanceActive(filter);
     final dateActive = filter != null && _isDateActive(filter);
@@ -976,7 +956,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
                 icon: Icons.signal_cellular_alt_outlined,
                 active: difficultyActive,
                 onPressed: filter != null
-                    ? () => _showDifficultySheet(context, ref, filter)
+                    ? () => _showDifficultySheet(context, filter)
                     : () {},
               ),
               const SizedBox(width: 8),

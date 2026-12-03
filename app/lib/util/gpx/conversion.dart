@@ -509,6 +509,7 @@ Trail trailFromGpxIsolate(
 /// recording-Stop / planner-Finish / import moments that call it.
 String serializeGpxToXml(Gpx gpx) => GpxWriter().asString(gpx);
 
+/// Builds an unsaved trail from GPX data, which supplies no difficulty grade.
 Trail trailFromGpx(
   Gpx gpx, {
   String? fallbackName,
@@ -615,7 +616,6 @@ Trail trailFromGpx(
     elevationLoss: metrics.elevationLoss,
     duration: metrics.durationMs / 1000,
     movingDuration: movingDurationSeconds,
-    difficulty: TrailDifficulty.easy,
     minLat: hasFiniteBounds ? metrics.minLat : 0,
     maxLat: hasFiniteBounds ? metrics.maxLat : 0,
     minLon: hasFiniteBounds ? metrics.minLon : 0,
