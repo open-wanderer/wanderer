@@ -24,12 +24,14 @@ http://localhost:3000/api/v1/auth/login
 
 
 ## Upload trails
-One common use case for wanderer's API is bulk uploading GPX files to create new trails. For that, the API provides a separate endpoint: `/trail/upload`. You must first log in to use the endpoint. Afterwards you can send a GPX file to the endpoint to let <span class="-tracking-[0.075em]">wanderer</span> parse it an create a new trail in your collection. <span class="-tracking-[0.075em]">wanderer</span> will try to infer as much information as possible from the file itself. All additional information can be added to the trail via the UPDATE [endpoint](/api-reference/operations/updatetrail).
+To create trails from GPX files, log in and send each file as the `file` field of a multipart request to `PUT /trail/upload`. The upload extracts track data but does not infer a difficulty.
+
+To set a grade, send a single `difficulty` text field with exactly `easy`, `moderate`, or `difficult`. Omit it or send an empty string to create an ungraded trail (`difficulty` is `""` in the response). Other values, file parts for `difficulty`, and repeated `difficulty` fields return `400 Bad Request`. You can change the grade later via the [update endpoint](/api-reference/operations/apiv1trailid/post/).
 
 ### Example
 ```bash
 curl --location --request PUT 'http://localhost:3000/api/v1/trail/upload' \
---header 'Content-Type: application/gpx+xml' \
 --cookie './wanderer-credentials' \
---data-binary '@my_trail.gpx'
+--form 'file=@my_trail.gpx' \
+--form 'difficulty=moderate'
 ```

@@ -54,7 +54,7 @@
                 file: files[i],
                 progress: 0,
                 status: "enqueued",
-                function: trails_upload
+                function: trails_upload,
             };
             enqueueUpload(u);
         }

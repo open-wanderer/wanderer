@@ -398,7 +398,10 @@ export async function trails_create(trail: Trail, photos: File[], gpx: File | Bl
 
     trail.author = user.actor
 
-    const formData = objectToFormData(trail, ["expand", "photos", "_duplicatePhotoSource"])
+    const formData = objectToFormData(
+        { ...trail, difficulty: trail.difficulty ?? "" },
+        ["expand", "photos", "_duplicatePhotoSource"],
+    )
 
     if (gpx) {
         formData.set("gpx", gpx);
@@ -654,7 +657,11 @@ export async function trails_get_bounding_box(f: (url: RequestInfo | URL, config
 
 }
 
-export async function trails_upload(file: File, ignoreDuplicates: boolean = false, onProgress?: (progress: number) => void) {
+export async function trails_upload(
+    file: File,
+    ignoreDuplicates: boolean = false,
+    onProgress?: (progress: number) => void,
+) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         const fd = new FormData();
