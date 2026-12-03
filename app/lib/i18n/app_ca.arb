@@ -251,6 +251,10 @@
   "no_comments_so_far": "Encara no hi ha comentaris",
   "no_data": "Sense dades",
   "no_description_for_now": "Encara no hi ha descripció",
+  "no_difficulty": "Not specified",
+  "@no_difficulty": {
+    "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
+  },
   "no_gps_data_in_image": "No s'han trobat dades GPS en aquesta foto.",
   "no_preference": "Sense preferència",
   "no_trails_found": "No s'ha trobat cap sender",
