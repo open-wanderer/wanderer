@@ -6,7 +6,7 @@ import type { Waypoint } from "#lib/models/waypoint.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import { deepEqual } from "#lib/util/deep_util.ts";
 import { getFileURL, objectToFormData } from "#lib/util/file_util.ts";
-import { noSubcategoryFilterCategory, trailFilterDateBoundary } from "#lib/util/trail_filter_util.ts";
+import { activeTrailDifficultyOptions, noSubcategoryFilterCategory, trailFilterDateBoundary } from "#lib/util/trail_filter_util.ts";
 import { TRAIL_SEARCH_LIMIT } from "#lib/config/search.ts";
 import { buildTrailSearchBoundsFilter, type TrailSearchBounds } from "#lib/util/trail_search_util.ts";
 import * as M from "maplibre-gl";
@@ -318,7 +318,6 @@ export async function trails_search_map_data(
             date: new Date(0).toISOString(),
             updated: new Date(0).toISOString(),
             description: "",
-            difficulty: "easy",
             distance: 0,
             duration: 0,
             elevation_gain: 0,
@@ -712,6 +711,7 @@ export async function searchResultToTrailList(hits: Hits<TrailSearchResult>): Pr
     for (const h of hits) {
         const created = Number(h.created || 0);
         const date = Number(h.date || 0);
+        const difficulty = h.difficulty;
         const category = h.category_id ? categoryById.get(h.category_id) : undefined;
         const subcategory = h.subcategory_id
             ? subcategoryById.get(h.subcategory_id)
@@ -733,7 +733,7 @@ export async function searchResultToTrailList(hits: Hits<TrailSearchResult>): Pr
             created: new Date(created * 1000).toISOString(),
             date: new Date(date * 1000).toISOString(),
             description: h.description,
-            difficulty: h.difficulty == 0 ? "easy" : h.difficulty == 1 ? "moderate" : "difficult",
+            difficulty: difficulty === 0 ? "easy" : difficulty === 1 ? "moderate" : difficulty === 2 ? "difficult" : undefined,
             distance: h.distance,
             duration: h.duration,
             moving_duration: h.moving_duration,
@@ -799,8 +799,12 @@ export function buildFilterText(user: AuthRecord, filter: TrailFilter, includeGe
         filterText += ` AND elevation_loss <= ${Math.ceil(filter.elevationLossMax)}`
     }
 
-    if (filter.difficulty.length > 0) {
-        filterText += ` AND difficulty IN [${filter.difficulty.join(",")}]`
+    const difficulties = activeTrailDifficultyOptions(filter);
+    if (difficulties.length) {
+        const grades = difficulties.flatMap(({ value }) => value === null ? [] : [value]);
+        const rated = grades.length ? `difficulty IN [${grades.join(",")}]` : "";
+        const unrated = grades.length < difficulties.length ? "difficulty IS NULL" : "";
+        filterText += ` AND ${rated && unrated ? `(${rated} OR ${unrated})` : rated || unrated}`;
     }
 
     if (filter.author?.length) {

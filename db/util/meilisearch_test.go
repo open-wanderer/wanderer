@@ -76,6 +76,47 @@ func TestDocumentFromTrailRecordAuthors(t *testing.T) {
 	}
 }
 
+func TestDocumentFromTrailRecordDifficulty(t *testing.T) {
+	author := newActorRecord("actorrecord0001", "Local Hiker", true, "")
+	trail := newTrailRecord("trailrecord0001", author.Id)
+	trail.Collection().Fields.Add(&core.TextField{Name: "difficulty"})
+	for _, tc := range []struct {
+		name, difficulty string
+		want             string // JSON value (including null, not a missing field)
+	}{
+		{"easy", "easy", "0"},
+		{"moderate", "moderate", "1"},
+		{"difficult", "difficult", "2"},
+		{"empty", "", "null"},
+		{"unexpected", "n/a", "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trail.Set("difficulty", tc.difficulty)
+			doc, err := documentFromTrailRecord(trail, author, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(fields["difficulty"]); got != tc.want {
+				t.Fatalf("difficulty = %q; want %q", got, tc.want)
+			}
+			if _, exists := fields["difficulty_grade"]; exists {
+				t.Fatal("the search document must only expose difficulty")
+			}
+			if got := trail.GetString("difficulty"); got != tc.difficulty {
+				t.Fatalf("building the search document changed the stored value to %q", got)
+			}
+		})
+	}
+}
+
 func TestIndexTrailsRejectsMissingAuthorBeforeSubmit(t *testing.T) {
 	app, author := setupTrailIndexApp(t)
 	trails, err := app.FindCollectionByNameOrId("trails")

@@ -74,6 +74,24 @@ describe("profile trails endpoint", () => {
         });
     });
 
+    it.each(["asc", "desc"])("passes through difficulty sorting and returns null for unrated trails (%s)", async (direction) => {
+        const hits = [{ id: "unrated", difficulty: null }];
+        const search = vi.fn(async () => ({ hits }));
+        const options = {
+            attributesToRetrieve: ["id", "difficulty"],
+            sort: [`difficulty:${direction}`, "name:asc"],
+            filter: "difficulty IS NULL",
+        };
+
+        const response = await POST(profileTrailsEvent({ q: "", options }, search));
+
+        expect(search).toHaveBeenCalledWith("", {
+            ...options,
+            filter: ["difficulty IS NULL", "author = actor0000000001"],
+        });
+        expect(await response.json()).toEqual({ hits });
+    });
+
     it("sends no null filter entries for a signed-in visitor", async () => {
         const search = vi.fn(async () => ({ hits: [] }));
         const event = profileTrailsEvent(

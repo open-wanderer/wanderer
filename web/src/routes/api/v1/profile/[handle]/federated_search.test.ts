@@ -18,11 +18,11 @@ import { DownloadError } from "#lib/util/secure_fetch_util.ts";
 import { POST as searchLists } from "./lists/+server";
 import { POST as searchTrails } from "./trails/+server";
 
-function event() {
+function event(body: unknown = { q: "a" }) {
     return {
         params: { handle: "bob@remote.example" },
         url: new URL("http://localhost/api/v1/profile/bob/trails?a=b"),
-        request: new Request("http://localhost/x", { method: "POST", body: `{"q":"a"}` }),
+        request: new Request("http://localhost/x", { method: "POST", body: JSON.stringify(body) }),
         fetch: vi.fn(),
         locals: {},
     } as unknown as RequestEvent;
@@ -65,4 +65,35 @@ describe.each([
         expect(await response.json()).toEqual({ message: "remote_instance_unavailable" });
         warn.mockRestore();
     });
+});
+
+it("forwards the difficulty filter and sort unchanged and preserves nullable difficulty", async () => {
+    const remoteHits = [
+        { id: "easy", thumbnail: "", iri: "", difficulty: 0 },
+        { id: "unrated", thumbnail: "", iri: "", difficulty: null },
+    ];
+    external.fetchExternalJson.mockReset().mockResolvedValue({
+        status: 200, ok: true, json: { hits: remoteHits },
+    });
+    const body = {
+        q: "",
+        options: {
+            filter: "(difficulty IN [0] OR difficulty IS NULL)",
+            sort: ["difficulty:desc"],
+            attributesToRetrieve: ["id", "difficulty"],
+        },
+    };
+
+    const response = await searchTrails(event(body));
+
+    expect(response.status).toBe(200);
+    expect(external.fetchExternalJson).toHaveBeenCalledWith(
+        "https://remote.example/api/v1/profile/bob/trails?a=b",
+        expect.objectContaining({ body }),
+    );
+    const { hits } = await response.json();
+    expect(hits).toMatchObject([
+        { id: "easy", difficulty: 0 },
+        { id: "unrated", difficulty: null },
+    ]);
 });

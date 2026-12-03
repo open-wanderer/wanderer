@@ -39,7 +39,7 @@ const MAX_REMOTE_SEARCH_BYTES = 8 * 1024 * 1024;
  *                 type: object
  *     responses:
  *       200:
- *         description: Meilisearch response with trail results
+ *         description: Meilisearch response with trail results. When returned, difficulty is 0 (easy), 1 (moderate), 2 (difficult), or null (not specified).
  *         content:
  *           application/json:
  *             schema:

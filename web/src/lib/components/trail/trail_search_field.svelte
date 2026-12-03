@@ -5,6 +5,7 @@
     import { tags_index } from "#lib/stores/tag_store.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { formatElevation } from "#lib/util/format_util.ts";
+    import { selectedTrailDifficultyOptions, trailDifficultyOptions } from "#lib/util/trail_filter_util.ts";
     import { _ } from "svelte-i18n";
     import ActorSearch from "../actor_search.svelte";
     import Combobox, { type ComboboxItem } from "../base/combobox.svelte";
@@ -47,20 +48,19 @@
         },
     ] as const;
 
-    const difficultyItems = $derived([
-        { text: $_("easy"), value: 0 },
-        { text: $_("moderate"), value: 1 },
-        { text: $_("difficult"), value: 2 },
-    ]);
+    const difficultyItems = [...trailDifficultyOptions];
 
     function getDifficulties(): SelectItem[] {
-        return filter.difficulty.length === 3
-            ? []
-            : difficultyItems.filter(item => filter.difficulty.includes(item.value as 0 | 1 | 2));
+        return selectedTrailDifficultyOptions(filter);
     }
 
     function setDifficulties(items: SelectItem[]) {
-        filter.difficulty = items.length ? items.map(item => item.value as 0 | 1 | 2) : [0, 1, 2];
+        const selected = new Set(items.map(({ value }) => value));
+        filter.difficulty = trailDifficultyOptions.flatMap(({ value }) =>
+            value !== null && selected.has(value) ? [value] : [],
+        );
+        if (items.length) filter.includeUnrated = selected.has(null);
+        else delete filter.includeUnrated;
     }
 
     // These existing search components do not expose an input ID prop.
@@ -301,6 +301,10 @@
 
     .difficulty-editor {
         max-width: 36rem;
+    }
+
+    .difficulty-editor :global([id$="-options"]) {
+        max-height: calc(10rem + 2px); /* Four options plus the menu borders. */
     }
 
     .difficulty-editor:has(:global([aria-expanded="true"])) {

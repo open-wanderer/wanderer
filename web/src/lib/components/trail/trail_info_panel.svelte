@@ -710,10 +710,12 @@
                                 {trail.location}
                             </h3>
                         {/if}
-                        <h3>
-                            <i class="fa fa-gauge mr-2"></i>
-                            {$_(trail.difficulty ?? "?")}
-                        </h3>
+                        {#if trail.difficulty}
+                            <h3>
+                                <i class="fa fa-gauge mr-2"></i>
+                                {$_(trail.difficulty)}
+                            </h3>
+                        {/if}
                         <h3>
                             <i
                                 class="fa {trail.completed

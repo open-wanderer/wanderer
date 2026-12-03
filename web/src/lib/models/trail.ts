@@ -280,7 +280,9 @@ interface TrailFilter {
     category: string[],
     subcategory: string[],
     tags: string[],
-    difficulty: (0 | 1 | 2)[]
+    difficulty: (0 | 1 | 2)[];
+    // Without an explicit choice, the legacy selection of all known grades is unrestricted.
+    includeUnrated?: boolean;
     author?: string;
     public?: boolean;
     shared?: boolean;
@@ -341,7 +343,7 @@ interface TrailSearchResult {
     elevation_loss: number;
     duration: number;
     moving_duration?: number;
-    difficulty: 0 | 1 | 2;
+    difficulty: 0 | 1 | 2 | null;
     category: string;
     category_id?: string | null;
     category_icon?: string;

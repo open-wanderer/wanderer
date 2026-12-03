@@ -211,7 +211,7 @@ export function createPopupFromTrail(trail: Trail) {
     trailName.textContent = trail.name; // Set trail name safely
     textContainer.appendChild(trailName);
 
-    // Add location and difficulty, if available
+    // Add location and difficulty, if available.
     if (trail.location || trail.difficulty) {
         const detailsContainer = document.createElement("div");
         detailsContainer.className = "flex gap-x-4";
@@ -223,11 +223,12 @@ export function createPopupFromTrail(trail: Trail) {
             detailsContainer.appendChild(locationElement);
         }
 
-        const difficultyElement = document.createElement("h5");
-        difficultyElement.innerHTML = `<i class="fa fa-gauge mr-2"></i>`; // Safe static icon
-        difficultyElement.appendChild(document.createTextNode(get(_)(trail.difficulty as string))); // Safely append difficulty
-        detailsContainer.appendChild(difficultyElement);
-
+        if (trail.difficulty) {
+            const difficultyElement = document.createElement("h5");
+            difficultyElement.innerHTML = `<i class="fa fa-gauge mr-2"></i>`; // Safe static icon
+            difficultyElement.appendChild(document.createTextNode(get(_)(trail.difficulty)));
+            detailsContainer.appendChild(difficultyElement);
+        }
         textContainer.appendChild(detailsContainer);
     }
 

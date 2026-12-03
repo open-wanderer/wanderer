@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TrailFilter } from "#lib/models/trail.ts";
-import { sanitizeTrailFilter } from "#lib/util/trail_filter_util.ts";
+import { sanitizeTrailFilter, selectedTrailDifficultyOptions } from "#lib/util/trail_filter_util.ts";
 import { trails_search_bounds, trails_search_filter, trails_search_filter_pages, trails_search_map_data } from "./trail_store";
 import { LngLat } from "maplibre-gl";
+import { profile_trails_index } from "./profile_store";
 
 const filter: TrailFilter = {
     q: "Bern", category: ["hiking"], subcategory: [], tags: ["alpine"], difficulty: [1],
@@ -28,7 +29,7 @@ describe("native trail search", () => {
         const body = JSON.parse(String(request.mock.calls[0][1]?.body));
         expect(body.q).toBe("Bern");
         expect(body.options).toMatchObject({ page: 3, hitsPerPage: 12, sort: ["distance:asc"] });
-        for (const clause of ["category_id IN ['hiking']", "tags = 'alpine'", "_geoRadius(46, 7, 25000)", "max_lat >= 45 AND min_lat <= 49"]) {
+        for (const clause of ["difficulty IN [1]", "category_id IN ['hiking']", "tags = 'alpine'", "_geoRadius(46, 7, 25000)", "max_lat >= 45 AND min_lat <= 49"]) {
             expect(body.options.filter).toContain(clause);
         }
         expect(body).not.toHaveProperty("context");
@@ -91,14 +92,19 @@ describe("native trail search", () => {
         expect(result).toMatchObject({ page: Math.ceil((count - 1) / 48), totalPages: 21, hitsPerPage: 48 });
     });
 
-    it("refreshes markers independently using the same literal text and explicit radius", async () => {
+    it.each([
+        { difficulty: [1], includeUnrated: undefined, clause: "difficulty IN [1]" },
+        { difficulty: [], includeUnrated: true, clause: "difficulty IS NULL" },
+        { difficulty: [1], includeUnrated: true, clause: "(difficulty IN [1] OR difficulty IS NULL)" },
+    ] satisfies (Pick<TrailFilter, "difficulty" | "includeUnrated"> & { clause: string })[])("passes $clause to the map marker search", async ({ difficulty, includeUnrated, clause }) => {
         const request = vi.fn(async (_url: RequestInfo | URL, _options?: RequestInit) => Response.json({ type: "FeatureCollection", features: [], totalHits: 7 }));
-        const result = await trails_search_map_data(new LngLat(11, 49), new LngLat(5, 45), filter, 8, request);
+        const result = await trails_search_map_data(new LngLat(11, 49), new LngLat(5, 45), { ...filter, difficulty, includeUnrated }, 8, request);
         expect(request).toHaveBeenCalledOnce();
         expect(request.mock.calls[0][0]).toBe("/api/v1/search/trails/cluster");
         const body = JSON.parse(String(request.mock.calls[0][1]?.body));
         expect(body.q).toBe("Bern");
         expect(body.filterText).toContain("_geoRadius(46, 7, 25000)");
+        expect(body.filterText).toContain(` AND ${clause} AND author = author1`);
         expect(body).not.toHaveProperty("queryContext");
         expect(result).toMatchObject({ mapTrails: [] });
         expect(result).not.toHaveProperty("trails");
@@ -106,6 +112,91 @@ describe("native trail search", () => {
 
     it("persists explicit place labels when restoring filters", () => {
         expect(sanitizeTrailFilter(filter, filter).near.name).toBe("Fixed place");
+    });
+});
+
+describe("trail difficulty search", () => {
+    const defaults: TrailFilter = { ...filter, difficulty: [0, 1, 2] };
+
+    it.each([
+        { saved: undefined, expected: [0, 1, 2], clause: undefined },
+        { saved: [], expected: [], clause: undefined },
+        { saved: [0, 1, 2], expected: [0, 1, 2], clause: undefined },
+        { saved: [2, 0, 1], expected: [2, 0, 1], clause: undefined },
+        { saved: ["difficult", "easy", "moderate", "easy"], expected: [2, 0, 1], clause: undefined },
+        { saved: [0], expected: [0], clause: "difficulty IN [0]" },
+        { saved: [1, 2], expected: [1, 2], clause: "difficulty IN [1,2]" },
+        { saved: [0, 1, 1], expected: [0, 1], clause: "difficulty IN [0,1]" },
+        { saved: [1, 1, 1], expected: [1], clause: "difficulty IN [1]" },
+        { saved: [], includeUnrated: true, expected: [], selected: [null], clause: "difficulty IS NULL" },
+        { saved: [2, "easy", 2], includeUnrated: true, expected: [2, 0], selected: [0, 2, null], clause: "(difficulty IN [0,2] OR difficulty IS NULL)" },
+        { saved: [2, 0, 1], includeUnrated: false, expected: [2, 0, 1], selected: [0, 1, 2], clause: "difficulty IN [0,1,2]" },
+        { saved: [0, 1, 2], includeUnrated: true, expected: [0, 1, 2], selected: [0, 1, 2, null], clause: undefined },
+        { saved: [], includeUnrated: false, expected: [], selected: [], clause: undefined },
+        { saved: [], includeUnrated: "true", expected: [], selected: [], clause: undefined },
+        { saved: [0, 1, 2], includeUnrated: "false", expected: [0, 1, 2], selected: [], clause: undefined },
+    ])("applies the restored selection $saved (includeUnrated: $includeUnrated) only if it restricts difficulty", async ({ saved, includeUnrated, expected, selected, clause }) => {
+        const request = vi.fn(async (_url: RequestInfo | URL, _options?: RequestInit) =>
+            Response.json({ hits: [], page: 1, totalHits: 0, totalPages: 0 }),
+        );
+        const restored = sanitizeTrailFilter(JSON.parse(JSON.stringify({ difficulty: saved, includeUnrated })), defaults);
+        expect(restored.includeUnrated).toBe(typeof includeUnrated === "boolean" ? includeUnrated : undefined);
+        expect(restored.difficulty).toEqual(expected);
+        expect(selectedTrailDifficultyOptions(restored).map(({ value }) => value)).toEqual(selected ?? (clause ? expected : []));
+        expect(sanitizeTrailFilter(JSON.parse(JSON.stringify(restored)), defaults)).toEqual(restored);
+        await trails_search_filter(restored, 1, 12, request);
+        const { options } = JSON.parse(String(request.mock.calls[0][1]?.body));
+        if (clause) {
+            expect(options.filter).toContain(` AND ${clause} AND author = author1`);
+        } else {
+            expect(options.filter).not.toContain("difficulty");
+        }
+    });
+
+    it.each(["+", "-"] as const)("sorts by difficulty for direction %s", async (sortOrder) => {
+        const request = vi.fn(async (_url: RequestInfo | URL, _options?: RequestInit) =>
+            Response.json({ hits: [], page: 1, totalPages: 0 }),
+        );
+        await trails_search_filter({ ...defaults, sort: "difficulty", sortOrder }, 1, 12, request);
+        const { options } = JSON.parse(String(request.mock.calls[0][1]?.body));
+        expect(options.sort).toEqual([`difficulty:${sortOrder === "+" ? "asc" : "desc"}`]);
+        expect(options.attributesToRetrieve).toContain("difficulty");
+        expect(options.attributesToRetrieve).not.toContain("difficulty_grade");
+    });
+
+    it("uses the same difficulty projection and sort for federated profiles", async () => {
+        const request = vi.fn(async (_url: RequestInfo | URL, _options?: RequestInit) =>
+            Response.json({ hits: [], page: 1, totalPages: 0 }),
+        );
+        await profile_trails_index("@hiker@remote.example", { ...defaults, sort: "difficulty" }, 1, 12, request);
+        const { options } = JSON.parse(String(request.mock.calls[0][1]?.body));
+        expect(options.sort).toEqual(["difficulty:asc"]);
+        expect(options.attributesToRetrieve).toContain("difficulty");
+        expect(options.attributesToRetrieve).not.toContain("difficulty_grade");
+        expect(options).not.toHaveProperty("filter");
+    });
+
+    it("does not invent grades for map details or markers without details", async () => {
+        const request = vi.fn(async (url: RequestInfo | URL, _options?: RequestInit) =>
+            url === "/api/v1/search/trails/cluster"
+                ? Response.json({ features: [
+                    { geometry: { coordinates: [8, 47] }, properties: { id: "unrated-detail", is_large: true } },
+                    { geometry: { coordinates: [8, 48] }, properties: { id: "lightweight-marker", is_large: false } },
+                ] })
+                : Response.json({ results: [{ hits: [
+                    { id: "unrated-detail", _geo: { lat: 47, lng: 8 }, difficulty: null },
+                ] }] }),
+        );
+        const { mapTrails } = await trails_search_map_data(new LngLat(11, 49), new LngLat(5, 45), defaults, 8, request);
+        expect(mapTrails.map(({ id, difficulty }) => [id, difficulty])).toEqual([
+            ["unrated-detail", undefined],
+            ["lightweight-marker", undefined],
+        ]);
+        const cluster = JSON.parse(String(request.mock.calls[0][1]?.body));
+        expect(cluster.filterText).not.toContain("difficulty");
+        const details = JSON.parse(String(request.mock.calls[1][1]?.body));
+        expect(details.queries[0].attributesToRetrieve).toContain("difficulty");
+        expect(details.queries[0].attributesToRetrieve).not.toContain("difficulty_grade");
     });
 });
 
