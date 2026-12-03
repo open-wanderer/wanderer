@@ -251,6 +251,10 @@
   "no_comments_so_far": "Zatím žádné komentáře",
   "no_data": "Žádná data",
   "no_description_for_now": "Zatím bez popisu",
+  "no_difficulty": "Not specified",
+  "@no_difficulty": {
+    "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
+  },
   "no_gps_data_in_image": "Obrázek neobsahuje GPS data",
   "no_preference": "Bez preference",
   "no_trails_found": "Nebyly nalezeny žádné trasy",
