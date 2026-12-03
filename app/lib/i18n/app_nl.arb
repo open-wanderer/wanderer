@@ -251,6 +251,10 @@
   "no_comments_so_far": "Tot nu toe geen opmerkingen",
   "no_data": "Geen data",
   "no_description_for_now": "Voorlopig geen beschrijving",
+  "no_difficulty": "Not specified",
+  "@no_difficulty": {
+    "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
+  },
   "no_gps_data_in_image": "Geen GPS data in afbeelding",
   "no_preference": "Geen voorkeur",
   "no_trails_found": "No trails found",
