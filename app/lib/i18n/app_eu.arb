@@ -251,6 +251,10 @@
   "no_comments_so_far": "Ez dago iruzkinik",
   "no_data": "Ez dago daturik",
   "no_description_for_now": "Ez dago deskribapenik",
+  "no_difficulty": "Not specified",
+  "@no_difficulty": {
+    "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
+  },
   "no_gps_data_in_image": "Ez dago GPS daturik irudian",
   "no_preference": "Ez dago lehentasunik",
   "no_trails_found": "No trails found",
