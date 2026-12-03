@@ -248,6 +248,9 @@
     };
 
     const ClientTrailCreateSchema = TrailCreateSchema.extend({
+        // The shared schema already accepts blank. Keep "" in the editor form type
+        // so multipart serialization can send it explicitly to clear the grade.
+        difficulty: z.literal("").or(TrailCreateSchema.shape.difficulty),
         expand: z
             .object({
                 gpx_data: z.string().optional(),
@@ -2452,12 +2455,16 @@
             multiple
             chips
         ></Combobox>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-y-4">
+        <div class="grid grid-cols-1 gap-y-4">
+            <!-- Felte owns the value and writes it from the native change event. -->
             <Select
+                id="difficulty"
                 name="difficulty"
                 label={$_("difficulty")}
                 error={$errors.difficulty}
+                bind:value={() => $formData.difficulty ?? "", () => {}}
                 items={[
+                    { text: $_("no-difficulty"), value: "" },
                     { text: $_("easy"), value: "easy" },
                     { text: $_("moderate"), value: "moderate" },
                     { text: $_("difficult"), value: "difficult" },
