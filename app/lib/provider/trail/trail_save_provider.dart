@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:wanderer/models/photo_asset.dart';
 import 'package:wanderer/models/tag.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
@@ -38,11 +39,15 @@ class TrailSaveResult {
   final bool hasPendingPhotos;
   final int rejectedPhotoCount;
 
+  /// Editor-only cover selection; it does not change [trail]'s server cover.
+  final String? pendingCoverPath;
+
   const TrailSaveResult({
     required this.trail,
     this.hadWaypointFailures = false,
     this.hasPendingPhotos = false,
     this.rejectedPhotoCount = 0,
+    this.pendingCoverPath,
   });
 }
 
@@ -246,6 +251,7 @@ class TrailSave extends _$TrailSave {
     required List<String> removedPhotoFilenames,
     String? coverPhoto,
     bool setCover = false,
+    String? oldPendingCoverPath,
     List<String> removedPendingPaths = const [],
     PhotoApiMode? mode,
   }) async {
@@ -267,8 +273,15 @@ class TrailSave extends _$TrailSave {
     final selectedCover = setCover
         ? coverPhoto
         : newTrail.photos.elementAtOrNull(newTrail.thumbnail);
+    // Selecting the current server cover can replace a different queued
+    // cover. Removing that queued file already cancels its intent, though.
+    final previousCover =
+        oldPendingCoverPath != null &&
+            !removedPendingPaths.contains(oldPendingCoverPath)
+        ? oldPendingCoverPath
+        : oldTrail.photos.elementAtOrNull(oldTrail.thumbnail);
     final coverChanged = setCover
-        ? selectedCover != oldTrail.photos.elementAtOrNull(oldTrail.thumbnail)
+        ? selectedCover != previousCover
         : oldTrail.thumbnail != newTrail.thumbnail;
     final metadata = await _writeMetadata(
       trailToSend,
@@ -286,8 +299,9 @@ class TrailSave extends _$TrailSave {
         actualMode != PhotoApiMode.legacy || oldTrail.localPhotos.isNotEmpty;
     final body = metadata.$1;
 
-    var model = Trail.fromJson(body);
+    var model = _withKnownPreviewMetadata(Trail.fromJson(body), oldTrail);
     var pendingPhotos = false;
+    String? pendingCoverPath;
     var rejected = 0;
     var completedPhotoJob = false;
     if (usesJournal &&
@@ -311,6 +325,7 @@ class TrailSave extends _$TrailSave {
             coverPhoto: selectedCover,
           );
       pendingPhotos = result.pending;
+      pendingCoverPath = result.pendingCoverPath;
       rejected += result.rejectedCount;
       model = _withPhotoResult(model, result);
       completedPhotoJob = !result.pending;
@@ -423,7 +438,46 @@ class TrailSave extends _$TrailSave {
       hadWaypointFailures: hadFailures,
       hasPendingPhotos: pendingPhotos,
       rejectedPhotoCount: rejected,
+      pendingCoverPath: pendingCoverPath,
     );
+  }
+
+  Trail _withKnownPreviewMetadata(Trail model, Trail previous) {
+    if (model.id != previous.id) return model;
+    final knownPreviews = {
+      for (final link in previous.expand?.photoAssets ?? <PhotoAssetLink>[])
+        if (link.photoAsset?.id == link.asset &&
+            link.photoAsset!.isGeneratedRoutePreview)
+          link.asset: link.photoAsset!,
+    };
+    if (knownPreviews.isEmpty) return model;
+
+    // The asset server adds the expand to metadata saves, but it can be
+    // missing/incomplete. Retain preview evidence only for IDs still present
+    // in the response, without inventing a link's thumbnail mark.
+    final links = {
+      for (final link in model.expand?.photoAssets ?? <PhotoAssetLink>[])
+        link.asset: link,
+    };
+    var changed = false;
+    for (final id in model.photos.map(photoAssetId).whereType<String>()) {
+      final known = knownPreviews[id];
+      final link = links[id];
+      if (known == null || link?.photoAsset != null) continue;
+      links[id] = PhotoAssetLink(
+        asset: id,
+        isThumbnail: link?.isThumbnail ?? false,
+        photoAsset: known,
+      );
+      changed = true;
+    }
+    return changed
+        ? model.copyWith(
+            expand: (model.expand ?? const TrailExpand()).copyWith(
+              photoAssets: links.values.toList(),
+            ),
+          )
+        : model;
   }
 
   Trail _withPhotoResult(Trail model, PhotoMutationResult result) {

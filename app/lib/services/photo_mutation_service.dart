@@ -57,6 +57,9 @@ class PhotoMutationResult {
   final List<String> pendingPaths;
   final List<String> completedPaths;
   final String? coverPhoto;
+
+  /// Managed path of a selected cover that still awaits upload in this job.
+  final String? pendingCoverPath;
   final bool madeProgress;
   final int rejectedCount;
   final bool dropped;
@@ -68,6 +71,7 @@ class PhotoMutationResult {
     this.pendingPaths = const [],
     this.completedPaths = const [],
     this.coverPhoto,
+    this.pendingCoverPath,
     this.madeProgress = false,
     this.rejectedCount = 0,
     this.dropped = false,
@@ -685,6 +689,23 @@ class PhotoMutationService {
     var batchLimit = _files(job).length;
     final photos = (job['photos'] as List).cast<String>();
     var progress = initialProgress, transient = false, confirmedDeleted = false;
+
+    String? pendingCoverPath() {
+      if (job['coverPending'] != true) return null;
+      final cover = job['cover'];
+      for (final entry in _files(job)) {
+        final key = entry['key'];
+        final path = entry['path'];
+        if (key is String &&
+            path is String &&
+            cover == 'pending:$key' &&
+            _waiting(entry)) {
+          return resolvePhotoPath(docs, path);
+        }
+      }
+      return null;
+    }
+
     PhotoMutationResult result({bool dropped = false}) => PhotoMutationResult(
       photos,
       pending: !dropped && _pending(job),
@@ -700,6 +721,7 @@ class PhotoMutationService {
           .map((entry) => resolvePhotoPath(docs, entry['source'] as String))
           .toList(),
       coverPhoto: job['resolvedCover'] as String?,
+      pendingCoverPath: dropped ? null : pendingCoverPath(),
       nextAttemptAt: job['nextAttempt'] is String
           ? DateTime.parse(job['nextAttempt'] as String)
           : null,
