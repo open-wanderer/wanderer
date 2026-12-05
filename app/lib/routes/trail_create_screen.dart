@@ -36,6 +36,8 @@ import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/objectbox.g.dart';
 import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/provider/api_provider.dart';
+import 'package:wanderer/services/asset_photo_client.dart';
+import 'package:wanderer/services/photo_mutation_service.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/category_preference_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
@@ -93,6 +95,11 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
 
   bool _saving = false;
   List<String> _removedServerPhotos = [];
+  final List<String> _removedPendingPhotos = [];
+  static const _photoHydrationTimeout = Duration(seconds: 5);
+  Future<bool>? _photoHydration;
+  int _photoRevision = 0;
+  String? _pendingCoverPath;
 
   // A track transform's network round trip is in flight; the switches stay
   // disabled until it lands.
@@ -115,6 +122,83 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
     _sheetSize = ValueNotifier<double>(sheetMinSize);
     _localId = widget.trail.localId;
     _maybeResolveMissingLocation();
+    unawaited(_ensurePhotoHydration());
+  }
+
+  Future<bool> _ensurePhotoHydration() => _photoHydration ??=
+      _rehydratePendingPhotos().catchError((Object _) => false).then((ready) {
+        if (!ready) _photoHydration = null;
+        return ready;
+      });
+
+  Future<bool> _rehydratePendingPhotos() async {
+    final user = ref.read(authProvider).value;
+    final trailId = trail.id;
+    if (user == null || !trailHasServerId(trailId)) return true;
+    final api = ref.read(apiProvider);
+    final base = api.options.baseUrl;
+    final journal = ref.read(photoMutationServiceProvider);
+    final paths = await journal.pendingPaths(
+      PhotoTarget.trail(trailId),
+      user.actorId,
+      serverBaseUrl: base,
+      excludeSources: trail.localPhotos,
+    );
+    final pendingWaypoints = <String, List<String>>{};
+    for (final waypoint
+        in trail.expand?.waypointsViaTrail ?? const <Waypoint>[]) {
+      if (waypoint.id.isNotEmpty) {
+        pendingWaypoints[waypoint.id] = await journal.pendingPaths(
+          PhotoTarget.waypoint(waypoint.id),
+          user.actorId,
+          serverBaseUrl: base,
+          excludeSources: waypoint.localPhotos,
+        );
+      }
+    }
+    if (!mounted ||
+        trail.id != trailId ||
+        api.options.baseUrl != base ||
+        ref.read(authProvider).value?.actorId != user.actorId)
+      return false;
+    if (paths.isEmpty &&
+        pendingWaypoints.values.every((paths) => paths.isEmpty))
+      return true;
+    List<Waypoint> hydrated(Trail model) => [
+      for (final waypoint
+          in model.expand?.waypointsViaTrail ?? const <Waypoint>[])
+        waypoint.copyWith(
+          localPhotos:
+              {...waypoint.localPhotos, ...?pendingWaypoints[waypoint.id]}
+                  .where(
+                    (path) => !waypoint.removedPendingPhotos.contains(path),
+                  )
+                  .toList(),
+        ),
+    ];
+    final picks =
+        (_formKey.currentState?.fields['photos']?.value as List<String>?) ??
+        trail.localPhotos;
+    final merged = {
+      ...picks,
+      ...paths,
+    }.where((path) => !_removedPendingPhotos.contains(path)).toList();
+    setState(() {
+      trail = trail.copyWith(
+        localPhotos: merged,
+        expand: trail.expand?.copyWith(waypointsViaTrail: hydrated(trail)),
+      );
+      _originalTrail = _originalTrail.copyWith(
+        localPhotos: {..._originalTrail.localPhotos, ...paths}.toList(),
+        expand: _originalTrail.expand?.copyWith(
+          waypointsViaTrail: hydrated(_originalTrail),
+        ),
+      );
+    });
+    final form = _formKey.currentState;
+    form?.fields['photos']?.setValue(merged, populateForm: false);
+    form?.setInternalFieldValue('photos', merged);
+    return true;
   }
 
   /// A draft trail handed in from the Route Planner or a recorded navigation
@@ -457,31 +541,67 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
   }
 
   void _onServerPhotosChanged(List<String> remainingFilenames) {
-    _removedServerPhotos = trail.photos
-        .where((p) => !remainingFilenames.contains(p))
-        .toList();
+    setState(() {
+      _removedServerPhotos = trail.photos
+          .where((p) => !remainingFilenames.contains(p))
+          .toList();
+    });
+  }
+
+  Future<void> _saveWithPhotoControlsLocked(BuildContext context) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      // The opening read can be queued behind an upload. Only bound this
+      // click's wait, not the read or the upload. A late read still merges
+      // into the live draft, but cannot resume a timed-out save.
+      final photosReady = await _ensurePhotoHydration().timeout(
+        _photoHydrationTimeout,
+        onTimeout: () => false,
+      );
+      if (!context.mounted) return;
+      if (!photosReady) {
+        ref
+            .read(toastProvider.notifier)
+            .add(
+              ToastMessage(
+                type: ToastType.error,
+                icon: FontAwesomeIcons.circleExclamation,
+                text: AppLocalizations.of(context)!.error_saving_trail,
+              ),
+            );
+        return;
+      }
+      await _onSave(context);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _onSave(BuildContext context) async {
-    if (_saving) return;
-
     final formState = _formKey.currentState;
     if (formState == null || !formState.saveAndValidate()) return;
 
     final authorId = ref.read(authProvider).value?.actorId;
     if (authorId == null) return;
 
-    setState(() => _saving = true);
-
     final l10n = AppLocalizations.of(context)!;
     final values = formState.value;
+    final setCover = formState.fields['photo_cover']?.isDirty == true;
     final subcategories = ref.read(subcategoryProvider);
     final categorySelection = CategoryPicker.resolve(
       values['category'] as String?,
       subcategories,
     );
 
-    final localPhotoPaths = (values['photos'] as List<String>?) ?? const [];
+    var localPhotoPaths = (values['photos'] as List<String>?) ?? const [];
+    final selectedCover = values['photo_cover'] as String?;
+    if (selectedCover != null && localPhotoPaths.contains(selectedCover)) {
+      localPhotoPaths = [
+        selectedCover,
+        ...localPhotoPaths.where((path) => path != selectedCover),
+      ];
+    }
 
     final updatedTrail = trail.copyWith(
       name: values['name'] as String,
@@ -612,7 +732,6 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
                   text: l10n.trail_uploaded_reopen_to_edit,
                 ),
               );
-          setState(() => _saving = false);
         }
         return;
       }
@@ -627,6 +746,8 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
         // dart format on
         authorId: authorId,
         newPhotoFiles: networkPhotoFiles.where((f) => f.existsSync()).toList(),
+        submittedValues: values,
+        setCover: setCover,
         reconcileLocalId: persistedLocalId,
       );
       return;
@@ -678,6 +799,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
           store,
           l10n,
           photoCopy.failedCount,
+          values,
           localId: localId,
         );
       } catch (e) {
@@ -693,8 +815,6 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
                 text: l10n.error_saving_trail,
               ),
             );
-      } finally {
-        if (mounted) setState(() => _saving = false);
       }
       return;
     }
@@ -767,6 +887,8 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
           newPhotoFiles: networkPhotoFiles
               .where((f) => f.existsSync())
               .toList(),
+          submittedValues: values,
+          setCover: setCover,
           reconcileLocalId: localId,
         );
         return;
@@ -776,6 +898,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
         store,
         l10n,
         photoCopy.failedCount,
+        values,
         localId: localId,
       );
     } catch (e) {
@@ -791,8 +914,6 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
               text: l10n.error_saving_trail,
             ),
           );
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -820,6 +941,8 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
     Trail updatedTrail, {
     required String authorId,
     required List<File> newPhotoFiles,
+    required Map<String, dynamic> submittedValues,
+    required bool setCover,
     String? reconcileLocalId,
   }) async {
     if (!trailHasServerId(updatedTrail.id)) {
@@ -847,7 +970,6 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
                 text: l10n.trail_uploaded_reopen_to_edit,
               ),
             );
-        setState(() => _saving = false);
       }
       return;
     }
@@ -860,14 +982,17 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
             updatedTrail,
             authorId: authorId,
             newPhotos: newPhotoFiles,
-            removedPhotoFilenames: _removedServerPhotos,
+            removedPhotoFilenames: List.of(_removedServerPhotos),
+            removedPendingPaths: List.of(_removedPendingPhotos),
+            coverPhoto: submittedValues['photo_cover'] as String?,
+            setCover: setCover,
+            oldPendingCoverPath: _pendingCoverPath,
           );
 
       if (!mounted) return;
       setState(() {
         trail = result.trail;
-        _removedServerPhotos = [];
-        _originalTrail = trail;
+        _adoptSavedPhotoSelection(pendingCoverPath: result.pendingCoverPath);
       });
 
       if (reconcileLocalId != null) {
@@ -933,39 +1058,31 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
       // it, showing pre-edit values under a green success toast.
       _invalidateOwnTrailsList();
 
-      // Every field latches `_dirty` on its first edit and nothing but
-      // `reset()` clears it, so without this a saved trail still reports
-      // `isDirty` and leaving asks the user to discard changes they already
-      // saved. `reset()` is safe here precisely because of the setState above:
-      // each field re-seeds from its widget's `initialValue`, which now reads
-      // off the just-saved `trail`, so fields land on the saved values rather
-      // than the pre-edit ones. That ordering is the whole reason this runs
-      // post-frame — called inline it would still see the old widgets and
-      // would revert the user's input.
-      //
-      // `reset()` alone is still not enough to reach the PopScope below: it
-      // setStates the FIELD states, never this screen, so the route keeps the
-      // `canPop: false` this frame was built with and the discard dialog fires
-      // anyway. Nothing else rebuilds this screen after a save — none of the
-      // four providers it watches change — so rebuild explicitly.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _formKey.currentState?.reset();
-        setState(() {});
-      });
+      await _resetSavedFields(submittedValues);
+      if (!mounted) return;
 
       ref
           .read(toastProvider.notifier)
           .add(
             ToastMessage(
-              type: result.hadWaypointFailures
+              type:
+                  result.hadWaypointFailures ||
+                      result.hasPendingPhotos ||
+                      result.rejectedPhotoCount > 0
                   ? ToastType.warning
                   : ToastType.success,
-              icon: result.hadWaypointFailures
+              icon:
+                  result.hadWaypointFailures ||
+                      result.hasPendingPhotos ||
+                      result.rejectedPhotoCount > 0
                   ? FontAwesomeIcons.circleExclamation
                   : FontAwesomeIcons.circleCheck,
-              text: result.hadWaypointFailures
+              text: result.rejectedPhotoCount > 0
+                  ? l10n.photos_rejected_upload(result.rejectedPhotoCount)
+                  : result.hadWaypointFailures
                   ? l10n.some_waypoints_failed_to_save
+                  : result.hasPendingPhotos
+                  ? l10n.photos_pending_upload
                   : l10n.trail_saved_successfully,
             ),
           );
@@ -980,10 +1097,48 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
               text: l10n.error_saving_trail,
             ),
           );
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
+
+  void _adoptSavedPhotoSelection({String? pendingCoverPath}) {
+    _originalTrail = trail;
+    _removedServerPhotos = [];
+    _removedPendingPhotos.clear();
+    _photoRevision++;
+    _pendingCoverPath = pendingCoverPath;
+
+    final form = _formKey.currentState;
+    final cover = pendingCoverPath ?? _savedPhotoCover(trail);
+    // The picker and form must start this frame on the same selection. In
+    // particular, never seed the new picker from the pre-save cover field.
+    form?.fields['photo_cover']?.setValue(cover, populateForm: false);
+    form?.setInternalFieldValue('photo_cover', cover);
+    form?.fields['photos']?.setValue(trail.localPhotos, populateForm: false);
+    form?.setInternalFieldValue('photos', trail.localPhotos);
+  }
+
+  Future<void> _resetSavedFields(Map<String, dynamic> submittedValues) async {
+    final form = _formKey.currentState;
+    // Reset only once the fields have the new initial values, and don't reset
+    // a newer edit to a non-photo field while the submitted draft was saving.
+    // The save wrapper keeps photo controls locked through this handoff, then
+    // rebuilds the screen so its discard check sees the new dirty flags.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || form == null || !form.mounted) return;
+    final current = form.instantValue;
+    for (final MapEntry(key: name, value: field) in form.fields.entries) {
+      if (name == 'photos' ||
+          name == 'photo_cover' ||
+          const DeepCollectionEquality().equals(
+            current[name],
+            submittedValues[name],
+          )) {
+        field.reset();
+      }
+    }
+  }
+
+  bool _canEditPhotos() => !_saving;
 
   /// Copies picked photos for a local-first save into app-owned storage
   /// under [accountId]'s [localId] -- the trail's own photos plus each
@@ -1097,7 +1252,8 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
   Future<void> _finishLocalSave(
     Store store,
     AppLocalizations l10n,
-    int failedPhotoCount, {
+    int failedPhotoCount,
+    Map<String, dynamic> submittedValues, {
     required String localId,
   }) async {
     if (mounted) _invalidateOwnTrailsList();
@@ -1124,18 +1280,11 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
     if (savedTrail != null) {
       setState(() {
         trail = savedTrail;
-        _removedServerPhotos = [];
-        _originalTrail = trail;
+        _adoptSavedPhotoSelection();
       });
+      await _resetSavedFields(submittedValues);
     }
-
-    // See the identical comment on the network-update branch above for why
-    // this must run post-frame, and why the reset needs a rebuild behind it.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _formKey.currentState?.reset();
-      setState(() {});
-    });
+    if (!mounted) return;
 
     ref
         .read(toastProvider.notifier)
@@ -1149,7 +1298,9 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
   }
 
   bool get _hasUnsavedChanges =>
-      trail != _originalTrail || _formKey.currentState?.isDirty == true;
+      trail != _originalTrail ||
+      _removedServerPhotos.isNotEmpty ||
+      _formKey.currentState?.isDirty == true;
 
   double _getDynamicPadding(double currentSize) {
     const double minPadding = 0.0;
@@ -1259,7 +1410,9 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const FaIcon(FontAwesomeIcons.floppyDisk, size: 18),
-              onPressed: _saving ? null : () => _onSave(context),
+              onPressed: _saving
+                  ? null
+                  : () => _saveWithPhotoControlsLocked(context),
               style: IconButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.surface,
                 disabledBackgroundColor: Theme.of(context).colorScheme.surface,
@@ -1358,6 +1511,10 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
                         onEditWaypoint: _onEditWaypoint,
                         onDeleteWaypoint: _onDeleteWaypoint,
                         onPhotosChanged: _onServerPhotosChanged,
+                        onLocalPhotoRemoved: _removedPendingPhotos.add,
+                        photoRevision: _photoRevision,
+                        pendingCoverPath: _pendingCoverPath,
+                        canEditPhotos: _canEditPhotos,
                         onElevationLineTouch: (p) => setState(
                           () => _elevationMarkerPosition = p?.lonlat,
                         ),
@@ -1376,6 +1533,11 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
   }
 }
 
+String? _savedPhotoCover(Trail trail) =>
+    isUnsyncedState(trail.syncState) || !trailHasServerId(trail.id)
+    ? trail.localPhotos.firstOrNull
+    : trail.photos.elementAtOrNull(trail.thumbnail);
+
 class TrailForm extends ConsumerWidget {
   final ScrollController scrollController;
   final GlobalKey<FormBuilderState> formKey;
@@ -1386,6 +1548,10 @@ class TrailForm extends ConsumerWidget {
   onEditWaypoint;
   final void Function(Waypoint waypoint) onDeleteWaypoint;
   final void Function(List<String> remainingFilenames) onPhotosChanged;
+  final ValueChanged<String>? onLocalPhotoRemoved;
+  final int photoRevision;
+  final String? pendingCoverPath;
+  final ValueGetter<bool>? canEditPhotos;
   final void Function(TrackPoint? point) onElevationLineTouch;
   final bool transformingTrack;
   final Future<void> Function({
@@ -1403,6 +1569,10 @@ class TrailForm extends ConsumerWidget {
     required this.onEditWaypoint,
     required this.onDeleteWaypoint,
     required this.onPhotosChanged,
+    this.onLocalPhotoRemoved,
+    this.photoRevision = 0,
+    this.pendingCoverPath,
+    this.canEditPhotos,
     required this.onElevationLineTouch,
     required this.transformingTrack,
     required this.onTrackTransformsChanged,
@@ -1412,6 +1582,7 @@ class TrailForm extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
+    final committedCover = _savedPhotoCover(trail);
     return FormBuilder(
       key: formKey,
       autovalidateMode: AutovalidateMode.onUnfocus,
@@ -1580,34 +1751,58 @@ class TrailForm extends ConsumerWidget {
             Text(l10n.photos, style: theme.textTheme.titleMedium),
             Divider(),
             SizedBox(height: 12),
-            FormBuilderField<List<String>>(
-              name: 'photos',
-              initialValue: trail.localPhotos,
-              builder: (field) {
-                final serverUrl = ref.watch(authProvider).value?.serverUrl;
-                return WandererPhotoPicker(
-                  initialLocalPhotos: trail.localPhotos,
-                  // In the `alreadyUploaded` window `trail.photos`
-                  // (server filenames written by `writeServerTrailId`) and
-                  // `trail.localPhotos` (the app-owned copies) name the SAME
-                  // images -- rendering both doubles every thumbnail before
-                  // the save even runs. The local copies are the ones the
-                  // hiker can actually remove here, so they win; the server
-                  // list only matters once the trail is fully `synced`.
-                  initialWebPhotos: isUnsyncedState(trail.syncState)
-                      ? const <String>[]
-                      : trail.photos,
-                  resolveWebPhotoUrl: (filename) =>
-                      trail.getFileUrl(
-                        serverUrl ?? '',
-                        filename,
-                        thumb: '400x0',
-                      ) ??
-                      '',
-                  onChanged: (photos) => field.didChange(photos),
-                  onWebPhotosChanged: onPhotosChanged,
-                );
-              },
+            FormBuilderField<String>(
+              name: 'photo_cover',
+              initialValue: pendingCoverPath ?? committedCover,
+              builder: (coverField) => FormBuilderField<List<String>>(
+                name: 'photos',
+                initialValue: trail.localPhotos,
+                builder: (field) {
+                  final serverUrl = ref.watch(authProvider).value?.serverUrl;
+                  final previewIds = {
+                    for (final link in trail.expand?.photoAssets ?? const [])
+                      if (link.photoAsset?.isGeneratedRoutePreview == true)
+                        link.asset,
+                  };
+                  return WandererPhotoPicker(
+                    key: ValueKey(photoRevision),
+                    onLocalPhotoRemoved: onLocalPhotoRemoved,
+                    initialLocalPhotos: trail.localPhotos,
+                    readLocalPhotos: () => field.value ?? const [],
+                    canEdit: canEditPhotos,
+                    // In the `alreadyUploaded` window `trail.photos`
+                    // (server filenames written by `writeServerTrailId`) and
+                    // `trail.localPhotos` (the app-owned copies) name the SAME
+                    // images -- rendering both doubles every thumbnail before
+                    // the save even runs. The local copies are the ones the
+                    // hiker can actually remove here, so they win; the server
+                    // list only matters once the trail is fully `synced`.
+                    initialWebPhotos: isUnsyncedState(trail.syncState)
+                        ? const <String>[]
+                        : trail.photos,
+                    resolveWebPhotoUrl: (filename) =>
+                        trail.getFileUrl(
+                          serverUrl ?? '',
+                          filename,
+                          thumb: '400x0',
+                        ) ??
+                        '',
+                    initialThumbnailPhoto: coverField.value,
+                    onThumbnailChanged: coverField.didChange,
+                    coverFallbackOnLocalRemoval:
+                        pendingCoverPath == null || committedCover == null
+                        ? null
+                        : (path) =>
+                              path == pendingCoverPath ? committedCover : null,
+                    generatedPreviews: {
+                      for (final photo in trail.photos)
+                        if (previewIds.contains(photoAssetId(photo))) photo,
+                    },
+                    onChanged: field.didChange,
+                    onWebPhotosChanged: onPhotosChanged,
+                  );
+                },
+              ),
             ),
             SizedBox(height: 16),
             Text(l10n.waypoints(2), style: theme.textTheme.titleMedium),

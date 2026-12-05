@@ -48,6 +48,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get account_delete_confirm => '您现在要删除当前账户，所有的路线都会删除无法恢复，确认继续操作吗？';
 
   @override
+  String get account_delete_photo_handover =>
+      'On servers with the new photo management system, photos you contributed to other people\'s trails, waypoints, or summit logs may remain there and be transferred to a new owner. If you don\'t want this, remove them before deleting your account.';
+
+  @override
   String get account_privacy => '账户隐私';
 
   @override
@@ -1282,4 +1286,40 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get clear_search_history_confirm => 'Remove all recent searches?';
+
+  @override
+  String get photo_cover => 'Cover photo';
+
+  @override
+  String get photo_set_cover => 'Use as cover';
+
+  @override
+  String get photos_pending_upload =>
+      'Trail saved. Photos are kept on this device and will upload when your server is available.';
+
+  @override
+  String photos_rejected_upload(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count photos were rejected by your server. Check their file sizes and types, then try adding them again.',
+      one: 'One photo was rejected by your server. Check the file size and type, then try adding it again.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String signout_photo_jobs_warning(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count uploads are pending.',
+      one: 'One upload is pending.',
+    );
+    return '$_temp0 Signing out removes pending photo changes outside queued captures. Queued captures and their photos remain on this device.';
+  }
+
+  @override
+  String get photos_session_expired => '会话已过期。照片会保留在此设备上，重新登录后将继续上传。';
 }

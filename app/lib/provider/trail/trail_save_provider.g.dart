@@ -32,7 +32,7 @@ final class TrailSaveProvider extends $AsyncNotifierProvider<TrailSave, void> {
   TrailSave create() => TrailSave();
 }
 
-String _$trailSaveHash() => r'e12d23179a6e0a0d2d55faa569f12e683871aba7';
+String _$trailSaveHash() => r'64a4b4dac9946a445c84b11502d9fbbc3e1bd97b';
 
 abstract class _$TrailSave extends $AsyncNotifier<void> {
   FutureOr<void> build();

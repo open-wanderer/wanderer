@@ -14,6 +14,10 @@ The app is in public beta. To install it, see [wanderer.to/app](https://wanderer
 
 This README is for people working on the app itself.
 
+**Do not release the lower #1565 stage alone.** The editor uses the Asset API,
+but the older deferred capture queue still sends legacy multipart photos.
+Release only with the Asset-only queue cutover in #1566.
+
 - [Requirements](#requirements)
 - [Getting started](#getting-started)
 - [Connecting to a backend](#connecting-to-a-backend)
@@ -36,6 +40,9 @@ This README is for people working on the app itself.
 | wanderer server | 0.21.2 or newer, with NodeInfo (see below) |
 
 The app refuses servers it cannot talk to. On instance selection it reads the server's NodeInfo 2.1 document and compares `software.version` against `kMinimumServerVersion` in [`lib/util/server_compatibility.dart`](lib/util/server_compatibility.dart). A server without NodeInfo is too old regardless of its version; NodeInfo ships with the `-app` Docker images and every release from v0.22.0. An incompatible server shows **Server not supported** and keeps login and registration disabled. Raise `kMinimumServerVersion` whenever the app starts depending on a newer backend endpoint.
+
+This sign-in floor is not the Asset API cutover version. If a server lacks the
+Asset API, interactive metadata saves can still succeed while photos stay pending.
 
 Administrators find the server-side setup in [Mobile app support](https://wanderer.to/run/backend-configuration/mobile-app).
 
@@ -106,6 +113,7 @@ The tests under [`test/`](test/) mirror the `lib/` layout. A few points worth kn
 
 - **GPX metrics corpus.** [`test/util/gpx/corpus_test.dart`](test/util/gpx/corpus_test.dart) reads [`../fixtures/gpx-corpus`](../fixtures/gpx-corpus) from the repository root. The web app runs the same corpus through its TypeScript implementation, which pins both to identical distance and elevation results. Run `flutter test` from `app/` so the relative path resolves. If you change how a trail's metrics are computed, change both implementations and the corpus together; see the corpus [README](../fixtures/gpx-corpus/README.md).
 - **Harnesses.** Files ending in `_harness.dart` in `test/services/` are test helpers, not tests.
+- **Photo HTTP replay.** `test/integration/photo_api_replay_test.dart` uses a temporary ObjectBox database and mocked HTTP for both photo APIs. Desktop tests need the native ObjectBox library matching `objectbox_flutter_libs` (the version is pinned in that package's desktop build configuration). Follow [ObjectBox setup](https://docs.objectbox.io/getting-started) and make the library available under `app/lib/` or the system library search path before running `flutter test`.
 - **Real devices.** Recording, background location, notifications and offline tiles depend on platform behaviour that unit tests cannot cover. Changes in those areas need a check on a physical device.
 
 ## Project layout
