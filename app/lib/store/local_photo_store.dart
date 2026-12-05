@@ -34,6 +34,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:wanderer/util/local/id.dart';
+import 'package:wanderer/store/app_photo_paths.dart';
 
 /// Root of all unsynced-trail photo storage: `<appDocsPath>/unsynced`.
 String unsyncedPhotoRoot(String appDocsPath) {
@@ -92,23 +93,31 @@ String unsyncedWaypointPhotoDir(
 /// order as the caller's `desiredPaths`, and a count of photos that failed
 /// to copy and were dropped.
 class LocalPhotoCopyResult {
-  const LocalPhotoCopyResult({required this.paths, required this.failedCount});
+  const LocalPhotoCopyResult({
+    required this.paths,
+    required this.failedCount,
+    this.createdPaths = const [],
+  });
 
   final List<String> paths;
   final int failedCount;
+
+  /// Only this invocation's new unique copies, not retained sources.
+  final List<String> createdPaths;
 }
 
 /// Copies every entry of [desiredPaths] into [dir] (creating it recursively
 /// if absent), removes any file left in [dir] that is no longer wanted, and
 /// returns the kept paths in [desiredPaths]'s order.
 ///
-/// A path already inside [dir] (tested with `p.isWithin`) is kept verbatim,
-/// never re-copied. A destination filename for a new copy is derived from
-/// `p.basename` of the source, joined into [dir] with `p.join` -- so a
-/// crafted source basename can never climb out of [dir] -- and
-/// prefixed with an incrementing index when a file of that name already
-/// exists, so two photos that happen to share an OS-picker basename never
-/// collide.
+/// A kept path is not recopied. Each new pick gets its own directory, so a
+/// later same-name pick can never alias a snapshotted path or upload receipt.
+/// The leaf stays the original basename for the Asset request.
+///
+/// During a capture save, pass [removeStale] as false: the old ObjectBox row
+/// is still authoritative until the write commits. The caller can clean up
+/// a committed removal when idle; an in-flight drain keeps the old bytes
+/// until retirement/discard. Those bytes alone do not requeue the pick.
 ///
 /// **Per-photo failures never abort the batch.** A missing source, a full
 /// disk, or a permission error is caught, counted in
@@ -129,6 +138,8 @@ class LocalPhotoCopyResult {
 Future<LocalPhotoCopyResult> reconcileLocalPhotos({
   required String dir,
   required List<String> desiredPaths,
+  bool removeStale = true,
+  String? documentsPath,
 }) async {
   final directory = Directory(dir);
 
@@ -141,6 +152,20 @@ Future<LocalPhotoCopyResult> reconcileLocalPhotos({
   // report. "Per-photo failures never abort the batch" is only true if the
   // batch's own setup cannot abort it either.
   try {
+    if (documentsPath != null &&
+        (!_isExactDocumentsPath(documentsPath) ||
+            !p.isWithin(unsyncedPhotoRoot(documentsPath), dir) ||
+            !_isExactPhotoEntry(
+              documentsPath,
+              dir,
+              FileSystemEntityType.directory,
+              allowMissing: true,
+            ))) {
+      return LocalPhotoCopyResult(
+        paths: const [],
+        failedCount: desiredPaths.length,
+      );
+    }
     if (!await directory.exists()) {
       await directory.create(recursive: true);
     }
@@ -155,32 +180,43 @@ Future<LocalPhotoCopyResult> reconcileLocalPhotos({
     );
   }
 
-  // Filenames already claimed in `dir`, refreshed as new copies land so a
-  // collision-free destination never overwrites a pre-existing file or a
-  // photo copied earlier in this same call.
-  final reservedNames = <String>{
-    for (final entry in _listSyncBestEffort(directory))
-      if (entry is File) p.basename(entry.path),
-  };
-
   final keptPaths = <String>[];
+  final createdPaths = <String>[];
   var failedCount = 0;
 
   for (final sourcePath in desiredPaths) {
     if (p.isWithin(dir, sourcePath)) {
-      keptPaths.add(sourcePath);
+      if (documentsPath == null ||
+          _isExactPhotoEntry(
+            documentsPath,
+            p.normalize(sourcePath),
+            FileSystemEntityType.file,
+          )) {
+        keptPaths.add(sourcePath);
+      } else {
+        failedCount++;
+      }
       continue;
     }
+    if (documentsPath != null &&
+        p.isWithin(unsyncedPhotoRoot(documentsPath), sourcePath)) {
+      failedCount++;
+      continue;
+    }
+    Directory? slot;
     try {
-      final destName = _collisionFreeName(
-        reservedNames,
-        p.basename(sourcePath),
-      );
-      final destPath = p.join(dir, destName);
+      final name = fileNameSegment(p.basename(sourcePath));
+      slot = await directory.createTemp('.pick-');
+      final destPath = p.join(slot.path, name);
       await File(sourcePath).copy(destPath);
-      reservedNames.add(destName);
       keptPaths.add(destPath);
+      createdPaths.add(destPath);
     } catch (_) {
+      try {
+        await slot?.delete(recursive: true);
+      } on FileSystemException {
+        // A partial slot will be reclaimed with the capture.
+      }
       // Never raise this failure back to the caller, never fall back to
       // the picker path -- see doc comment above.
       failedCount++;
@@ -199,17 +235,29 @@ Future<LocalPhotoCopyResult> reconcileLocalPhotos({
   // pointing at a file that no longer exists. Silently, since both loops
   // swallow their errors and nothing increments `failedCount`.
   final keptSet = keptPaths.map(p.canonicalize).toSet();
-  for (final entry in _listSyncBestEffort(directory)) {
-    if (entry is! File) continue;
-    if (keptSet.contains(p.canonicalize(entry.path))) continue;
-    try {
-      entry.deleteSync();
-    } catch (_) {
-      // Best-effort -- a stray file that fails to delete is harmless.
+  if (removeStale) {
+    for (final entry in _listSyncBestEffort(directory)) {
+      final isSlot =
+          entry is Directory && p.basename(entry.path).startsWith('.pick-');
+      if (entry is! File && !isSlot) continue;
+      final path = p.canonicalize(entry.path);
+      if (keptSet.contains(path) ||
+          (isSlot && keptSet.any((kept) => p.isWithin(path, kept)))) {
+        continue;
+      }
+      try {
+        entry.deleteSync(recursive: isSlot);
+      } catch (_) {
+        // Best-effort -- a stray file that fails to delete is harmless.
+      }
     }
   }
 
-  return LocalPhotoCopyResult(paths: keptPaths, failedCount: failedCount);
+  return LocalPhotoCopyResult(
+    paths: keptPaths,
+    failedCount: failedCount,
+    createdPaths: createdPaths,
+  );
 }
 
 /// [Directory.listSync], degrading to an empty listing instead of throwing
@@ -228,35 +276,17 @@ Future<LocalPhotoCopyResult> reconcileLocalPhotos({
 /// abort-everything polarity.
 List<FileSystemEntity> _listSyncBestEffort(Directory directory) {
   try {
-    return directory.listSync();
+    return directory.listSync(followLinks: false);
   } catch (_) {
     return const [];
   }
 }
 
-/// Returns [basename] unchanged if it is not already in [reservedNames],
-/// otherwise prefixes it with the lowest unused `<index>_` so two photos
-/// sharing an OS-picker basename never collide (does not mutate
-/// [reservedNames] -- callers add the chosen name themselves).
-String _collisionFreeName(Set<String> reservedNames, String basename) {
-  if (!reservedNames.contains(basename)) return basename;
-  var index = 1;
-  while (reservedNames.contains('${index}_$basename')) {
-    index++;
-  }
-  return '${index}_$basename';
-}
-
 /// Returns every entry of [pickedPaths] that is NOT already inside
 /// [unsyncedDir], preserving input order.
 ///
-/// A picked path that lives under `unsynced/<localId>/` (tested with
-/// `p.isWithin`, so a non-canonical spelling like `<unsyncedDir>/./a.jpg`
-/// still counts) is an app-owned copy the drain's step 2 has already sent as
-/// part of `PUT /trail/form` -- re-sending it doubles the server-side photo
-/// set, because `form_data_util.dart` emits new photos under the append-only
-/// `photos+` key, not a replace. A path anywhere else is a fresh
-/// `image_picker` pick the server has never seen.
+/// A path in this capture's directory belongs to the queue, not the generic
+/// editor upload: it may already have a keyed receipt or still be queued.
 ///
 /// Diffing on LOCATION rather than on filename is required, not a style
 /// choice: PocketBase renames every uploaded file, so `trail.photos`'
@@ -273,9 +303,163 @@ List<String> photosNotYetOnServer({
   return pickedPaths.where((path) => !p.isWithin(unsyncedDir, path)).toList();
 }
 
+/// The accepted capture references, in selection order. Recognize earlier
+/// mobile container paths but never follow links out of the owned directory.
+List<String> ownedUnsyncedPhotoPaths(
+  String documents,
+  String directory,
+  Iterable<String> stored,
+) {
+  if (!_isExactDocumentsPath(documents) ||
+      !p.isWithin(unsyncedPhotoRoot(documents), directory))
+    return [];
+  final paths = <String>[];
+  for (final source in stored) {
+    try {
+      final path = p.normalize(resolvePhotoPath(documents, source));
+      if (p.isWithin(directory, path) &&
+          (!p.isAbsolute(source) ||
+              p.normalize(source) == path ||
+              p.isWithin(documents, source) ||
+              _isAbsentAtLiteralPath(source)) &&
+          _isExactPhotoEntry(documents, path, FileSystemEntityType.file)) {
+        paths.add(path);
+      }
+    } on ArgumentError {
+      // A cached file or malformed reference isn't an accepted capture pick.
+    }
+  }
+  return paths;
+}
+
+/// Cleans removed waypoint sources without reaching outside this capture.
+Future<void> deleteUnsyncedPhotoFiles(
+  String accountId,
+  String localId,
+  Iterable<String> paths, {
+  String? documentsPath,
+  Iterable<String> keep = const [],
+}) async {
+  final documents =
+      documentsPath ?? (await getApplicationDocumentsDirectory()).path;
+  final directory = unsyncedTrailPhotoDir(documents, accountId, localId);
+  final retained = ownedUnsyncedPhotoPaths(documents, directory, keep).toSet();
+  for (final resolved in ownedUnsyncedPhotoPaths(documents, directory, paths)) {
+    if (retained.contains(resolved)) continue;
+    try {
+      File(resolved).deleteSync();
+    } on FileSystemException {
+      // Best-effort, like whole-capture cleanup after retirement.
+    }
+  }
+}
+
+/// Keeps references outside the exact waypoint subtree being discarded.
+///
+/// A portable path is relative to this documents root. A legacy absolute
+/// path outside it may represent a current pick via [resolvePhotoPath], but
+/// only if no entry exists at its literal path. This is reference cleanup,
+/// not permission to touch files under the old root.
+List<String> waypointPhotoRefsAfterDiscard(
+  String documents,
+  String accountId,
+  String localId,
+  List<String> storedPaths,
+) {
+  if (!_isExactDocumentsPath(documents)) return storedPaths;
+  final String waypointDir;
+  try {
+    waypointDir = p.join(
+      unsyncedTrailPhotoDir(documents, accountId, localId),
+      'waypoints',
+    );
+  } on ArgumentError {
+    return storedPaths;
+  }
+
+  return storedPaths.where((stored) {
+    if (p.normalize(stored) != stored || stored.contains('\x00')) return true;
+    final absolute = p.isAbsolute(stored);
+    if (!absolute && p.split(stored).firstOrNull != 'unsynced') return true;
+    var path = absolute ? stored : p.join(documents, stored);
+    if (absolute && !p.isWithin(documents, stored)) {
+      if (!_isAbsentAtLiteralPath(stored)) return true;
+      path = resolvePhotoPath(documents, stored);
+    }
+    return !p.isWithin(waypointDir, path) ||
+        !_isExactPhotoEntry(documents, path, FileSystemEntityType.file);
+  }).toList();
+}
+
+bool _isAbsentAtLiteralPath(String absolutePath) {
+  // POSIX PathNotFoundException means ENOENT. On Windows it also includes
+  // bad names and network paths, so do not infer absence there.
+  if (Platform.isWindows) return false;
+
+  final parts = p.split(absolutePath);
+  var path = parts.first;
+  for (final part in parts.skip(1)) {
+    path = p.join(path, part);
+    final type = FileSystemEntity.typeSync(path, followLinks: false);
+    if (type == FileSystemEntityType.directory) continue;
+    if (type != FileSystemEntityType.notFound) return false;
+    // typeSync also returns notFound on lookup errors. Reading the link
+    // target does not follow the final component and exposes the OS error.
+    try {
+      Link(path).targetSync();
+    } on PathNotFoundException {
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+    return false;
+  }
+  return false;
+}
+
+bool _isExactDocumentsPath(String path) =>
+    p.isAbsolute(path) && p.normalize(path) == path && !path.contains('\x00');
+
+// Trust the platform documents root (which may itself be an OS alias), but
+// never walk links below it. Callers have already checked path containment.
+bool _isExactPhotoEntry(
+  String documents,
+  String path,
+  FileSystemEntityType leafType, {
+  bool allowMissing = false,
+}) {
+  var parent = documents;
+  final parts = p.split(p.relative(path, from: documents));
+  try {
+    for (final (index, part) in parts.indexed) {
+      final child = p.join(parent, part);
+      final type = FileSystemEntity.typeSync(child, followLinks: false);
+      if ((allowMissing || leafType == FileSystemEntityType.file) &&
+          type == FileSystemEntityType.notFound) {
+        // Detach already-missing picks too, but typeSync also says notFound
+        // on lookup errors. Verify absence without following any links.
+        return !Directory(parent)
+            .listSync(followLinks: false)
+            .any((entry) => entry.path == child);
+      }
+      final expected = index == parts.length - 1
+          ? leafType
+          : FileSystemEntityType.directory;
+      if (type != expected) return false;
+      parent = child;
+    }
+  } on FileSystemException {
+    return false;
+  }
+  return true;
+}
+
 /// Deletes [accountId]'s [localId] unsynced photo directory (and its
 /// `waypoints/` subtree) recursively, if present. Used both on a successful
 /// drain and on an unsynced-trail delete.
+///
+/// Discard supplies its already captured [documentsPath] so file cleanup
+/// uses the same root as the row write, without traversing symlinked parents.
 ///
 /// Best-effort: a failure to delete is swallowed, matching
 /// `account_data_purge.dart`'s discipline for this kind of best-effort
@@ -299,7 +483,15 @@ Future<void> deleteUnsyncedPhotoDir(
   final root = documentsPath ?? (await getApplicationDocumentsDirectory()).path;
   final dir = Directory(unsyncedTrailPhotoDir(root, accountId, localId));
   try {
-    if (await dir.exists()) {
+    final exists = documentsPath == null
+        ? await dir.exists()
+        : _isExactDocumentsPath(root) &&
+              _isExactPhotoEntry(
+                root,
+                dir.path,
+                FileSystemEntityType.directory,
+              );
+    if (exists) {
       await dir.delete(recursive: true);
     }
   } catch (_) {

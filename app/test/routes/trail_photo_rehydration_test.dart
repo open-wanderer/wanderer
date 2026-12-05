@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart' hide ProgressCallback;
+import 'package:dio/io.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_form_builder/flutter_form_builder.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,20 +20,36 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 import 'package:wanderer/components/base/wanderer_photo.dart';
 import 'package:wanderer/components/base/wanderer_photo_picker.dart';
+import 'package:wanderer/components/trail/waypoint_card.dart';
+import 'package:wanderer/entities/settings_entity.dart';
 import 'package:wanderer/entities/trail_entity.dart';
 import 'package:wanderer/entities/user_entity.dart';
+import 'package:wanderer/entities/waypoint_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/settings.dart';
+import 'package:wanderer/models/tag.dart';
+import 'package:wanderer/models/trail_sync_state.dart';
+import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/routes/trail_create_screen.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
+import 'package:wanderer/store/app_photo_paths.dart';
+import 'package:wanderer/store/local_photo_store.dart';
+import 'package:wanderer/store/local_trail_store.dart';
+import 'package:wanderer/util/gpx/conversion.dart';
+import 'package:wanderer/util/image_cache.dart';
+
+part 'trail_capture_save_scenarios.dart';
+part 'trail_capture_review_scenarios.dart';
 
 const _actor = 'actor0000000001';
 const _target = PhotoTarget.trail('trail0000000001');
@@ -41,8 +58,13 @@ class _Paths extends PathProviderPlatform {
   _Paths(this.path, {this.cache});
   final String path;
   final String? cache;
+  Future<void> Function()? beforeDocuments;
   @override
-  Future<String> getApplicationDocumentsPath() async => path;
+  Future<String> getApplicationDocumentsPath() async {
+    await beforeDocuments?.call();
+    return path;
+  }
+
   @override
   Future<String> getTemporaryPath() async => cache ?? path;
   @override
@@ -57,6 +79,9 @@ class _Api extends Api {
 }
 
 class _Auth extends Auth {
+  _Auth([this.serverUrl = 'https://a.example']);
+  final String serverUrl;
+
   @override
   UserEntity? build() => UserEntity(
     id: 'user00000000001',
@@ -67,7 +92,7 @@ class _Auth extends Auth {
     preferredUsername: 'hiker',
     email: 'hiker@a.example',
     iri: 'https://a.example/hiker',
-    serverUrl: 'https://a.example',
+    serverUrl: serverUrl,
     created: DateTime(2026),
     updated: DateTime(2026),
   );
@@ -401,6 +426,8 @@ class _PhotoEditor {
   final _webView = _HeadlessWebView();
   final _cachedThumbnails = <ImageProvider>{};
   late final Directory _docs;
+  late final _Paths _paths;
+  _CapturePeer? _capturePeer;
   late final ProviderContainer _container;
   late final GoRouter _router;
   late final File b;
@@ -419,10 +446,17 @@ class _PhotoEditor {
     Trail Function()? readTrail,
     Future<List<String>>? openingPaths,
     bool offlineCapture = false,
+    _CapturePeer? capturePeer,
+    Locale locale = const Locale('en'),
+    DateTime Function()? photoClock,
   }) async {
+    _capturePeer = capturePeer;
     _docs = Directory('${directory.path}/docs')..createSync();
     final cache = Directory('${directory.path}/picker')..createSync();
-    PathProviderPlatform.instance = _Paths(_docs.path, cache: cache.path);
+    PathProviderPlatform.instance = _paths = _Paths(
+      _docs.path,
+      cache: cache.path,
+    );
     final previousImages = ImagePickerPlatform.instance;
     ImagePickerPlatform.instance = _images;
     addTearDown(() => ImagePickerPlatform.instance = previousImages);
@@ -439,15 +473,22 @@ class _PhotoEditor {
       _cacheThumbnail(key);
     }
 
-    final api = Dio(BaseOptions(baseUrl: '$_host/api/v1'))
-      ..httpClientAdapter = server;
+    final host = capturePeer?.host ?? _host;
+    final api = Dio(BaseOptions(baseUrl: '$host/api/v1'))
+      ..httpClientAdapter = capturePeer == null
+          ? server
+          : IOHttpClientAdapter(
+              createHttpClient: () => _RealHttp().createHttpClient(null),
+            );
     addTearDown(() => api.close(force: true));
-    store.box<UserEntity>().put(_Auth().build()!);
+    store.box<UserEntity>().put(_Auth(host).build()!);
     _container = ProviderContainer(
       overrides: [
         apiProvider.overrideWith(() => _Api(api)),
-        authProvider.overrideWith(_Auth.new),
+        authProvider.overrideWith(() => _Auth(host)),
         objectBoxProvider.overrideWithValue(store),
+        if (photoClock != null)
+          photoQueueClockProvider.overrideWithValue(photoClock),
         mapStyleJsonProvider.overrideWith((ref) => Completer<String>().future),
         if (offlineCapture) trailSyncProvider.overrideWith(_OfflineDrain.new),
         if (openingPaths != null)
@@ -479,6 +520,60 @@ class _PhotoEditor {
             trail: readTrail?.call() ?? Trail.fromJson(server.trail()),
           ),
         ),
+        if (capturePeer != null) ...[
+          GoRoute(
+            path: '/route-planner',
+            builder: (context, _) => Scaffold(
+              body: TextButton(
+                onPressed: () => context.pop(parseGpxSafely(_newTrack)),
+                child: const Text('Use planned geometry'),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/waypoint/create',
+            builder: (context, route) => Scaffold(
+              body: Column(
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      final point = route.extra! as Waypoint;
+                      context.pop(
+                        point.copyWith(
+                          localPhotos: [...point.localPhotos, c.path],
+                        ),
+                      );
+                    },
+                    child: const Text('Append waypoint photo'),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      final point = route.extra! as Waypoint;
+                      context.pop(
+                        point.copyWith(
+                          localPhotos: point.localPhotos
+                              .take(point.localPhotos.length - 1)
+                              .toList(),
+                          removedPendingPhotos: [
+                            ...point.removedPendingPhotos,
+                            point.localPhotos.last,
+                          ],
+                        ),
+                      );
+                    },
+                    child: const Text('Remove last waypoint photo'),
+                  ),
+                  TextButton(
+                    onPressed: () => context.pop(
+                      (route.extra! as Waypoint).copyWith(name: 'New child'),
+                    ),
+                    child: const Text('Use new waypoint'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
     addTearDown(_router.dispose);
@@ -491,7 +586,8 @@ class _PhotoEditor {
             FormBuilderLocalizations.delegate,
             ...AppLocalizations.localizationsDelegates,
           ],
-          supportedLocales: const [Locale('en')],
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: locale,
         ),
       ),
     );
@@ -546,13 +642,28 @@ class _PhotoEditor {
     for (final file in _docs.listSync(recursive: true).whereType<File>()) {
       if (file.path.endsWith('.png')) _cacheThumbnail(FileImage(file));
     }
+    if (_capturePeer case final peer?) {
+      for (final photos in peer.photos.values) {
+        for (final photo in photos) {
+          for (final size in [200, 400]) {
+            _cacheThumbnail(
+              CachedNetworkImageProvider('${peer.host}$photo?thumb=${size}x0'),
+            );
+          }
+        }
+      }
+    }
     return tester.pump(duration);
   }
 
-  Future<void> _until(bool Function() isReady, String operation) async {
+  Future<void> _until(
+    bool Function() isReady,
+    String operation, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
     final watch = Stopwatch()..start();
     while (!isReady()) {
-      if (watch.elapsed > const Duration(seconds: 15)) {
+      if (watch.elapsed > timeout) {
         throw TimeoutException(
           '$operation: writes=${server.submittedNames}, '
           'uploads=${server.uploadAttempts}, cover=${server.coverAttempts}, '
@@ -649,7 +760,7 @@ class _PhotoEditor {
   }
 
   Future<void> save(
-    ToastType expected, {
+    ToastType? expected, {
     Future<void> Function()? during,
     bool? clean = true,
   }) async {
@@ -667,7 +778,7 @@ class _PhotoEditor {
         return true;
       }, 'save outcome');
     });
-    expect(savedToast?.type, expected);
+    if (expected != null) expect(savedToast?.type, expected);
     await frames();
     if (clean != null) expect(form.isDirty, !clean);
   }
@@ -705,10 +816,30 @@ class _PhotoEditor {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory thumbnailCache;
   late Directory directory;
   late PathProviderPlatform oldPaths;
   late WebViewPlatform? oldWebView;
   late Store store;
+
+  setUpAll(() async {
+    // The image cache is a singleton. Its asynchronous disk setup must not
+    // capture a per-test picker directory that teardown can remove.
+    thumbnailCache = Directory.systemTemp.createTempSync('trail-editor-cache-');
+    final paths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _Paths(thumbnailCache.path);
+    try {
+      final cache = WandererImageCacheManager();
+      await cache.config.fileSystem.createFile('fixture-ready');
+      await cache.getFileFromCache('fixture-ready');
+    } finally {
+      PathProviderPlatform.instance = paths;
+    }
+  });
+  tearDownAll(() async {
+    await WandererImageCacheManager().dispose();
+    await thumbnailCache.delete(recursive: true);
+  });
 
   setUp(() async {
     directory = Directory.systemTemp.createTempSync('trail-editor-rehydrate-');
@@ -728,6 +859,9 @@ void main() {
     PaintingBinding.instance.imageCache.putIfAbsent(key, _Thumbnail.new);
     addTearDown(() => PaintingBinding.instance.imageCache.evict(key));
   }
+
+  _captureTests(() => store, () => directory);
+  _captureReviewTests(() => store, () => directory);
 
   for (final hasPending in [false, true]) {
     testWidgets(
@@ -1245,6 +1379,15 @@ void main() {
       );
       try {
         await edit.open();
+        edit.form.fields['name']!.didChange('Local hike unsaved');
+        await tester.tap(find.byType(BackButtonIcon));
+        await edit.frames();
+        expect(
+          find.text('Discard this trail and its changes?'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Cancel'));
+        await edit.frames();
         await edit.pick([edit.b]);
         await edit.save(ToastType.success);
         final managed = store
@@ -1256,6 +1399,17 @@ void main() {
         expect(managed, startsWith('${directory.path}/docs/unsynced/'));
         expect(edit.tiles, [managed]);
         edit.expectCover(managed);
+        edit.form.fields['name']!.didChange('Local hike with unsaved changes');
+        await tester.tap(find.byType(BackButtonIcon));
+        await edit.frames();
+        expect(
+          (tester.widget<AlertDialog>(find.byType(AlertDialog)).content as Text)
+              .data,
+          'Discard unsaved changes?',
+        );
+        await tester.tap(find.text('Cancel'));
+        await edit.frames();
+        expect(File(managed).readAsBytesSync(), _png);
         await edit.remove(managed);
         await edit.save(ToastType.success);
         expect(store.box<TrailEntity>().getAll().single.localPhotos, isEmpty);

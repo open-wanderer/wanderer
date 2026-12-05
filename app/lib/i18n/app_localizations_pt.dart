@@ -105,6 +105,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get discard_trail_confirm => 'Discard this trail and its changes?';
 
   @override
+  String get discard_unsaved_changes_confirm => 'Discard unsaved changes?';
+
+  @override
   String card(num n) {
     String _temp0 = intl.Intl.pluralLogic(
       n,
@@ -826,6 +829,54 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get trail_uploaded_reopen_to_edit =>
       'This trail finished uploading. Re-open it from your trails to keep editing.';
+
+  @override
+  String get trail_save_upload_in_progress =>
+      'Nothing was saved: this trail is being uploaded. Keep this editor open and tap Save again when the upload is no longer active.';
+
+  @override
+  String get trail_save_capture_changed =>
+      'Nothing was saved: the upload state changed during this save. Tap Save again to check the current state.';
+
+  @override
+  String get trail_save_pending_waypoint =>
+      'Nothing saved. Pending waypoints can’t be edited or removed here. Discard these unsaved edits, reopen the route, and reapply the other changes.';
+
+  @override
+  String get trail_save_queued_photo =>
+      'Nothing saved. Queued photo changes aren’t supported here. Discard and reapply just the other changes.';
+
+  @override
+  String get trail_save_unproven_capture =>
+      'Nothing was saved: this editor can no longer safely match the trail, waypoints, or photos. Check the current route and apply your changes there.';
+
+  @override
+  String get trail_save_scope_changed =>
+      'Nothing was saved: your sign-in changed. Open the route from the current account to edit it.';
+
+  @override
+  String get trail_save_outcome_unknown =>
+      'Save not confirmed. Check the route on the server’s web app before retrying.';
+
+  @override
+  String get trail_save_followup_outcome_partial =>
+      'Route details saved. This editor couldn’t confirm photo or waypoint changes. Check the server’s web app.';
+
+  @override
+  String get trail_save_photo_cleanup_failed =>
+      'Route changes saved. Local photo cleanup couldn’t finish.';
+
+  @override
+  String get trail_save_waypoint_outcome_partial =>
+      'Route details saved, but waypoint changes weren’t confirmed. Check the route in the server’s web app before editing again.';
+
+  @override
+  String get trail_save_waypoint_outcome_needs_review =>
+      'No further saves are possible in this editor. Close it and check the route and waypoints in the server’s web interface before reopening the route or applying further edits.';
+
+  @override
+  String get trail_save_missing_photo =>
+      'Nothing was saved: a selected photo couldn’t be read or copied. Choose it again or remove it and retry.';
 
   @override
   String get some_waypoints_failed_to_save =>

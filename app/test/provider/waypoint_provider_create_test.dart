@@ -5,24 +5,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/api_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/provider/waypoint/waypoint_provider.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
 
-/// A backend that always accepts `PUT /waypoint` and answers
-/// `POST /waypoint/{id}/file` according to [photoUploadSucceeds].
+/// A backend that commits `PUT /waypoint` before the separate Asset request.
 ///
 /// The split matters: the photo upload is the largest and most timeout-prone
 /// request in the create sequence, so "record created, photos failed" is the
 /// common partial failure, not an exotic one.
 class _FakeApi extends Api {
-  _FakeApi({
-    required this.photoUploadSucceeds,
-    this.legacyFieldRemoved = false,
-  });
+  _FakeApi({this.afterCreate, this.uploadUnavailable = false});
 
-  final bool photoUploadSucceeds;
-  final bool legacyFieldRemoved;
+  final void Function()? afterCreate;
+  final bool uploadUnavailable;
 
   final List<String> requestedPaths = [];
 
@@ -36,6 +31,8 @@ class _FakeApi extends Api {
           requestedPaths.add(path);
 
           if (path == '/waypoint') {
+            expect((options.data as Map).containsKey('photos'), isFalse);
+            afterCreate?.call();
             handler.resolve(
               Response(
                 requestOptions: options,
@@ -54,45 +51,16 @@ class _FakeApi extends Api {
             return;
           }
 
-          if (legacyFieldRemoved) {
-            if (path == '/waypoint/wpserverid1234/file') {
-              handler.reject(
-                DioException(
-                  requestOptions: options,
-                  response: Response(
-                    requestOptions: options,
-                    statusCode: 400,
-                    data: {'message': 'waypoint_photos_form_field_removed'},
-                  ),
-                ),
-              );
-              return;
-            }
-            expect(path, '/assets');
-            final form = options.data as FormData;
-            expect(Map.fromEntries(form.fields)['waypoint'], 'wpserverid1234');
-            expect(form.files.single.value.filename, 'photo.jpg');
-            handler.resolve(
-              Response(
-                requestOptions: options,
-                statusCode: 200,
-                data: [
-                  {
-                    'id': 'asset0000000001',
-                    'collectionId': 'assets',
-                    'file': 'photo.jpg',
-                  },
-                ],
-              ),
-            );
-            return;
-          }
-
-          if (!photoUploadSucceeds) {
+          expect(path, '/assets');
+          expect(options.method, 'PUT');
+          final form = options.data as FormData;
+          expect(Map.fromEntries(form.fields)['waypoint'], 'wpserverid1234');
+          expect(form.files.single.value.filename, 'photo.jpg');
+          if (uploadUnavailable) {
             handler.reject(
               DioException(
                 requestOptions: options,
-                type: DioExceptionType.connectionTimeout,
+                response: Response(requestOptions: options, statusCode: 503),
               ),
             );
             return;
@@ -102,15 +70,13 @@ class _FakeApi extends Api {
             Response(
               requestOptions: options,
               statusCode: 200,
-              data: {
-                'id': 'wpserverid1234',
-                'lat': 47.0,
-                'lon': 11.0,
-                'author': '000000000000000',
-                'created': '2026-01-01T00:00:00Z',
-                'updated': '2026-01-01T00:00:00Z',
-                'photos': ['uploaded.jpg'],
-              },
+              data: [
+                {
+                  'id': 'asset0000000001',
+                  'collectionId': 'assets',
+                  'file': 'photo.jpg',
+                },
+              ],
             ),
           );
         },
@@ -135,12 +101,12 @@ void main() {
   });
 
   ({ProviderContainer container, _FakeApi api}) harness({
-    required bool photoUploadSucceeds,
-    bool legacyFieldRemoved = false,
+    bool losePickAfterCreate = false,
+    bool uploadUnavailable = false,
   }) {
     final api = _FakeApi(
-      photoUploadSucceeds: photoUploadSucceeds,
-      legacyFieldRemoved: legacyFieldRemoved,
+      afterCreate: losePickAfterCreate ? File(photoPath).deleteSync : null,
+      uploadUnavailable: uploadUnavailable,
     );
     final container = ProviderContainer(
       overrides: [
@@ -172,7 +138,7 @@ void main() {
 
   group('WaypointSave.create photo-upload partial failure', () {
     test('a waypoint with no photos creates and returns the record', () async {
-      final pumped = harness(photoUploadSucceeds: true);
+      final pumped = harness();
 
       final created = await pumped.container
           .read(waypointSaveProvider.notifier)
@@ -185,7 +151,7 @@ void main() {
     test(
       'a successful photo upload returns the record with its photos',
       () async {
-        final pumped = harness(photoUploadSucceeds: true);
+        final pumped = harness();
 
         final created = await pumped.container
             .read(waypointSaveProvider.notifier)
@@ -193,45 +159,38 @@ void main() {
               buildWaypoint(localPhotos: [photoPath]),
               authorId: 'actor1',
               trailId: 'trail1',
-              mode: PhotoApiMode.legacy,
             );
 
-        expect(created.photos, ['uploaded.jpg']);
-        expect(pumped.api.requestedPaths, [
-          '/waypoint',
-          '/waypoint/wpserverid1234/file',
+        expect(created.photos, [
+          '/api/v1/files/assets/asset0000000001/photo.jpg',
         ]);
+        expect(pumped.api.requestedPaths, ['/waypoint', '/assets']);
       },
     );
 
-    test('explicit legacy waypoint create falls back on field removal without creating again', () async {
-      final pumped = harness(
-        photoUploadSucceeds: true,
-        legacyFieldRemoved: true,
-      );
-      final saved = await pumped.container
-          .read(waypointSaveProvider.notifier)
-          .create(
-            buildWaypoint(localPhotos: [photoPath]),
-            authorId: 'actor1',
-            trailId: 'trail1',
-            mode: PhotoApiMode.legacy,
-          );
-      expect(saved.id, 'wpserverid1234');
-      expect(saved.localPhotos, isEmpty);
-      expect(saved.photos, ['/api/v1/files/assets/asset0000000001/photo.jpg']);
-      expect(pumped.api.requestedPaths, [
-        '/waypoint',
-        '/waypoint/wpserverid1234/file',
-        '/assets',
-      ]);
-    });
+    test(
+      'a real Asset failure leaves the pick queued under the created ID',
+      () async {
+        final pumped = harness(uploadUnavailable: true);
+        final saved = await pumped.container
+            .read(waypointSaveProvider.notifier)
+            .create(
+              buildWaypoint(localPhotos: [photoPath]),
+              authorId: 'actor1',
+              trailId: 'trail1',
+            );
+        expect(saved.id, 'wpserverid1234');
+        expect(File(saved.localPhotos.single).readAsBytesSync(), [1, 2, 3]);
+        expect(saved.photos, isEmpty);
+        expect(pumped.api.requestedPaths, ['/waypoint', '/assets']);
+      },
+    );
 
     test(
       'a failed photo upload throws WaypointPhotoUploadException CARRYING the '
       'created record, so the caller can persist its server id',
       () async {
-        final pumped = harness(photoUploadSucceeds: false);
+        final pumped = harness(losePickAfterCreate: true);
 
         // Before this, the failure surfaced as a bare DioException and the
         // created record's id was lost. The drain then re-entered step 3 with
@@ -245,7 +204,6 @@ void main() {
                 buildWaypoint(localPhotos: [photoPath]),
                 authorId: 'actor1',
                 trailId: 'trail1',
-                mode: PhotoApiMode.legacy,
               ),
           throwsA(
             isA<WaypointPhotoUploadException>().having(
@@ -266,7 +224,7 @@ void main() {
 
     test('the underlying transport failure is retained as `cause`, so a photo '
         'failure stays diagnosable rather than being flattened', () async {
-      final pumped = harness(photoUploadSucceeds: false);
+      final pumped = harness(losePickAfterCreate: true);
 
       Object? thrown;
       try {
@@ -276,7 +234,6 @@ void main() {
               buildWaypoint(localPhotos: [photoPath]),
               authorId: 'actor1',
               trailId: 'trail1',
-              mode: PhotoApiMode.legacy,
             );
       } catch (e) {
         thrown = e;
@@ -285,7 +242,7 @@ void main() {
       expect(thrown, isA<WaypointPhotoUploadException>());
       expect(
         (thrown as WaypointPhotoUploadException).cause,
-        isA<DioException>(),
+        isA<FileSystemException>(),
       );
     });
   });

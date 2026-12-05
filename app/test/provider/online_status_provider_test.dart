@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
@@ -67,6 +68,26 @@ class _StatusAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+class _HeldHealth extends _StatusAdapter {
+  _HeldHealth(super.status);
+
+  final started = Completer<void>();
+  final reply = Completer<void>();
+  final requests = <(String, Uri)>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add((options.method, options.uri));
+    if (!started.isCompleted) started.complete();
+    await reply.future;
+    return super.fetch(options, requestStream, cancelFuture);
+  }
+}
+
 /// Never reaches a server: throws a genuine transport-level failure of [type],
 /// the shape `isConnectionFailure` is meant to recognise.
 class _FailingAdapter implements HttpClientAdapter {
@@ -116,9 +137,7 @@ void main() {
   group('isConnectionFailure', () {
     test('true for connectionError', () {
       expect(
-        isConnectionFailure(
-          _exception(type: DioExceptionType.connectionError),
-        ),
+        isConnectionFailure(_exception(type: DioExceptionType.connectionError)),
         isTrue,
       );
     });
@@ -157,10 +176,7 @@ void main() {
       test('false for badResponse at $status — a server answered', () {
         expect(
           isConnectionFailure(
-            _exception(
-              type: DioExceptionType.badResponse,
-              statusCode: status,
-            ),
+            _exception(type: DioExceptionType.badResponse, statusCode: status),
           ),
           isFalse,
         );
@@ -169,9 +185,7 @@ void main() {
 
     test('false for badCertificate', () {
       expect(
-        isConnectionFailure(
-          _exception(type: DioExceptionType.badCertificate),
-        ),
+        isConnectionFailure(_exception(type: DioExceptionType.badCertificate)),
         isFalse,
       );
     });
@@ -185,6 +199,110 @@ void main() {
   });
 
   group('OnlineStatus notifier', () {
+    final health = Uri.parse('https://server.example/api/v1/health');
+
+    for (final (supersededBy, statusCode, knownOnline) in [
+      ('session epoch', 503, true),
+      ('base', 200, false),
+      ('client', 503, true),
+    ]) {
+      test(
+        'review T2-01: a stale UI probe ($supersededBy) returns known $knownOnline',
+        () async {
+          final peer = _HeldHealth(statusCode);
+          final container = _apiContainer(peer);
+          addTearDown(container.dispose);
+          final status = container.read(onlineStatusProvider.notifier);
+          final onlineChanges = <bool>[];
+          container.listen(
+            onlineStatusProvider,
+            (_, next) => onlineChanges.add(next),
+          );
+
+          final probing = status.refresh();
+          await peer.started.future;
+          switch (supersededBy) {
+            case 'session epoch':
+              container.read(apiProvider.notifier).renewSession();
+            case 'base':
+              container.read(apiProvider).options.baseUrl =
+                  'https://new.example/api/v1';
+            case 'client':
+              container.invalidate(apiProvider);
+              // Same base and epoch as the old client: identity alone changed.
+              container
+                  .read(apiProvider.notifier)
+                  .updateBaseUrl('https://server.example');
+              container.read(apiProvider).httpClientAdapter = peer;
+          }
+          if (!knownOnline) status.markOffline();
+          onlineChanges.clear();
+          peer.reply.complete();
+
+          expect(await probing, knownOnline);
+          expect(container.read(onlineStatusProvider), knownOnline);
+          expect(onlineChanges, isEmpty);
+          expect(peer.requests, [('GET', health)]);
+        },
+      );
+    }
+
+    test(
+      'review T2-01: a stale scoped health result never admits the queue',
+      () async {
+        final peer = _HeldHealth(200);
+        final container = _apiContainer(peer);
+        addTearDown(container.dispose);
+        final status = container.read(onlineStatusProvider.notifier);
+        final onlineChanges = <bool>[];
+        container.listen(
+          onlineStatusProvider,
+          (_, next) => onlineChanges.add(next),
+        );
+        expect(await status.refreshScoped(() => false), isFalse);
+        expect(peer.requests, isEmpty);
+
+        final probing = status.refreshScoped(() => true);
+        await peer.started.future;
+        container.read(apiProvider.notifier).renewSession();
+        peer.reply.complete();
+
+        expect(await probing, isFalse);
+        expect(container.read(onlineStatusProvider), isTrue);
+        expect(onlineChanges, isEmpty);
+        expect(peer.requests, [('GET', health)]);
+      },
+    );
+
+    test('review T2-01: a disposed UI probe still reports false', () async {
+      final peer = _HeldHealth(200);
+      final container = _apiContainer(peer);
+      final probing = container.read(onlineStatusProvider.notifier).refresh();
+      await peer.started.future;
+      container.dispose();
+      peer.reply.complete();
+      expect(await probing, isFalse);
+      expect(peer.requests, [('GET', health)]);
+    });
+
+    test('review T2-01: a real current health 503 settles offline without flapping', () async {
+      final peer = _HeldHealth(503)..reply.complete();
+      final container = _apiContainer(peer);
+      addTearDown(container.dispose);
+      final status = container.read(onlineStatusProvider.notifier);
+      final onlineChanges = <bool>[];
+      container.listen(
+        onlineStatusProvider,
+        (_, next) => onlineChanges.add(next),
+      );
+
+      expect(await status.refresh(), isFalse);
+      expect(await status.refreshScoped(() => true), isFalse);
+      expect(container.read(onlineStatusProvider), isFalse);
+      expect(onlineChanges, [false]);
+      expect(peer.requests, [('GET', health), ('GET', health)]);
+    });
+
     test('build() returns true (optimistic default)', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -202,31 +320,28 @@ void main() {
       expect(container.read(onlineStatusProvider), isTrue);
     });
 
-    test(
-      'refresh() does not probe (or report offline) while the api client is '
-      'still on the placeholder host',
-      () async {
-        final container = ProviderContainer(
-          overrides: [
-            cookieJarProvider.overrideWithValue(
-              PersistCookieJar(storage: _MemoryCookieStorage()),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
+    test('refresh() does not probe (or report offline) while the api client is '
+        'still on the placeholder host', () async {
+      final container = ProviderContainer(
+        overrides: [
+          cookieJarProvider.overrideWithValue(
+            PersistCookieJar(storage: _MemoryCookieStorage()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
 
-        // The cold-start ordering: main.dart seeds the status before
-        // Auth.build() has applied a real server URL. Probing here would hit a
-        // host that cannot resolve and mark the app offline on every launch.
-        expect(container.read(apiProvider.notifier).isConfigured, isFalse);
+      // The cold-start ordering: main.dart seeds the status before
+      // Auth.build() has applied a real server URL. Probing here would hit a
+      // host that cannot resolve and mark the app offline on every launch.
+      expect(container.read(apiProvider.notifier).isConfigured, isFalse);
 
-        await expectLater(
-          container.read(onlineStatusProvider.notifier).refresh(),
-          completion(isTrue),
-        );
-        expect(container.read(onlineStatusProvider), isTrue);
-      },
-    );
+      await expectLater(
+        container.read(onlineStatusProvider.notifier).refresh(),
+        completion(isTrue),
+      );
+      expect(container.read(onlineStatusProvider), isTrue);
+    });
 
     test('isBackendReachable: 200 is online', () async {
       expect(await isBackendReachable(_probeDio(_StatusAdapter(200))), isTrue);
@@ -269,18 +384,15 @@ void main() {
       });
     }
 
-    test(
-      'isBackendReachable: badCertificate is online — a TLS handshake means '
-      'the far end responded',
-      () async {
-        expect(
-          await isBackendReachable(
-            _probeDio(_FailingAdapter(DioExceptionType.badCertificate)),
-          ),
-          isTrue,
-        );
-      },
-    );
+    test('isBackendReachable: badCertificate is online — a TLS handshake means '
+        'the far end responded', () async {
+      expect(
+        await isBackendReachable(
+          _probeDio(_FailingAdapter(DioExceptionType.badCertificate)),
+        ),
+        isTrue,
+      );
+    });
   });
 
   group('online-status interceptor host gating', () {

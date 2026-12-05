@@ -22,6 +22,7 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/services/trail_fetch.dart';
+import 'package:wanderer/store/app_photo_paths.dart';
 import 'package:wanderer/util/gpx/conversion.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/util/image_cache.dart';
@@ -58,8 +59,7 @@ class TrailDownloadResult {
   final int photosUnavailable;
   final int photosDeferred;
 
-  /// A capture can still have picks even when the server lists no photos.
-  /// Some of these can overlap receipts, so don't add them to [photosDeferred].
+  /// Queued capture picks are not part of the separately downloaded cache.
   final bool hasQueuedPicks;
   final OfflineNavigationWarning? navigation;
 
@@ -191,7 +191,7 @@ class TrailDownloadService {
       throw TrailDownloadFailure.inventoryUnavailable;
     }
     if (pendingCapture) {
-      return _savePendingCapture(listed, previous!, scope);
+      return _savePendingCapture(listed, previous!, scope, onProgress);
     }
     if (!inventory.complete && previous != null) {
       final ids = listed.expand!.waypointsViaTrail!
@@ -259,59 +259,112 @@ class TrailDownloadService {
       row.savedByUserIds.isEmpty &&
       (row.syncState == TrailSyncState.pending ||
           row.syncState == TrailSyncState.failed) &&
-      row.photos.every(_isServerPhotoReceipt) &&
-      row.waypoints.every((point) => point.photos.every(_isServerPhotoReceipt));
+      row.photos.every(isServerPhotoReference) &&
+      row.waypoints.every(
+        (point) =>
+            point.downloadedPhotos.isEmpty &&
+            point.photos.every(isServerPhotoReference),
+      );
 
-  bool _isServerPhotoReceipt(String photo) =>
-      photo.isNotEmpty &&
-      (Uri.tryParse(photo)?.hasAuthority == true ||
-          photo.startsWith('/api/') ||
-          (!photo.contains('/') && !photo.contains('\\')));
-
-  TrailDownloadResult _savePendingCapture(
+  Future<TrailDownloadResult> _savePendingCapture(
     Trail trail,
     _OfflineSnapshot previous,
     _DownloadScope scope,
-  ) {
+    void Function(int, int)? onProgress,
+  ) async {
+    void check() => scope.check(requireAccount: true);
     final points = trail.expand!.waypointsViaTrail!;
-    final hasQueuedPicks = _store.runInTransaction(TxMode.write, () {
-      scope.check(requireAccount: true);
-      final current = _snapshot(trail.id);
+    void checkInventory(_OfflineSnapshot snapshot) {
       final actor = _store.box<UserEntity>().getAll().firstOrNull?.actorId;
-      if (current == null ||
-          !_canDownloadPendingCapture(current.trail, scope) ||
-          !_sameSnapshot(previous, current) ||
-          current.trail.syncAttempts != previous.trail.syncAttempts ||
-          current.trail.syncNextAttemptAt != previous.trail.syncNextAttemptAt ||
-          actor == null ||
+      // No new, deleted or ambiguous server waypoint can change the drain's
+      // list of work. Local-only waypoints are outside the server inventory.
+      if (actor == null ||
           actor.isEmpty ||
           actor == '000000000000000' ||
           actor != trail.author ||
           !setEquals(
-            current.waypoints.keys.where((id) => !isLocalId(id)).toSet(),
+            snapshot.waypoints.keys.where((id) => !isLocalId(id)).toSet(),
             points.map((point) => point.id).toSet(),
           )) {
         throw TrailDownloadFailure.changed;
       }
-      final row = current.trail;
-      row.savedByUserIds = libraryMembersAfterSave(
-        row.savedByUserIds,
-        scope.account,
+    }
+
+    checkInventory(previous);
+    final newFiles = <String>{};
+    var committed = false;
+    try {
+      final documents = (await getApplicationDocumentsDirectory()).path;
+      check();
+      configurePhotoDocumentsDirectory(documents);
+      final media = _OfflineMedia(documents, scope, _photoApi, check, newFiles);
+      final locations = [
+        for (final point in points)
+          _PhotoLocation(
+            point,
+            point.photos,
+            p.join(
+              documents,
+              'library',
+              recordIdDirSegment(trail.id),
+              'waypoints',
+              recordIdDirSegment(point.id),
+              'photos',
+            ),
+            const [],
+          ),
+      ];
+      await media.download(locations, onProgress, allowCachedCopies: false);
+      check();
+      if (media.unavailable != 0) {
+        throw TrailDownloadFailure.firstClaimPhotosUnavailable;
+      }
+      final hasQueuedPicks = _store.runInTransaction(TxMode.write, () {
+        check();
+        final current = _snapshot(trail.id);
+        if (current == null ||
+            !_canDownloadPendingCapture(current.trail, scope) ||
+            !_sameSnapshot(previous, current) ||
+            current.trail.syncAttempts != previous.trail.syncAttempts ||
+            current.trail.syncNextAttemptAt !=
+                previous.trail.syncNextAttemptAt) {
+          throw TrailDownloadFailure.changed;
+        }
+        checkInventory(current);
+        final waypointBox = _store.box<WaypointEntity>();
+        for (final loc in locations) {
+          final saved = loc.saved;
+          if (saved.isEmpty) continue;
+          final waypoint = current.waypoints[loc.record.id]!;
+          waypoint.downloadedPhotos = saved.map(media.storedPath).toList();
+          waypointBox.put(waypoint);
+        }
+        final row = current.trail;
+        row.savedByUserIds = libraryMembersAfterSave(
+          row.savedByUserIds,
+          scope.account,
+        );
+        _store.box<TrailEntity>().put(row);
+        return current.hasQueuedPicks;
+      });
+      committed = true;
+      // The drain replaces TrailEntity.photos with upload receipts. Unlike
+      // waypoint downloads, a route photo has no separate durable slot.
+      return TrailDownloadResult(
+        photosKept: 0,
+        photosUnavailable: 0,
+        photosDeferred: trail.photos.length,
+        hasQueuedPicks: hasQueuedPicks,
       );
-      _store.box<TrailEntity>().put(row);
-      return current.hasQueuedPicks;
-    });
-    // This version has no separate slots for downloaded media on a capture.
-    // Its photo refs are upload receipts and its local photos are source picks.
-    return TrailDownloadResult(
-      photosKept: 0,
-      photosUnavailable: 0,
-      photosDeferred: points.fold(
-        trail.photos.length,
-        (sum, point) => sum + point.photos.length,
-      ),
-      hasQueuedPicks: hasQueuedPicks,
-    );
+    } on FileSystemException catch (_) {
+      throw TrailDownloadFailure.storage;
+    } finally {
+      if (!committed) {
+        for (final path in newFiles) {
+          _deleteFileBestEffort(path);
+        }
+      }
+    }
   }
 
   Future<TrailDownloadResult> _save(
@@ -339,6 +392,7 @@ class TrailDownloadService {
     try {
       final documents = (await getApplicationDocumentsDirectory()).path;
       check();
+      configurePhotoDocumentsDirectory(documents);
       final trailDir = p.join(
         documents,
         'library',
@@ -431,7 +485,7 @@ class TrailDownloadService {
         entity.syncNextAttemptAt = existing?.syncNextAttemptAt;
         entity.localPhotos = existing?.localPhotos ?? const [];
         entity.navCacheJson = nav.json;
-        entity.photos = locations.first.saved;
+        entity.photos = locations.first.saved.map(media.storedPath).toList();
         if (existing != null) {
           if (trail.expand?.author == null)
             entity.author.targetId = existing.author.targetId;
@@ -471,7 +525,10 @@ class TrailDownloadService {
             waypoint.obxId = old.obxId;
             waypoint.localKey = old.localKey;
           }
-          waypoint.localPhotos = [...local, ...location.saved];
+          waypoint.localPhotos = local;
+          waypoint.downloadedPhotos = location.saved
+              .map(media.storedPath)
+              .toList();
         }
         for (final old in oldWaypoints.values) {
           if (nextWaypoints.containsKey(old.id)) continue;
@@ -479,6 +536,7 @@ class TrailDownloadService {
           if (local.isNotEmpty || isLocalId(old.id)) {
             // An authoritative server list says nothing about local picks.
             old.localPhotos = local;
+            old.downloadedPhotos = [];
             entity.waypoints.add(old);
           } else {
             waypointBox.remove(old.obxId);
@@ -545,7 +603,7 @@ class TrailDownloadService {
     if (wasMember) {
       media.keepDetachedCopies(
         location,
-        old.localPhotos,
+        [...old.downloadedPhotos, ...old.localPhotos],
         old.photos,
         _OfflineMedia.waypointLegacyNames(old),
       );
@@ -584,6 +642,7 @@ class TrailDownloadService {
   ) {
     final names = _OfflineMedia.waypointLegacyNames(waypoint);
     return [
+      ...?waypoint?.downloadedPhotos,
       for (final path in waypoint?.localPhotos ?? const <String>[])
         if (media.knownCachePath(dir, path, names) != null) path,
     ];
@@ -607,14 +666,19 @@ class TrailDownloadService {
   void _pruneUnreferenced(_OfflineMedia media, Set<String> paths) {
     for (final path in paths) {
       try {
-        final trailPhotos =
-            TrailEntity_.photos.containsElement(path) |
-            TrailEntity_.localPhotos.containsElement(path);
-        final waypointPhotos =
-            WaypointEntity_.photos.containsElement(path) |
-            WaypointEntity_.localPhotos.containsElement(path);
-        if (_find(_store.box<TrailEntity>(), trailPhotos) != null ||
-            _find(_store.box<WaypointEntity>(), waypointPhotos) != null) {
+        bool isReferenced(String value) {
+          final trailPhotos =
+              TrailEntity_.photos.containsElement(value) |
+              TrailEntity_.localPhotos.containsElement(value);
+          final waypointPhotos =
+              WaypointEntity_.photos.containsElement(value) |
+              WaypointEntity_.localPhotos.containsElement(value) |
+              WaypointEntity_.downloadedPhotos.containsElement(value);
+          return _find(_store.box<TrailEntity>(), trailPhotos) != null ||
+              _find(_store.box<WaypointEntity>(), waypointPhotos) != null;
+        }
+
+        if (isReferenced(path) || isReferenced(media.storedPath(path))) {
           continue;
         }
         media.checkDirectory(p.dirname(path), create: false);
@@ -766,6 +830,7 @@ bool _sameSnapshot(_OfflineSnapshot? before, _OfflineSnapshot? current) {
         old.updated == now.updated &&
         old.localKey == now.localKey &&
         listEquals(old.localPhotos, now.localPhotos) &&
+        listEquals(old.downloadedPhotos, now.downloadedPhotos) &&
         listEquals(old.photos, now.photos);
   });
 }

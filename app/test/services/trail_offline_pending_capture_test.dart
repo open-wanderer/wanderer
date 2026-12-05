@@ -125,10 +125,11 @@ void main() {
 
         final result = await _download(h);
         expect(result.isPartial, isTrue);
-        expect(result.photosDeferred, 2);
+        expect(result.photosDeferred, 1);
         expect(result.photosUnavailable, 0);
         expect(h.adapter.requests.map((request) => request.uri.path), [
           trailPath,
+          second,
         ]);
         expect(
           h.adapter.requests.first.queryParameters['photoInventory'],
@@ -137,7 +138,12 @@ void main() {
         h.reopen();
         _expectCapture(h, before);
         expect(h.stored.savedByUserIds, [account]);
-        expect(h.files, files);
+        final downloaded = h.stored.waypoints
+            .singleWhere((point) => point.id == waypointId)
+            .downloadedPhotos
+            .single;
+        expect(h.bytes(downloaded), [2]);
+        expect(h.files, {...files, h.file(downloaded).path});
 
         h.adapter.requests.clear();
         await expectLater(
@@ -265,4 +271,36 @@ void main() {
       _expectCapture(h, before);
     },
   );
+
+  test('a failed waypoint binary cannot claim a capture or leave other staged copies', () async {
+    final h = OfflineTrailFixture();
+    final before = _capture(h, TrailSyncState.pending);
+    h.adapter
+      ..inventory(
+        trailRow(
+          waypoints: [
+            waypointRow(photos: [second, third])..['author'] = _actor,
+          ],
+        )..['author'] = _actor,
+      )
+      ..photo(second, [2])
+      ..photo(third, [0], status: 404);
+    final files = h.files;
+
+    await expectLater(
+      _download(h),
+      throwsA(TrailDownloadFailure.firstClaimPhotosUnavailable),
+    );
+    expect(
+      h.adapter.requests.map((request) => request.uri.path),
+      unorderedEquals([trailPath, second, third]),
+    );
+    expect(h.stored.savedByUserIds, isEmpty);
+    expect(h.files, files);
+    expect(
+      h.stored.waypoints.every((point) => point.downloadedPhotos.isEmpty),
+      isTrue,
+    );
+    _expectCapture(h, before);
+  });
 }

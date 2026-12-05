@@ -107,6 +107,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Diese Route und ihre Änderungen verwerfen?';
 
   @override
+  String get discard_unsaved_changes_confirm =>
+      'Ungespeicherte Änderungen verwerfen?';
+
+  @override
   String card(num n) {
     String _temp0 = intl.Intl.pluralLogic(
       n,
@@ -834,6 +838,54 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get trail_uploaded_reopen_to_edit =>
       'Diese Route wurde hochgeladen. Öffne sie erneut von deinen Routen, um sie weiter zu bearbeiten.';
+
+  @override
+  String get trail_save_upload_in_progress =>
+      'Nichts wurde gespeichert: Diese Route wird gerade hochgeladen. Lass den Editor offen und tippe erneut auf Speichern, sobald kein Upload mehr läuft.';
+
+  @override
+  String get trail_save_capture_changed =>
+      'Nichts wurde gespeichert: Der Upload-Status hat sich beim Speichern geändert. Tippe erneut auf Speichern, um den aktuellen Stand zu prüfen.';
+
+  @override
+  String get trail_save_pending_waypoint =>
+      'Nichts gespeichert. Ausstehende Wegpunkte lassen sich hier nicht ändern oder entfernen. Verwirf die Änderungen, öffne die Route erneut und bearbeite nur den Rest.';
+
+  @override
+  String get trail_save_queued_photo =>
+      'Nichts gespeichert. Ausstehende Fotos lassen sich hier nicht ändern. Verwirf die Änderungen und bearbeite nur den Rest erneut.';
+
+  @override
+  String get trail_save_unproven_capture =>
+      'Nichts wurde gespeichert: Die Route, Wegpunkte oder Fotos lassen sich in diesem Editor nicht mehr eindeutig zuordnen. Prüfe die aktuelle Route und nimm die Änderungen dort vor.';
+
+  @override
+  String get trail_save_scope_changed =>
+      'Nichts wurde gespeichert: Deine Anmeldung hat sich geändert. Öffne die Route über das aktuelle Konto, um sie zu bearbeiten.';
+
+  @override
+  String get trail_save_outcome_unknown =>
+      'Speichern nicht bestätigt. Prüfe die Route in der Web-App deines Servers, bevor du es erneut versuchst.';
+
+  @override
+  String get trail_save_followup_outcome_partial =>
+      'Routendaten gespeichert. Foto- oder Wegpunktänderungen nicht bestätigt. Prüfe die Web-App deines Servers.';
+
+  @override
+  String get trail_save_photo_cleanup_failed =>
+      'Routenänderungen gespeichert. Lokale Fotodateien konnten nicht vollständig aufgeräumt werden.';
+
+  @override
+  String get trail_save_waypoint_outcome_partial =>
+      'Routendaten gespeichert, Wegpunktänderungen nicht bestätigt. Prüfe die Route in der Web-App deines Servers, bevor du sie weiter bearbeitest.';
+
+  @override
+  String get trail_save_waypoint_outcome_needs_review =>
+      'In diesem Editor kannst du nichts mehr speichern. Schließe ihn und prüfe die Route und ihre Wegpunkte in der Weboberfläche deines Servers, bevor du die Route erneut öffnest oder weitere Änderungen vornimmst.';
+
+  @override
+  String get trail_save_missing_photo =>
+      'Nichts wurde gespeichert: Ein ausgewähltes Foto konnte nicht gelesen oder kopiert werden. Wähle es erneut aus oder entferne es und versuche es noch einmal.';
 
   @override
   String get some_waypoints_failed_to_save =>

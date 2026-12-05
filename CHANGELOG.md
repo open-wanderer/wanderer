@@ -6,7 +6,7 @@
 
 ## Mobile app
 
-- App releases through `app-v0.1.0-beta.25` cannot show photos on servers using the Asset API. A legacy trail save containing inline photos is rejected in full before any writes (HTTP 400 `trail_photos_form_field_removed`); ordinary waypoint edits are unaffected. The updated app sends photo edits through the Asset API and keeps pending photo changes on the device if they cannot be sent.
+- App releases through `app-v0.1.0-beta.25` cannot show photos on servers using the Asset API. A legacy trail save containing inline photos is rejected in full before any writes (HTTP 400 `trail_photos_form_field_removed`); ordinary waypoint edits are unaffected. The updated app sends editor and queued capture photos through the Asset API and keeps pending photo changes on the device if they cannot be sent.
 
 # 0.21.2
 

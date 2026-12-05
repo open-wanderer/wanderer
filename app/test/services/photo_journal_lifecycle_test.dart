@@ -490,7 +490,7 @@ void main() {
           .readAsBytes(),
       [42],
     );
-    final orphan = File('${file.parent.path}/orphan.jpg')
+    final orphan = File('${file.parent.path}/trail-${_target.id}-99-orphan.jpg')
       ..writeAsBytesSync([99]);
     await service.sweepOrphanCopies(_actor);
     expect(await orphan.exists(), isFalse);
