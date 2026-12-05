@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"errors"
 	"net/http"
 	"pocketbase/services/trailmerge"
 	"pocketbase/util"
@@ -80,6 +81,10 @@ func TrailMerge(client meilisearch.ServiceManager, announce func(*core.Record)) 
 		ctx, err := util.GetSafeActorContext(e.Request, userActor)
 
 		if err := trailmerge.Merge(e.App, client, ctx, userActor, request.SourceTrailID, request.TargetTrailID, request.Settings, announce); err != nil {
+			if errors.Is(err, trailmerge.ErrPhotoTransferFailed) {
+				e.App.Logger().Warn("trail merge photo transfer failed", "error", err)
+				return apis.NewBadRequestError(trailmerge.ErrPhotoTransferFailed.Error(), nil)
+			}
 			return apis.NewBadRequestError(err.Error(), err)
 		}
 

@@ -688,6 +688,7 @@
   "trail_merge_source_not_found": "The selected source trail could not be found.",
   "trail_merge_target_not_found": "The selected target trail could not be found.",
   "trail_merge_not_allowed": "You do not have permission to merge these trails.",
+  "trail_merge_photo_transfer_failed": "A photo could not be preserved. No changes were saved for this merge. Leave “Delete linked trails” unchecked to keep the source trail and its photos. The merge may then succeed, but it can still fail if a photo cannot be copied.",
   "trails-for-you": "Trails for you",
   "tram-stop": "Tram stop",
   "unchanged": "unchanged",

@@ -15,6 +15,7 @@ const mergeErrorCodes = new Set([
     "trail_merge_source_not_found",
     "trail_merge_target_not_found",
     "trail_merge_not_allowed",
+    "trail_merge_photo_transfer_failed",
 ]);
 
 export function translateTrailMergeError(message: string): string {
