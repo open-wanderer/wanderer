@@ -727,79 +727,73 @@ func TestAssetUploadExactReuseNonpublicNeedsSharedBoundary(t *testing.T) {
 }
 
 func TestAssetUploadExactReuseExclusions(t *testing.T) {
-	for _, name := range []string{"hash", "owner", "user-json", "missing-user-json", "noncopy", "unavailable", "fileless", "provider", "external-id",
-		"generated", "stored-preview-name", "hidden-renderer-proof", "copy-lineage", "handover", "remote-metadata", "malformed-hidden", "malformed-public"} {
+	// Keep the SQL/HTTP boundary cases here; the remaining field and JSON
+	// variants exercise the route's compatibility predicate directly.
+	for _, name := range []string{"hash", "owner", "hidden-renderer-proof"} {
 		t.Run(name, func(t *testing.T) {
 			f := newExactReuseFixture(t)
-			owner, other := f.localActor("reuse-excludes"), f.localActor("reuse-elsewhere")
-			a, b := f.reuseTrail(owner, true), f.reuseTrail(owner, true)
+			owner := f.localActor("reuse-excludes")
+			sourceOwner := owner
 			token := f.token(owner)
+			sourceToken := token
+			if name == "owner" {
+				sourceOwner = f.localActor("reuse-elsewhere")
+				sourceToken = f.token(sourceOwner)
+			}
+			a, b := f.reuseTrail(sourceOwner, true), f.reuseTrail(owner, true)
 			const userJSON = `{"gps":{"lat":47,"lon":8}}`
-			first := uploadedAsset(t, f.reusePost(token, reuseTestName, map[string]string{"uploadKey": uploadTestKey, "trail": a.Id, "metadata": userJSON}))
+			first := uploadedAsset(t, f.reusePost(sourceToken, reuseTestName, map[string]string{
+				"uploadKey": uploadTestKey, "trail": a.Id, "metadata": userJSON,
+			}))
 			id := first["id"].(string)
-			fields := map[string]string{"uploadKey": uploadTestOtherKey, "trail": b.Id, "metadata": userJSON, "reuseExactPhoto": "true"}
+			assetPath := reuseRecordPath("assets", id)
+			oldLink := f.reuseLink("trail_assets", "trail", a.Id, id)
 			png := f.png
-			legacy := fmt.Sprintf(`"source_collection":"trails","source_record":%q,"source_file":"legacy.png","source_external_provider":"hint"`, a.Id)
-			set := dbx.Params{"source_metadata": "{" + legacy + "}"}
 			switch name {
 			case "hash":
 				png = append(bytes.Clone(png), 'x')
 				// An ordinary owner metadata edit cannot replace the authoritative hash.
-				edit := httptest.NewRequest(http.MethodPatch, reuseRecordPath("assets", id),
+				edit := httptest.NewRequest(http.MethodPatch, assetPath,
 					strings.NewReader(fmt.Sprintf(`{"metadata":{"gps":{"lat":47,"lon":8},"content_hash":%q}}`, fmt.Sprintf("%x", sha256.Sum256(png)))))
 				edit.Header.Set("Content-Type", "application/json")
-				edit.Header.Set("Authorization", token)
-				requireUploadStatus(t, f.serve(edit), 200)
-			case "owner":
-				set["author"] = other.Id
-			case "user-json":
-				fields["metadata"] = `{"gps":{"lat":47,"lon":9}}`
-			case "missing-user-json":
-				delete(fields, "metadata")
-			case "noncopy":
-				set["storage_mode"] = "link_private"
-			case "unavailable":
-				set["remote_status"] = "inaccessible"
-			case "fileless":
-				set["file"] = ""
-			case "provider":
-				set["external_provider"] = "fixture"
-			case "external-id":
-				set["external_id"] = "fixture-id"
-			case "stored-preview-name":
-				set["file"] = "wanderer_route_preview_abcdefghij.png"
+				edit.Header.Set("Authorization", sourceToken)
+				requireUploadStatus(t, f.serve(edit), http.StatusOK)
+				metadata := f.reuseRead(assetPath, sourceToken)["metadata"].(map[string]any)
+				if want := fmt.Sprintf("%x", sha256.Sum256(f.png)); metadata["content_hash"] != want {
+					t.Fatalf("metadata PATCH changed the stored hash: %v, want %s", metadata["content_hash"], want)
+				}
 			case "hidden-renderer-proof":
 				proof := fmt.Sprintf("%s/%s/%s", first["collectionId"], id, first["file"])
-				set["source_metadata"] = fmt.Sprintf(`{%q:%q}`, util.AssetRoutePreviewProofKey, proof)
-			case "generated", "remote-metadata":
-				addition := map[string]any{"kind": "route-preview"}
-				key := "generated"
-				if name == "remote-metadata" {
-					key, addition = "remote", map[string]any{"filename": "remote.png"}
-				}
-				public := first["metadata"].(map[string]any)
-				public[key] = addition
-				raw, err := json.Marshal(public)
-				if err != nil {
-					t.Fatal(err)
-				}
-				set["metadata"] = string(raw)
-			case "copy-lineage":
-				set["source_metadata"] = "{" + legacy + `,"copied_from":"source000000001"}`
-			case "handover":
-				set["source_metadata"] = "{" + legacy + `,"source_handover_internal":true}`
-			case "malformed-hidden":
-				set["source_metadata"] = `["not an object"]`
-			case "malformed-public":
-				set["metadata"] = `not JSON`
+				f.reuseFieldUpdate(id, dbx.Params{
+					util.AssetProvenanceField: fmt.Sprintf(`{%q:%q}`, util.AssetRoutePreviewProofKey, proof),
+				})
 			}
-			f.reuseFieldUpdate(id, set)
-			post := f.serve(f.request(token, reuseTestName, png, fields, nil))
-			if got := uploadedAsset(t, post); got["id"] == id {
-				t.Fatalf("reused an ineligible %s candidate: %v", name, got)
+			before := f.reuseAssetFields(id)
+			// The original is public, even for the cross-actor upload. This
+			// must fall back because of the exclusion, not a view denial.
+			f.reuseGET(assetPath, "", http.StatusOK)
+			if name == "owner" {
+				f.reuseGET(assetPath, token, http.StatusOK)
 			}
-			f.reuseLink("trail_assets", "trail", a.Id, id)
+			fields := map[string]string{"uploadKey": uploadTestOtherKey, "trail": b.Id, "metadata": userJSON, "reuseExactPhoto": "true"}
+			got := uploadedAsset(t, f.serve(f.request(token, reuseTestName, png, fields, nil)))
+			gotID := got["id"].(string)
+			if gotID == id || got["author"] != owner.Id {
+				t.Fatalf("expected a fresh asset owned by the uploader after %s exclusion: %v", name, got)
+			}
+			newLink := f.reuseLink("trail_assets", "trail", b.Id, gotID)
+			if after := f.reuseLink("trail_assets", "trail", a.Id, id); !reflect.DeepEqual(after.FieldsData(), oldLink.FieldsData()) {
+				t.Fatalf("fallback rewrote the original link: %v", after.FieldsData())
+			}
+			if after := f.reuseAssetFields(id); !reflect.DeepEqual(after, before) {
+				t.Fatalf("fallback rewrote the original asset: %v", after)
+			}
+			f.assertReuseReceipt(sourceOwner.Id, uploadTestKey, first, oldLink.Id)
+			f.assertReuseReceipt(owner.Id, uploadTestOtherKey, got, newLink.Id)
 			f.assertStoredPNG(first)
+			if download := f.reuseGET(reuseFilePath(got), "", http.StatusOK); !bytes.Equal(download.Body.Bytes(), png) {
+				t.Fatal("fallback did not store the submitted bytes")
+			}
 			f.counts(2, 2, 0, 0, 2, 2)
 		})
 	}

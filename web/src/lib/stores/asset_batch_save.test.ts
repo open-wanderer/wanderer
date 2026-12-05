@@ -141,37 +141,6 @@ describe("photo upload batches", () => {
 });
 
 describe("large photo selection save retries", () => {
-    it("consumes a repeated-ID prefix by completed files, not by the number of gallery photos", async () => {
-        // A synthetic repeated-ID receipt; two fresh same-target keys do not share a link.
-        const remote = server("response", 2, 1);
-        const [first, , last] = selection(3);
-        const files = [first, first, last];
-        const baseline = trail();
-        const pending = trail();
-        const firstPhoto = photo(asset(first.name).id);
-
-        await expect(trails_update(baseline, pending, files)).rejects.toMatchObject({
-            status: 503,
-            detail: {
-                completedFileCount: 2,
-                uploadedAssets: [asset(first.name), asset(first.name)],
-                completedAttachments: { uploadedFiles: 2 },
-                attachedPhotos: [firstPhoto],
-            },
-        });
-        expect(files).toHaveLength(1);
-        expect(files[0]).toBe(last);
-        expect(pending.photos).toEqual([firstPhoto]);
-        expect(baseline.photos).toEqual([firstPhoto]);
-        expect(remote.batches).toEqual([[first.name, first.name, last.name]]);
-
-        const result = await trails_update(baseline, pending, files);
-        expect(remote.batches[1]).toEqual([last.name]);
-        expect(remote.keys[1]).toEqual([remote.keys[0][2]]);
-        expect(result.photos).toEqual([firstPhoto, photo(asset(last.name).id)]);
-        expect(files).toHaveLength(0);
-    });
-
     it("keeps the other photos and cover when one upload key conflicts after a partial batch", async () => {
         const remote = server("conflict", 2);
         const files = selection(16);

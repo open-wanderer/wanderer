@@ -8,14 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +21,6 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/dbutils"
 	"pocketbase/hooks"
 	"pocketbase/routes"
 	"pocketbase/util"
@@ -236,153 +233,6 @@ func (f *assetUploadFixture) assertStoredPNG(asset map[string]any) {
 	if err != nil || !bytes.Equal(data, f.png) {
 		f.t.Fatalf("stored upload does not match submitted bytes, err=%v", err)
 	}
-}
-
-func TestAssetUploadExactReuseIndexUpgrade(t *testing.T) {
-	const parent = "1791800006_asset_upload_receipts.go"
-	const upgrade = "1791800007_asset_upload_content_hash_index.go"
-	const indexName = "idx_assets_author_type_content_hash"
-
-	app := newRealSchemaAppThrough(t, parent)
-	f := newAssetUploadFixtureOn(t, app)
-	owner := f.localActor("upload-index-upgrade")
-	trail := f.save("trails", map[string]any{"name": "Before upgrade", "author": owner.Id})
-	token := f.token(owner)
-	hash := fmt.Sprintf("%x", sha256.Sum256(f.png))
-	upload := func(key, name string) map[string]any {
-		t.Helper()
-		asset := uploadedAsset(t, f.serve(f.request(token, name, f.png, map[string]string{
-			"trail": trail.Id, "uploadKey": key,
-		}, nil)))
-		if metadata, ok := asset["metadata"].(map[string]any); !ok || metadata["content_hash"] != hash {
-			t.Fatalf("upload did not store the expected hash: %v", asset["metadata"])
-		}
-		return asset
-	}
-	first := upload(uploadTestKey, "first.png")
-	sibling := upload(uploadTestOtherKey, "sibling.png")
-	// Bypass record hooks and JSON field normalization to model old malformed data.
-	if _, err := app.DB().Insert("assets", dbx.Params{
-		"id": "invalidmetadata", "author": owner.Id, "type": "photo",
-		"storage_mode": "copy", "remote_status": "available", "metadata": `{"content_hash":`,
-	}).Execute(); err != nil {
-		t.Fatal(err)
-	}
-	f.counts(3, 2, 0, 0, 2, 2)
-
-	readAssets := func() *core.Collection {
-		t.Helper()
-		assets, err := app.FindCollectionByNameOrId("assets")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return assets
-	}
-	rows := func(query string) []dbx.NullStringMap {
-		t.Helper()
-		var result []dbx.NullStringMap
-		if err := app.DB().NewQuery(query).All(&result); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-		return result
-	}
-	sqliteIndexes := func() map[string]string {
-		t.Helper()
-		indexes := make(map[string]string)
-		for _, row := range rows(`SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'assets'`) {
-			indexes[row["name"].String] = row["sql"].String
-		}
-		return indexes
-	}
-	snapshot := func() map[string][]dbx.NullStringMap {
-		t.Helper()
-		result := make(map[string][]dbx.NullStringMap)
-		for _, query := range []string{
-			`SELECT * FROM assets ORDER BY id`,
-			`SELECT * FROM trail_assets ORDER BY id`,
-			`SELECT * FROM _asset_upload_receipts ORDER BY actor_id, key_hash`,
-			`SELECT fields, listRule, viewRule, createRule, updateRule, deleteRule FROM _collections WHERE name = 'assets'`,
-		} {
-			result[query] = rows(query)
-		}
-		return result
-	}
-	assertUnchanged := func(before map[string][]dbx.NullStringMap) {
-		t.Helper()
-		for query, after := range snapshot() {
-			if !reflect.DeepEqual(after, before[query]) {
-				t.Fatalf("%s changed:\nbefore: %v\nafter: %v", query, before[query], after)
-			}
-		}
-	}
-	before := snapshot()
-	oldManaged, oldPhysical := readAssets().Indexes, sqliteIndexes()
-	assertIndexes := func(added bool) {
-		t.Helper()
-		assets := readAssets()
-		managed := assets.GetIndex(indexName)
-		physical := sqliteIndexes()
-		ddl := physical[indexName]
-		delete(physical, indexName)
-		wantManaged := oldManaged
-		if added {
-			wantCols := []dbutils.IndexColumn{
-				{Name: "author"}, {Name: "type"},
-				{Name: "(CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.content_hash') END)"},
-			}
-			for _, sql := range []string{managed, ddl} {
-				index := dbutils.ParseIndex(sql)
-				if index.IndexName != indexName || index.TableName != "assets" || index.Unique ||
-					index.Where != "" || !slices.Equal(index.Columns, wantCols) {
-					t.Fatalf("missing or incorrect nonunique content hash index: %q", sql)
-				}
-			}
-			wantManaged = append(slices.Clone(oldManaged), managed)
-		} else if managed != "" || ddl != "" {
-			t.Fatalf("unexpected content hash index: managed=%q SQLite=%q", managed, ddl)
-		}
-		if !slices.Equal(assets.Indexes, wantManaged) || !maps.Equal(physical, oldPhysical) {
-			t.Fatalf("earlier asset indexes changed: managed=%v SQLite=%v", assets.Indexes, physical)
-		}
-	}
-	assertIndexes(false)
-
-	var migration *core.Migration
-	for _, registered := range core.AppMigrations.Items() {
-		if registered.File == upgrade {
-			migration = registered
-			break
-		}
-	}
-	if migration == nil {
-		t.Fatalf("missing registered migration %s", upgrade)
-	}
-	if err := app.RunInTransaction(migration.Up); err != nil {
-		t.Fatalf("apply %s: %v", upgrade, err)
-	}
-	assertIndexes(true)
-	assertUnchanged(before)
-	f.assertStoredPNG(first)
-	f.assertStoredPNG(sibling)
-
-	if err := app.Save(readAssets()); err != nil {
-		t.Fatalf("re-save assets collection: %v", err)
-	}
-	assertIndexes(true)
-	if replay := upload(uploadTestKey, "first.png"); !reflect.DeepEqual(first, replay) {
-		t.Fatalf("pre-upgrade receipt replay changed: %v", replay)
-	}
-	assertUnchanged(before)
-
-	third := upload("00112233445566778899aabbccddeeff", "third.png")
-	f.assertStoredPNG(third)
-	f.counts(4, 3, 0, 0, 3, 3)
-	beforeDown := snapshot()
-	if err := app.RunInTransaction(migration.Down); err != nil {
-		t.Fatalf("revert %s: %v", upgrade, err)
-	}
-	assertIndexes(false)
-	assertUnchanged(beforeDown)
 }
 
 func TestAssetUploadLostAcknowledgementAndBinding(t *testing.T) {

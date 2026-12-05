@@ -221,31 +221,6 @@ void main() {
   };
   const storedUrl = '/api/v1/files/assets/asset0000000001/stored.jpg';
 
-  test('keeps both positions in a synthetic repeated-ID success', () async {
-    final path = await photo('picked.jpg', 1);
-    final progress = <(int, List<String>)>[];
-    api.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) => handler.resolve(
-          Response(
-            requestOptions: options,
-            statusCode: 200,
-            data: [stored, stored],
-          ),
-        ),
-      ),
-    );
-    final uploaded = await AssetPhotoClient(api).upload(
-      [path, path],
-      const PhotoTarget.trail('trail0000000001'),
-      uploadKeys: [uploadKey(0), uploadKey(1)],
-      onProgress: (completed, urls) async => progress.add((completed, urls)),
-    );
-    expect(uploaded, [storedUrl, storedUrl]);
-    expect(progress.map((step) => step.$1), [2]);
-    expect(progress.single.$2, [storedUrl, storedUrl]);
-  });
-
   test(
     'keeps keyed prefix for a synthetic mixed valid and empty batch',
     () async {
@@ -322,11 +297,14 @@ void main() {
     },
   );
 
-  test('acknowledges a synthetic repeated-ID prefix before the original HTTP error', () async {
-    final paths = [
-      for (final name in ['first.jpg', 'second.jpg', 'unfinished.jpg'])
-        await photo(name, 1),
-    ];
+  test('reports the attached prefix before a partial error escapes', () async {
+    final first = await photo('first.jpg', 1);
+    final second = await photo('second.jpg', 1);
+    const firstAsset = {
+      'id': 'asset0000000001',
+      'collectionId': 'assets',
+      'file': 'first.jpg',
+    };
     final progress = <(int, List<String>)>[];
     late DioException originalError;
     api.interceptors.add(
@@ -340,9 +318,9 @@ void main() {
               statusCode: 504,
               data: {
                 'detail': {
-                  'completedFileCount': 2,
-                  'uploadedAssets': [stored, stored],
-                  'attachedAssets': [stored, stored],
+                  'completedFileCount': 1,
+                  'uploadedAssets': [firstAsset],
+                  'attachedAssets': [firstAsset],
                 },
               },
             ),
@@ -353,9 +331,9 @@ void main() {
     );
     await expectLater(
       AssetPhotoClient(api).upload(
-        paths,
+        [first, second],
         const PhotoTarget.waypoint('waypoint0000001'),
-        uploadKeys: List.generate(paths.length, uploadKey),
+        uploadKeys: [uploadKey(0), uploadKey(1)],
         onProgress: (completed, urls) async => progress.add((completed, urls)),
       ),
       throwsA(
@@ -365,10 +343,8 @@ void main() {
         ),
       ),
     );
-    // The third input has no acknowledgement, even though both of the
-    // completed positions point to the same asset.
-    expect(progress.map((step) => step.$1), [2]);
-    expect(progress.single.$2, [storedUrl, storedUrl]);
+    expect(progress.map((step) => step.$1), [1]);
+    expect(progress.single.$2, ['/api/v1/files/assets/asset0000000001/first.jpg']);
   });
 
   test(

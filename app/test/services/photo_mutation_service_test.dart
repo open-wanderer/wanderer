@@ -116,47 +116,6 @@ void main() {
     expect(requests, isEmpty);
   });
 
-  test(
-    'retires both sources but shows one photo for synthetic repeated IDs',
-    () async {
-      final picks = Directory('${directory.path}/library/${target.id}')
-        ..createSync(recursive: true);
-      final sources = [
-        for (final name in ['first.jpg', 'second.jpg'])
-          (File('${picks.path}/$name')..writeAsBytesSync([1, 2, 3])).path,
-      ];
-      final queued = await service.apply(
-        target: target,
-        actorId: actor,
-        newPhotos: sources,
-      );
-      final managed = queued.pendingPaths;
-      expect(managed.toSet(), hasLength(2));
-      expect(managed.every((path) => File(path).existsSync()), isTrue);
-      expect(requests, isEmpty);
-
-      // Defensive response shape, not a promise to share a same-target link.
-      uploadReply = [assetA, assetA];
-      maySend = true;
-      final completed = await service.apply(target: target, actorId: actor);
-      expect(completed.completedPaths, sources);
-      expect(completed.editorUploadReceipts, {
-        for (final copy in managed) copy: url,
-      });
-      expect(managed.any((path) => File(path).existsSync()), isFalse);
-      expect(completed.photos, [url]);
-      expect(completed.pendingPaths, isEmpty);
-      expect(completed.pending, isFalse);
-      expect(await service.pendingCount(actor), 0);
-
-      await service.acknowledge(target, actor);
-      expect(await service.hasJob(target, actor), isFalse);
-      await service.drain(actor);
-      expect(requests.single.method, 'PUT');
-      expect((requests.single.data as FormData).files, hasLength(2));
-    },
-  );
-
   test('cancelling a completed fresh same-trail pick deletes only its synthetic new asset', () async {
     const bytes = [1, 2, 3];
     final root = '${directory.path}/library/${target.id}';

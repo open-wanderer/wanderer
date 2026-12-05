@@ -18,65 +18,43 @@ import (
 const reuseLegacyAliasName = "wanderer_route_preview_abcdefghij.png"
 
 func TestAssetUploadExactReuseIgnoresLegacyBookkeeping(t *testing.T) {
-	for _, tc := range []struct {
-		name, layout    string
-		withAlias, hint bool
-	}{
-		{name: "ordinary"},
-		{name: "legacy-public-json", layout: "metadata", withAlias: true},
-		{name: "legacy-hidden-json", layout: "source_metadata", withAlias: true},
-		{name: "legacy-public-json-with-hint", layout: "metadata", withAlias: true, hint: true},
-		{name: "legacy-hidden-json-with-hint", layout: "source_metadata", withAlias: true, hint: true},
-		{name: "migration-hint-alone", layout: "source_metadata", hint: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newExactReuseFixture(t)
-			owner := f.localActor("reuse-bookkeeping")
-			root := f.reuseTrail(owner, false)
-			point := f.save("waypoints", map[string]any{"trail": root.Id, "author": owner.Id})
-			token := f.token(owner)
-			const userJSON = `{"caption":"Ridge"}`
-			original := uploadedAsset(t, f.reusePost(token, reuseTestName, map[string]string{
-				"trail": root.Id, "uploadKey": uploadTestKey, "metadata": userJSON,
-			}))
-			id := original["id"].(string)
-			var wantAliases []migratedReuseAlias
-			if tc.layout != "" {
-				metadata := map[string]any{}
-				if tc.layout == "metadata" {
-					metadata = maps.Clone(original["metadata"].(map[string]any))
-				}
-				if tc.withAlias {
-					metadata["source_collection"], metadata["source_record"], metadata["source_file"] = "trails", root.Id, reuseLegacyAliasName
-					wantAliases = []migratedReuseAlias{{Asset: id, Collection: "trails", Record: root.Id, File: reuseLegacyAliasName}}
-				}
-				if tc.hint {
-					metadata["source_external_provider"] = "migration-hint"
-				}
-				f.seedReuseBookkeeping(id, tc.layout, metadata)
-			}
-			before := f.reuseAssetFields(id)
-			if got := f.migratedReuseAliases(); !slices.Equal(got, wantAliases) {
-				t.Fatalf("fixture aliases=%v, want %v", got, wantAliases)
-			}
-			got := uploadedAsset(t, f.reusePost(token, "another_name.png", map[string]string{
-				"waypoint": point.Id, "uploadKey": uploadTestOtherKey, "metadata": userJSON, "reuseExactPhoto": "true",
-			}))
-			if !reflect.DeepEqual(got, original) {
-				t.Fatalf("neutral legacy bookkeeping changed the selected asset: %v, want %v", got, original)
-			}
-			if after := f.reuseAssetFields(id); !reflect.DeepEqual(after, before) {
-				t.Fatalf("reuse rewrote the old asset fields: %v", after)
-			}
-			if after := f.migratedReuseAliases(); !slices.Equal(after, wantAliases) {
-				t.Fatalf("reuse rewrote the alias rows: %v", after)
-			}
-			b := f.reuseLink("waypoint_assets", "waypoint", point.Id, id)
-			f.assertReuseReceipt(owner.Id, uploadTestOtherKey, original, b.Id)
-			f.counts(1, 1, 1, 0, 2, 1)
-			f.assertStoredPNG(original)
-		})
+	f := newExactReuseFixture(t)
+	owner := f.localActor("reuse-bookkeeping")
+	root := f.reuseTrail(owner, false)
+	point := f.save("waypoints", map[string]any{"trail": root.Id, "author": owner.Id})
+	token := f.token(owner)
+	const userJSON = `{"caption":"Ridge"}`
+	original := uploadedAsset(t, f.reusePost(token, reuseTestName, map[string]string{
+		"trail": root.Id, "uploadKey": uploadTestKey, "metadata": userJSON,
+	}))
+	id := original["id"].(string)
+	// Exercise an old public JSON layout end to end. The hidden layout
+	// also has real alias coverage in the migrated and ranking cases.
+	metadata := maps.Clone(original["metadata"].(map[string]any))
+	metadata["source_collection"], metadata["source_record"], metadata["source_file"] = "trails", root.Id, reuseLegacyAliasName
+	metadata["source_external_provider"] = "migration-hint"
+	f.seedReuseBookkeeping(id, "metadata", metadata)
+	wantAliases := []migratedReuseAlias{{Asset: id, Collection: "trails", Record: root.Id, File: reuseLegacyAliasName}}
+	before := f.reuseAssetFields(id)
+	if got := f.migratedReuseAliases(); !slices.Equal(got, wantAliases) {
+		t.Fatalf("fixture aliases=%v, want %v", got, wantAliases)
 	}
+	got := uploadedAsset(t, f.reusePost(token, "another_name.png", map[string]string{
+		"waypoint": point.Id, "uploadKey": uploadTestOtherKey, "metadata": userJSON, "reuseExactPhoto": "true",
+	}))
+	if !reflect.DeepEqual(got, original) {
+		t.Fatalf("neutral legacy bookkeeping changed the selected asset: %v, want %v", got, original)
+	}
+	if after := f.reuseAssetFields(id); !reflect.DeepEqual(after, before) {
+		t.Fatalf("reuse rewrote the old asset fields: %v", after)
+	}
+	if after := f.migratedReuseAliases(); !slices.Equal(after, wantAliases) {
+		t.Fatalf("reuse rewrote the alias rows: %v", after)
+	}
+	link := f.reuseLink("waypoint_assets", "waypoint", point.Id, id)
+	f.assertReuseReceipt(owner.Id, uploadTestOtherKey, original, link.Id)
+	f.counts(1, 1, 1, 0, 2, 1)
+	f.assertStoredPNG(original)
 }
 
 func TestAssetUploadExactReuseChoosesLowestNonoverlappingID(t *testing.T) {

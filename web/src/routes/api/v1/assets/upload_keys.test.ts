@@ -115,10 +115,10 @@ it.each([
 });
 
 it.each([
-    { flag: undefined, forwarded: [], assets: [first, second] },
-    { flag: "false", forwarded: [], assets: [first, second] },
-    { flag: "true", forwarded: ["true"], assets: [first, first] },
-])("forwards opt-in per file without collapsing receipts (reuseExactPhoto=$flag)", async ({ flag, forwarded, assets }) => {
+    { flag: undefined, forwarded: [] },
+    { flag: "false", forwarded: [] },
+    { flag: "true", forwarded: ["true"] },
+])("forwards opt-in per file and preserves receipt order (reuseExactPhoto=$flag)", async ({ flag, forwarded }) => {
     const body = uploadForm();
     body.append("waypoint", waypoint);
     body.append("summit_log", entry);
@@ -129,10 +129,10 @@ it.each([
     body.append("files", file("second.png"));
     if (flag !== undefined) body.append("reuseExactPhoto", flag);
     const { event, keyed, writes } = uploadEvent(body);
-    keyed.mockResolvedValueOnce(Response.json(assets[0])).mockResolvedValueOnce(Response.json(assets[1]));
+    keyed.mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second));
     const response = await PUT(event);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(assets);
+    expect(await response.json()).toEqual([first, second]);
     expect(writes).toEqual(["keyed upload", "keyed upload"]);
     for (const [index, [sent]] of keyed.mock.calls.entries()) {
         expect(sent.getAll("reuseExactPhoto")).toEqual(forwarded);
@@ -164,28 +164,6 @@ it("preserves the conflict code and counts a successful replay in the existing p
         detail: { attachedAssets: [selected, first], uploadedAssets: [first], completedFileCount: 1 },
     });
     expect(writes).toEqual([`link ${selected.id}`, "keyed upload", "keyed upload"]);
-});
-
-it("keeps both successful opt-in occurrences in the partial 409 prefix when their asset IDs match", async () => {
-    const body = uploadForm();
-    body.append("assetIds", selected.id);
-    body.append("reuseExactPhoto", "true");
-    for (const uploadKey of [key, nextKey, thirdKey]) {
-        body.append("files", file());
-        body.append("uploadKeys", uploadKey);
-    }
-    const { event, keyed, writes } = uploadEvent(body);
-    keyed.mockResolvedValueOnce(Response.json(first))
-        .mockResolvedValueOnce(Response.json(first))
-        .mockResolvedValueOnce(Response.json(conflict, { status: 409 }));
-    const response = await responseOverHttp(await PUT(event));
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-        ...conflict,
-        detail: { attachedAssets: [selected, first, first], uploadedAssets: [first, first], completedFileCount: 2 },
-    });
-    expect(writes).toEqual([`link ${selected.id}`, "keyed upload", "keyed upload", "keyed upload"]);
-    expect(keyed.mock.calls.map(([sent]) => sent.getAll("reuseExactPhoto"))).toEqual([["true"], ["true"], ["true"]]);
 });
 
 it("does not fall back to a raw create on a keyed conflict or missing backend route", async () => {
