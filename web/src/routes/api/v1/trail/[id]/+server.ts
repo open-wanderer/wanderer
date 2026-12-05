@@ -58,6 +58,8 @@ const photoInventoryHeaders = { Vary: "Accept", "Cache-Control": "no-store" };
  *               type: string
  *               enum: [complete]
  *         description: Trail
+ *       403:
+ *         description: Trail access denied. A denied well-formed share includes data.share.code federated_share_denied.
  *       404:
  *         description: Not Found
  *       500:
