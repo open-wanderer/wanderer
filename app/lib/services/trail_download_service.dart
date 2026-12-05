@@ -2,336 +2,796 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:flutter/foundation.dart'
+    show compute, debugPrint, listEquals, setEquals;
+import 'package:flutter/painting.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:wanderer/entities/category_entity.dart';
 import 'package:wanderer/entities/trail_entity.dart';
+import 'package:wanderer/entities/user_entity.dart';
+import 'package:wanderer/entities/waypoint_entity.dart';
+import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/navigate_response.dart';
+import 'package:wanderer/models/record.dart';
 import 'package:wanderer/models/subcategory.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/objectbox.g.dart';
+import 'package:wanderer/services/trail_fetch.dart';
+import 'package:wanderer/util/gpx/conversion.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
-import 'package:wanderer/util/local/library_membership.dart';
+import 'package:wanderer/util/image_cache.dart';
 import 'package:wanderer/util/local/id.dart';
+import 'package:wanderer/util/local/library_membership.dart';
 import 'package:wanderer/util/route/valhalla.dart';
+import 'package:wanderer/util/server_url.dart';
+
+part 'trail_download_media.dart';
+
+enum TrailDownloadFailure implements Exception {
+  needsServerTrail,
+  inventoryUnavailable,
+  photoCopiesUncertain,
+  firstClaimPhotosUnavailable,
+  routeUnavailable,
+  pendingChanges,
+  changed,
+  storage,
+}
+
+enum OfflineNavigationWarning { kept, unavailable }
+
+class TrailDownloadResult {
+  const TrailDownloadResult({
+    required this.photosKept,
+    required this.photosUnavailable,
+    this.photosDeferred = 0,
+    this.hasQueuedPicks = false,
+    this.navigation,
+  });
+
+  final int photosKept;
+  final int photosUnavailable;
+  final int photosDeferred;
+
+  /// A capture can still have picks even when the server lists no photos.
+  /// Some of these can overlap receipts, so don't add them to [photosDeferred].
+  final bool hasQueuedPicks;
+  final OfflineNavigationWarning? navigation;
+
+  bool get isPartial =>
+      photosKept != 0 ||
+      photosUnavailable != 0 ||
+      photosDeferred != 0 ||
+      hasQueuedPicks ||
+      navigation != null;
+}
 
 class TrailDownloadService {
+  TrailDownloadService(this._store, Dio api, {Dio? photoApi})
+    : _api = api,
+      _photoApi =
+          photoApi ??
+          Dio(BaseOptions(connectTimeout: api.options.connectTimeout));
+
   final Store _store;
   final Dio _api;
+  final Dio _photoApi;
 
-  // Progress is tracked in fractional "points" per unit (photo) so a
-  // download can report smooth incremental movement instead of jumping in
-  // whole-unit steps.
-  static const _pointsPerUnit = 1000;
-
-  // When a download's response has no `Content-Length` header, Dio can't
-  // report real byte progress. In that case we fake a plausible climb (capped
-  // below 100%) over this assumed duration so the bar keeps moving instead of
-  // freezing, then jump to 100% the instant the download actually completes.
-  static const _fakeDownloadDuration = Duration(seconds: 5);
-
-  TrailDownloadService(this._store, this._api);
-
-  /// Downloads [trail] for offline use.
-  ///
-  /// [subcategories] is passed in by the caller because this service holds no
-  /// `Ref` — it feeds [costingForTrail] so the cached Valhalla payload uses
-  /// the same settings-driven costing as the online path.
-  ///
-  /// [savedByUserId] is the id of the account downloading the trail, passed in
-  /// for the same reason. It is added to `TrailEntity.savedByUserIds`, which is
-  /// what scopes the offline library per account. A null id (no signed-in user)
-  /// adds no membership, so the trail stays invisible to every library rather
-  /// than leaking into all of them.
-  Future<void> downloadTrail(
+  /// A first download can continue to use the online display model. If a row
+  /// already exists (even for another account), a model is never enough to
+  /// replace its snapshot. Go through the same fresh inventory check as Update.
+  Future<TrailDownloadResult> downloadTrail(
     Trail trail, {
     CancelToken? cancelToken,
     void Function(int done, int total)? onProgress,
     List<Subcategory> subcategories = const [],
     String? savedByUserId,
+    bool Function()? isSessionCurrent,
   }) async {
-    final box = _store.box<TrailEntity>();
-    final trailId = trail.id;
-    final appDir = await getApplicationDocumentsDirectory();
-    // p.join + a whitelisted segment, not interpolation. `trailId` and the
-    // waypoint ids below arrive over the network; a federated or compromised
-    // instance returning an id containing `..` wrote outside `library/`.
-    // `local_photo_store.dart` names this file's old interpolation style
-    // as the one it refuses to reuse -- this brings it onto that standard.
-    final trailDir = Directory(
-      p.join(appDir.path, 'library', recordIdDirSegment(trailId)),
+    if (trail.isLocal || isUnsyncedState(trail.syncState)) {
+      throw TrailDownloadFailure.needsServerTrail;
+    }
+    _checkServerId(trail.id);
+    final previous = _snapshot(trail.id);
+    final scope = _scope(cancelToken, savedByUserId, isSessionCurrent);
+    if (previous != null || _hasWaypointCollision(trail)) {
+      // An old orphan can outlive an otherwise removed download. Adopting
+      // an existing row is not a first write based on a display model.
+      return _refresh(trail.id, previous, scope, subcategories, onProgress);
+    }
+    return _save(trail, null, scope, subcategories, onProgress);
+  }
+
+  /// Explicit Update takes only the id from the UI. A cached/display model
+  /// (including its default empty lists) cannot be passed as inventory proof.
+  Future<TrailDownloadResult> refreshTrail(
+    String trailId, {
+    required String? savedByUserId,
+    CancelToken? cancelToken,
+    void Function(int done, int total)? onProgress,
+    List<Subcategory> subcategories = const [],
+    bool Function()? isSessionCurrent,
+  }) async {
+    _checkServerId(trailId);
+    final scope = _scope(cancelToken, savedByUserId, isSessionCurrent);
+    final previous = _snapshot(trailId);
+    if (savedByUserId == null ||
+        previous == null ||
+        !previous.trail.savedByUserIds.contains(savedByUserId)) {
+      throw TrailDownloadFailure.changed;
+    }
+    return _refresh(
+      trailId,
+      previous,
+      scope,
+      subcategories,
+      onProgress,
+      requireMembership: true,
     );
-    final baseUrl = Uri.parse(_api.options.baseUrl).origin;
-    if (!await trailDir.exists()) {
-      await trailDir.create(recursive: true);
-    }
+  }
 
-    final trailPhotoUrls = trail.photos
-        .map((p) => trail.getFileUrl(baseUrl, p))
-        .whereType<String>()
-        .toList();
-
-    // Build the per-waypoint photo jobs up front so the progress total below
-    // matches exactly the number of photos `_downloadPhotos` will process
-    // (after the same null-URL filtering).
-    final waypoints = trail.expand?.waypointsViaTrail ?? [];
-    final waypointPhotoJobs = <(String, Directory, List<String>)>[];
-    for (final waypoint in waypoints) {
-      final urls = waypoint.photos
-          .map((p) => waypoint.getFileUrl(baseUrl, p))
-          .whereType<String>()
-          .toList();
-      if (urls.isEmpty) continue;
-      waypointPhotoJobs.add((
-        waypoint.id,
-        Directory(
-          p.join(trailDir.path, 'waypoints', recordIdDirSegment(waypoint.id)),
-        ),
-        urls,
-      ));
-    }
-
-    // Download progress counts photos in fractional points per unit, so the
-    // bar animates smoothly rather than in big whole-unit jumps.
-    final photoTotal =
-        trailPhotoUrls.length +
-        waypointPhotoJobs.fold<int>(0, (sum, job) => sum + job.$3.length);
-    var currentPoints = 0;
-    // Initialized up front (not derived from a tile-generation callback,
-    // since there's no tile download anymore) so `report()` can fire from
-    // the very first photo progress delta.
-    final totalPoints = photoTotal * _pointsPerUnit;
-    void report() {
-      onProgress?.call(currentPoints, totalPoints);
-    }
-
-    void onPhotoPointsDelta(int delta) {
-      currentPoints += delta;
-      report();
-    }
-
-    // Default Future.wait (eagerError: false) lets in-flight photo downloads
-    // settle before cleanup runs on a failure, so we never delete the
-    // directory while a photo is still being written.
-    List<String> localPaths = [];
-    var waypointLocalPhotos = <String, List<String>>{};
-
-    final futures = <Future<void>>[
-      () async {
-        localPaths = await _downloadPhotos(
-          trailPhotoUrls,
-          trailDir,
-          cancelToken: cancelToken,
-          onPhotoPointsDelta: onPhotoPointsDelta,
-        );
-      }(),
-      () async {
-        waypointLocalPhotos = await _downloadWaypointPhotos(
-          waypointPhotoJobs,
-          cancelToken: cancelToken,
-          onPhotoPointsDelta: onPhotoPointsDelta,
-        );
-      }(),
-    ];
-
+  void _checkServerId(String id) {
+    if (isLocalId(id)) throw TrailDownloadFailure.needsServerTrail;
     try {
-      await Future.wait(futures);
-    } catch (e) {
-      if (await trailDir.exists()) {
-        await trailDir.delete(recursive: true);
+      recordIdDirSegment(id);
+    } on ArgumentError {
+      throw TrailDownloadFailure.needsServerTrail;
+    }
+  }
+
+  _DownloadScope _scope(
+    CancelToken? token,
+    String? account,
+    bool Function()? isSessionCurrent,
+  ) => _DownloadScope(
+    _store,
+    _api,
+    token ?? CancelToken(),
+    account,
+    isSessionCurrent,
+  );
+
+  Future<TrailDownloadResult> _refresh(
+    String trailId,
+    _OfflineSnapshot? previous,
+    _DownloadScope scope,
+    List<Subcategory> subcategories,
+    void Function(int, int)? onProgress, {
+    bool requireMembership = false,
+  }) async {
+    scope.check(requireAccount: true);
+    final old = previous?.trail;
+    final pendingCapture =
+        old != null && old.localId != null && isUnsyncedState(old.syncState);
+    if (pendingCapture &&
+        (requireMembership || !_canDownloadPendingCapture(old, scope))) {
+      throw TrailDownloadFailure.pendingChanges;
+    }
+    final ({Trail trail, bool complete}) inventory;
+    try {
+      inventory = await fetchTrailWithPhotoInventory(
+        _api,
+        scope.base,
+        trailId,
+        cancelToken: scope.token,
+      );
+    } catch (_) {
+      scope.check(requireAccount: true);
+      throw TrailDownloadFailure.inventoryUnavailable;
+    }
+    scope.check(requireAccount: true);
+    final listed = inventory.trail;
+    if (!inventory.complete &&
+        (pendingCapture || _hasWaypointCollision(listed, previous: previous))) {
+      throw TrailDownloadFailure.inventoryUnavailable;
+    }
+    if (pendingCapture) {
+      return _savePendingCapture(listed, previous!, scope);
+    }
+    if (!inventory.complete && previous != null) {
+      final ids = listed.expand!.waypointsViaTrail!
+          .map((item) => item.id)
+          .toSet();
+      // An old PocketBase expand can be truncated before access filtering.
+      // Its inline photo fields are usable, but an omitted cached waypoint
+      // cannot be assumed deleted just because the returned expand is short.
+      if (previous.waypoints.keys.any(
+        (id) => !isLocalId(id) && !ids.contains(id),
+      )) {
+        throw TrailDownloadFailure.inventoryUnavailable;
       }
-      rethrow;
     }
-
-    final entity = TrailEntity.fromModel(trail, store: _store);
-    entity.photos = localPaths;
-    for (final waypointEntity in entity.waypoints) {
-      final paths = waypointLocalPhotos[waypointEntity.id];
-      if (paths != null) waypointEntity.localPhotos = paths;
-    }
-
-    // Best-effort Valhalla cache write; any failure is swallowed so photo
-    // download and entity persistence are never blocked.
+    final Trail trail;
     try {
-      final gpx = trail.expand?.gpx;
-      if (gpx != null) {
-        final points = gpx.allPoints;
-        if (points.length >= 2) {
-          // Shared with the online path so cache and live requests send
-          // identical payloads to Valhalla.
-          final shape = buildNavShape(points);
-          final costing = costingForTrail(trail, subcategories: subcategories);
+      trail = await fetchTrailGpx(
+        _api,
+        listed,
+        base: scope.base,
+        cancelToken: scope.token,
+      );
+    } catch (_) {
+      scope.check(requireAccount: true);
+      throw TrailDownloadFailure.routeUnavailable;
+    }
+    scope.check(requireAccount: true);
+    final gpx = trail.expand?.gpx;
+    final points = gpx?.allPoints;
+    final workingNav = _workingNavigation(old?.navCacheJson) != null;
+    final oldHasGpx = old?.gpxData?.isNotEmpty ?? false;
+    // Pre-track-normalization downloads can have valid rtepts but no
+    // trkpts. Allow a freshly parsed identical route-only file (or a new
+    // one with no old route to protect), without manufacturing directions.
+    final validRouteOnly =
+        !workingNav &&
+        (!oldHasGpx || old!.gpxData == trail.expand?.gpxData) &&
+        (gpx?.rtes.any(
+              (route) =>
+                  route.rtepts.where(hasUsablePosition).take(2).length == 2,
+            ) ??
+            false);
+    if ((points == null || points.length < 2) &&
+        !validRouteOnly &&
+        (oldHasGpx || workingNav || (trail.gpx?.isNotEmpty ?? false))) {
+      throw TrailDownloadFailure.routeUnavailable;
+    }
+    return _save(
+      trail,
+      previous,
+      scope,
+      subcategories,
+      onProgress,
+      requireMembership: requireMembership,
+      verifiedInventory: inventory.complete,
+    );
+  }
 
-          final res = await _api.post(
-            '/valhalla/navigate',
-            data: {'shape': shape, 'costing': costing},
-            cancelToken: cancelToken,
-          );
+  // Do not claim shared or mixed cache/capture rows through this path:
+  // an account must not inherit stale downloaded files from a prior holder.
+  bool _canDownloadPendingCapture(TrailEntity row, _DownloadScope scope) =>
+      row.localId != null &&
+      row.owner != null &&
+      row.owner == scope.account &&
+      row.savedByUserIds.isEmpty &&
+      (row.syncState == TrailSyncState.pending ||
+          row.syncState == TrailSyncState.failed) &&
+      row.photos.every(_isServerPhotoReceipt) &&
+      row.waypoints.every((point) => point.photos.every(_isServerPhotoReceipt));
 
-          final response = NavigateResponse.fromJson(
-            res.data as Map<String, dynamic>,
-          );
+  bool _isServerPhotoReceipt(String photo) =>
+      photo.isNotEmpty &&
+      (Uri.tryParse(photo)?.hasAuthority == true ||
+          photo.startsWith('/api/') ||
+          (!photo.contains('/') && !photo.contains('\\')));
 
-          // Only persist a non-empty, valid response (no broken cache).
-          if (response.maneuvers.isNotEmpty && response.shape.isNotEmpty) {
-            entity.navCacheJson = jsonEncode(response.toJson());
+  TrailDownloadResult _savePendingCapture(
+    Trail trail,
+    _OfflineSnapshot previous,
+    _DownloadScope scope,
+  ) {
+    final points = trail.expand!.waypointsViaTrail!;
+    final hasQueuedPicks = _store.runInTransaction(TxMode.write, () {
+      scope.check(requireAccount: true);
+      final current = _snapshot(trail.id);
+      final actor = _store.box<UserEntity>().getAll().firstOrNull?.actorId;
+      if (current == null ||
+          !_canDownloadPendingCapture(current.trail, scope) ||
+          !_sameSnapshot(previous, current) ||
+          current.trail.syncAttempts != previous.trail.syncAttempts ||
+          current.trail.syncNextAttemptAt != previous.trail.syncNextAttemptAt ||
+          actor == null ||
+          actor.isEmpty ||
+          actor == '000000000000000' ||
+          actor != trail.author ||
+          !setEquals(
+            current.waypoints.keys.where((id) => !isLocalId(id)).toSet(),
+            points.map((point) => point.id).toSet(),
+          )) {
+        throw TrailDownloadFailure.changed;
+      }
+      final row = current.trail;
+      row.savedByUserIds = libraryMembersAfterSave(
+        row.savedByUserIds,
+        scope.account,
+      );
+      _store.box<TrailEntity>().put(row);
+      return current.hasQueuedPicks;
+    });
+    // This version has no separate slots for downloaded media on a capture.
+    // Its photo refs are upload receipts and its local photos are source picks.
+    return TrailDownloadResult(
+      photosKept: 0,
+      photosUnavailable: 0,
+      photosDeferred: points.fold(
+        trail.photos.length,
+        (sum, point) => sum + point.photos.length,
+      ),
+      hasQueuedPicks: hasQueuedPicks,
+    );
+  }
+
+  Future<TrailDownloadResult> _save(
+    Trail trail,
+    _OfflineSnapshot? previous,
+    _DownloadScope scope,
+    List<Subcategory> subcategories,
+    void Function(int, int)? onProgress, {
+    bool requireMembership = false,
+    bool verifiedInventory = false,
+  }) async {
+    void check() =>
+        scope.check(requireAccount: previous != null || verifiedInventory);
+    check();
+    final wasMember =
+        previous?.trail.savedByUserIds.contains(scope.account) ?? false;
+    final firstClaim = previous != null && !wasMember;
+    // Resolve the route and navigation together before producing any new
+    // files. Without valid new navigation, changed route inputs must not
+    // replace the offline snapshot that still has working directions.
+    final nav = await _navigation(trail, previous, scope, subcategories, check);
+    check();
+    final newFiles = <String>{};
+    var committed = false;
+    try {
+      final documents = (await getApplicationDocumentsDirectory()).path;
+      check();
+      final trailDir = p.join(
+        documents,
+        'library',
+        recordIdDirSegment(trail.id),
+      );
+      final photosDir = p.join(trailDir, 'photos');
+      String waypointDir(String id) =>
+          p.join(trailDir, 'waypoints', recordIdDirSegment(id), 'photos');
+      final oldWaypoints =
+          previous?.waypoints ?? const <String, WaypointEntity>{};
+      final orderedPhotos = trail.photos.toList();
+      if (trail.thumbnail > 0 && trail.thumbnail < orderedPhotos.length) {
+        orderedPhotos.insert(0, orderedPhotos.removeAt(trail.thumbnail));
+      }
+      final waypoints = trail.expand?.waypointsViaTrail ?? const [];
+      final waypointIds = waypoints.map((item) => item.id).toSet();
+      final media = _OfflineMedia(documents, scope, _photoApi, check, newFiles);
+      final locations = [
+        _PhotoLocation(
+          trail,
+          orderedPhotos,
+          photosDir,
+          previous?.trail.photos ?? const [],
+        ),
+        for (final waypoint in waypoints)
+          _PhotoLocation(
+            waypoint,
+            waypoint.photos,
+            waypointDir(waypoint.id),
+            _waypointCachePaths(
+              media,
+              waypointDir(waypoint.id),
+              oldWaypoints[waypoint.id],
+            ),
+            previousUrls: oldWaypoints[waypoint.id]?.photos ?? const [],
+            legacyNames: _OfflineMedia.waypointLegacyNames(
+              oldWaypoints[waypoint.id],
+            ),
+          ),
+      ];
+      await media.download(
+        locations,
+        onProgress,
+        allowCachedCopies: !firstClaim,
+      );
+      check();
+      // A verified listing authorizes the relationship, not its file body.
+      // The file endpoint can deliberately hide access denial as 404.
+      if (firstClaim && media.unavailable > 0) {
+        throw TrailDownloadFailure.firstClaimPhotosUnavailable;
+      }
+
+      final removed = <String>{
+        for (final loc in locations) ...media.retiredPaths(loc),
+        for (final waypoint in oldWaypoints.values)
+          if (!waypointIds.contains(waypoint.id))
+            ...media.retiredPaths(
+              _PhotoLocation(
+                waypoint.toModel(),
+                const [],
+                waypointDir(waypoint.id),
+                _waypointCachePaths(media, waypointDir(waypoint.id), waypoint),
+                legacyNames: _OfflineMedia.waypointLegacyNames(waypoint),
+              ),
+            ),
+      };
+      final box = _store.box<TrailEntity>();
+      _store.runInTransaction(TxMode.write, () {
+        check();
+        final current = _snapshot(trail.id);
+        final existing = current?.trail;
+        final isMember =
+            existing?.savedByUserIds.contains(scope.account) ?? false;
+        if (!_sameSnapshot(previous, current) ||
+            wasMember != isMember ||
+            (requireMembership && !isMember)) {
+          throw TrailDownloadFailure.changed;
+        }
+
+        final entity = TrailEntity.fromModel(trail, store: _store);
+        entity.obxId = existing?.obxId ?? 0;
+        entity.savedByUserIds = libraryMembersAfterSave(
+          existing?.savedByUserIds ?? const [],
+          scope.account,
+        );
+        entity.owner = existing?.owner;
+        entity.localId = existing?.localId;
+        entity.syncState = existing?.syncState ?? entity.syncState;
+        entity.syncAttempts = existing?.syncAttempts ?? 0;
+        entity.syncNextAttemptAt = existing?.syncNextAttemptAt;
+        entity.localPhotos = existing?.localPhotos ?? const [];
+        entity.navCacheJson = nav.json;
+        entity.photos = locations.first.saved;
+        if (existing != null) {
+          if (trail.expand?.author == null)
+            entity.author.targetId = existing.author.targetId;
+          if (trail.expand?.category == null)
+            entity.category.targetId = existing.category.targetId;
+          entity.authorRecordId ??= existing.authorRecordId;
+          entity.categoryRecordId ??= existing.categoryRecordId;
+        }
+
+        final waypointBox = _store.box<WaypointEntity>();
+        final nextWaypoints = {
+          for (final loc in locations.skip(1)) loc.record.id: loc,
+        };
+        for (final waypoint in entity.waypoints) {
+          final old = oldWaypoints[waypoint.id];
+          final location = nextWaypoints[waypoint.id]!;
+          var local = _localWaypointPhotos(media, location.dir, old);
+          if (old == null) {
+            final orphan = _find(
+              waypointBox,
+              WaypointEntity_.id.equals(waypoint.id),
+            );
+            if (orphan != null) {
+              if (!verifiedInventory) {
+                throw TrailDownloadFailure.inventoryUnavailable;
+              }
+              local = _adoptOrphan(
+                box,
+                media,
+                location,
+                orphan,
+                waypoint,
+                wasMember,
+              );
+            }
+          } else {
+            waypoint.obxId = old.obxId;
+            waypoint.localKey = old.localKey;
+          }
+          waypoint.localPhotos = [...local, ...location.saved];
+        }
+        for (final old in oldWaypoints.values) {
+          if (nextWaypoints.containsKey(old.id)) continue;
+          final local = _localWaypointPhotos(media, waypointDir(old.id), old);
+          if (local.isNotEmpty || isLocalId(old.id)) {
+            // An authoritative server list says nothing about local picks.
+            old.localPhotos = local;
+            entity.waypoints.add(old);
+          } else {
+            waypointBox.remove(old.obxId);
           }
         }
-      }
-    } catch (e) {
-      // Re-throw on cancellation — must not write a partial entity.
-      if (e is DioException && CancelToken.isCancel(e)) rethrow;
-    }
-
-    _store.runInTransaction(TxMode.write, () {
-      // Carry the existing library membership across a re-download. `id` is
-      // `@Unique(onConflict: replace)` and `entity` is a FRESH row built by
-      // `fromModel`, so putting it blind would wipe `savedByUserIds` -- and
-      // with it every other account's claim on this trail. Re-read inside the
-      // transaction rather than trusting an entry-time snapshot.
-      //
-      // The same blind-put risk applies to a trail's LOCAL bookkeeping
-      // (owner/localId/syncState/syncAttempts/syncNextAttemptAt/localPhotos):
-      // a hiker who captures a trail here, lets it upload, and later
-      // downloads it would otherwise lose `owner` -- silently vanishing from
-      // the offline own-trails list with no error anywhere -- or, if
-      // caught mid-drain, lose the resume state a failed upload needs to
-      // retry correctly. Carry all six forward from the existing row for the
-      // same reason `savedByUserIds` is carried forward above.
-      final query = box.query(TrailEntity_.id.equals(trailId)).build();
-      final existing = query.findFirst();
-      query.close();
-
-      entity.savedByUserIds = libraryMembersAfterSave(
-        existing?.savedByUserIds ?? const [],
-        savedByUserId,
+        box.put(entity);
+      });
+      committed = true;
+      // This is best-effort and strictly post-commit; no directory sweep.
+      // In particular, an aborted refresh only removes its own new files.
+      _pruneUnreferenced(media, removed);
+      return TrailDownloadResult(
+        photosKept: media.kept,
+        photosUnavailable: media.unavailable,
+        navigation: nav.warning,
       );
-      entity.owner = existing?.owner;
-      entity.localId = existing?.localId;
-      entity.syncState = existing?.syncState ?? entity.syncState;
-      entity.syncAttempts = existing?.syncAttempts ?? 0;
-      entity.syncNextAttemptAt = existing?.syncNextAttemptAt;
-      entity.localPhotos = existing?.localPhotos ?? const [];
-
-      box.put(entity);
-    });
-  }
-
-  /// Wraps a Dio `.download` call so progress is reported continuously even
-  /// when the response has no `Content-Length` header: real byte progress is
-  /// used when available, otherwise a timer fakes a plausible climb (capped
-  /// below 100%, see `_fakeDownloadDuration`) so the bar keeps moving. Either
-  /// way `onFraction(1.0)` fires exactly once, right when the download
-  /// actually completes.
-  Future<void> _downloadTracked(
-    String url,
-    String savePath, {
-    required CancelToken? cancelToken,
-    required void Function(double fraction) onFraction,
-  }) async {
-    var sawRealProgress = false;
-    final start = DateTime.now();
-    final fakeProgressTimer = Timer.periodic(
-      const Duration(milliseconds: 250),
-      (_) {
-        if (sawRealProgress) return;
-        final elapsed = DateTime.now().difference(start).inMilliseconds;
-        final fraction = elapsed / _fakeDownloadDuration.inMilliseconds;
-        onFraction(fraction.clamp(0.0, 0.9));
-      },
-    );
-
-    try {
-      await _api.download(
-        url,
-        savePath,
-        cancelToken: cancelToken,
-        onReceiveProgress: (received, total) {
-          if (total <= 0) return;
-          sawRealProgress = true;
-          onFraction((received / total).clamp(0.0, 1.0));
-        },
-      );
-      onFraction(1.0);
+    } on FileSystemException catch (_) {
+      throw TrailDownloadFailure.storage;
     } finally {
-      fakeProgressTimer.cancel();
+      if (!committed) {
+        for (final path in newFiles) {
+          _deleteFileBestEffort(path);
+        }
+      }
     }
   }
 
-  Future<List<String>> _downloadPhotos(
-    List<String> urls,
-    Directory trailDir, {
-    CancelToken? cancelToken,
-    void Function(int delta)? onPhotoPointsDelta,
-  }) async {
-    final photoDir = Directory(p.join(trailDir.path, 'photos'));
-    if (!await photoDir.exists()) {
-      await photoDir.create(recursive: true);
+  bool _hasWaypointCollision(Trail trail, {_OfflineSnapshot? previous}) {
+    final ids = trail.expand?.waypointsViaTrail
+        ?.where((item) => previous?.waypoints.containsKey(item.id) != true)
+        .map((point) => point.id)
+        .toList();
+    return ids != null &&
+        ids.isNotEmpty &&
+        _find(_store.box<WaypointEntity>(), WaypointEntity_.id.oneOf(ids)) !=
+            null;
+  }
+
+  List<String> _adoptOrphan(
+    Box<TrailEntity> box,
+    _OfflineMedia media,
+    _PhotoLocation location,
+    WaypointEntity old,
+    WaypointEntity incoming,
+    bool wasMember,
+  ) {
+    final parent = old.trail.targetId;
+    if (old.id != incoming.id || (parent != 0 && box.get(parent) != null)) {
+      throw TrailDownloadFailure.changed;
     }
+    // The marked list proves which row can be reused, not where the old
+    // refs came from. A stamped former local waypoint may have no author.
+    incoming.obxId = old.obxId;
+    if (old.author.isEmpty ||
+        old.author == '000000000000000' ||
+        old.author != incoming.author) {
+      return [];
+    }
+    final picks = [
+      for (final stored in old.localPhotos)
+        if (_isDetachedOwnPick(box, media, old, stored)) stored,
+    ];
+    if (picks.isNotEmpty) incoming.localKey = old.localKey;
+    if (wasMember) {
+      media.keepDetachedCopies(
+        location,
+        old.localPhotos,
+        old.photos,
+        _OfflineMedia.waypointLegacyNames(old),
+      );
+    }
+    return picks;
+  }
 
-    final downloadTasks = urls.map((url) async {
-      var reported = 0;
-      void reportPoints(int points) {
-        final clamped = points.clamp(0, _pointsPerUnit);
-        if (clamped <= reported) return;
-        onPhotoPointsDelta?.call(clamped - reported);
-        reported = clamped;
-      }
+  bool _isDetachedOwnPick(
+    Box<TrailEntity> box,
+    _OfflineMedia media,
+    WaypointEntity point,
+    String stored,
+  ) {
+    final path = media.exactStoredPath(stored);
+    if (path == null || !p.isWithin(media.documents, path)) return false;
+    final parts = p.split(p.relative(path, from: media.documents));
+    if (parts.length != 6 ||
+        parts[0] != 'unsynced' ||
+        parts[1] != media.scope.account ||
+        !RegExp(r'^local-\d+-\d+$').hasMatch(parts[2]) ||
+        parts[3] != 'waypoints' ||
+        parts[4] != (point.localKey ?? point.id)) {
+      return false;
+    }
+    final user = _store.box<UserEntity>().getAll().firstOrNull;
+    return user?.id == media.scope.account &&
+        user?.actorId == point.author &&
+        _find(box, TrailEntity_.localId.equals(parts[2])) == null &&
+        media.isFileInOwnedDirectory(path);
+  }
 
+  List<String> _waypointCachePaths(
+    _OfflineMedia media,
+    String dir,
+    WaypointEntity? waypoint,
+  ) {
+    final names = _OfflineMedia.waypointLegacyNames(waypoint);
+    return [
+      for (final path in waypoint?.localPhotos ?? const <String>[])
+        if (media.knownCachePath(dir, path, names) != null) path,
+    ];
+  }
+
+  List<String> _localWaypointPhotos(
+    _OfflineMedia media,
+    String dir,
+    WaypointEntity? waypoint,
+  ) => [
+    for (final path in waypoint?.localPhotos ?? const <String>[])
+      if (media.knownCachePath(
+            dir,
+            path,
+            _OfflineMedia.waypointLegacyNames(waypoint),
+          ) ==
+          null)
+        path,
+  ];
+
+  void _pruneUnreferenced(_OfflineMedia media, Set<String> paths) {
+    for (final path in paths) {
       try {
-        // `p.basename` is not sufficient on its own: `Uri.path` percent-
-        // decodes, so a crafted URL delivers `..` here, and `p.basename('..')`
-        // is `'..'`. Validated and p.join-ed, so a hostile filename can only
-        // ever fail this one photo (the general catch below) rather than
-        // writing outside `photos/`.
-        final fileName = fileNameSegment(p.basename(Uri.parse(url).path));
-        final savePath = p.join(photoDir.path, fileName);
-        await _downloadTracked(
-          url,
-          savePath,
-          cancelToken: cancelToken,
-          onFraction: (f) => reportPoints((f * _pointsPerUnit).round()),
-        );
-        return savePath;
-      } on DioException catch (e) {
-        if (CancelToken.isCancel(e)) rethrow;
-        debugPrint('Failed to download photo $url: $e');
-        return null;
-      } catch (e) {
-        debugPrint('Failed to download photo $url: $e');
-        return null;
-      } finally {
-        // Count as fully done on success or best-effort failure, so the
-        // shared progress counter can't stall on a single dropped photo.
-        reportPoints(_pointsPerUnit);
+        final trailPhotos =
+            TrailEntity_.photos.containsElement(path) |
+            TrailEntity_.localPhotos.containsElement(path);
+        final waypointPhotos =
+            WaypointEntity_.photos.containsElement(path) |
+            WaypointEntity_.localPhotos.containsElement(path);
+        if (_find(_store.box<TrailEntity>(), trailPhotos) != null ||
+            _find(_store.box<WaypointEntity>(), waypointPhotos) != null) {
+          continue;
+        }
+        media.checkDirectory(p.dirname(path), create: false);
+        _deleteFileBestEffort(path);
+        unawaited(FileImage(File(path)).evict());
+      } catch (error) {
+        debugPrint('Unable to prune an unused offline photo: $error');
       }
-    }).toList();
-
-    final results = await Future.wait(downloadTasks);
-    return results.whereType<String>().toList();
+    }
   }
 
-  /// Downloads all waypoint photos concurrently (across waypoints, not just
-  /// within one), keyed by waypoint id so the caller can attach local paths
-  /// back onto the corresponding `TrailEntity.waypoints` entry.
-  Future<Map<String, List<String>>> _downloadWaypointPhotos(
-    List<(String, Directory, List<String>)> jobs, {
-    CancelToken? cancelToken,
-    void Function(int delta)? onPhotoPointsDelta,
-  }) async {
-    final entries = await Future.wait(
-      jobs.map((job) async {
-        final (waypointId, waypointDir, urls) = job;
-        final paths = await _downloadPhotos(
-          urls,
-          waypointDir,
-          cancelToken: cancelToken,
-          onPhotoPointsDelta: onPhotoPointsDelta,
-        );
-        return MapEntry(waypointId, paths);
-      }),
+  Future<({String? json, OfflineNavigationWarning? warning})> _navigation(
+    Trail trail,
+    _OfflineSnapshot? previous,
+    _DownloadScope scope,
+    List<Subcategory> subcategories,
+    void Function() check,
+  ) async {
+    final points = trail.expand?.gpx?.allPoints;
+    if (points == null || points.length < 2) return (json: null, warning: null);
+    final old = previous?.trail;
+    final costing = costingForTrail(trail, subcategories: subcategories);
+    try {
+      final res = await _api.post<Map<String, dynamic>>(
+        '${scope.base}/valhalla/navigate',
+        data: {'shape': buildNavShape(points), 'costing': costing},
+        options: Options(followRedirects: false),
+        cancelToken: scope.token,
+      );
+      final response = NavigateResponse.fromJson(res.data!);
+      if (res.statusCode == 200 && _validNavigation(response)) {
+        return (json: jsonEncode(response.toJson()), warning: null);
+      }
+    } catch (_) {
+      check();
+    }
+    if (old == null) return (json: null, warning: null); // First download.
+    if (_workingNavigation(old.navCacheJson) == null) {
+      return (json: null, warning: OfflineNavigationWarning.unavailable);
+    }
+    final oldCosting = costingForCategory(
+      category: previous!.category,
+      subcategoryId: old.subcategoryRecordId,
+      subcategories: subcategories,
     );
-    return Map.fromEntries(entries);
+    // Do not infer a match from the new HTTP payload's title or timestamps,
+    // nor from downsampled points which can miss a changed GPX segment.
+    if (oldCosting == costing && old.gpxData != null) {
+      if (old.gpxData == trail.expand?.gpxData) {
+        return (json: old.navCacheJson, warning: OfflineNavigationWarning.kept);
+      }
+      try {
+        final gpx = await compute(parseGpxSafely, old.gpxData!);
+        final before = gpx.allPoints;
+        if (before.length == points.length &&
+            Iterable<int>.generate(points.length).every(
+              (i) =>
+                  before[i].lat == points[i].lat &&
+                  before[i].lon == points[i].lon,
+            )) {
+          return (
+            json: old.navCacheJson,
+            warning: OfflineNavigationWarning.kept,
+          );
+        }
+      } catch (_) {
+        // A corrupt old track cannot prove equal route inputs.
+      }
+    }
+    throw TrailDownloadFailure.routeUnavailable;
+  }
+
+  _OfflineSnapshot? _snapshot(String id) {
+    final trail = _find(_store.box<TrailEntity>(), TrailEntity_.id.equals(id));
+    return trail == null ? null : _OfflineSnapshot(trail);
+  }
+}
+
+T? _find<T>(Box<T> box, Condition<T> condition) {
+  final query = box.query(condition).build();
+  try {
+    return query.findFirst();
+  } finally {
+    query.close();
+  }
+}
+
+bool _validNavigation(NavigateResponse response) =>
+    response.shape.length >= 2 &&
+    response.shape.every(
+      (point) =>
+          point.length >= 2 && point[0].abs() <= 90 && point[1].abs() <= 180,
+    ) &&
+    response.maneuvers.isNotEmpty &&
+    response.maneuvers.every(
+      (step) =>
+          step.beginShapeIndex >= 0 &&
+          step.beginShapeIndex < response.shape.length,
+    );
+
+NavigateResponse? _workingNavigation(String? json) {
+  if (json == null) return null;
+  try {
+    final response = NavigateResponse.fromJson(jsonDecode(json));
+    return _validNavigation(response) ? response : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+class _OfflineSnapshot {
+  _OfflineSnapshot(this.trail)
+    : waypoints = {for (final item in trail.waypoints) item.id: item},
+      category = trail.category.target?.toModel();
+
+  final TrailEntity trail;
+  final Map<String, WaypointEntity> waypoints;
+  final Category? category;
+
+  bool get hasQueuedPicks =>
+      trail.localPhotos.isNotEmpty ||
+      waypoints.values.any((point) => point.localPhotos.isNotEmpty);
+}
+
+bool _sameSnapshot(_OfflineSnapshot? before, _OfflineSnapshot? current) {
+  if (before == null || current == null) return before == current;
+  final a = before.trail;
+  final b = current.trail;
+  if (a.obxId != b.obxId ||
+      a.updated != b.updated ||
+      a.gpxData != b.gpxData ||
+      a.navCacheJson != b.navCacheJson ||
+      a.owner != b.owner ||
+      a.localId != b.localId ||
+      a.syncState != b.syncState ||
+      a.categoryRecordId != b.categoryRecordId ||
+      a.subcategoryRecordId != b.subcategoryRecordId ||
+      before.category != current.category ||
+      !listEquals(a.photos, b.photos) ||
+      !listEquals(a.localPhotos, b.localPhotos) ||
+      before.waypoints.length != current.waypoints.length) {
+    return false;
+  }
+  return before.waypoints.entries.every((entry) {
+    final old = entry.value;
+    final now = current.waypoints[entry.key];
+    return now != null &&
+        old.obxId == now.obxId &&
+        old.updated == now.updated &&
+        old.localKey == now.localKey &&
+        listEquals(old.localPhotos, now.localPhotos) &&
+        listEquals(old.photos, now.photos);
+  });
+}
+
+class _DownloadScope {
+  _DownloadScope(this.store, this.api, this.token, this.account, this.isCurrent)
+    : base = api.options.baseUrl;
+
+  final Store store;
+  final Dio api;
+  final CancelToken token;
+  final String? account;
+  final bool Function()? isCurrent;
+  final String base;
+
+  void check({required bool requireAccount}) {
+    if (token.isCancelled) throw token.cancelError!;
+    if (api.options.baseUrl != base || isCurrent?.call() == false) {
+      throw TrailDownloadFailure.changed;
+    }
+    if (!requireAccount && account == null) return;
+    final user = store.box<UserEntity>().getAll().firstOrNull;
+    if (user == null ||
+        user.id != account ||
+        '${normalizeServerUrl(user.serverUrl)}/api/v1' != base) {
+      throw TrailDownloadFailure.changed;
+    }
   }
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
     import { goto } from "$app/navigation";
     import { page } from "$app/state";
+    import { ASSET_INVENTORY_UNAVAILABLE } from "#lib/models/asset.ts";
     import type { List } from "#lib/models/list.ts";
     import type { Trail, TrailDuplicateOptions } from "#lib/models/trail.ts";
     import {
@@ -14,9 +15,12 @@
         trails_show,
         trails_update,
     } from "#lib/stores/trail_store.ts";
+    import { trailForPhotoExport } from "#lib/stores/trail_export_store.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
-    import { getFileURL, saveAs } from "#lib/util/file_util.ts";
+    import { APIError } from "#lib/util/api_util.ts";
+    import { saveAs } from "#lib/util/file_util.ts";
+    import { appendExportPhotos, addMissingPhotoReport, missingExportPhotoNames, type MissingExportPhoto } from "#lib/util/photo_export_archive.ts";
     import { trail2gpx } from "#lib/util/gpx_util.ts";
     import { gpx } from "#lib/vendor/toGeoJSON/toGeoJSON.js";
     import JSZip from "jszip";
@@ -767,8 +771,9 @@
         summitLog: boolean;
     }) {
         if (trails !== undefined && trails.size > 0) {
+            const settings = { ...exportSettings };
             for (const cTrail of trails) {
-                await doExportTrail(exportSettings, cTrail);
+                await doExportTrail(settings, cTrail);
             }
         }
     }
@@ -783,7 +788,13 @@
     ) {
         try {
             if (eTrail !== undefined) {
-                let fileData: string = await trail2gpx(eTrail, $currentUser);
+                const share = page.url.searchParams.get("share") ?? undefined;
+                if (exportSettings.photos) {
+                    eTrail = await trailForPhotoExport(eTrail, share);
+                } else if (eTrail.id && exportSettings.summitLog) {
+                    eTrail = await trails_show(eTrail.id, handleFromRecordWithIRI(eTrail), share, true);
+                }
+                let fileData: string = await trail2gpx(eTrail, $currentUser, share);
                 if (exportSettings.fileFormat == "json") {
                     fileData = JSON.stringify(
                         gpx(
@@ -804,22 +815,14 @@
                     saveAs(blob, `${eTrail.name}.${exportSettings.fileFormat}`);
                 } else {
                     const zip = new JSZip();
+                    const missing: MissingExportPhoto[] = [];
                     zip.file(
                         `${eTrail.name}.${exportSettings.fileFormat}`,
                         fileData,
                     );
                     if (exportSettings.photos) {
                         const photoFolder = zip.folder($_("photos"));
-                        for (const photo of eTrail.photos) {
-                            const photoURL = getFileURL(eTrail, photo);
-                            const photoBlob = await fetch(photoURL).then(
-                                (response) => response.blob(),
-                            );
-                            const photoData = new File([photoBlob], photo);
-                            photoFolder?.file(photo, photoData, {
-                                base64: true,
-                            });
-                        }
+                        missing.push(...await appendExportPhotos(photoFolder, eTrail));
                     }
                     if (exportSettings.summitLog) {
                         let summitLogString = "";
@@ -832,16 +835,19 @@
                             summitLogString,
                         );
                     }
+                    addMissingPhotoReport(zip, missing);
                     const blob = await zip.generateAsync({ type: "blob" });
                     saveAs(blob, `${eTrail.name}.zip`);
+                    if (missing.length) show_toast({ type: "warning", icon: "warning", text: $_("export-photos-skipped", { values: { n: missing.length, names: missingExportPhotoNames(missing) } }) }, 10000);
                 }
             }
         } catch (e) {
-            console.error(e);
+            const inventoryUnavailable = e instanceof APIError && e.status === 503 && e.message === ASSET_INVENTORY_UNAVAILABLE;
+            if (!inventoryUnavailable) console.error(e);
             show_toast({
                 type: "error",
                 icon: "close",
-                text: $_("error-exporting-trail"),
+                text: $_(inventoryUnavailable ? "error-exporting-photo-inventory" : "error-exporting-trail"),
             });
         }
     }

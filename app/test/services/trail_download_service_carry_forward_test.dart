@@ -14,11 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// `syncState`/`syncAttempts`/`syncNextAttemptAt` (a failed row's resume
 /// state), and `localPhotos` (app-owned unsynced photo copies).
 ///
-/// Tested at source level rather than behaviourally on purpose: driving
-/// `downloadTrail` needs a live ObjectBox store, a Dio client and a real
-/// filesystem, which is a lot of fragile scaffolding to protect a
-/// six-field carry-forward invariant. This mirrors the gate in
-/// `test/components/trail/trail_dropdown_delete_gate_test.dart`.
+/// This source gate complements the live ObjectBox/media tests in
+/// `trail_offline_update_test.dart`.
 void main() {
   test('downloadTrail carries owner/localId/syncState/syncAttempts/'
       'syncNextAttemptAt/localPhotos forward from the existing row inside its '
@@ -27,7 +24,11 @@ void main() {
       'lib/services/trail_download_service.dart',
     ).readAsStringSync();
 
-    final txStart = source.indexOf('runInTransaction(TxMode.write');
+    // The capture-claim path edits the current row in place. This gate is
+    // specifically for the separate snapshot-rebuilding transaction.
+    final saveStart = source.indexOf('Future<TrailDownloadResult> _save(');
+    expect(saveStart, isNot(-1), reason: 'Could not find the snapshot writer.');
+    final txStart = source.indexOf('runInTransaction(TxMode.write', saveStart);
     expect(
       txStart,
       isNot(-1),
@@ -37,7 +38,7 @@ void main() {
           'still matters.',
     );
 
-    final txEnd = source.indexOf('\n    });', txStart);
+    final txEnd = source.indexOf('\n      });', txStart);
     expect(txEnd, isNot(-1), reason: 'Could not find the transaction end.');
 
     final body = source.substring(txStart, txEnd);

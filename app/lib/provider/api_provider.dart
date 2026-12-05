@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/util/server_url.dart';
+import 'package:wanderer/util/image_cache.dart';
 
 part 'api_provider.g.dart';
 
@@ -41,19 +42,28 @@ bool isBackendRequest(Dio dio, Uri uri) {
 
 @Riverpod(keepAlive: true)
 class Api extends _$Api {
+  // Account changes that reuse the same Dio instance still invalidate
+  // operations that started with a different login or server.
+  int _sessionEpoch = 0;
+  int get sessionEpoch => _sessionEpoch;
+  void renewSession() => _sessionEpoch++;
+
   /// The default [CancelToken] attached to any request that does not bring
   /// its own — which is every ordinary API call (auth, feed, trail, profile).
   /// [cancelPendingRequests] cancels this one and swaps in a fresh instance,
   /// so `Auth.logout()` can abort whatever is still awaiting a response on
   /// the shared client without disturbing callers that already manage their
-  /// own token, notably region/tile downloads and trail uploads
-  /// (`tile_repository_manager.dart`, `trail_download_service.dart`), which
-  /// must keep running across a logout per `account_scope_invalidation.dart`.
+  /// own token, notably public region/tile downloads, which are not scoped
+  /// to the signed-in user.
   ///
   /// Not `late final`: this field is assigned at construction and reassigned
   /// by [cancelPendingRequests], never inside [build] — `build` can run again
   /// on the same instance and a `late final` reassignment would throw.
   CancelToken _sessionCancelToken = CancelToken();
+
+  /// The active request lifetime, also used by explicit offline trail updates
+  /// for media requests on their separate Dio client.
+  CancelToken get sessionCancelToken => _sessionCancelToken;
 
   @override
   Dio build() {
@@ -143,6 +153,7 @@ class Api extends _$Api {
   /// are untouched, since those are designed to survive a logout — see the
   /// exclusion notes in `account_scope_invalidation.dart`.
   void cancelPendingRequests() {
+    renewSession();
     final expiring = _sessionCancelToken;
     _sessionCancelToken = CancelToken();
     if (!expiring.isCancelled) {
@@ -158,8 +169,10 @@ class Api extends _$Api {
   /// normalised at all is passed through unchanged, so it fails loudly here
   /// rather than being silently swallowed into an unusable client.
   void updateBaseUrl(String baseUrl) {
+    renewSession();
     final normalized = normalizeServerUrl(baseUrl) ?? baseUrl;
     state.options.baseUrl = "$normalized$_apiPath";
+    WandererImageCacheManager.serverHost = Uri.parse(normalized).host;
   }
 
   /// The instance address the client currently talks to, as normalised by

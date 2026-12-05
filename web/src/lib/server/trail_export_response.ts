@@ -1,4 +1,6 @@
 import type { Trail } from "#lib/models/trail.ts";
+import type { Waypoint } from "#lib/models/waypoint.ts";
+import { readAuthorizedInventory, type InventoryRead } from "#lib/server/trail_inventory_read.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 
 // An export must have complete child data before trail2gpx runs. PocketBase
@@ -30,4 +32,37 @@ export async function completeOwnerExportChildren(event: RequestEvent, trails: T
             trail.expand[relation] = (byTrail.get(trail.id!) ?? []) as never;
         }
     }
+}
+
+// For an offline update, complete only the authorized waypoints. Keep the
+// caller's other requested nested waypoint expansions, and save any already
+// advertised photo links so the strict asset read can verify them too.
+export async function completeRequiredTrailWaypoints(event: RequestEvent, trail: Trail, inventory: InventoryRead): Promise<void> {
+    const relation = "waypoints_via_trail";
+    const expand = trail.expand ??= {};
+    if (typeof expand !== "object" || Array.isArray(expand)) throw new Error("Invalid trail expansion");
+    const advertised = expand[relation];
+    const nested = (event.url.searchParams.get("expand") ?? "").split(",").map((path) => path.trim())
+        .filter((path) => path.startsWith(`${relation}.`))
+        .map((path) => path.slice(relation.length + 1))
+        .filter((path) => path !== "waypoint_assets_via_waypoint" && !path.startsWith("waypoint_assets_via_waypoint."));
+    const waypoints = await readAuthorizedInventory<Waypoint>(event, "waypoints", {
+        filter: event.locals.pb.filter("trail = {:id}", { id: trail.id }),
+        expand: nested.join(",") || undefined,
+    }, inventory);
+    if (waypoints.some((waypoint) => waypoint.trail !== trail.id || !Number.isFinite(waypoint.lat) || !Number.isFinite(waypoint.lon))) {
+        throw new Error("Invalid waypoint inventory");
+    }
+    if (advertised !== undefined) {
+        if (!Array.isArray(advertised)) throw new Error("Invalid waypoint expansion");
+        const byId = new Map(waypoints.map((point) => [point.id, point]));
+        for (const previous of advertised) {
+            const point = byId.get(previous?.id);
+            if (!point || previous?.trail !== trail.id) throw new Error("Advertised waypoint unavailable");
+            if (previous.expand?.waypoint_assets_via_waypoint !== undefined) {
+                (point.expand ??= {}).waypoint_assets_via_waypoint = previous.expand.waypoint_assets_via_waypoint;
+            }
+        }
+    }
+    expand[relation] = waypoints;
 }

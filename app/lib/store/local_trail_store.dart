@@ -21,12 +21,14 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:wanderer/entities/actor_entity.dart';
 import 'package:wanderer/entities/trail_entity.dart';
 import 'package:wanderer/entities/waypoint_entity.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/objectbox.g.dart';
+import 'package:wanderer/store/local_photo_store.dart';
 import 'package:wanderer/util/local/id.dart';
 
 // ---------------------------------------------------------------------------
@@ -792,7 +794,9 @@ void applyServerTrailToLibraryRow(
         .build();
     final existing = query.findFirst();
     query.close();
-    if (existing == null) return;
+    // Library membership can now be added without retiring a queued
+    // capture. Online reads/edits must not rebuild its track or its children.
+    if (existing == null || isLiveCaptureRow(existing)) return;
 
     final entity = TrailEntity.fromModel(trail, store: store);
     entity.obxId = existing.obxId;
@@ -926,6 +930,7 @@ LocalRowDeleteOutcome deleteLocalTrailRow(
   Store store,
   String localId, {
   required String accountId,
+  required String? documentsPath,
 }) {
   return store.runInTransaction(TxMode.write, () {
     final trailBox = store.box<TrailEntity>();
@@ -944,6 +949,13 @@ LocalRowDeleteOutcome deleteLocalTrailRow(
       // `retireUploadedLocalTrail` produces, so nothing downstream needs to
       // know it was ever a capture. The waypoint children stay: they are
       // part of the downloaded copy the other account still holds.
+      _detachRetiredWaypointPicks(
+        store,
+        entity,
+        accountId,
+        localId,
+        documentsPath,
+      );
       entity.owner = null;
       entity.localId = null;
       entity.syncState = TrailSyncState.synced;
@@ -1019,8 +1031,10 @@ LocalRowDeleteOutcome deleteLocalTrailRow(
 /// unless the caller captures and memoizes this return value.
 ({String? serverId, bool rowRemoved}) retireUploadedLocalTrail(
   Store store,
-  String localId,
-) {
+  String localId, {
+  required String accountId,
+  required String? documentsPath,
+}) {
   return store.runInTransaction(TxMode.write, () {
     final trailBox = store.box<TrailEntity>();
     // No account scoping and no `owner` clause: the only caller reached
@@ -1039,6 +1053,13 @@ LocalRowDeleteOutcome deleteLocalTrailRow(
       // Demote to an ordinary downloaded row -- exactly the shape
       // `TrailDownloadService` produces, so nothing downstream needs to
       // know it was ever a capture.
+      _detachRetiredWaypointPicks(
+        store,
+        entity,
+        accountId,
+        localId,
+        documentsPath,
+      );
       entity.owner = null;
       entity.localId = null;
       entity.syncState = TrailSyncState.synced;
@@ -1056,6 +1077,45 @@ LocalRowDeleteOutcome deleteLocalTrailRow(
     trailBox.remove(entity.obxId);
     return (serverId: serverId, rowRemoved: true);
   });
+}
+
+/// Only detach references to the waypoint subtree the caller is already
+/// discarding. Keep library copies and paths we cannot tie to this capture.
+void _detachRetiredWaypointPicks(
+  Store store,
+  TrailEntity trail,
+  String accountId,
+  String localId,
+  String? documentsPath,
+) {
+  if (trail.owner != accountId ||
+      documentsPath == null ||
+      !p.isAbsolute(documentsPath)) {
+    return;
+  }
+  final String waypointDir;
+  try {
+    waypointDir = p.join(
+      unsyncedTrailPhotoDir(documentsPath, accountId, localId),
+      'waypoints',
+    );
+  } on ArgumentError {
+    return;
+  }
+  final box = store.box<WaypointEntity>();
+  for (final point in trail.waypoints) {
+    final kept = point.localPhotos
+        .where(
+          (path) =>
+              !p.isAbsolute(path) ||
+              p.normalize(path) != path ||
+              !p.isWithin(waypointDir, path),
+        )
+        .toList();
+    if (kept.length == point.localPhotos.length) continue;
+    point.localPhotos = kept;
+    box.put(point);
+  }
 }
 
 // ---------------------------------------------------------------------------
