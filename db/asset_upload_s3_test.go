@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,17 +29,21 @@ type stagedS3Object struct {
 // Only the local test server receives these requests. PocketBase uses its
 // real S3 filesystem, request signing and UploadFile/Attributes/Delete path.
 type stagedS3Fixture struct {
-	mu                   sync.Mutex
-	objects              map[string]stagedS3Object
-	puts, deletes, heads []string
-	denyListBucket       bool
-	onPut                func(*http.Request, string) int
-	onDelete             func(*http.Request, string)
+	mu                         sync.Mutex
+	objects                    map[string]stagedS3Object
+	puts, deletes, heads, gets []string
+	denyListBucket             bool
+	onPut                      func(*http.Request, string) int
+	onDelete                   func(*http.Request, string)
 }
 
 func newAssetUploadS3Fixture(t *testing.T) (*assetUploadFixture, *stagedS3Fixture) {
 	t.Helper()
-	f := newAssetUploadFixture(t)
+	return configureAssetUploadS3(t, newAssetUploadFixture(t))
+}
+
+func configureAssetUploadS3(t *testing.T, f *assetUploadFixture) (*assetUploadFixture, *stagedS3Fixture) {
+	t.Helper()
 	s3 := &stagedS3Fixture{objects: map[string]stagedS3Object{}}
 	server := httptest.NewServer(http.HandlerFunc(s3.serve))
 	t.Cleanup(server.Close)
@@ -65,9 +71,10 @@ func (s *stagedS3Fixture) serve(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.objects[key] = stagedS3Object{data, r.Header.Get("Content-Type"), r.Header.Get("X-Amz-Meta-Original-Filename")}
 		s.puts = append(s.puts, key)
+		onPut := s.onPut
 		s.mu.Unlock()
-		if s.onPut != nil {
-			if status := s.onPut(r, key); status != 200 {
+		if onPut != nil {
+			if status := onPut(r, key); status != 200 {
 				http.Error(w, "forced storage failure", status)
 				return
 			}
@@ -78,9 +85,10 @@ func (s *stagedS3Fixture) serve(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		delete(s.objects, key)
 		s.deletes = append(s.deletes, key)
+		onDelete := s.onDelete
 		s.mu.Unlock()
-		if s.onDelete != nil {
-			s.onDelete(r, key)
+		if onDelete != nil {
+			onDelete(r, key)
 		}
 		w.WriteHeader(204)
 	case http.MethodHead, http.MethodGet:
@@ -109,6 +117,9 @@ func (s *stagedS3Fixture) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = xml.NewEncoder(w).Encode(result)
 			return
+		}
+		if r.Method == http.MethodGet {
+			s.gets = append(s.gets, key)
 		}
 		object, exists := s.objects[key]
 		if !exists {
@@ -159,6 +170,21 @@ func (s *stagedS3Fixture) assertOnlyHeads(t *testing.T, keys ...string) {
 	}
 }
 
+func (s *stagedS3Fixture) assertOnlyGets(t *testing.T, keys ...string) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.Equal(s.gets, keys) {
+		t.Fatalf("unexpected S3 object GET requests: got %v, want %v", s.gets, keys)
+	}
+}
+
+func (s *stagedS3Fixture) attemptedKeys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.puts)
+}
+
 func makeUploadGate(t *testing.T) (<-chan struct{}, func()) {
 	t.Helper()
 	c := make(chan struct{})
@@ -179,7 +205,7 @@ func awaitAssetUpload[T any](t *testing.T, result <-chan T) T {
 	}
 }
 
-func peerUploadWriter(f *assetUploadFixture) <-chan error {
+func peerUploadWriter(f *assetUploadFixture, name string) <-chan error {
 	done := make(chan error, 1)
 	go func() {
 		done <- f.app.RunInTransaction(func(tx core.App) error {
@@ -188,7 +214,7 @@ func peerUploadWriter(f *assetUploadFixture) <-chan error {
 				return err
 			}
 			tag := core.NewRecord(collection)
-			tag.Set("name", "unrelated upload fixture write")
+			tag.Set("name", name)
 			return tx.SaveNoValidate(tag)
 		})
 	}()
@@ -197,13 +223,14 @@ func peerUploadWriter(f *assetUploadFixture) <-chan error {
 
 func assertUploadWriterIsFree(t *testing.T, f *assetUploadFixture) {
 	t.Helper()
-	done := peerUploadWriter(f)
+	name := "unrelated upload fixture write " + core.GenerateDefaultRandomId()
+	done := peerUploadWriter(f, name)
 	select {
 	case err := <-done:
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.app.FindFirstRecordByData("tags", "name", "unrelated upload fixture write"); err != nil {
+		if _, err := f.app.FindFirstRecordByData("tags", "name", name); err != nil {
 			t.Fatalf("unrelated write not visible after writer success: %v", err)
 		}
 	case <-time.After(2 * time.Second):
@@ -497,4 +524,314 @@ func TestAssetUploadS3RechecksAccessAndRuleAfterStaging(t *testing.T) {
 	}
 	s3.assertOnlyDeletes(t, cleaned...)
 	s3.check(t, 2, 2, 0)
+}
+
+func TestAssetUploadExactReuseS3ConcurrentDifferentKeys(t *testing.T) {
+	f, s3 := configureAssetUploadS3(t, newExactReuseFixture(t))
+	owner := f.localActor("reuse-s3-concurrent")
+	root := f.reuseTrail(owner, false)
+	point := f.save("waypoints", map[string]any{"trail": root.Id, "author": owner.Id})
+	token := f.token(owner)
+	var uploads sync.WaitGroup
+	t.Cleanup(uploads.Wait)
+	putGate, releasePut := makeUploadGate(t)
+	deleteGate, releaseDelete := makeUploadGate(t)
+	put, deleting := make(chan string, 2), make(chan string, 2)
+	s3.mu.Lock()
+	s3.onPut = func(r *http.Request, key string) int {
+		put <- key
+		select {
+		case <-putGate:
+			return http.StatusOK
+		case <-r.Context().Done():
+			return 499
+		}
+	}
+	s3.onDelete = func(r *http.Request, key string) {
+		deleting <- key
+		select {
+		case <-deleteGate:
+		case <-r.Context().Done():
+		}
+	}
+	s3.mu.Unlock()
+	replies := make(chan *httptest.ResponseRecorder, 2)
+	for _, req := range []*http.Request{
+		f.request(token, reuseTestName, f.png, map[string]string{
+			"trail": root.Id, "uploadKey": uploadTestKey, "reuseExactPhoto": "true",
+		}, nil),
+		f.request(token, "different_name.png", f.png, map[string]string{
+			"waypoint": point.Id, "uploadKey": uploadTestOtherKey, "reuseExactPhoto": "true",
+		}, nil),
+	} {
+		uploads.Go(func() { replies <- f.serve(req) })
+	}
+	first, second := awaitGatedS3Put(t, put, replies), awaitGatedS3Put(t, put, replies)
+	if first == second || path.Dir(first) == path.Dir(second) {
+		t.Fatalf("two different keys did not stage separate objects: %q and %q", first, second)
+	}
+	s3.check(t, 2, 0, 2)
+	f.countRows(0, 0, 0, 0, 0)
+	assertUploadWriterIsFree(t, f)
+	releasePut()
+
+	deleted := awaitAssetUpload(t, deleting)
+	f.countRows(1, 1, 1, 0, 2)
+	assertUploadWriterIsFree(t, f)
+	releaseDelete()
+	one := uploadedAsset(t, awaitAssetUpload(t, replies))
+	two := uploadedAsset(t, awaitAssetUpload(t, replies))
+	if !reflect.DeepEqual(one, two) {
+		t.Fatalf("the staged uploads did not retain the same asset and filename: %v / %v", one, two)
+	}
+	winner := strings.TrimPrefix(reuseFilePath(one), "/api/files/")
+	var loser string
+	switch winner {
+	case first:
+		loser = second
+	case second:
+		loser = first
+	default:
+		t.Fatalf("returned original %q was not one of the attempted keys %q or %q", winner, first, second)
+	}
+	if deleted != loser {
+		t.Fatalf("cleanup tried to delete %q, want the unused attempted key %q", deleted, loser)
+	}
+	s3.assertOnlyDeletes(t, loser)
+	s3.check(t, 2, 1, 1)
+	s3.assertOnlyHeads(t)
+	s3.assertOnlyGets(t)
+	id := one["id"].(string)
+	a := f.reuseLink("trail_assets", "trail", root.Id, id)
+	b := f.reuseLink("waypoint_assets", "waypoint", point.Id, id)
+	f.assertReuseReceipt(owner.Id, uploadTestKey, one, a.Id)
+	f.assertReuseReceipt(owner.Id, uploadTestOtherKey, one, b.Id)
+	f.assertStoredPNG(one)
+	s3.assertOnlyGets(t, winner)
+}
+
+func awaitGatedS3Put(t *testing.T, puts <-chan string, replies <-chan *httptest.ResponseRecorder) string {
+	t.Helper()
+	select {
+	case key := <-puts:
+		return key
+	case reply := <-replies:
+		t.Fatalf("opted-in request replied before reaching the gated PUT: status=%d body=%s", reply.Code, reply.Body.String())
+	case <-time.After(8 * time.Second):
+		t.Fatal("timed out waiting for the opted-in request to stage its S3 object")
+	}
+	return ""
+}
+
+func TestAssetUploadExactReuseS3NewlyPublicNoCandidateReads(t *testing.T) {
+	f, s3 := configureAssetUploadS3(t, newExactReuseFixture(t))
+	owner := f.localActor("reuse-s3-first-publication")
+	a, b := f.reuseTrail(owner, false), f.reuseTrail(owner, true)
+	token := f.token(owner)
+	original := uploadedAsset(t, f.reusePost(token, reuseTestName, map[string]string{
+		"uploadKey": uploadTestKey, "trail": a.Id, "metadata": `{"caption":"Ridge"}`,
+	}))
+	id := original["id"].(string)
+	aLink := f.reuseLink("trail_assets", "trail", a.Id, id)
+	aLinkPath := reuseRecordPath("trail_assets", aLink.Id)
+	f.reuseGET(aLinkPath, "", http.StatusNotFound)
+	f.reuseGET(reuseRecordPath("assets", id), "", http.StatusNotFound)
+	f.reuseGET(reuseRecordPath("trails", b.Id), "", http.StatusOK)
+	got := uploadedAsset(t, f.reusePost(token, reuseTestName, map[string]string{
+		"uploadKey": uploadTestOtherKey, "trail": b.Id, "metadata": `{"caption":"Ridge"}`, "reuseExactPhoto": "true",
+	}))
+	if !reflect.DeepEqual(got, original) {
+		t.Fatalf("S3 first publication did not retain the private original: got %v want %v", got, original)
+	}
+	s3.check(t, 2, 1, 1)
+	keys := s3.attemptedKeys()
+	liveKey := strings.TrimPrefix(reuseFilePath(original), "/api/files/")
+	if keys[0] != liveKey || path.Dir(keys[1]) == path.Dir(liveKey) {
+		t.Fatalf("wrong original key or non-independent staging key: %q, live %q", keys, liveKey)
+	}
+	s3.assertOnlyDeletes(t, keys[1])
+	s3.assertOnlyHeads(t)
+	s3.assertOnlyGets(t)
+	f.countRows(1, 2, 0, 0, 2)
+	bLink := f.reuseLink("trail_assets", "trail", b.Id, id)
+	f.reuseGET(reuseRecordPath("trail_assets", bLink.Id), "", http.StatusOK)
+	f.reuseGET(aLinkPath, "", http.StatusNotFound)
+	f.assertReuseReceipt(owner.Id, uploadTestKey, original, aLink.Id)
+	f.assertReuseReceipt(owner.Id, uploadTestOtherKey, original, bLink.Id)
+	f.assertStoredPNG(original)
+	s3.assertOnlyGets(t, liveKey)
+}
+
+func TestAssetUploadExactReuseS3FailedStageAndReceipt(t *testing.T) {
+	f, s3 := configureAssetUploadS3(t, newExactReuseFixture(t))
+	owner := f.localActor("reuse-s3-failure")
+	root := f.reuseTrail(owner, false)
+	point := f.save("waypoints", map[string]any{"trail": root.Id, "author": owner.Id})
+	token := f.token(owner)
+	const retryName = "staged.png"
+	var uploads sync.WaitGroup
+	t.Cleanup(uploads.Wait)
+	putGate, releasePut := makeUploadGate(t)
+	put := make(chan string, 1)
+	var failedOnce atomic.Bool
+	s3.mu.Lock()
+	s3.onPut = func(r *http.Request, key string) int {
+		if r.Header.Get("X-Amz-Meta-Original-Filename") != retryName || failedOnce.Swap(true) {
+			return http.StatusOK
+		}
+		put <- key
+		select {
+		case <-putGate:
+			return http.StatusInternalServerError // object already stored
+		case <-r.Context().Done():
+			return 499
+		}
+	}
+	s3.mu.Unlock()
+	original := uploadedAsset(t, f.reusePost(token, reuseTestName, map[string]string{
+		"uploadKey": uploadTestKey, "trail": root.Id,
+	}))
+	id := original["id"].(string)
+	a := f.reuseLink("trail_assets", "trail", root.Id, id)
+	fields := map[string]string{"uploadKey": uploadTestOtherKey, "waypoint": point.Id, "reuseExactPhoto": "true"}
+	req := f.request(token, retryName, f.png, fields, nil)
+	replies := make(chan *httptest.ResponseRecorder, 1)
+	uploads.Go(func() { replies <- f.serve(req) })
+	failedPut := awaitGatedS3Put(t, put, replies)
+	s3.check(t, 2, 0, 2) // the failed PUT really created an object before returning the error
+	f.countRows(1, 1, 0, 0, 1)
+	releasePut()
+	requireUploadStatus(t, awaitAssetUpload(t, replies), http.StatusInternalServerError)
+	liveKey := strings.TrimPrefix(reuseFilePath(original), "/api/files/")
+	if path.Dir(failedPut) == path.Dir(liveKey) {
+		t.Fatalf("failed PUT touched the existing asset's directory: %q", failedPut)
+	}
+	s3.assertOnlyDeletes(t, failedPut)
+	s3.check(t, 2, 1, 1)
+	f.countRows(1, 1, 0, 0, 1)
+
+	// Reject only a receipt that really selected the original and has already
+	// inserted its actual new waypoint link; a fall back to allocation would
+	// succeed and fail this assertion instead of faking the rollback.
+	if _, err := f.app.DB().NewQuery(`CREATE TRIGGER fail_s3_reuse_receipt
+		BEFORE INSERT ON _asset_upload_receipts
+		WHEN EXISTS (
+			SELECT 1 FROM waypoint_assets AS w JOIN trail_assets AS a ON a.asset = w.asset
+			WHERE w.asset = NEW.asset_id AND w.id = json_extract(NEW.link_ids, '$[0]')
+		)
+		BEGIN SELECT RAISE(ABORT, 'forced late S3 reuse receipt failure'); END`).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	requireUploadStatus(t, f.reusePost(token, retryName, fields), http.StatusInternalServerError)
+	s3.check(t, 3, 2, 1)
+	keys := s3.attemptedKeys()
+	if keys[0] != liveKey || keys[1] != failedPut || path.Dir(keys[2]) == path.Dir(liveKey) || path.Dir(keys[2]) == path.Dir(failedPut) {
+		t.Fatalf("S3 attempts were not on distinct original/failed-PUT/rollback paths: %q", keys)
+	}
+	s3.assertOnlyDeletes(t, failedPut, keys[2])
+	s3.assertOnlyHeads(t)
+	s3.assertOnlyGets(t)
+	f.countRows(1, 1, 0, 0, 1)
+	f.assertReuseReceipt(owner.Id, uploadTestKey, original, a.Id)
+	if after := f.reuseRead(reuseRecordPath("assets", id), token); !reflect.DeepEqual(after, original) {
+		t.Fatalf("failed PUT or receipt changed the original asset: %v", after)
+	}
+	f.assertStoredPNG(original)
+	s3.assertOnlyGets(t, liveKey)
+
+	if _, err := f.app.DB().NewQuery("DROP TRIGGER fail_s3_reuse_receipt").Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if retry := uploadedAsset(t, f.reusePost(token, retryName, fields)); !reflect.DeepEqual(retry, original) {
+		t.Fatalf("retry did not reuse the untouched original: %v", retry)
+	}
+	s3.check(t, 4, 3, 1)
+	retriedPut := s3.attemptedKeys()[3]
+	if slices.Contains(keys, retriedPut) {
+		t.Fatalf("retry did not stage a new object: %q", retriedPut)
+	}
+	s3.assertOnlyDeletes(t, failedPut, keys[2], retriedPut)
+	s3.assertOnlyHeads(t)
+	s3.assertOnlyGets(t, liveKey)
+	b := f.reuseLink("waypoint_assets", "waypoint", point.Id, id)
+	f.assertReuseReceipt(owner.Id, uploadTestOtherKey, original, b.Id)
+	f.countRows(1, 1, 1, 0, 2)
+}
+
+func TestAssetUploadExactReuseS3ReauthorizesAfterStaging(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		wantStatus int
+	}{
+		{"revoked-edit-grant", http.StatusNotFound},
+		{"denied-asset-create", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, s3 := configureAssetUploadS3(t, newExactReuseFixture(t))
+			owner, editor := f.localActor("reuse-reauth-owner"), f.localActor("reuse-reauth-editor")
+			root := f.reuseTrail(owner, false)
+			point := f.save("waypoints", map[string]any{"trail": root.Id, "author": owner.Id})
+			grant := map[string]any{"trail": root.Id, "actor": editor.Id, "permission": "edit"}
+			share := f.save("trail_share", grant)
+			token := f.token(editor)
+			original := uploadedAsset(t, f.reusePost(token, reuseTestName, map[string]string{
+				"uploadKey": uploadTestKey, "trail": root.Id,
+			}))
+			var uploads sync.WaitGroup
+			t.Cleanup(uploads.Wait)
+			gate, release := makeUploadGate(t)
+			put := make(chan string, 1)
+			s3.mu.Lock()
+			s3.onPut = func(r *http.Request, key string) int {
+				put <- key
+				select {
+				case <-gate:
+					return http.StatusOK
+				case <-r.Context().Done():
+					return 499
+				}
+			}
+			s3.mu.Unlock()
+			fields := map[string]string{"uploadKey": uploadTestOtherKey, "waypoint": point.Id, "reuseExactPhoto": "true"}
+			req := f.request(token, reuseTestName, f.png, fields, nil)
+			replies := make(chan *httptest.ResponseRecorder, 1)
+			uploads.Go(func() { replies <- f.serve(req) })
+			staged := awaitGatedS3Put(t, put, replies)
+			var rule string
+			switch tc.name {
+			case "revoked-edit-grant":
+				if err := f.app.Delete(share); err != nil {
+					t.Fatal(err)
+				}
+			case "denied-asset-create":
+				f.reuseChangeRule("assets", func(c *core.Collection) {
+					rule = *c.CreateRule
+					deny := "(" + rule + `) && @request.auth.id = ""`
+					c.CreateRule = &deny
+				})
+			}
+			release()
+			requireUploadStatus(t, awaitAssetUpload(t, replies), tc.wantStatus)
+			s3.check(t, 2, 1, 1)
+			s3.assertOnlyDeletes(t, staged)
+			f.countRows(1, 1, 0, 0, 1)
+			if rule == "" {
+				f.save("trail_share", grant)
+			} else {
+				f.reuseChangeRule("assets", func(c *core.Collection) { c.CreateRule = &rule })
+			}
+			retried := uploadedAsset(t, f.reusePost(token, reuseTestName, fields))
+			if !reflect.DeepEqual(retried, original) {
+				t.Fatalf("test did not establish an eligible original once access was restored: %v", retried)
+			}
+			b := f.reuseLink("waypoint_assets", "waypoint", point.Id, original["id"].(string))
+			f.assertReuseReceipt(editor.Id, uploadTestOtherKey, original, b.Id)
+			s3.check(t, 3, 2, 1)
+			s3.assertOnlyDeletes(t, staged, awaitAssetUpload(t, put))
+			s3.assertOnlyHeads(t)
+			s3.assertOnlyGets(t)
+			f.countRows(1, 1, 1, 0, 2)
+			f.assertStoredPNG(original)
+		})
+	}
 }

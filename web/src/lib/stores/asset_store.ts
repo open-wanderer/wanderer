@@ -18,6 +18,7 @@ interface AssetAttachmentInput {
     target: AssetTarget;
     uploadActor?: string;
     existingPhotos?: string[];
+    onUploaded?: (assets: Asset[]) => void;
     onLinked?: (assets: AttachedAsset[]) => void;
     f?: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response>;
 }
@@ -111,6 +112,10 @@ export async function assets_create(
             for (const { file, key } of batch) {
                 formData.append("files", file);
                 formData.append("uploadKeys", key);
+            }
+            // An empty file must still fail at its position, after any valid prefix.
+            if (batch.every(({ file }) => file.size > 0)) {
+                formData.append("reuseExactPhoto", "true");
             }
             for (const [key, value] of Object.entries(target)) {
                 if (value !== undefined && value !== null) {
@@ -220,6 +225,10 @@ export async function assets_attach_to_target(input: AssetAttachmentInput): Prom
     const appendAssets = (assets: Asset[]) => {
         photos.push(...assets.map(asset_photo_url));
     };
+    const appendUploadedAssets = (assets: Asset[]) => {
+        input.onUploaded?.(assets);
+        appendAssets(assets);
+    };
     const appendLinkedAssets = (assets: AttachedAsset[]) => {
         input.onLinked?.(assets);
         for (const asset of assets) {
@@ -233,10 +242,10 @@ export async function assets_attach_to_target(input: AssetAttachmentInput): Prom
     const completedAttachments: CompletedAssetAttachments = { files: false, assetIds: false };
     try {
         try {
-            appendAssets(await assets_create(input.files ?? [], input.target, f, input.uploadActor));
+            appendUploadedAssets(await assets_create(input.files ?? [], input.target, f, input.uploadActor));
         } catch (cause) {
             if (cause instanceof APIError) {
-                appendAssets(cause.detail?.uploadedAssets ?? []);
+                appendUploadedAssets(cause.detail?.uploadedAssets ?? []);
                 completedAttachments.uploadedFiles = cause.detail?.completedFileCount ?? 0;
                 if (cause.detail?.rejectedFile) completedAttachments.rejectedFile = true;
             }

@@ -47,12 +47,14 @@ class AssetPhotoClient {
 
   /// [uploadKeys] optionally supplies one key per path, in input order.
   /// Callers that retry a logical upload must supply the same keys again.
+  /// [reuseExactPhoto] can disable opt-in without affecting keyed receipts.
   Future<List<String>> upload(
     List<String> paths,
     PhotoTarget target, {
     Future<void> Function(int completedFiles, List<String> photos)? onProgress,
     List<String>? filenames,
     List<String>? uploadKeys,
+    bool reuseExactPhoto = true,
   }) async {
     final keys = uploadKeys == null ? null : List<String>.of(uploadKeys);
     if (keys != null &&
@@ -92,6 +94,13 @@ class AssetPhotoClient {
             await MultipartFile.fromFile(paths[i], filename: filenames?[i]),
           ),
         );
+      }
+      // Keep keyed prefix handling when an empty part would make the opt-in
+      // preflight reject the entire batch.
+      if (reuseExactPhoto &&
+          keys != null &&
+          form.files.every((file) => file.value.length > 0)) {
+        form.fields.add(const MapEntry('reuseExactPhoto', 'true'));
       }
       try {
         if (canSend?.call() == false) throw StateError('Photo session changed');

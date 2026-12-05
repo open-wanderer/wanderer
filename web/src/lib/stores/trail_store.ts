@@ -2,6 +2,7 @@ import { committedAssetRecord } from "#lib/util/committed_asset_record.ts";
 import { assetIdFromPhotoURL, expandedPhotoAssets, replaceCopiedAssets, shownAssetLinks } from "#lib/util/asset_link_util.ts";
 import { assets_attach_to_target, assets_delete_removed, assets_set_trail_thumbnail, has_asset_attachments, type CompletedAssetAttachments } from "./asset_store";
 import { withFederationSaveBatch } from "#lib/util/federation_save_util.ts";
+import type { Asset } from "#lib/models/asset.ts";
 import type { SummitLog } from "#lib/models/summit_log.ts";
 import type { Tag } from "#lib/models/tag.ts";
 import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
@@ -435,14 +436,15 @@ async function createTrailWithAssets(trail: Trail, photos: File[], gpx: File | B
 
     let model: Trail = await r.json();
     const save = async () => {
-    const existingPhotos = model.photos;
     const thumbnailSelection = snapshotTrailPhotoSelection(trail);
+    let uploadedAssets: Asset[] = [];
 
     try {
         try {
             model.photos = await assets_attach_to_target({
                 files: photos,
                 assetIds: shownAssetLinks(trail._assetLinks, trail.photos),
+                onUploaded: (assets) => { uploadedAssets = assets; },
                 onLinked: (assets) => { replaceCopiedAssets(trail, assets); replaceCopiedAssets(thumbnailSelection, assets); },
                 target: { trail: model.id },
                 uploadActor: user.actor,
@@ -450,10 +452,10 @@ async function createTrailWithAssets(trail: Trail, photos: File[], gpx: File | B
                 f,
             });
         } catch (error) {
-            rememberPartialTrailAttachments(model, trail, photos, existingPhotos, error, thumbnailSelection);
+            rememberPartialTrailAttachments(model, trail, photos, uploadedAssets, error, thumbnailSelection);
             throw error;
         }
-        const thumbnailAsset = chosenThumbnailAsset(thumbnailSelection, photos, existingPhotos, model.photos);
+        const thumbnailAsset = chosenThumbnailAsset(thumbnailSelection, uploadedAssets);
         trail.id = model.id;
         trail.photos = [...(model.photos ?? [])];
         trail._assetLinks = undefined;
@@ -507,26 +509,30 @@ async function createTrailWithAssets(trail: Trail, photos: File[], gpx: File | B
 }
 
 
-function rememberPartialTrailAttachments(baseline: Trail, pending: Trail, files: File[] | undefined, existingPhotos: string[] | undefined, error: unknown, selection: Trail) {
+function rememberPartialTrailAttachments(baseline: Trail, pending: Trail, files: File[] | undefined, uploadedAssets: Asset[], error: unknown, selection: Trail) {
     if (!(error instanceof APIError) || !error.detail?.completedAttachments) return;
     const completed: CompletedAssetAttachments = error.detail.completedAttachments;
     const attachedPhotos: string[] = error.detail.attachedPhotos ?? [];
-    const thumbnailAsset = chosenThumbnailAsset(selection, files, existingPhotos, attachedPhotos);
-    if (completed.rejectedFile && pending.thumbnail !== undefined) {
-        const rejectedIndex = shownTrailPhotos(selection).length + (completed.uploadedFiles ?? 0);
-        if (pending.thumbnail === rejectedIndex) pending.thumbnail = 0;
-        else if (pending.thumbnail > rejectedIndex) pending.thumbnail--;
+    const thumbnailAsset = chosenThumbnailAsset(selection, uploadedAssets);
+    const selectedFile = pending.thumbnail === undefined ? -1 : pending.thumbnail - shownTrailPhotos(selection).length;
+    const fileCount = files?.length ?? 0;
+    rememberCompletedTrailAttachments(baseline, pending, files, completed, attachedPhotos, uploadedAssets);
+    const consumedFiles = fileCount - (files?.length ?? 0);
+    if (selectedFile >= consumedFiles && selectedFile < fileCount) {
+        // A completed pick need not add another gallery entry.
+        pending.thumbnail = shownTrailPhotos(pending).length + selectedFile - consumedFiles;
+    } else if (completed.rejectedFile && consumedFiles > 0 && selectedFile === consumedFiles - 1) {
+        pending.thumbnail = 0;
+    } else {
+        keepThumbnailOn(pending, thumbnailAsset);
     }
-    rememberCompletedTrailAttachments(baseline, pending, files, completed, attachedPhotos);
-    keepThumbnailOn(pending, thumbnailAsset);
 }
 
-function rememberCompletedTrailAttachments(baseline: Trail, pending: Trail, files: File[] | undefined, completed: CompletedAssetAttachments, attachedPhotos: string[]) {
-    // In an update, the attached photos start with the form's photos. One the
-    // form links by ID is the saved trail's only once linking completed:
-    // listed earlier, dropping it before the retry would send a removal, and
-    // that deletes a photo linked by ID without other links.
+function rememberCompletedTrailAttachments(baseline: Trail, pending: Trail, files: File[] | undefined, completed: CompletedAssetAttachments, attachedPhotos: string[], uploadedAssets: Asset[] = []) {
+    // The gallery can contain unsaved photos selected by ID. Do not mark
+    // them saved unless linking completed or an upload attached them.
     const unlinked = new Set(completed.assetIds ? [] : pending._assetLinks);
+    for (const asset of uploadedAssets) unlinked.delete(asset.id);
     if (completed.files) files?.splice(0);
     else files?.splice(0, (completed.uploadedFiles ?? 0) + (completed.rejectedFile ? 1 : 0));
     if (completed.assetIds) pending._assetLinks = undefined;
@@ -543,16 +549,13 @@ function snapshotTrailPhotoSelection(trail: Trail): Trail {
     return { ...trail, photos: [...(trail.photos ?? [])], _assetLinks: trail._assetLinks ? [...trail._assetLinks] : undefined, expand: trail.expand ? { ...trail.expand } : undefined };
 }
 
-// The editor's thumbnail index counts the photos PhotoPicker shows, then the
-// new uploads. The saved trail lists its photos in the order they were linked,
-// and a duplicate links its copied photos after the uploads, so the index is
-// resolved to an asset. Attaching returns the trail's photos first, then one
-// photo per upload in order.
-function chosenThumbnailAsset(trail: Trail, files: File[] | undefined, existingPhotos: string[] | undefined, attachedPhotos: string[]): string | undefined {
-    const uploaded = attachedPhotos
-        .filter((photo) => !existingPhotos?.includes(photo))
-        .slice(0, files?.length ?? 0);
-    const photo = shownTrailPhotos(trail).concat(uploaded)[trail.thumbnail ?? 0];
+// The picker indexes visible photos, then file picks. Resolve a pick from
+// the upload receipts: projecting the gallery can remove its position.
+function chosenThumbnailAsset(trail: Trail, uploadedAssets: Asset[]): string | undefined {
+    const photos = shownTrailPhotos(trail);
+    const index = trail.thumbnail ?? 0;
+    if (index >= photos.length) return uploadedAssets[index - photos.length]?.id;
+    const photo = photos[index];
     return photo ? assetIdFromPhotoURL(photo) : undefined;
 }
 
@@ -764,6 +767,7 @@ async function updateTrailWithAssets(oldTrail: Trail, newTrail: Trail, photos: F
     const photoSelectionChanged = !stringArraysEqual(oldTrail.photos, newTrail.photos);
     const assetLinks = shownAssetLinks(newTrail._assetLinks, newTrail.photos);
     const thumbnailSelection = snapshotTrailPhotoSelection(newTrail);
+    let uploadedAssets: Asset[] = [];
     const shouldRefreshTrail = has_asset_attachments({
         files: photos,
         assetIds: assetLinks,
@@ -772,16 +776,17 @@ async function updateTrailWithAssets(oldTrail: Trail, newTrail: Trail, photos: F
         model.photos = await assets_attach_to_target({
             files: photos,
             assetIds: assetLinks,
+            onUploaded: (assets) => { uploadedAssets = assets; },
             onLinked: (assets) => { replaceCopiedAssets(newTrail, assets); replaceCopiedAssets(thumbnailSelection, assets); },
             target: { trail: model.id },
             uploadActor: get(currentUser)?.actor,
             existingPhotos: newTrail.photos,
         });
     } catch (error) {
-        rememberPartialTrailAttachments(oldTrail, newTrail, photos, newTrail.photos, error, thumbnailSelection);
+        rememberPartialTrailAttachments(oldTrail, newTrail, photos, uploadedAssets, error, thumbnailSelection);
         throw error;
     }
-    const thumbnailAsset = chosenThumbnailAsset(thumbnailSelection, photos, newTrail.photos, model.photos);
+    const thumbnailAsset = chosenThumbnailAsset(thumbnailSelection, uploadedAssets);
     // Keep completed uploads consumed even if deleting old photos or refreshing
     // the trail fails afterwards. A retry must only send unfinished selections.
     rememberCompletedTrailAttachments(oldTrail, newTrail, photos, {
