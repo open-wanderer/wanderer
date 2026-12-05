@@ -344,18 +344,36 @@
                 if (!formData.get("public")) {
                     form.public = false;
                 }
-                form.photos = form.photos.filter(
-                    (p) => !p.startsWith("data:image/svg+xml;base64"),
-                );
+                if (Array.isArray(form.photos)) {
+                    form.photos = form.photos.filter(
+                        (p) => !p.startsWith("data:image/svg+xml;base64"),
+                    );
+                }
                 Object.assign(
                     form,
                     await prepareDuplicateLegacyPhotos(form as Trail),
                 );
 
+                const firstCreate = isNewTrail && !savedAtLeastOnce;
+                // First creates use the migrated schema, regardless of the previous trail in the store.
+                if (
+                    (firstCreate || !Array.isArray($trail.photos)) &&
+                    (photoFiles.length ||
+                        form.expand?.waypoints_via_trail?.some((wp) => wp._photos?.length) ||
+                        form.expand?.summit_logs_via_trail?.some((log) => log._photos?.length))
+                ) {
+                    show_toast({
+                        type: "error",
+                        icon: "close",
+                        text: $_("legacy-editor-photo-upload-unavailable"),
+                    }, 10000);
+                    return;
+                }
+
                 form.expand!.gpx_data = routeToStoredGpx(valhallaStore.route);
                 if (
                     form.expand!.gpx_data &&
-                    (overwriteGPX || (isNewTrail && !savedAtLeastOnce && !gpxFile && routeHasTrackPoints()))
+                    (overwriteGPX || (firstCreate && !gpxFile && routeHasTrackPoints()))
                 ) {
                     gpxFile = new Blob([form.expand!.gpx_data], {
                         type: "text/xml",
@@ -369,7 +387,7 @@
                     form.lon = startPoint.$.lon;
                 }
 
-                if (page.params.id === "new" && !savedAtLeastOnce) {
+                if (firstCreate) {
                     const createdTrail = await trails_create(
                         form as Trail,
                         photoFiles,
@@ -823,7 +841,6 @@
                       "\n\n",
                   )
                 : existing.description,
-            photos: existing.photos ?? [],
             _photos: options.photos
                 ? [
                       ...((existing as Waypoint)._photos ?? []),
@@ -2198,7 +2215,6 @@
             if (existingWaypoint) {
                 commitWaypoint({
                     ...existingWaypoint,
-                    photos: existingWaypoint.photos ?? [],
                     _photos: [...existingWaypointPhotos, ...photos],
                 } as Waypoint);
                 continue;
@@ -2595,7 +2611,7 @@
         <PhotoPicker
             id="trail"
             parent={$formData}
-            bind:photos={$formData.photos}
+            bind:photos={() => $formData.photos ?? [], (value) => $formData.photos = value}
             bind:thumbnail={$formData.thumbnail}
             bind:photoFiles
         ></PhotoPicker>
