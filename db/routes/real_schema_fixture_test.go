@@ -69,8 +69,7 @@ func buildRealSchemaTemplate() (string, error) {
 	return dir, nil
 }
 
-// Build the real schema while leaving external search configuration out.
-func newRemoteRealSchemaApp(t *testing.T) *core.BaseApp {
+func realSchemaTemplate(t *testing.T) string {
 	t.Helper()
 	realSchemaTemplateOnce.Do(func() {
 		realSchemaTemplateDir, realSchemaTemplateErr = buildRealSchemaTemplate()
@@ -78,9 +77,20 @@ func newRemoteRealSchemaApp(t *testing.T) *core.BaseApp {
 	if realSchemaTemplateErr != nil {
 		t.Fatal(realSchemaTemplateErr)
 	}
+	return realSchemaTemplateDir
+}
+
+// Build the real schema while leaving external search configuration out.
+func newRemoteRealSchemaApp(t *testing.T) *core.BaseApp {
+	t.Helper()
+	return newRealSchemaAppFromTemplate(t, realSchemaTemplate(t))
+}
+
+func newRealSchemaAppFromTemplate(t *testing.T, templateDir string) *core.BaseApp {
+	t.Helper()
 	t.Setenv("ORIGIN", "https://local.example")
 	dataDir := t.TempDir()
-	if err := os.CopyFS(dataDir, os.DirFS(realSchemaTemplateDir)); err != nil {
+	if err := os.CopyFS(dataDir, os.DirFS(templateDir)); err != nil {
 		t.Fatal(err)
 	}
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: dataDir})

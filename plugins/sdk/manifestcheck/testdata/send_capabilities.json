@@ -1,0 +1,198 @@
+[
+  {
+    "name": "legacy",
+    "valid": true,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v1",
+          "export": "send_v1"
+        }
+      ]
+    }
+  },
+  {
+    "name": "v2_route_only",
+    "valid": true,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v2",
+          "export": "send_v2"
+        }
+      ]
+    }
+  },
+  {
+    "name": "v2_empty_support",
+    "valid": true,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v2",
+          "export": "send_v2",
+          "supports": {}
+        }
+      ]
+    }
+  },
+  {
+    "name": "v2_waypoints",
+    "valid": true,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v2",
+          "export": "send_v2",
+          "supports": {
+            "waypoints": {}
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "legacy_support",
+    "valid": false,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v1",
+          "export": "send_v1",
+          "supports": {}
+        }
+      ]
+    }
+  },
+  {
+    "name": "other_capability_support",
+    "valid": false,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "list_routes",
+          "version": "v2",
+          "export": "list_v2",
+          "supports": {
+            "waypoints": {}
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "null_support",
+    "valid": false,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v2",
+          "export": "send_v2",
+          "supports": null
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown_support",
+    "valid": false,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v2",
+          "export": "send_v2",
+          "supports": {
+            "photos": {}
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "wrong_case_supports",
+    "valid": false,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v2",
+          "export": "send_v2",
+          "Supports": {}
+        }
+      ]
+    }
+  },
+  {
+    "name": "wrong_case_waypoints",
+    "valid": false,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v2",
+          "export": "send_v2",
+          "supports": {
+            "Waypoints": {}
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "null_waypoints",
+    "valid": false,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v2",
+          "export": "send_v2",
+          "supports": {
+            "waypoints": null
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "boolean_waypoints",
+    "valid": false,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v2",
+          "export": "send_v2",
+          "supports": {
+            "waypoints": true
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown_waypoint_option",
+    "valid": false,
+    "manifest": {
+      "capabilities": [
+        {
+          "name": "prepare_trail_send",
+          "version": "v2",
+          "export": "send_v2",
+          "supports": {
+            "waypoints": {
+              "notify": true
+            }
+          }
+        }
+      ]
+    }
+  }
+]
