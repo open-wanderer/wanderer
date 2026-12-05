@@ -43,7 +43,6 @@ bool isBackendRequest(Dio dio, Uri uri) {
 
 @Riverpod(keepAlive: true)
 class Api extends _$Api {
-  void Function()? onServerChanged;
   int _sessionEpoch = 0;
   int get sessionEpoch => _sessionEpoch;
   void renewSession() => _sessionEpoch++;
@@ -196,7 +195,6 @@ class Api extends _$Api {
     final normalized = normalizeServerUrl(baseUrl) ?? baseUrl;
     state.options.baseUrl = "$normalized$_apiPath";
     WandererImageCacheManager.serverHost = Uri.parse(normalized).host;
-    onServerChanged?.call();
   }
 
   /// The instance address the client currently talks to, as normalised by

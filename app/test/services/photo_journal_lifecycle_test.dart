@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
 import 'package:wanderer/store/app_photo_paths.dart';
@@ -18,7 +17,7 @@ void main() {
   late Directory docs;
   late Dio api;
   late PhotoMutationService service;
-  late PhotoApiMode mode;
+  late bool maySend;
   late DateTime clock;
   late List<RequestOptions> requests;
   late FutureOr<void> Function(RequestOptions, RequestInterceptorHandler)
@@ -73,7 +72,7 @@ void main() {
   ];
   PhotoMutationService build() => PhotoMutationService(
     api: api,
-    resolveMode: () async => mode,
+    canSend: (_, _) => maySend,
     now: () => clock,
     documentsDirectory: () async => docs,
     currentAccountId: () => 'account00000001',
@@ -82,7 +81,7 @@ void main() {
   setUp(() {
     docs = Directory.systemTemp.createTempSync('photo-journal');
     clock = DateTime.utc(2026);
-    mode = PhotoApiMode.assets;
+    maySend = true;
     requests = [];
     nextAsset = 1;
     api = Dio(BaseOptions(baseUrl: 'https://a.example/api/v1'));
@@ -271,7 +270,7 @@ void main() {
   test(
     'legacy removals and covers resolve current asset URLs after upgrade',
     () async {
-      mode = PhotoApiMode.unknown;
+      maySend = false;
       await service.apply(
         target: _target,
         actorId: _actor,
@@ -280,7 +279,7 @@ void main() {
         setCover: true,
         coverPhoto: 'cover.jpg',
       );
-      mode = PhotoApiMode.assets;
+      maySend = true;
       respond = (options, handler) => success(
         options,
         handler,
@@ -307,7 +306,7 @@ void main() {
   );
 
   test('a failed legacy lookup stays pending and never clears cover', () async {
-    mode = PhotoApiMode.unknown;
+    maySend = false;
     await service.apply(
       target: _target,
       actorId: _actor,
@@ -315,96 +314,68 @@ void main() {
       setCover: true,
       coverPhoto: 'b.jpg',
     );
-    mode = PhotoApiMode.assets;
+    maySend = true;
     respond = (options, handler) => failure(options, handler, 400);
     final result = await service.drain(_actor);
     expect(result.pending, isTrue);
     expect(requests.every((request) => request.method == 'GET'), isTrue);
   });
 
-  test(
-    'legacy rejection switches sibling jobs without another legacy send',
-    () async {
-      mode = PhotoApiMode.unknown;
-      await service.apply(
-        target: _target,
-        actorId: _actor,
-        newPhotos: [await picked('a.jpg')],
-      );
-      await service.apply(
-        target: const PhotoTarget.trail('trail0000000002'),
-        actorId: _actor,
-        newPhotos: [await picked('b.jpg')],
-      );
-      var marked = 0;
-      service = PhotoMutationService(
-        api: api,
-        resolveMode: () async => mode,
-        now: () => clock,
-        documentsDirectory: () async => docs,
-        markAssetApi: () => marked++,
-      );
-      mode = PhotoApiMode.legacy;
-      respond = (options, handler) => options.method == 'POST'
-          ? failure(options, handler, 400, {
-              'message': 'trail_photos_form_field_removed',
-            })
-          : success(options, handler, assets(options.data as FormData));
-      final result = await service.drain(_actor, mode: PhotoApiMode.legacy);
-      expect(result.pending, isFalse);
-      expect(marked, 1);
-      expect(
-        requests.where((request) => request.method == 'POST'),
-        hasLength(1),
-      );
-      expect(
-        requests.where((request) => request.method == 'PUT'),
-        hasLength(2),
-      );
-    },
-  );
+  test('sibling journal jobs both retry through Assets', () async {
+    maySend = false;
+    await service.apply(
+      target: _target,
+      actorId: _actor,
+      newPhotos: [await picked('a.jpg')],
+    );
+    await service.apply(
+      target: const PhotoTarget.trail('trail0000000002'),
+      actorId: _actor,
+      newPhotos: [await picked('b.jpg')],
+    );
+    maySend = true;
+    service = build();
+    final result = await service.drain(_actor);
+    expect(result.pending, isFalse);
+    expect(requests.map((r) => (r.method, r.uri.path)), [
+      ('PUT', '/api/v1/assets'),
+      ('PUT', '/api/v1/assets'),
+    ]);
+    expect(
+      requests.map((r) => (r.data as FormData).files.single.value.filename),
+      unorderedEquals(['a.jpg', 'b.jpg']),
+    );
+  });
 
   test(
-    'a removal-only legacy rejection resolves and retries through assets',
+    'a removal-only job resolves a legacy filename without legacy writes',
     () async {
-      mode = PhotoApiMode.unknown;
+      maySend = false;
       await service.apply(
         target: _target,
         actorId: _actor,
         removedPhotos: ['old.jpg'],
       );
-      mode = PhotoApiMode.legacy;
-      respond = (options, handler) {
-        if (options.method == 'POST') {
-          failure(options, handler, 400, {
-            'message': 'trail_photos_form_field_removed',
-          });
-        } else {
-          success(
-            options,
-            handler,
-            options.method == 'GET'
-                ? {
-                    'photos': [_url(9, 'old.jpg')],
-                  }
-                : {'acknowledged': true},
-          );
-        }
-      };
+      maySend = true;
+      respond = (options, handler) => success(
+        options,
+        handler,
+        options.method == 'GET'
+            ? {
+                'photos': [_url(9, 'old.jpg')],
+              }
+            : {'acknowledged': true},
+      );
       final result = await service.drain(_actor);
       expect(result.pending, isFalse);
-      expect(requests.map((request) => request.method), [
-        'POST',
-        'GET',
-        'DELETE',
-      ]);
+      expect(requests.map((request) => request.method), ['GET', 'DELETE']);
     },
   );
 
   test(
     'missing legacy references settle without clearing an unrelated cover',
     () async {
-      mode = PhotoApiMode.unknown;
+      maySend = false;
       await service.apply(
         target: _target,
         actorId: _actor,
@@ -412,7 +383,7 @@ void main() {
         setCover: true,
         coverPhoto: 'missing-cover.jpg',
       );
-      mode = PhotoApiMode.assets;
+      maySend = true;
       respond = (options, handler) =>
           success(options, handler, {'photos': <String>[]});
       final result = await service.drain(_actor);
@@ -476,7 +447,7 @@ void main() {
   );
 
   test('relative journal paths survive a moved documents container', () async {
-    mode = PhotoApiMode.unknown;
+    maySend = false;
     final first = await service.apply(
       target: _target,
       actorId: _actor,
@@ -491,7 +462,7 @@ void main() {
     expect(pending.single, startsWith(docs.path));
     expect(await File(pending.single).exists(), isTrue);
     expect(pending.single, isNot(first.pendingPaths.single));
-    mode = PhotoApiMode.assets;
+    maySend = true;
     await service.drain(_actor);
     expect(
       (requests.single.data as FormData).files.single.value.filename,
@@ -500,7 +471,7 @@ void main() {
   });
 
   test('reservations recover copies and sweep orphaned file windows', () async {
-    mode = PhotoApiMode.unknown;
+    maySend = false;
     final sourceDir = Directory('${docs.path}/unsynced/account/local-1-1')
       ..createSync(recursive: true);
     final source = File('${sourceDir.path}/source.jpg')..writeAsBytesSync([42]);
@@ -531,7 +502,7 @@ void main() {
   });
 
   test('explicit target and logout scope drops remove pending work', () async {
-    mode = PhotoApiMode.unknown;
+    maySend = false;
     await service.apply(
       target: _target,
       actorId: _actor,
@@ -644,7 +615,7 @@ void main() {
   test(
     'cancelling a pending cover drops its intent without clearing the server',
     () async {
-      mode = PhotoApiMode.unknown;
+      maySend = false;
       final source = await picked('a.jpg');
       final first = await service.apply(
         target: _target,
@@ -660,7 +631,7 @@ void main() {
       );
       expect(cancelled.pending, isFalse);
       expect(cancelled.coverPhoto, isNull);
-      mode = PhotoApiMode.assets;
+      maySend = true;
       await service.drain(_actor);
       expect(requests, isEmpty);
     },

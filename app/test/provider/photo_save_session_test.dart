@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,33 +9,33 @@ import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/models/photo_asset.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
 import 'package:wanderer/provider/api_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/provider/trail/trail_save_provider.dart';
 import 'package:wanderer/provider/waypoint/waypoint_provider.dart';
 
 class _Api extends Api {
+  _Api(this.metadata);
+
+  final Map<String, dynamic> metadata;
   final requests = <RequestOptions>[];
-  bool acceptPendingUpload = false;
+  final entered = Completer<void>();
+  final release = Completer<void>();
+
   @override
   Dio build() {
     final api = Dio(BaseOptions(baseUrl: 'https://a.example/api/v1'));
     api.interceptors.add(
       InterceptorsWrapper(
-        onRequest: (options, handler) {
+        onRequest: (options, handler) async {
           requests.add(options);
-          if (acceptPendingUpload) {
-            handler.resolve(
-              Response(
-                requestOptions: options,
-                statusCode: 200,
-                data: {
-                  'photos': ['uploaded.jpg'],
-                },
-              ),
-            );
+          if (entered.isCompleted) {
+            handler.reject(DioException(requestOptions: options));
             return;
           }
-          handler.reject(DioException(requestOptions: options));
+          entered.complete();
+          await release.future;
+          handler.resolve(
+            Response(requestOptions: options, statusCode: 200, data: metadata),
+          );
         },
       ),
     );
@@ -95,14 +96,35 @@ void main() {
   for (final target in ['trail', 'waypoint']) {
     for (final switchServer in [false, true]) {
       test(
-        '$target stops when ${switchServer ? 'server' : 'session'} changes during discovery',
+        '$target cannot send photos if the ${switchServer ? 'server' : 'session'} changes during metadata',
         () async {
-          final mode = Completer<PhotoApiMode>();
-          final api = _Api();
+          final dir = Directory.systemTemp.createTempSync(
+            'photo-save-session-',
+          );
+          addTearDown(() => dir.delete(recursive: true));
+          final pick = File('${dir.path}/a.jpg')..writeAsBytesSync([1, 2, 3]);
+          final point = Waypoint(
+            id: '',
+            lat: 1,
+            lon: 1,
+            created: DateTime(2026),
+            updated: DateTime(2026),
+            localPhotos: [pick.path],
+          );
+          final api = _Api(
+            target == 'trail'
+                ? Trail.empty().copyWith(id: 'saved0000000001').toJson()
+                : point.copyWith(id: 'saved0000000001').toJson(),
+          );
           final container = ProviderContainer(
             overrides: [
               apiProvider.overrideWith(() => api),
-              photoApiModeProvider.overrideWithValue(() => mode.future),
+              photoMutationServiceProvider.overrideWith(
+                (ref) => PhotoMutationService(
+                  api: ref.read(apiProvider),
+                  documentsDirectory: () async => dir,
+                ),
+              ),
             ],
           );
           addTearDown(container.dispose);
@@ -113,32 +135,45 @@ void main() {
                 .createTrail(
                   Trail.empty(),
                   authorId: 'actor0000000001',
-                  newPhotos: const [],
+                  newPhotos: [pick],
                 );
           } else {
             operation = container
                 .read(waypointSaveProvider.notifier)
                 .create(
-                  Waypoint(
-                    id: '',
-                    lat: 1,
-                    lon: 1,
-                    created: DateTime(2026),
-                    updated: DateTime(2026),
-                  ),
+                  point,
                   authorId: 'actor0000000001',
                   trailId: 'trail0000000001',
                 );
           }
-          await Future<void>.delayed(Duration.zero);
+          await api.entered.future;
+          final outcome = expectLater(
+            operation,
+            target == 'trail'
+                ? throwsStateError
+                : throwsA(
+                    isA<WaypointPhotoUploadException>()
+                        .having((e) => e.cause, 'cause', isA<StateError>())
+                        .having(
+                          (e) => e.created.id,
+                          'created.id',
+                          'saved0000000001',
+                        ),
+                  ),
+          );
           if (switchServer) {
             api.updateBaseUrl('https://b.example');
           } else {
             api.renewSession();
           }
-          mode.complete(PhotoApiMode.legacy);
-          await expectLater(operation, throwsStateError);
-          expect(api.requests, isEmpty);
+          api.release.complete();
+          await outcome;
+          expect(api.requests.single.uri.host, 'a.example');
+          expect(
+            api.requests.single.uri.path,
+            '/api/v1/$target${target == 'trail' ? '/form' : ''}',
+          );
+          expect(dir.listSync().whereType<Directory>(), isEmpty);
         },
       );
     }

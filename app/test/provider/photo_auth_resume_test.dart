@@ -13,7 +13,6 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/provider/welcome/server_selection_provider.dart';
@@ -110,7 +109,6 @@ void main() {
   late int userRequests;
   late String loginAccount;
   late bool guest;
-  late bool assetServer;
   late int guestUploadStatus;
   late int targetLookups;
   late List<String> serverPhotos;
@@ -135,7 +133,6 @@ void main() {
     userRequests = 0;
     loginAccount = _account;
     guest = false;
-    assetServer = true;
     guestUploadStatus = 401;
     targetLookups = 0;
     serverPhotos = ['/api/v1/files/assets/asset0000000002/old.jpg'];
@@ -159,30 +156,22 @@ void main() {
                     'message': "The requested resource wasn't found.",
                     'data': <String, dynamic>{},
                   };
-          } else if (options.uri.path.endsWith('/capabilities')) {
-            status = assetServer ? 200 : 404;
-            data = assetServer ? {'assetApi': true} : {'message': 'Not found'};
-          } else if (options.uri.path.endsWith('/assets') ||
-              options.uri.path.endsWith('/trail/form/${_target.id}')) {
+          } else if (options.uri.path.endsWith('/assets')) {
             if (guest) {
               status = guestUploadStatus;
               data = {'message': 'Session required'};
             } else {
               uploads++;
               serverPhotos.add(
-                assetServer
-                    ? '/api/v1/files/assets/asset0000000001/picked.jpg'
-                    : 'picked.jpg',
+                '/api/v1/files/assets/asset0000000001/picked.jpg',
               );
-              data = assetServer
-                  ? [
-                      {
-                        'id': 'asset0000000001',
-                        'collectionId': 'assets',
-                        'file': 'picked.jpg',
-                      },
-                    ]
-                  : {'photos': List.of(serverPhotos)};
+              data = [
+                {
+                  'id': 'asset0000000001',
+                  'collectionId': 'assets',
+                  'file': 'picked.jpg',
+                },
+              ];
             }
           } else if (options.uri.path.endsWith('/trail/${_target.id}')) {
             if (options.method == 'GET') targetLookups++;
@@ -244,15 +233,21 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  Future<void> addPending() async {
-    await container
-        .read(photoMutationServiceProvider)
-        .apply(
-          target: _target,
-          actorId: _actor,
-          newPhotos: [picked.path],
-          mode: PhotoApiMode.unknown,
-        );
+  Future<void> addPending({
+    bool removeOld = false,
+    bool selectCover = false,
+  }) async {
+    // Seed the on-disk journal without dispatch. All retries below use the
+    // production journal provider and its actual account/session guards.
+    await PhotoMutationService(api: api, canSend: (_, _) => false).apply(
+      target: _target,
+      actorId: _actor,
+      newPhotos: [picked.path],
+      existingPhotos: ['old.jpg'],
+      removedPhotos: [if (removeOld) 'old.jpg'],
+      setCover: selectCover,
+      coverPhoto: 'old.jpg',
+    );
   }
 
   Future<void> restoreAuth() async {
@@ -282,16 +277,14 @@ void main() {
           .pendingPaths(_target, _actor),
       hasLength(1),
     );
-    await container
-        .read(photoMutationServiceProvider)
-        .drain(_actor, mode: PhotoApiMode.assets);
+    await container.read(photoMutationServiceProvider).drain(_actor);
     expect(uploads, 0);
     validationStatus = 200;
     await container.read(authProvider.notifier).login('hiker', 'password');
     expect(container.read(authProvider).value?.id, _account);
     final result = await container
         .read(photoMutationServiceProvider)
-        .drain(_actor, mode: PhotoApiMode.assets);
+        .drain(_actor);
     expect(result.pending, isFalse);
     expect(uploads, 1);
   });
@@ -323,50 +316,41 @@ void main() {
     expect(container.read(authProvider).value?.id, _otherAccount);
     final journal = container.read(photoMutationServiceProvider);
     expect(await journal.pendingPaths(_target, _otherActor), isEmpty);
-    await journal.drain(_otherActor, mode: PhotoApiMode.assets);
-    await journal.drain(_actor, mode: PhotoApiMode.assets);
+    await journal.drain(_otherActor);
+    await journal.drain(_actor);
     expect(uploads, 0);
     expect(await journal.pendingPaths(_target, _actor), hasLength(1));
     loginAccount = _account;
     await container.read(authProvider.notifier).login('hiker', 'password');
-    await container
-        .read(photoMutationServiceProvider)
-        .drain(_actor, mode: PhotoApiMode.assets);
+    await container.read(photoMutationServiceProvider).drain(_actor);
     expect(uploads, 1);
   });
 
   for (final scenario in [
     (
-      assets: true,
+      removeOld: true,
       uploadStatus: 503,
       label: 'asset lookup after a temporary upload failure',
     ),
     (
-      assets: true,
+      removeOld: true,
       uploadStatus: 401,
       label: 'asset API 401 before a legacy-name removal',
     ),
     (
-      assets: false,
+      removeOld: false,
       uploadStatus: 401,
-      label: 'v0.21.2 upload 401 before a cover change',
+      label: 'asset API 401 before a cover change',
     ),
   ]) {
     test(
       'guest ${scenario.label} keeps the job and only photo copy until the same account returns',
       () async {
-        assetServer = scenario.assets;
         await restoreAuth();
         final journal = container.read(photoMutationServiceProvider);
-        await journal.apply(
-          target: _target,
-          actorId: _actor,
-          newPhotos: [picked.path],
-          existingPhotos: ['old.jpg'],
-          removedPhotos: scenario.assets ? ['old.jpg'] : [],
-          setCover: !scenario.assets,
-          coverPhoto: 'old.jpg',
-          mode: PhotoApiMode.unknown,
+        await addPending(
+          removeOld: scenario.removeOld,
+          selectCover: !scenario.removeOld,
         );
         final copies = await journal.pendingPaths(_target, _actor);
         expect(copies, hasLength(1));

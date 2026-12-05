@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
 
@@ -10,7 +9,7 @@ void main() {
   late Directory directory;
   late Dio api;
   late PhotoMutationService service;
-  late PhotoApiMode mode;
+  late bool maySend;
   late DateTime clock;
   late List<RequestOptions> requests;
   const target = PhotoTarget.trail('trail0000000001');
@@ -20,7 +19,7 @@ void main() {
   setUp(() {
     directory = Directory.systemTemp.createTempSync('photo-mutations');
     api = Dio(BaseOptions(baseUrl: 'https://a.example/api/v1'));
-    mode = PhotoApiMode.unknown;
+    maySend = false;
     clock = DateTime.utc(2026);
     requests = [];
     api.interceptors.add(
@@ -47,7 +46,7 @@ void main() {
     );
     service = PhotoMutationService(
       api: api,
-      resolveMode: () async => mode,
+      canSend: (_, _) => maySend,
       documentsDirectory: () async => directory,
       now: () => clock,
     );
@@ -79,7 +78,7 @@ void main() {
       expect(resaved.pendingPaths, first.pendingPaths);
       expect(requests, isEmpty);
 
-      mode = PhotoApiMode.assets;
+      maySend = true;
       await service.drain(actor);
       expect(requests.map((request) => request.method), ['PUT', 'PATCH']);
       expect((requests.first.data as FormData).files, hasLength(1));
@@ -94,7 +93,7 @@ void main() {
     },
   );
 
-  test('removing an unknown pending pick cancels its durable upload', () async {
+  test('removing a pending pick cancels its durable upload', () async {
     final original = File('${directory.path}/picked.jpg')
       ..writeAsBytesSync([1]);
     final first = await service.apply(
@@ -111,7 +110,7 @@ void main() {
     );
     expect(cancelled.pending, isFalse);
     expect(await File(first.pendingPaths.single).exists(), isFalse);
-    mode = PhotoApiMode.assets;
+    maySend = true;
     await service.drain(actor);
     expect(requests, isEmpty);
   });
@@ -131,7 +130,7 @@ void main() {
     );
     expect(resaved.photos, isEmpty);
     expect(requests, isEmpty);
-    mode = PhotoApiMode.assets;
+    maySend = true;
     await service.drain(actor);
     expect(requests.single.method, 'DELETE');
     final completed = await service.apply(
@@ -169,9 +168,9 @@ void main() {
     },
   );
 
-  test('legacy cover retries reuse the completed upload receipt', () async {
+  test('Asset cover retries reuse the completed upload receipt', () async {
     final source = File('${directory.path}/picked.jpg')..writeAsBytesSync([1]);
-    final thumbnails = <int>[];
+    final thumbnails = <String>[];
     api.interceptors.clear();
     api.interceptors.add(
       InterceptorsWrapper(
@@ -182,13 +181,18 @@ void main() {
               Response(
                 requestOptions: options,
                 statusCode: 200,
-                data: {
-                  'photos': ['old.jpg', 'new.jpg'],
-                },
+                data: [
+                  {
+                    'id': 'asset0000000001',
+                    'collectionId': 'assets',
+                    'file': 'photo.jpg',
+                  },
+                ],
               ),
             );
           } else {
-            thumbnails.add((options.data as Map)['thumbnail'] as int);
+            expect(options.method, 'PATCH');
+            thumbnails.add((options.data as Map)['asset'] as String);
             if (thumbnails.length == 1) {
               handler.reject(
                 DioException(
@@ -217,11 +221,11 @@ void main() {
       setCover: true,
       coverPhoto: source.path,
     );
-    mode = PhotoApiMode.legacy;
+    maySend = true;
     await service.drain(actor);
     clock = clock.add(const Duration(seconds: 31));
     await service.drain(actor);
     expect(requests.where((request) => request.data is FormData), hasLength(1));
-    expect(thumbnails, [1, 1]);
+    expect(thumbnails, ['asset0000000001', 'asset0000000001']);
   });
 }

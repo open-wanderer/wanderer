@@ -10,13 +10,10 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
-import 'package:wanderer/provider/server_capabilities_provider.dart';
 import 'package:wanderer/provider/trail/trail_save_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
-import 'package:wanderer/services/server_capabilities.dart';
 import 'package:wanderer/store/app_photo_paths.dart';
 
 const _actor = 'actor0000000001';
@@ -44,25 +41,16 @@ void main() {
   late Store store;
   late ProviderContainer container;
   late DateTime now;
-  late bool assets;
-  late int capabilityStatus;
   late int uploadStatus;
   late int uploadedFiles;
   late int metadataCreates;
-  late int capabilityRequests;
   late List<String> serverPhotos;
   late List<String> uploadedFilenames;
 
-  Future<void> open({
-    required bool assetServer,
-    bool unknownAtSave = false,
-  }) async {
-    assets = assetServer;
-    capabilityStatus = unknownAtSave ? 503 : (assets ? 200 : 404);
-    uploadStatus = assets ? 503 : 200;
+  Future<void> open(int failure) async {
+    uploadStatus = failure;
     uploadedFiles = 0;
     metadataCreates = 0;
-    capabilityRequests = 0;
     serverPhotos = [];
     uploadedFilenames = [];
     final api = Dio(BaseOptions(baseUrl: 'https://a.example/api/v1'));
@@ -80,16 +68,11 @@ void main() {
           final path = request.uri.path;
           var status = 200;
           Object data;
-          if (path.endsWith('/capabilities')) {
-            capabilityRequests++;
-            status = capabilityStatus;
-            data = assets ? {'assetApi': true} : <String, dynamic>{};
-          } else if (path.endsWith('/trail/form') && request.method == 'PUT') {
+          if (path.endsWith('/trail/form') && request.method == 'PUT') {
             metadataCreates++;
             expect((request.data as FormData).files, isEmpty);
             data = trail();
           } else if (path.endsWith('/assets') && request.method == 'PUT') {
-            expect(assets, isTrue);
             status = uploadStatus;
             if (status == 200) {
               final files = (request.data as FormData).files;
@@ -108,18 +91,10 @@ void main() {
                 },
               ];
             } else {
-              data = {'message': 'Try again'};
+              data = {'message': status == 404 ? 'not_found' : 'Try again'};
             }
-          } else if (path.endsWith('/trail/form/${_target.id}') &&
-              request.method == 'POST') {
-            expect(assets, isFalse);
-            final form = request.data as FormData;
-            expect(form.files.map((file) => file.key).toSet(), {'photos+'});
-            uploadedFiles += form.files.length;
-            uploadedFilenames.addAll(
-              form.files.map((file) => file.value.filename!),
-            );
-            serverPhotos.add('legacy.jpg');
+          } else if (path.endsWith('/trail/${_target.id}') &&
+              request.method == 'GET') {
             data = trail();
           } else {
             throw StateError('Unexpected ${request.method} ${request.uri}');
@@ -146,15 +121,9 @@ void main() {
       overrides: [
         apiProvider.overrideWith(() => _Api(api)),
         objectBoxProvider.overrideWithValue(store),
-        serverCapabilitiesProvider.overrideWith((ref) {
-          final capabilities = ServerCapabilities(api, now: () => now);
-          ref.onDispose(capabilities.dispose);
-          return capabilities;
-        }),
         photoMutationServiceProvider.overrideWith(
           (ref) => PhotoMutationService(
             api: api,
-            resolveMode: () => ref.read(photoApiModeProvider)(),
             documentsDirectory: () async => directory,
             now: () => now,
           ),
@@ -234,23 +203,18 @@ void main() {
     );
   }
 
-  test(
-    'app trigger resumes an interactive asset upload after a transient 503',
-    () async {
-      await open(assetServer: true);
-      await savePending();
-      uploadStatus = 200;
-      await resumeOnce();
-      expect(serverPhotos, ['/api/v1/files/assets/asset0000000001/photo.jpg']);
-    },
-  );
-
-  test('app trigger discovers an older server after an unknown save and uploads once', () async {
-    await open(assetServer: false, unknownAtSave: true);
-    await savePending();
-    capabilityStatus = 404;
-    await resumeOnce();
-    expect(capabilityRequests, 2);
-    expect(serverPhotos, ['legacy.jpg']);
-  });
+  for (final failure in [503, 404]) {
+    test(
+      'app trigger resumes an interactive Asset upload after $failure',
+      () async {
+        await open(failure);
+        await savePending();
+        uploadStatus = 200;
+        await resumeOnce();
+        expect(serverPhotos, [
+          '/api/v1/files/assets/asset0000000001/photo.jpg',
+        ]);
+      },
+    );
+  }
 }

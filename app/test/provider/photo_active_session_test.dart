@@ -23,7 +23,6 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/provider/router_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
@@ -177,8 +176,6 @@ void main() {
             data = guest
                 ? {'message': 'The requested resource was not found.'}
                 : _user();
-          } else if (path.endsWith('/capabilities')) {
-            data = {'assetApi': true};
           } else if (path.endsWith('/health')) {
             data = {'status': 'ok'};
           } else if (path.endsWith('/assets')) {
@@ -274,13 +271,12 @@ void main() {
     final picked = File('${directory.path}/picked.jpg')
       ..writeAsBytesSync([1, 2, 3]);
     final journal = container.read(photoMutationServiceProvider);
-    await journal.apply(
+    await PhotoMutationService(api: api, canSend: (_, _) => false).apply(
       target: _target,
       actorId: _actor,
       newPhotos: [picked.path],
       existingPhotos: ['old.jpg'],
       removedPhotos: ['old.jpg'],
-      mode: PhotoApiMode.unknown,
     );
     copies = await journal.pendingPaths(_target, _actor);
     expect(copies, hasLength(1));

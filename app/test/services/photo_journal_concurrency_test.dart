@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
 
@@ -17,11 +16,8 @@ void main() {
   late Completer<void> entered, release;
   late List<String> uploads;
   late File source;
-  PhotoMutationService build() => PhotoMutationService(
-    api: api,
-    resolveMode: () async => PhotoApiMode.assets,
-    documentsDirectory: () async => docs,
-  );
+  PhotoMutationService build() =>
+      PhotoMutationService(api: api, documentsDirectory: () async => docs);
   Future<List<File>> jobs() async => [
     await for (final file in docs.list(recursive: true))
       if (file is File && file.path.endsWith('.json')) file,
@@ -97,7 +93,6 @@ void main() {
       var epoch = 1;
       final oldSession = PhotoMutationService(
         api: api,
-        resolveMode: () async => PhotoApiMode.assets,
         sessionEpoch: () => epoch,
         documentsDirectory: () async {
           locating.complete();

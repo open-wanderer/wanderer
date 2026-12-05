@@ -8,8 +8,6 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/server_capabilities_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
 import 'package:wanderer/provider/trail/tag_provider.dart';
@@ -80,64 +78,33 @@ class TrailSave extends _$TrailSave {
     return resolved;
   }
 
-  Future<(Map<String, dynamic>, PhotoApiMode)> _writeMetadata(
+  Future<Map<String, dynamic>> _writeMetadata(
     Trail trail,
-    PhotoWriteSession session,
-    PhotoApiMode mode, {
+    PhotoWriteSession session, {
     required bool create,
-    required List<File> newPhotos,
-    List<String> removedPhotos = const [],
-    bool hasPendingPhotos = false,
-    bool coverChanged = false,
-    String? coverPhoto,
   }) async {
-    for (var attempt = 0; ; attempt++) {
-      final legacy = mode == PhotoApiMode.legacy && !hasPendingPhotos;
-      final form = await trail.toFormData(
-        newPhotos: legacy ? newPhotos : const [],
-        removedPhotoFilenames: legacy ? removedPhotos : const [],
-        isCreate: create,
-      );
-      if (legacy && coverChanged) {
-        final ordered = [
-          ...trail.photos.where((photo) => !removedPhotos.contains(photo)),
-          ...newPhotos.map((file) => file.path),
-        ];
-        final index = ordered.indexOf(coverPhoto ?? '');
-        form.fields.add(MapEntry('thumbnail', '${index < 0 ? 0 : index}'));
-      }
-      try {
-        final route = session.route(
-          create ? '/trail/form' : '/trail/form/${trail.id}',
-        );
-        final request = create
-            ? session.api.put(
-                route,
-                data: form,
-                queryParameters: {'expand': 'category,tags,author'},
-              )
-            : session.api.post(
-                route,
-                data: form,
-                queryParameters: {'expand': 'category,tags,author'},
-              );
-        return (await photoMetadataWrite(request, trail.toJson()), mode);
-      } catch (error) {
-        if (attempt > 0 ||
-            mode != PhotoApiMode.legacy ||
-            !isLegacyPhotoFieldRemoved(error))
-          rethrow;
-        ref.read(serverCapabilitiesProvider).markAssetApi();
-        mode = PhotoApiMode.assets;
-      }
-    }
+    final form = await trail.toFormData(isCreate: create);
+    final route = session.route(
+      create ? '/trail/form' : '/trail/form/${trail.id}',
+    );
+    final request = create
+        ? session.api.put(
+            route,
+            data: form,
+            queryParameters: {'expand': 'category,tags,author'},
+          )
+        : session.api.post(
+            route,
+            data: form,
+            queryParameters: {'expand': 'category,tags,author'},
+          );
+    return photoMetadataWrite(request, trail.toJson());
   }
 
   Future<TrailSaveResult> createTrail(
     Trail trail, {
     required String authorId,
     required List<File> newPhotos,
-    PhotoApiMode? mode,
   }) async {
     final api = ref.read(apiProvider);
     final session = PhotoWriteSession(
@@ -154,28 +121,20 @@ class TrailSave extends _$TrailSave {
       tags: resolvedTags.map((t) => t.id!).toList(),
     );
 
-    final metadata = await _writeMetadata(
-      trailToSend,
-      session,
-      mode ?? await ref.read(photoApiModeProvider)(),
-      create: true,
-      newPhotos: newPhotos,
-    );
-    final actualMode = metadata.$2;
-    final body = metadata.$1;
+    final body = await _writeMetadata(trailToSend, session, create: true);
 
     var model = Trail.fromJson(body);
     var pendingPhotos = false;
     var rejected = 0;
     var completedPhotoJob = false;
-    if (actualMode != PhotoApiMode.legacy && newPhotos.isNotEmpty) {
+    if (newPhotos.isNotEmpty) {
+      session.check();
       final result = await ref
           .read(photoMutationServiceProvider)
           .apply(
             target: PhotoTarget.trail(model.id),
             actorId: authorId,
             serverBaseUrl: session.baseUrl,
-            mode: actualMode,
             newPhotos: newPhotos.map((file) => file.path).toList(),
             existingPhotos: model.photos,
           );
@@ -198,9 +157,6 @@ class TrailSave extends _$TrailSave {
             waypoint,
             authorId: authorId,
             trailId: model.id,
-            mode: ref.read(serverCapabilitiesProvider).assetApi == true
-                ? PhotoApiMode.assets
-                : actualMode,
           ),
         );
         rejected += waypointNotifier.rejectedPhotoCount;
@@ -253,7 +209,6 @@ class TrailSave extends _$TrailSave {
     bool setCover = false,
     String? oldPendingCoverPath,
     List<String> removedPendingPaths = const [],
-    PhotoApiMode? mode,
   }) async {
     final api = ref.read(apiProvider);
     final session = PhotoWriteSession(
@@ -283,40 +238,25 @@ class TrailSave extends _$TrailSave {
     final coverChanged = setCover
         ? selectedCover != previousCover
         : oldTrail.thumbnail != newTrail.thumbnail;
-    final metadata = await _writeMetadata(
-      trailToSend,
-      session,
-      mode ?? await ref.read(photoApiModeProvider)(),
-      create: false,
-      newPhotos: newPhotos,
-      removedPhotos: removedPhotoFilenames,
-      hasPendingPhotos: oldTrail.localPhotos.isNotEmpty,
-      coverChanged: coverChanged,
-      coverPhoto: selectedCover,
-    );
-    final actualMode = metadata.$2;
-    final usesJournal =
-        actualMode != PhotoApiMode.legacy || oldTrail.localPhotos.isNotEmpty;
-    final body = metadata.$1;
+    final body = await _writeMetadata(trailToSend, session, create: false);
 
     var model = _withKnownPreviewMetadata(Trail.fromJson(body), oldTrail);
     var pendingPhotos = false;
     String? pendingCoverPath;
     var rejected = 0;
     var completedPhotoJob = false;
-    if (usesJournal &&
-        (newPhotos.isNotEmpty ||
-            oldTrail.localPhotos.isNotEmpty ||
-            removedPhotoFilenames.isNotEmpty ||
-            coverChanged ||
-            removedPendingPaths.isNotEmpty)) {
+    if (newPhotos.isNotEmpty ||
+        oldTrail.localPhotos.isNotEmpty ||
+        removedPhotoFilenames.isNotEmpty ||
+        coverChanged ||
+        removedPendingPaths.isNotEmpty) {
+      session.check();
       final result = await ref
           .read(photoMutationServiceProvider)
           .apply(
             target: PhotoTarget.trail(model.id),
             actorId: authorId,
             serverBaseUrl: session.baseUrl,
-            mode: actualMode,
             removedPendingPaths: removedPendingPaths,
             newPhotos: newPhotos.map((file) => file.path).toList(),
             removedPhotos: removedPhotoFilenames,
@@ -354,9 +294,6 @@ class TrailSave extends _$TrailSave {
             wp,
             authorId: authorId,
             trailId: newTrail.id,
-            mode: ref.read(serverCapabilitiesProvider).assetApi == true
-                ? PhotoApiMode.assets
-                : actualMode,
           ),
         );
         rejected += waypointNotifier.rejectedPhotoCount;
@@ -388,14 +325,7 @@ class TrailSave extends _$TrailSave {
       }
       try {
         finalWaypoints.add(
-          await waypointNotifier.updateWaypoint(
-            old,
-            wp,
-            authorId: authorId,
-            mode: ref.read(serverCapabilitiesProvider).assetApi == true
-                ? PhotoApiMode.assets
-                : actualMode,
-          ),
+          await waypointNotifier.updateWaypoint(old, wp, authorId: authorId),
         );
         rejected += waypointNotifier.rejectedPhotoCount;
       } catch (_) {

@@ -53,14 +53,11 @@ The app is organized into four tabs plus a central action button:
 
 ## Photo API compatibility
 
-Servers that use the asset API need the first app release after `app-v0.1.0-beta.25`
-to show and upload photos. App releases up to and including `app-v0.1.0-beta.25`
-cannot show photos on these servers. When you upload a route with photos, these
-versions send legacy multipart photo fields. The server rejects the entire route
-request before saving anything, not just the photos. Update the app before
-upgrading your server.
+App releases through `app-v0.1.0-beta.25` cannot show photos on servers using
+the Asset API. A trail save with inline photos from one of these apps is rejected
+in full before any writes (HTTP 400 `trail_photos_form_field_removed`). Ordinary
+waypoint edits are not affected. Update the app before upgrading your server.
 
-The updated app chooses the photo workflow automatically and also works with
-older app-compatible servers. If it cannot confirm the server's photo support,
-it keeps pending photo changes on the device and retries; trail details can still
-be saved. See [photo API compatibility](/run/backend-configuration/mobile-app#photo-api-compatibility).
+The updated app uses the Asset API for photo edits. When that API is unavailable,
+photo changes stay pending on the device; trail details can still be saved.
+See [photo API compatibility](/run/backend-configuration/mobile-app#photo-api-compatibility).

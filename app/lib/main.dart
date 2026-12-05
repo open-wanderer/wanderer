@@ -17,7 +17,6 @@ import 'package:wanderer/entities/active_navigation_entity.dart';
 import 'package:wanderer/entities/trail_entity.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/server_capabilities_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
@@ -172,12 +171,6 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    ref.read(serverCapabilitiesProvider).onResolved = () {
-      if (mounted && ref.read(authProvider).value != null) {
-        unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
-      }
-    };
-
     // Seed the app-wide online status as early as possible; unawaited since
     // startup must not block on a network probe.
     unawaited(ref.read(onlineStatusProvider.notifier).refresh());
@@ -267,16 +260,12 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(ref.read(serverCapabilitiesProvider).resume());
       unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
-    } else {
-      ref.read(serverCapabilitiesProvider).background();
     }
   }
 
   @override
   void dispose() {
-    ref.read(serverCapabilitiesProvider).onResolved = null;
     WidgetsBinding.instance.removeObserver(this);
     _authSub?.close();
     _onlineStatusSub?.close();

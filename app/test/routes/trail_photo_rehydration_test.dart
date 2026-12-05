@@ -28,8 +28,6 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
-import 'package:wanderer/provider/server_capabilities_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/routes/trail_create_screen.dart';
@@ -172,7 +170,6 @@ class _DeferredJournal extends PhotoMutationService {
   _DeferredJournal(
     this.paths, {
     required super.api,
-    required super.resolveMode,
     required super.documentsDirectory,
   });
   final Future<List<String>> paths;
@@ -233,7 +230,6 @@ class _Images extends ImagePickerPlatform {
 // Exercise production Dio multipart, the journal and ObjectBox. Substitute
 // only the HTTP peer and platform surfaces (picker, WebView and map).
 class _PhotoServer implements HttpClientAdapter {
-  bool markerAvailable = true;
   bool uploadsAvailable = true;
   bool rejectUpload = false;
   bool metadataAvailable = true;
@@ -318,11 +314,6 @@ class _PhotoServer implements HttpClientAdapter {
         );
 
     if (method == 'GET') {
-      if (path.endsWith('/capabilities')) {
-        return markerAvailable
-            ? reply({'assetApi': true})
-            : reply(unavailable, 503);
-      }
       if (path.endsWith('/health')) return reply(unavailable, 503);
       if (path.endsWith('-preference')) return reply([]);
       if (path.endsWith('/category') || path.endsWith('/subcategory')) {
@@ -399,6 +390,9 @@ class _PhotoServer implements HttpClientAdapter {
 class _PhotoEditor {
   _PhotoEditor(this.tester, this.store, this.directory);
 
+  // The journal can durably stage a pick when its session is not allowed
+  // to send yet. This is separate from the server failing a dispatched PUT.
+  bool journalMaySend = true;
   final WidgetTester tester;
   final Store store;
   final Directory directory;
@@ -458,10 +452,17 @@ class _PhotoEditor {
         if (offlineCapture) trailSyncProvider.overrideWith(_OfflineDrain.new),
         if (openingPaths != null)
           photoMutationServiceProvider.overrideWith(
-            (ref) => _DeferredJournal(
+            (_) => _DeferredJournal(
               openingPaths,
               api: api,
-              resolveMode: ref.read(photoApiModeProvider),
+              documentsDirectory: () async => _docs,
+            ),
+          )
+        else if (!journalMaySend)
+          photoMutationServiceProvider.overrideWith(
+            (_) => PhotoMutationService(
+              api: api,
+              canSend: (_, _) => journalMaySend,
               documentsDirectory: () async => _docs,
             ),
           ),
@@ -469,14 +470,6 @@ class _PhotoEditor {
     );
     addTearDown(_container.dispose);
     await _container.read(authProvider.future);
-    final capabilities = _container.read(serverCapabilitiesProvider);
-    await tester.runAsync(() async {
-      capabilities.newSession();
-      expect(
-        await capabilities.discover(),
-        server.markerAvailable ? true : null,
-      );
-    });
     _router = GoRouter(
       routes: [
         GoRoute(path: '/', builder: (_, _) => const Text('Home')),
@@ -684,25 +677,24 @@ class _PhotoEditor {
 
   Future<String> queueB() async {
     final result = (await tester.runAsync(
-      () => journal.apply(
-        target: _target,
-        actorId: _actor,
-        newPhotos: [b.path],
-        existingPhotos: [for (final id in server.photos) _assetUrls[id]!],
-        mode: PhotoApiMode.unknown,
-      ),
+      () =>
+          PhotoMutationService(
+            api: _container.read(apiProvider),
+            canSend: (_, _) => false,
+            documentsDirectory: () async => _docs,
+          ).apply(
+            target: _target,
+            actorId: _actor,
+            newPhotos: [b.path],
+            existingPhotos: [for (final id in server.photos) _assetUrls[id]!],
+          ),
     ))!;
     return result.pendingPaths.single;
   }
 
   Future<void> recover() async {
-    server.markerAvailable = true;
+    journalMaySend = true;
     server.uploadsAvailable = true;
-    await tester.runAsync(() async {
-      final capabilities = _container.read(serverCapabilitiesProvider);
-      capabilities.reset();
-      expect(await capabilities.discover(), isTrue);
-    });
   }
 
   Future<void> recoverAndDrain() async {
@@ -835,20 +827,20 @@ void main() {
     );
   }
 
-  for (final markerAvailable in [false, true]) {
+  for (final maySend in [false, true]) {
     testWidgets(
-      'cancel pending B after ${markerAvailable ? 'PUT /assets 503' : 'capabilities 503'}',
+      'cancel pending B after ${maySend ? 'PUT /assets 503' : 'a session fence'}',
       (tester) async {
         final edit = _PhotoEditor(tester, store, directory);
-        edit.server.markerAvailable = markerAvailable;
-        edit.server.uploadsAvailable = !markerAvailable;
+        edit.journalMaySend = maySend;
+        edit.server.uploadsAvailable = !maySend;
         await edit.mount();
         try {
           await edit.open();
-          await edit.pick([edit.b, if (!markerAvailable) edit.c]);
+          await edit.pick([edit.b, if (!maySend) edit.c]);
           await edit.save(ToastType.warning);
           final paths = await edit.pending();
-          expect(paths, hasLength(markerAvailable ? 1 : 2));
+          expect(paths, hasLength(maySend ? 1 : 2));
           final managedB = paths.first;
           expect(
             managedB,
@@ -857,14 +849,12 @@ void main() {
           expect(File(managedB).readAsBytesSync(), _png);
           final preRemoval = edit.tiles;
           final uploadedBeforeRemoval = List.of(edit.server.uploadAttempts);
-          expect(uploadedBeforeRemoval, markerAvailable ? ['B.png'] : isEmpty);
+          expect(uploadedBeforeRemoval, maySend ? ['B.png'] : isEmpty);
           await edit.remove(preRemoval[1]);
           // The actual upload route recovers before the second save. It must
           // not retry B, even when able to accept it again.
-          if (markerAvailable) edit.server.uploadsAvailable = true;
-          await edit.save(
-            markerAvailable ? ToastType.success : ToastType.warning,
-          );
+          if (maySend) edit.server.uploadsAvailable = true;
+          await edit.save(maySend ? ToastType.success : ToastType.warning);
           final pendingAfterRemoval = await edit.pending();
           final copySurvived = File(managedB).existsSync();
           final visibleAfterRemoval = edit.tiles;
@@ -882,14 +872,14 @@ void main() {
             },
             {
               'pending': paths.skip(1).toList(),
-              'put': [if (!markerAvailable) 'C.png'],
-              'server': [_a, if (!markerAvailable) _c],
+              'put': [if (!maySend) 'C.png'],
+              'server': [_a, if (!maySend) _c],
             },
           );
           expect(preRemoval, [_a, ...paths]);
           expect(visibleAfterRemoval, [_a, ...paths.skip(1)]);
           expect(copySurvived, isFalse);
-          expect(jobLeft, !markerAvailable);
+          expect(jobLeft, !maySend);
           expect(edit.b.readAsBytesSync(), _png);
           expect(edit.server.deleted, isEmpty);
           expect(await edit.pending(), isEmpty);
@@ -904,7 +894,7 @@ void main() {
     'failed journal cancellation stays dirty and retries B by managed path',
     (tester) async {
       final edit = _PhotoEditor(tester, store, directory);
-      edit.server.markerAvailable = false;
+      edit.journalMaySend = false;
       await edit.mount();
       try {
         await edit.open();
@@ -961,7 +951,7 @@ void main() {
     tester,
   ) async {
     final edit = _PhotoEditor(tester, store, directory);
-    edit.server.markerAvailable = false;
+    edit.journalMaySend = false;
     await edit.mount();
     try {
       await edit.open();
@@ -996,7 +986,7 @@ void main() {
 
   testWidgets('choosing confirmed A overrides queued cover B', (tester) async {
     final edit = _PhotoEditor(tester, store, directory);
-    edit.server.markerAvailable = false;
+    edit.journalMaySend = false;
     await edit.mount();
     try {
       await edit.open();
@@ -1019,7 +1009,7 @@ void main() {
     tester,
   ) async {
     final edit = _PhotoEditor(tester, store, directory);
-    edit.server.markerAvailable = false;
+    edit.journalMaySend = false;
     await edit.mount();
     try {
       await edit.open();
@@ -1048,9 +1038,8 @@ void main() {
   ]) {
     testWidgets('removing selected pending B $description', (tester) async {
       final edit = _PhotoEditor(tester, store, directory);
-      edit.server
-        ..photos.insert(0, _x)
-        ..markerAvailable = false;
+      edit.server.photos.insert(0, _x);
+      edit.journalMaySend = false;
       await edit.mount();
       try {
         await edit.open();
@@ -1124,8 +1113,8 @@ void main() {
     final edit = _PhotoEditor(tester, store, directory);
     edit.server
       ..photos[0] = _preview
-      ..markedCover = _preview
-      ..markerAvailable = false;
+      ..markedCover = _preview;
+    edit.journalMaySend = false;
     await edit.mount();
     try {
       await edit.open();
@@ -1152,7 +1141,7 @@ void main() {
       'queued cover falls back to A on ${rejected ? 'upload rejection' : 'unconfirmed cover after upload'}',
       (tester) async {
         final edit = _PhotoEditor(tester, store, directory);
-        edit.server.markerAvailable = false;
+        edit.journalMaySend = false;
         await edit.mount();
         try {
           await edit.open();
@@ -1211,9 +1200,8 @@ void main() {
     'unrelated local edits do not replace queued cover C with no server photo',
     (tester) async {
       final edit = _PhotoEditor(tester, store, directory);
-      edit.server
-        ..markerAvailable = false
-        ..photos.clear();
+      edit.journalMaySend = false;
+      edit.server.photos.clear();
       await edit.mount();
       try {
         await edit.open();

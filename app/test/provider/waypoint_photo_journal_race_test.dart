@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/api_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/provider/waypoint/waypoint_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
@@ -24,7 +23,7 @@ class _Api extends Api {
 
 void main() {
   test(
-    'saving journal picks during a running legacy upload sends each photo once',
+    'saving journal picks during a running Asset upload sends each photo once',
     () async {
       final directory = Directory.systemTemp.createTempSync(
         'waypoint-journal-race-',
@@ -49,7 +48,7 @@ void main() {
       api.interceptors.add(
         InterceptorsWrapper(
           onRequest: (request, handler) async {
-            if (request.uri.path.endsWith('/file')) {
+            if (request.uri.path.endsWith('/assets')) {
               final batch = (request.data as FormData).files
                   .map((entry) => entry.value.filename!)
                   .toList();
@@ -58,7 +57,21 @@ void main() {
                 entered.complete();
                 await release.future;
               }
-              serverPhotos.addAll(batch);
+              final added = [
+                for (final name in batch)
+                  {
+                    'id': name == 'first.jpg'
+                        ? 'asset0000000001'
+                        : 'asset0000000002',
+                    'collectionId': 'assets',
+                    'file': name,
+                  },
+              ];
+              serverPhotos.addAll(added.map(assetPhotoUrl));
+              handler.resolve(
+                Response(requestOptions: request, statusCode: 200, data: added),
+              );
+              return;
             }
             handler.resolve(
               Response(
@@ -76,15 +89,11 @@ void main() {
       );
       final journal = PhotoMutationService(
         api: api,
-        resolveMode: () async => PhotoApiMode.legacy,
         documentsDirectory: () async => directory,
       );
       final container = ProviderContainer(
         overrides: [
           apiProvider.overrideWith(() => _Api(api)),
-          photoApiModeProvider.overrideWithValue(
-            () async => PhotoApiMode.legacy,
-          ),
           photoMutationServiceProvider.overrideWithValue(journal),
         ],
       );
@@ -117,7 +126,10 @@ void main() {
       expect((await uploading).pending, isFalse);
       final saved = await editing;
       expect(sent, ['first.jpg', 'second.jpg']);
-      expect(saved.photos, ['first.jpg', 'second.jpg']);
+      expect(saved.photos, [
+        '/api/v1/files/assets/asset0000000001/first.jpg',
+        '/api/v1/files/assets/asset0000000002/second.jpg',
+      ]);
       expect(saved.localPhotos, isEmpty);
     },
   );

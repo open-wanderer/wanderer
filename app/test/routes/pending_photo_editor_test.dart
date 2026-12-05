@@ -18,7 +18,6 @@ import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/routes/waypoint_create_screen.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
@@ -90,7 +89,7 @@ void main() {
     api = Dio(BaseOptions(baseUrl: 'https://a.example/api/v1'));
     journal = PhotoMutationService(
       api: api,
-      resolveMode: () async => PhotoApiMode.unknown,
+      canSend: (_, _) => false,
       documentsDirectory: () async => directory,
     );
     final png = base64Decode(

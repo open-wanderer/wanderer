@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
 
@@ -15,7 +14,6 @@ void main() {
   late Dio api;
   late PhotoMutationService service;
   late DateTime clock;
-  late PhotoApiMode mode;
   late List<RequestOptions> requests;
   late FutureOr<void> Function(RequestOptions, RequestInterceptorHandler)
   respond;
@@ -75,7 +73,6 @@ void main() {
   setUp(() {
     documents = Directory.systemTemp.createTempSync('journal-recovery-');
     api = Dio(BaseOptions(baseUrl: 'https://a.example/api/v1'));
-    mode = PhotoApiMode.assets;
     clock = DateTime.utc(2026);
     requests = [];
     nextAsset = 0;
@@ -91,7 +88,6 @@ void main() {
     );
     service = PhotoMutationService(
       api: api,
-      resolveMode: () async => mode,
       documentsDirectory: () async => documents,
       now: () => clock,
       currentAccountId: () => 'account00000001',
@@ -194,7 +190,6 @@ void main() {
       var epoch = 0;
       service = PhotoMutationService(
         api: api,
-        resolveMode: () async => mode,
         documentsDirectory: () async => documents,
         currentAccountId: () => 'account00000001',
         sessionEpoch: () => epoch,
@@ -289,40 +284,45 @@ void main() {
     expect(sent, ['first.jpg', 'second.jpg']);
   });
 
-  test('legacy validation isolates an oversized photo without rejecting good files', () async {
-    mode = PhotoApiMode.legacy;
-    final sent = <String>[];
-    respond = (request, handler) {
-      final files = (request.data as FormData).files;
-      if (files.any((file) => file.value.length > 20 * 1024 * 1024)) {
-        failure(request, handler, 400, {
-          'message': 'Failed to create record.',
-          'data': {
-            'photos': {
-              'code': 'validation_file_size_limit',
-              'message': 'File exceeds 20 MiB.',
+  test(
+    'Asset validation isolates an oversized photo without rejecting good files',
+    () async {
+      final sent = <String>[];
+      respond = (request, handler) {
+        final files = (request.data as FormData).files;
+        if (files.any((file) => file.value.length > 20 * 1024 * 1024)) {
+          failure(request, handler, 400, {
+            'message': 'Failed to create record.',
+            'data': {
+              'file': {
+                'code': 'validation_file_size_limit',
+                'message': 'File exceeds 20 MiB.',
+              },
             },
-          },
-        }, json: true);
-      } else {
-        sent.addAll(files.map((file) => file.value.filename!));
-        success(request, handler, {'photos': List.of(sent)});
-      }
-    };
-    final result = await service.apply(
-      target: target,
-      actorId: actor,
-      newPhotos: [
-        await pick('first.jpg'),
-        await pick('large.jpg', size: 25 * 1024 * 1024),
-        await pick('last.jpg'),
-      ],
-    );
-    expect(result.pending, isFalse);
-    expect(result.rejectedCount, 1);
-    expect(result.photos, ['first.jpg', 'last.jpg']);
-    expect(sent, ['first.jpg', 'last.jpg']);
-  });
+          }, json: true);
+        } else {
+          sent.addAll(files.map((file) => file.value.filename!));
+          success(request, handler, uploaded(request));
+        }
+      };
+      final result = await service.apply(
+        target: target,
+        actorId: actor,
+        newPhotos: [
+          await pick('first.jpg'),
+          await pick('large.jpg', size: 25 * 1024 * 1024),
+          await pick('last.jpg'),
+        ],
+      );
+      expect(result.pending, isFalse);
+      expect(result.rejectedCount, 1);
+      expect(result.photos.map((url) => Uri.parse(url).pathSegments.last), [
+        'first.jpg',
+        'last.jpg',
+      ]);
+      expect(sent, ['first.jpg', 'last.jpg']);
+    },
+  );
 
   test(
     'an interactive retry ignores old backoff and reports only new rejections',

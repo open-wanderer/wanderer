@@ -7,7 +7,7 @@ The <span class="-tracking-[0.075em]">wanderer</span> [mobile app](/app) is in p
 
 ## Run the `-app` images
 
-Both images carry a matching `-app` tag next to every regular release, e.g. `v0.21.2-app`. Pin **both** services to the same tag; the `web` image hosts the API proxy the app relies on, so mixing a `-app` backend with a regular frontend does not work.
+Both images carry a matching `-app` tag next to every regular release, e.g. `v0.21.2-app`. Pin **both** services to the same tag; the `web` image hosts the API proxy the app relies on, so mixing a `-app` backend with a regular frontend does not work. `v0.21.2-app` is the sign-in floor and an example, not the Asset API cutover release.
 
 :::caution[Minimum version: v0.21.2-app]
 Current app versions require **`v0.21.2-app` or newer** for both images. Earlier `-app` builds (`v0.21.0-app`, `v0.21.1-app`) do not publish the NodeInfo document the app uses to check compatibility, so the app treats them as unsupported and keeps sign-in disabled. If you set up the app with an older `-app` tag, update both services.
@@ -60,24 +60,17 @@ Users pick your instance from the public server list on wanderer.to or type its 
 
 ## Photo API compatibility
 
-Servers that return `{"assetApi":true}` from `GET /api/v1/capabilities` require
-photo uploads and removals through the asset API. Use the first app release after
-`app-v0.1.0-beta.25` to show and upload photos on these servers. App releases up to
-and including `app-v0.1.0-beta.25` cannot show photos. When they upload a route with
-photos, they send legacy multipart photo fields. The server rejects the entire
-route request with HTTP 400 (`trail_photos_form_field_removed`) before any write,
-not just the photo upload. Have users update the app before upgrading the server.
+App releases through `app-v0.1.0-beta.25` cannot show photos on servers that
+store photos using the Asset API. If one of these apps saves a trail with inline
+photos, the server rejects the entire request before writing anything with
+HTTP 400 (`trail_photos_form_field_removed`). Ordinary waypoint edits are not
+affected. Have users update the app before upgrading to an Asset API server.
 
-The updated app discovers this capability automatically for each server and
-session. It uses the asset API when the marker is present and keeps the existing
-multipart workflow on servers without it, including `v0.21.x-app` images and
-app-compatible releases before the asset API. A 200 response without `assetApi`,
-or a 404, means the marker is absent. Other responses leave support unknown: the
-app retains pending photo changes on the device and retries discovery while
-metadata saves continue. Pending uploads also survive a server upgrade because
-the app chooses the workflow when sending them.
+The updated app sends interactive photo uploads, removals, and trail cover
+changes through the Asset API. It does not fall back to legacy photo writes:
+on an older app-compatible server, metadata can still be saved, but photo
+changes stay pending if the Asset API is unavailable.
 
-On app-compatible older servers, browsing and uploading photos work as before.
 Updating an already downloaded trail requires a fresh, verifiable list of its
 photos and waypoints. Download may also need this verification when trail or
 waypoint data already exists on the device. Some older servers cannot confirm

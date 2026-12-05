@@ -7,10 +7,14 @@ import 'package:wanderer/models/trail.dart';
 /// `POST /trail/form/{id}` (update).
 extension TrailFormData on Trail {
   Future<FormData> toFormData({
+    // Temporary legacy seam: only the unpublished capture queue passes files
+    // here. Interactive writes send photos separately through the journal.
     List<File> newPhotos = const [],
-    List<String> removedPhotoFilenames = const [],
     bool isCreate = true,
   }) async {
+    if (!isCreate && newPhotos.isNotEmpty) {
+      throw ArgumentError('Only a legacy capture create accepts inline photos');
+    }
     final fields = <MapEntry<String, String>>[
       // uploadUpdate ignores the URL path id and reads it from the form body
       // instead — required on update.
@@ -39,14 +43,12 @@ extension TrailFormData on Trail {
       if (subcategory != null) MapEntry('subcategory', subcategory!),
       MapEntry('author', author),
       for (final tagId in tags) MapEntry('tags', tagId),
-      for (final filename in removedPhotoFilenames)
-        MapEntry('photos-', _basename(filename)),
     ];
 
     final files = <MapEntry<String, MultipartFile>>[
       for (final photo in newPhotos)
         MapEntry(
-          isCreate ? 'photos' : 'photos+',
+          'photos',
           await MultipartFile.fromFile(
             photo.path,
             filename: photo.uri.pathSegments.last,
@@ -72,5 +74,3 @@ extension TrailFormData on Trail {
       ..files.addAll(files);
   }
 }
-
-String _basename(String path) => path.split(RegExp(r'[\\/]')).last;

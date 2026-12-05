@@ -9,7 +9,6 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/provider/trail/trail_save_provider.dart';
 import 'package:wanderer/provider/waypoint/waypoint_provider.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
@@ -44,7 +43,7 @@ void main() {
   late Dio api;
   late PhotoMutationService service;
   late ProviderContainer container;
-  late PhotoApiMode mode;
+  late bool maySend;
   late List<RequestOptions> requests;
   late bool rejectDelete;
   void Function(RequestOptions)? observe;
@@ -56,7 +55,7 @@ void main() {
   setUp(() {
     directory = Directory.systemTemp.createTempSync('photo-job-ack');
     photo = File('${directory.path}/camera.jpg')..writeAsBytesSync([1]);
-    mode = PhotoApiMode.assets;
+    maySend = true;
     requests = [];
     rejectDelete = false;
     observe = null;
@@ -104,14 +103,13 @@ void main() {
     );
     service = PhotoMutationService(
       api: api,
-      resolveMode: () async => mode,
+      canSend: (_, _) => maySend,
       documentsDirectory: () async => directory,
     );
     container = ProviderContainer(
       overrides: [
         apiProvider.overrideWith(() => _Api(api)),
         authProvider.overrideWith(() => _Auth()),
-        photoApiModeProvider.overrideWithValue(() async => mode),
         photoMutationServiceProvider.overrideWithValue(service),
       ],
     );
@@ -151,7 +149,7 @@ void main() {
     );
 
     test('failed $target deletion preserves pending photo work', () async {
-      mode = PhotoApiMode.unknown;
+      maySend = false;
       if (target == 'trail') {
         await container
             .read(trailSaveProvider.notifier)
@@ -224,7 +222,7 @@ void main() {
   test(
     'deleting an unexpanded trail also removes its waypoint photo jobs',
     () async {
-      mode = PhotoApiMode.unknown;
+      maySend = false;
       await service.apply(
         target: PhotoTarget.trail(trail().id),
         actorId: actor,
