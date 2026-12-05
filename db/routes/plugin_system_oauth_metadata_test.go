@@ -439,7 +439,7 @@ func TestSyncKeepsTheStatusOfAConnectionReplacedDuringItsRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := syncPluginInstance(context.Background(), f.app, nil, f.plugin, stale)
+	_, err := syncPluginInstance(context.Background(), f.app, nil, f.plugin, stale, nil)
 	if !errors.Is(err, pluginsystem.ErrOAuthConnectionChanged) {
 		t.Fatalf("err = %v, want ErrOAuthConnectionChanged", err)
 	}
