@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
 
@@ -16,7 +15,7 @@ void main() {
   late Directory documents;
   late File source;
   late Dio api;
-  late PhotoApiMode mode;
+  late bool maySend;
   late int uploads;
   late List<RequestOptions> requests;
 
@@ -24,7 +23,7 @@ void main() {
     void Function(PhotoTarget, String, String, List<String>)? cancelled,
   }) => PhotoMutationService(
     api: api,
-    resolveMode: () async => mode,
+    canSend: (_, _) => maySend,
     documentsDirectory: () async => documents,
     onCancelledSources: cancelled,
   );
@@ -38,7 +37,7 @@ void main() {
     source = File('${documents.path}/unsynced/account/local-1-1/picked.jpg');
     source.parent.createSync(recursive: true);
     source.writeAsBytesSync([1]);
-    mode = PhotoApiMode.assets;
+    maySend = true;
     uploads = 0;
     requests = [];
     api = Dio(BaseOptions(baseUrl: 'https://a.example/api/v1'));
@@ -154,16 +153,16 @@ void main() {
   test(
     'an orphan queue job drains and prunes after its capture row disappears',
     () async {
-      mode = PhotoApiMode.unknown;
+      maySend = false;
       await build().apply(
         target: target,
         actorId: actor,
         newPhotos: [source.path],
       );
-      mode = PhotoApiMode.assets;
+      maySend = true;
       final service = PhotoMutationService(
         api: api,
-        resolveMode: () async => mode,
+        canSend: (_, _) => maySend,
         documentsDirectory: () async => documents,
         hasQueuedTarget: (checkedTarget, checkedActor, base) {
           expect(checkedTarget.id, target.id);
@@ -203,13 +202,13 @@ void main() {
 
   test('journal drain leaves queued sources for the row-owned drain', () async {
     final service = build();
-    mode = PhotoApiMode.unknown;
+    maySend = false;
     await service.apply(
       target: target,
       actorId: actor,
       newPhotos: [source.path],
     );
-    mode = PhotoApiMode.assets;
+    maySend = true;
     await service.drain(actor);
     expect(uploads, 0);
     expect(await service.pendingPaths(target, actor), hasLength(1));
@@ -226,7 +225,7 @@ void main() {
   test(
     'a cancelled row source remains a receipt if row persistence fails',
     () async {
-      mode = PhotoApiMode.unknown;
+      maySend = false;
       final service = build(
         cancelled: (cancelledTarget, cancelledActor, base, paths) {
           expect(cancelledTarget.id, target.id);
@@ -257,7 +256,7 @@ void main() {
         ),
         throwsStateError,
       );
-      mode = PhotoApiMode.assets;
+      maySend = true;
       final recovered = await build().apply(
         target: target,
         actorId: actor,

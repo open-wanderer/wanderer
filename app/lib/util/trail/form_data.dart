@@ -1,20 +1,10 @@
-import 'dart:io';
-
 import 'package:dio/dio.dart';
 import 'package:wanderer/models/trail.dart';
 
-/// Builds the multipart body for `PUT /trail/form` (create) or
-/// `POST /trail/form/{id}` (update).
+/// Builds route metadata and optional GPX for the create/update endpoint.
+/// Photos are separate, keyed Asset requests.
 extension TrailFormData on Trail {
-  Future<FormData> toFormData({
-    // Temporary legacy seam: only the unpublished capture queue passes files
-    // here. Interactive writes send photos separately through the journal.
-    List<File> newPhotos = const [],
-    bool isCreate = true,
-  }) async {
-    if (!isCreate && newPhotos.isNotEmpty) {
-      throw ArgumentError('Only a legacy capture create accepts inline photos');
-    }
+  FormData toFormData({required bool isCreate}) {
     final fields = <MapEntry<String, String>>[
       // uploadUpdate ignores the URL path id and reads it from the form body
       // instead — required on update.
@@ -45,32 +35,15 @@ extension TrailFormData on Trail {
       for (final tagId in tags) MapEntry('tags', tagId),
     ];
 
-    final files = <MapEntry<String, MultipartFile>>[
-      for (final photo in newPhotos)
-        MapEntry(
-          'photos',
-          await MultipartFile.fromFile(
-            photo.path,
-            filename: photo.uri.pathSegments.last,
-          ),
-        ),
-    ];
-
-    // Sent on update too, not just create — otherwise an edited route's
-    // track would be silently dropped. Resending unchanged gpxData on a
-    // metadata-only update is harmless since it just replaces the file.
     final gpxData = expand?.gpxData;
-    if (gpxData != null) {
-      files.add(
-        MapEntry(
-          'gpx',
-          MultipartFile.fromString(gpxData, filename: 'track.gpx'),
-        ),
-      );
-    }
-
     return FormData()
       ..fields.addAll(fields)
-      ..files.addAll(files);
+      ..files.addAll([
+        if (gpxData != null)
+          MapEntry(
+            'gpx',
+            MultipartFile.fromString(gpxData, filename: 'track.gpx'),
+          ),
+      ]);
   }
 }

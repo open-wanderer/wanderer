@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/provider/deferred_photo_session_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
+import 'package:wanderer/util/connectivity.dart' show healthProbeRequest;
 import 'package:wanderer/util/server_url.dart';
 import 'package:wanderer/util/image_cache.dart';
 
@@ -43,7 +44,6 @@ bool isBackendRequest(Dio dio, Uri uri) {
 
 @Riverpod(keepAlive: true)
 class Api extends _$Api {
-  void Function()? onServerChanged;
   int _sessionEpoch = 0;
   int get sessionEpoch => _sessionEpoch;
   void renewSession() => _sessionEpoch++;
@@ -98,7 +98,7 @@ class Api extends _$Api {
           final route = path.startsWith('$prefix/')
               ? path.substring(prefix.length)
               : path;
-          // A legacy save can finish reading files after cancellation has
+          // A photo save can finish reading files after cancellation has
           // replaced the token. Fence that later request at admission too.
           if (isBackendRequest(dio, options.uri) &&
               ref
@@ -136,13 +136,15 @@ class Api extends _$Api {
     dio.interceptors.add(
       InterceptorsWrapper(
         onResponse: (response, handler) {
-          if (isBackendRequest(dio, response.requestOptions.uri)) {
+          if (response.requestOptions.extra[healthProbeRequest] != true &&
+              isBackendRequest(dio, response.requestOptions.uri)) {
             ref.read(onlineStatusProvider.notifier).markOnline();
           }
           handler.next(response);
         },
         onError: (err, handler) {
-          if (isBackendRequest(dio, err.requestOptions.uri)) {
+          if (err.requestOptions.extra[healthProbeRequest] != true &&
+              isBackendRequest(dio, err.requestOptions.uri)) {
             final notifier = ref.read(onlineStatusProvider.notifier);
             if (isConnectionFailure(err)) {
               notifier.markOffline();
@@ -196,7 +198,6 @@ class Api extends _$Api {
     final normalized = normalizeServerUrl(baseUrl) ?? baseUrl;
     state.options.baseUrl = "$normalized$_apiPath";
     WandererImageCacheManager.serverHost = Uri.parse(normalized).host;
-    onServerChanged?.call();
   }
 
   /// The instance address the client currently talks to, as normalised by

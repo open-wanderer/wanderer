@@ -14,10 +14,6 @@ The app is in public beta. To install it, see [wanderer.to/app](https://wanderer
 
 This README is for people working on the app itself.
 
-**Do not release the lower #1565 stage alone.** The editor uses the Asset API,
-but the older deferred capture queue still sends legacy multipart photos.
-Release only with the Asset-only queue cutover in #1566.
-
 - [Requirements](#requirements)
 - [Getting started](#getting-started)
 - [Connecting to a backend](#connecting-to-a-backend)
@@ -42,7 +38,8 @@ Release only with the Asset-only queue cutover in #1566.
 The app refuses servers it cannot talk to. On instance selection it reads the server's NodeInfo 2.1 document and compares `software.version` against `kMinimumServerVersion` in [`lib/util/server_compatibility.dart`](lib/util/server_compatibility.dart). A server without NodeInfo is too old regardless of its version; NodeInfo ships with the `-app` Docker images and every release from v0.22.0. An incompatible server shows **Server not supported** and keeps login and registration disabled. Raise `kMinimumServerVersion` whenever the app starts depending on a newer backend endpoint.
 
 This sign-in floor is not the Asset API cutover version. If a server lacks the
-Asset API, interactive metadata saves can still succeed while photos stay pending.
+Asset API, metadata can still save, but both editor and capture photos remain
+pending. The app uses only the Asset API for photo writes.
 
 Administrators find the server-side setup in [Mobile app support](https://wanderer.to/run/backend-configuration/mobile-app).
 

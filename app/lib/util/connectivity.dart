@@ -42,6 +42,10 @@ bool isConnectionFailure(DioException e) {
 /// this probe is far more expensive after login than before it.
 const Duration _probeTimeout = Duration(seconds: 10);
 
+// OnlineStatus applies a probe result only after checking the probe's scope.
+// Ordinary request interceptors must not announce an intermediate reconnect.
+const healthProbeRequest = 'wanderer.healthProbe';
+
 /// The app's underlying backend reachability probe.
 ///
 /// Probes the unauthenticated `/health` endpoint on the SvelteKit proxy — the
@@ -67,15 +71,18 @@ const Duration _probeTimeout = Duration(seconds: 10);
 /// This is the underlying probe behind `onlineStatusProvider`
 /// (`online_status_provider.dart`) and is no longer called directly by
 /// screens.
-Future<bool> isBackendReachable(Dio api) async {
+Future<bool> isBackendReachable(Dio api, {String? baseUrl}) async {
   try {
     final res = await api
         .get(
-          '/health',
+          '${baseUrl ?? api.options.baseUrl}/health',
           // Hand every status back as a Response instead of throwing, so the
           // "a server answered" case is decided here rather than by Dio's
           // default 200-only validator.
-          options: Options(validateStatus: (_) => true),
+          options: Options(
+            validateStatus: (_) => true,
+            extra: const {healthProbeRequest: true},
+          ),
         )
         .timeout(_probeTimeout);
     return res.statusCode != 503;

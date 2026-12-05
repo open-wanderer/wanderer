@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show Locale, PlatformDispatcher;
 
@@ -14,13 +15,12 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/entities/trail_entity.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/entities/waypoint_entity.dart';
-import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/provider/api_provider.dart';
+import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/deferred_photo_session_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
-import 'package:wanderer/provider/server_capabilities_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
@@ -40,6 +40,45 @@ import 'package:wanderer/store/local_trail_store.dart';
 import 'package:wanderer/util/local/sync_backoff.dart';
 
 part 'trail_sync_provider.g.dart';
+
+typedef EditorSaveScope = ({
+  Store store,
+  String account,
+  String actor,
+  String base,
+  Dio client,
+  int epoch,
+});
+
+typedef _DrainScope = EditorSaveScope;
+
+typedef _CaptureRetry = ({
+  _DrainScope scope,
+  int rowId,
+  String trailId,
+  Map<int, String> waypointIds,
+  int order,
+  bool afterEdit,
+});
+
+class _CaptureEditLease {
+  _CaptureEditLease(this.serverId);
+
+  final String serverId;
+  _CaptureRetry? retry;
+
+  void park(_CaptureRetry request) {
+    if (request.trailId == serverId && (retry?.order ?? -1) < request.order) {
+      retry = request;
+    }
+  }
+}
+
+typedef CaptureHandoff = ({
+  CaptureRowKey row,
+  String serverId,
+  List<Waypoint> waypoints,
+});
 
 /// What [TrailSync.deleteUnsynced] did, so the caller cannot confuse a
 /// refusal with a completion.
@@ -91,6 +130,74 @@ class TrailSync extends _$TrailSync {
   /// returned immediately, and the reset row sat there until the next
   /// foreground or connectivity trigger happened to fire.
   bool _rerunRequested = false;
+  int _retryOrder = 0;
+  final _retries = <String, _CaptureRetry>{};
+  final _activeCaptures = <CaptureRowKey>{};
+  final _editingCaptures = <CaptureRowKey, _CaptureEditLease>{};
+
+  bool isCaptureDraining(CaptureRowKey row) => _activeCaptures.contains(row);
+  bool isCaptureEditLeased(CaptureRowKey row) =>
+      _editingCaptures.containsKey(row);
+
+  EditorSaveScope? editorSaveScope() {
+    if (!ref.mounted) return null;
+    final scope = _scope(ref.read(objectBoxProvider));
+    final user = ref.read(authProvider).value;
+    return scope != null &&
+            user != null &&
+            user.id == scope.account &&
+            user.actorId == scope.actor &&
+            '${user.serverUrl.replaceFirst(RegExp(r'/+$'), '')}/api/v1' ==
+                scope.base
+        ? scope
+        : null;
+  }
+
+  /// The editor holds this exclusion across the stamped save and local
+  /// reconciliation. A selected-but-not-admitted drain must skip the row.
+  VoidCallback? tryLeaseCaptureEdit(CaptureRowKey row, String serverId) {
+    final live = row.store.box<TrailEntity>().get(row.obxId);
+    if (_scope(row.store)?.account != row.owner ||
+        live == null ||
+        !row.matches(live) ||
+        isLocalId(serverId) ||
+        live.id != serverId ||
+        isCaptureDraining(row) ||
+        isCaptureEditLeased(row)) {
+      return null;
+    }
+    final lease = _CaptureEditLease(serverId);
+    _editingCaptures[row] = lease;
+    return () => _releaseEditLease(row, lease);
+  }
+
+  void _releaseEditLease(CaptureRowKey key, _CaptureEditLease lease) {
+    if (!identical(_editingCaptures[key], lease)) return;
+    _editingCaptures.remove(key);
+    final retry = lease.retry;
+    if (retry == null || _scope(key.store) != retry.scope) return;
+    final deferred = (
+      scope: retry.scope,
+      rowId: retry.rowId,
+      trailId: retry.trailId,
+      waypointIds: retry.waypointIds,
+      order: retry.order,
+      afterEdit: true,
+    );
+    final live = key.store.box<TrailEntity>().get(key.obxId);
+    if (live == null ||
+        !key.matches(live) ||
+        !_matchesRetry(live, key.localId, deferred)) {
+      return;
+    }
+    if ((_retries[key.localId]?.order ?? -1) > deferred.order) return;
+    _retries[key.localId] = deferred;
+    unawaited(
+      drainIfOnline().catchError((Object error, StackTrace stack) {
+        debugPrint('Queued capture retry after edit failed: $error\n$stack');
+      }),
+    );
+  }
 
   /// Memoizes the server id a completed upload retired a local row into,
   /// keyed on `localId`, so a still-mounted create/edit or detail screen for
@@ -109,17 +216,32 @@ class TrailSync extends _$TrailSync {
   /// Bounded to 64 entries, oldest evicted first (Dart `Map` preserves
   /// insertion order) -- a long session that uploads many trails must not
   /// grow this without bound on a `keepAlive` notifier.
-  final Map<String, ({String accountId, String serverId})> _retiredServerIds =
-      {};
+  final _retiredServerIds =
+      <
+        String,
+        ({
+          String accountId,
+          String serverId,
+          _DrainScope scope,
+          CaptureHandoff capture,
+        })
+      >{};
 
   /// Records that [localId]'s upload retired into [serverId], owned by
   /// [accountId]. Evicts the oldest entry once the memo exceeds 64 rows.
   void _rememberRetiredServerId(
     String localId,
     String serverId,
-    String accountId,
+    CaptureRowKey row,
+    _DrainScope scope,
+    List<Waypoint> waypoints,
   ) {
-    _retiredServerIds[localId] = (accountId: accountId, serverId: serverId);
+    _retiredServerIds[localId] = (
+      accountId: row.owner,
+      serverId: serverId,
+      scope: scope,
+      capture: (row: row, serverId: serverId, waypoints: waypoints),
+    );
     while (_retiredServerIds.length > 64) {
       _retiredServerIds.remove(_retiredServerIds.keys.first);
     }
@@ -141,7 +263,9 @@ class TrailSync extends _$TrailSync {
 
     final entry = _retiredServerIds[localId];
     if (entry == null) return null;
-    if (entry.accountId != accountId) {
+    if (entry.accountId != accountId ||
+        !identical(entry.capture.row.store, store) ||
+        _scope(store)?.base != entry.scope.base) {
       debugPrint(
         'trail_sync_provider: serverIdForRetired("$localId") refused -- '
         'memoized for a different account',
@@ -149,6 +273,18 @@ class TrailSync extends _$TrailSync {
       return null;
     }
     return entry.serverId;
+  }
+
+  /// Unlike an ID for a detail redirect, a handoff authorizes an editor to
+  /// address individual children. It is valid only in the producing session.
+  CaptureHandoff? captureHandoff(String localId) {
+    final entry = _retiredServerIds[localId];
+    if (entry == null) return null;
+    final store = ref.read(objectBoxProvider);
+    return identical(entry.capture.row.store, store) &&
+            _scope(store) == entry.scope
+        ? entry.capture
+        : null;
   }
 
   @override
@@ -173,61 +309,120 @@ class TrailSync extends _$TrailSync {
       return;
     }
     _draining = true;
+    final swept = <_DrainScope>{};
     try {
       do {
         // Cleared BEFORE the pass, so a request arriving mid-pass is honoured
         // by the next iteration rather than being cleared away by this one.
         _rerunRequested = false;
-        await _drainPass();
+        await _drainPass(swept);
       } while (_rerunRequested);
     } finally {
       _draining = false;
       _rerunRequested = false;
+      _retries.clear();
     }
   }
 
-  /// One sweep over the currently-due candidates. Always re-reads online
-  /// status and the account id, so a pass that runs because of a rerun
-  /// request is as fresh as the first one.
-  Future<void> _drainPass() async {
+  _DrainScope? _scope(Store store) {
+    if (!ref.mounted || !identical(ref.read(objectBoxProvider), store)) {
+      return null;
+    }
+    final user = store.box<UserEntity>().getAll().firstOrNull;
+    if (user == null || user.actorId.isEmpty) return null;
+    final client = ref.read(apiProvider);
+    final base = client.options.baseUrl;
+    if (base != '${user.serverUrl.replaceFirst(RegExp(r'/+$'), '')}/api/v1' ||
+        ref.read(deferredPhotoSessionProvider).blocksAccount(base, user.id)) {
+      return null;
+    }
+    return (
+      store: store,
+      account: user.id,
+      actor: user.actorId,
+      base: base,
+      client: client,
+      epoch: ref.read(apiProvider.notifier).sessionEpoch,
+    );
+  }
+
+  /// Consume manual requests once, including offline or stale requests. A
+  /// new automatic pass never inherits their permission to bypass a journal.
+  Future<void> _drainPass(Set<_DrainScope> swept) async {
+    final retries = Map.of(_retries);
+    _retries.clear();
     final store = ref.read(objectBoxProvider);
-    // Read fresh every run, never a cached field -- a stale id here
-    // is exactly the leak account-scoping exists to prevent.
-    final accountId = currentAccountId(store);
-    if (accountId == null || _sessionExpired(accountId)) return;
+    final scope = _scope(store);
+    if (scope == null) return;
+    bool current() => _scope(store) == scope;
     final session = PhotoWriteSession(
-      ref.read(apiProvider),
-      currentEpoch: () => ref.read(apiProvider.notifier).sessionEpoch,
+      scope.client,
+      currentEpoch: () => current() ? scope.epoch : -1,
     );
     final documents = await getApplicationDocumentsDirectory();
+    if (!current()) return;
     await upgradePhotoQueue(store, documents: documents);
-    final candidates = selectDrainCandidates(
-      store,
-      accountId: accountId,
-      now: DateTime.now(),
-    );
-    // The published capability selector is retained only for capture replay.
-    // A standalone journal drain must not discover or select a legacy mode.
-    final mode = candidates.isEmpty
-        ? PhotoApiMode.assets
-        : await ref.read(photoApiModeProvider)();
-    try {
-      session.check();
-    } on StateError {
-      return;
+    if (!current()) return;
+    final now = ref.read(photoQueueClockProvider);
+    final manual = <String, _CaptureRetry>{};
+    final candidates = <String, TrailEntity>{};
+    for (final entry in retries.entries) {
+      final request = entry.value;
+      if (request.scope != scope) continue;
+      final row = store.box<TrailEntity>().get(request.rowId);
+      if (row == null || !_matchesRetry(row, entry.key, request)) continue;
+      candidates[entry.key] = row;
+      manual[entry.key] = request;
     }
+    for (final row in selectDrainCandidates(
+      store,
+      accountId: scope.account,
+      now: now(),
+    )) {
+      final localId = row.localId;
+      if (localId != null) candidates.putIfAbsent(localId, () => row);
+    }
+    candidates.removeWhere(
+      (_, row) => hasKeylessPendingWaypoint(
+        row.waypoints
+            .map((point) => (id: point.id, localKey: point.localKey))
+            .toList(),
+      ),
+    );
 
-    final userQuery = store
-        .box<UserEntity>()
-        .query(UserEntity_.id.equals(accountId))
-        .build();
-    final currentUser = userQuery.findFirst();
-    userQuery.close();
-    if (currentUser != null) {
+    final journal = ref.read(photoMutationServiceProvider);
+    final scan = await journal.scanStandalone(
+      scope.actor,
+      serverBaseUrl: scope.base,
+    );
+    if (!current()) return;
+    final online =
+        (candidates.isNotEmpty || scan.due) &&
+        await ref.read(onlineStatusProvider.notifier).refreshScoped(current);
+    // Reclaim local parts whether or not uploads are due/reachable. Do this
+    // before the drain can acknowledge and remove the last eligible journal.
+    if (current() && scan.hasJournals && swept.add(scope)) {
       try {
-        final standalone = await ref
-            .read(photoMutationServiceProvider)
-            .drain(currentUser.actorId);
+        await journal.sweepOrphanCopies(
+          scope.actor,
+          serverBaseUrl: scope.base,
+          isCurrent: current,
+        );
+      } catch (error, stack) {
+        debugPrint(
+          'trail_sync_provider: orphan copy sweep failed: $error\n$stack',
+        );
+      }
+    }
+    if (!online || !current()) return;
+    if (scan.due) {
+      try {
+        final standalone = await journal.drain(
+          scope.actor,
+          serverBaseUrl: scope.base,
+          isCurrent: current,
+          sweep: false,
+        );
         _reportPhotoRejections(standalone.rejectedCount);
       } catch (error, stack) {
         debugPrint(
@@ -235,42 +430,40 @@ class TrailSync extends _$TrailSync {
         );
       }
     }
-
-    if (_sessionExpired(accountId)) return;
-
-    // Candidates BEFORE the connectivity probe: this drain runs on every app
-    // resume, and probing first meant a `/health` network round-trip per
-    // foreground for an almost-always-empty queue. With nothing to upload
-    // there is nothing to be online FOR — the dio interceptor keeps
-    // onlineStatusProvider fresh from ordinary traffic anyway.
-    if (candidates.isEmpty) return;
-
-    if (_legacyModeChanged(mode)) return;
-    final isOnline = await ref.read(onlineStatusProvider.notifier).refresh();
-    if (!isOnline) return;
-
-    // Sequential, one trail at a time, on purpose: a flaky connection
-    // cannot fan out into N concurrent partially-applied uploads, and the
-    // in-flight set stays trivially easy to reason about for the delete
-    // gate below.
-    for (final entity in candidates) {
-      if (_legacyModeChanged(mode)) return;
-      try {
-        session.check();
-      } on StateError {
-        return;
-      }
-      await _drainOne(store, entity, accountId, mode, documents.path, session);
+    // Keep captures sequential so no other row can inherit a manual bypass.
+    for (final entry in candidates.entries) {
+      if (!current()) return;
+      await _drainOne(
+        store,
+        entry.value,
+        scope,
+        documents.path,
+        session,
+        journal,
+        retry: manual[entry.key],
+        now: now,
+        current: current,
+      );
     }
   }
 
-  bool _sessionExpired(String accountId) => ref
-      .read(deferredPhotoSessionProvider)
-      .blocksAccount(ref.read(apiProvider).options.baseUrl, accountId);
+  bool _canRetry(TrailEntity row) =>
+      row.syncState == TrailSyncState.pending ||
+      row.syncState == TrailSyncState.uploading ||
+      row.syncState == TrailSyncState.failed;
 
-  bool _legacyModeChanged(PhotoApiMode mode) =>
-      mode == PhotoApiMode.legacy &&
-      ref.read(serverCapabilitiesProvider).assetApi == true;
+  Map<int, String> _waypointStamps(TrailEntity row) => {
+    for (final child in row.waypoints) child.obxId: child.id,
+  };
+
+  bool _matchesRetry(TrailEntity row, String localId, _CaptureRetry request) =>
+      row.obxId == request.rowId &&
+      row.owner == request.scope.account &&
+      row.localId == localId &&
+      row.id == request.trailId &&
+      _canRetry(row) &&
+      (!request.afterEdit ||
+          mapEquals(request.waypointIds, _waypointStamps(row)));
 
   /// Implements the resume-from-step for a single trail.
   ///
@@ -281,80 +474,110 @@ class TrailSync extends _$TrailSync {
   /// completed yet.
   Future<void> _drainOne(
     Store store,
-    TrailEntity entity,
-    String accountId,
-    PhotoApiMode mode,
+    TrailEntity candidate,
+    _DrainScope scope,
     String documentsPath,
     PhotoWriteSession session,
-  ) async {
-    final localId = entity.localId;
+    PhotoMutationService journal, {
+    required _CaptureRetry? retry,
+    required DateTime Function() now,
+    required bool Function() current,
+  }) async {
+    final localId = candidate.localId;
     if (localId == null) return;
-    if (state.contains(localId)) return;
-
-    // Resolved BEFORE the in-flight set is joined and before the try below,
-    // so a missing row costs nothing. A vanished UserEntity is not a network
-    // condition at all -- it means the account row went away underneath us (a
-    // mid-logout race, `account_data_purge_util` running concurrently). Thrown
-    // inside the try it landed in the generic failure handler and consumed one
-    // of the four kMaxSyncAttempts; four such passes, which a lifecycle or
-    // connectivity flurry can produce within seconds, parked a perfectly good
-    // trail as `failed`, after which isDrainDue returns false forever and only
-    // a manual tap on the chip revives it. sync_backoff.dart's own doc comment
-    // argues the attempt count should escalate only on real upload failures.
-    final userQuery = store
-        .box<UserEntity>()
-        .query(UserEntity_.id.equals(accountId))
-        .build();
-    final userEntity = userQuery.findFirst();
-    userQuery.close();
-    if (userEntity == null) {
-      debugPrint(
-        'trail_sync_provider: no UserEntity for "$accountId"; skipping drain '
-        'of "$localId" without recording a failed attempt',
-      );
+    if (!current()) return;
+    final accountId = scope.account;
+    final authorId = scope.actor;
+    final box = store.box<TrailEntity>();
+    final rowKey = (
+      store: store,
+      obxId: candidate.obxId,
+      owner: accountId,
+      localId: localId,
+    );
+    if (_editingCaptures[rowKey] case final lease?) {
+      // A lease can start during a previously admitted Retry's health probe.
+      // It must park just like a tap that arrived while the lease was held.
+      if (retry != null) lease.park(retry);
       return;
     }
-    final authorId = userEntity.actorId;
-
-    // Resolved BEFORE the in-flight set is joined and before the try below,
-    // same placement and reasoning as the missing-UserEntity bail above:
-    // a waypoint whose id is still a local sentinel but has no
-    // localKey to record the server's returned id against is an invariant
-    // break, not a network condition -- `WaypointEntity.fromModel` always
-    // mints a localKey for an empty-id waypoint, so no retry will ever fix
-    // this row. Recording a failed attempt for it would let four fast
-    // passes (a lifecycle or connectivity flurry produces these within
-    // seconds, since syncBackoffDelay only starts at 30s after the FIRST
-    // failure) park an otherwise-healthy trail as `failed`, after which
-    // isDrainDue never picks it up again.
-    if (hasKeylessPendingWaypoint(
-      entity.waypoints.map((w) => (id: w.id, localKey: w.localKey)).toList(),
-    )) {
-      debugPrint(
-        'trail_sync_provider: "$localId" has a keyless pending waypoint '
-        '(invariant break); skipping drain without recording a failed '
-        'attempt',
-      );
+    final queued = _retries[localId];
+    if (queued != null &&
+        queued.afterEdit &&
+        queued.order > (retry?.order ?? -1) &&
+        queued.scope == scope &&
+        queued.rowId == candidate.obxId &&
+        queued.trailId == candidate.id) {
+      // Release already scheduled newer work for this same row. Don't
+      // consume an older selected candidate ahead of the parked tap.
       return;
     }
-
-    state = {...state, localId};
-
+    if (!_activeCaptures.add(rowKey)) return;
+    bool owns(TrailEntity row) => rowKey.matches(row);
+    bool eligible(TrailEntity row) =>
+        owns(row) &&
+        (retry != null
+            ? _matchesRetry(row, localId, retry)
+            : isDrainDue(row, now()));
     try {
-      markTrailUploading(store, localId);
+      // The exact claim precedes the upload snapshot, not the candidate scan.
+      final entity = box.get(candidate.obxId);
+      if (entity == null || !eligible(entity)) return;
+      // A corrupt child cannot be stamped; don't spend a retry attempt.
+      if (hasKeylessPendingWaypoint(
+        entity.waypoints.map((w) => (id: w.id, localKey: w.localKey)).toList(),
+      )) {
+        debugPrint(
+          'trail_sync_provider: "$localId" has a keyless pending waypoint; '
+          'skipping without recording a failed attempt',
+        );
+        return;
+      }
+      state = {...state, localId};
+      if (!markTrailUploading(
+        store,
+        localId,
+        accepts: eligible,
+        manual: retry != null,
+      )) {
+        return;
+      }
 
       final trailModel = entity.toModel();
-      final pendingTrailPaths = _queuePhotoPaths(
-        entity.localPhotos,
+      final directory = unsyncedTrailPhotoDir(
         documentsPath,
         accountId,
         localId,
       );
+      List<String> sources(Iterable<String> paths) =>
+          ownedUnsyncedPhotoPaths(documentsPath, directory, paths);
       session.check();
       var serverTrailId = entity.id;
       var hasPendingPhotos = false;
       var madeProgress = false;
-      var trailPhotosCompleted = false;
+      DateTime? nextPhotoAttempt;
+
+      bool live(TrailEntity row) =>
+          owns(row) &&
+          row.id == serverTrailId &&
+          row.syncState == TrailSyncState.uploading;
+      TrailEntity? fresh() {
+        if (!current()) return null;
+        final row = box.get(candidate.obxId);
+        return row != null && live(row) ? row : null;
+      }
+
+      void observe(PhotoMutationResult result) {
+        _reportPhotoRejections(result.rejectedCount);
+        hasPendingPhotos |= result.pending;
+        madeProgress |= result.madeProgress;
+        final due = result.nextAttemptAt;
+        if (result.pending &&
+            due != null &&
+            (nextPhotoAttempt == null || due.isBefore(nextPhotoAttempt!))) {
+          nextPhotoAttempt = due;
+        }
+      }
 
       // Step 2: create the trail itself, only when it has not already been
       // created by a prior partial attempt.
@@ -366,21 +589,14 @@ class TrailSync extends _$TrailSync {
           author: authorId,
           tags: resolvedTags.map((t) => t.id!).toList(),
         );
-        final formData = await trailToSend.toFormData(
-          newPhotos: mode == PhotoApiMode.legacy
-              ? pendingTrailPaths.map((path) => File(path)).toList()
-              : const [],
-          isCreate: true,
-        );
+        if (fresh() == null) return;
 
         final response = await photoMetadataWrite(
-          ref
-              .read(apiProvider)
-              .put(
-                session.route('/trail/form'),
-                data: formData,
-                queryParameters: {'expand': 'category,tags,author'},
-              ),
+          session.api.put(
+            session.route('/trail/form'),
+            data: trailToSend.toFormData(isCreate: true),
+            queryParameters: {'expand': 'category,tags,author'},
+          ),
           trailToSend.toJson(),
         );
         // Commits the instant the server accepted the create,
@@ -417,164 +633,164 @@ class TrailSync extends _$TrailSync {
           // `trail_save_provider.dart`'s `deleteTrail`), where a rejected id
           // only aborts that one request rather than corrupting the row's
           // resume state.
-          writeServerTrailId(
+          final stamped = writeServerTrailId(
             store,
             localId: localId,
             serverId: rawId,
-            completedPhotoPaths: mode == PhotoApiMode.legacy
-                ? entity.localPhotos
-                : const [],
             resolvedTags: resolvedTags,
             serverPhotoFilenames: rawPhotos is List
                 ? rawPhotos.whereType<String>().toList()
                 : null,
+            accepts: live,
           );
+          if (!stamped) return;
+          serverTrailId = rawId;
+        } else {
+          throw const FormatException('Missing committed trail ID');
         }
 
-        final created = Trail.fromJson(response);
-        serverTrailId = created.id;
         madeProgress = true;
-        trailPhotosCompleted = mode == PhotoApiMode.legacy;
       }
 
-      if (!trailPhotosCompleted &&
-          (pendingTrailPaths.isNotEmpty ||
-              await ref
-                  .read(photoMutationServiceProvider)
-                  .hasJob(
-                    PhotoTarget.trail(serverTrailId),
-                    authorId,
-                    serverBaseUrl: session.baseUrl,
-                  ))) {
-        final photos = await ref
-            .read(photoMutationServiceProvider)
-            .apply(
-              target: PhotoTarget.trail(serverTrailId),
-              actorId: authorId,
-              serverBaseUrl: session.baseUrl,
-              newPhotos: pendingTrailPaths,
-              existingPhotos: _serverPhotos(entity.photos),
-              existingPhotosAreAuthoritative: false,
-              retryImmediately: false,
-              mode: mode,
-            );
-        _reportPhotoRejections(photos.rejectedCount);
-        if (photos.dropped) throw StateError('Photo target is unavailable');
-        hasPendingPhotos = photos.pending;
-        madeProgress |=
-            photos.madeProgress ||
-            !listEquals(photos.photos, _serverPhotos(entity.photos));
-        writeServerTrailId(
-          store,
-          localId: localId,
-          serverId: serverTrailId,
-          serverPhotoFilenames: photos.photos,
-          completedPhotoPaths: photos.pending
-              ? photos.completedPaths
-              : entity.localPhotos,
-        );
-        if (!photos.pending) {
-          await ref
-              .read(photoMutationServiceProvider)
-              .pruneCompleted(
-                PhotoTarget.trail(serverTrailId),
-                authorId,
-                serverBaseUrl: session.baseUrl,
-              );
-        }
-      }
-
-      session.check();
-      // Step 3: create missing waypoints and resume their pending photos.
-      for (final waypointEntity in entity.waypoints.toList()) {
-        final waypointLocalKey = waypointEntity.localKey ?? waypointEntity.id;
-        final waypointModel = waypointEntity.toModel().copyWith(
-          localPhotos: _queuePhotoPaths(
-            waypointEntity.localPhotos,
-            documentsPath,
-            accountId,
-            localId,
+      final route = fresh();
+      if (route == null) return;
+      final waypoints = route.waypoints.toList();
+      final routePhotos = await journal.apply(
+        target: PhotoTarget.trail(serverTrailId),
+        actorId: authorId,
+        serverBaseUrl: session.baseUrl,
+        existingPhotos: _serverPhotos(route.photos),
+        existingPhotosAreAuthoritative: false,
+        capture: QueuedPhotoWrite(
+          directory: directory,
+          isCurrent: () => fresh() != null,
+          currentSources: () => sources(fresh()?.localPhotos ?? const []),
+          retry: retry?.trailId == serverTrailId,
+          persistReceipt: (result) => writeServerTrailId(
+            store,
+            localId: localId,
+            serverId: serverTrailId,
+            serverPhotoFilenames: result.photos,
+            completedPhotoPaths: sources(result.completedPaths),
+            accepts: live,
           ),
-          photos: _serverPhotos(waypointEntity.photos),
-        );
-        final Waypoint saved;
-        try {
-          saved = await ref
+        ),
+      );
+      observe(routePhotos);
+      if (routePhotos.dropped) throw StateError('Photo target is unavailable');
+
+      // Step 3: create missing waypoints and resume their pending photos.
+      for (final waypointEntity in waypoints) {
+        final waypointLocalKey = waypointEntity.localKey ?? waypointEntity.id;
+        var waypointId = waypointEntity.id;
+        bool samePoint(WaypointEntity point) =>
+            point.obxId == waypointEntity.obxId &&
+            (point.localKey ?? point.id) == waypointLocalKey &&
+            point.id == waypointId;
+        WaypointEntity? freshPoint() =>
+            fresh()?.waypoints.where(samePoint).firstOrNull;
+        final point = freshPoint();
+        if (point == null) continue; // A removed child is not a new waypoint.
+        if (isLocalId(waypointId) || waypointId.isEmpty) {
+          final response = await ref
               .read(waypointSaveProvider.notifier)
-              .saveQueuedWaypoint(
-                waypointModel,
+              .createMetadata(
+                point.toModel(),
                 authorId: authorId,
                 trailId: serverTrailId,
-                mode: mode,
+                session: session,
               );
-        } on WaypointPhotoUploadException catch (error) {
-          writeServerWaypointId(
+          final rawId = response['id'];
+          if (rawId is! String || rawId.isEmpty) {
+            throw const FormatException('Missing committed waypoint ID');
+          }
+          final rawPhotos = response['photos'];
+          final stamped = writeServerWaypointId(
             store,
             localId: localId,
             waypointLocalKey: waypointLocalKey,
-            serverWaypointId: error.created.id,
-            serverPhotoFilenames: error.created.photos,
+            serverWaypointId: rawId,
+            serverPhotoFilenames: rawPhotos is List
+                ? rawPhotos.whereType<String>().toList()
+                : const [],
+            accepts: (row, child) => live(row) && samePoint(child),
           );
-          rethrow;
+          if (!stamped) continue;
+          waypointId = rawId;
+          madeProgress = true;
         }
-        final waypointSave = ref.read(waypointSaveProvider.notifier);
-        if (waypointSave.photoTargetDeleted) {
+        final stampedPoint = freshPoint();
+        if (stampedPoint == null) continue;
+        final result = await journal.apply(
+          target: PhotoTarget.waypoint(waypointId),
+          actorId: authorId,
+          serverBaseUrl: session.baseUrl,
+          existingPhotos: _serverPhotos(stampedPoint.photos),
+          existingPhotosAreAuthoritative: false,
+          capture: QueuedPhotoWrite(
+            directory: directory,
+            isCurrent: () => freshPoint() != null,
+            currentSources: () =>
+                sources(freshPoint()?.localPhotos ?? const []),
+            retry: retry?.waypointIds[waypointEntity.obxId] == waypointId,
+            persistReceipt: (result) => writeServerWaypointId(
+              store,
+              localId: localId,
+              waypointLocalKey: waypointLocalKey,
+              serverWaypointId: waypointId,
+              serverPhotoFilenames: result.photos,
+              completedPhotoPaths: sources(result.completedPaths),
+              accepts: (row, child) => live(row) && samePoint(child),
+            ),
+          ),
+        );
+        if (result.confirmedDeleted && freshPoint() != null) {
           final removed = removeQueuedWaypoint(
             store,
             accountId: accountId,
             trailId: serverTrailId,
-            waypointId: saved.id,
+            waypointId: waypointId,
           );
+          final remaining = fresh();
+          final kept = remaining == null
+              ? <String>{}
+              : sources([
+                  ...remaining.localPhotos,
+                  for (final point in remaining.waypoints) ...point.localPhotos,
+                ]).toSet();
           for (final sources in removed) {
             await deleteUnsyncedPhotoFiles(
               accountId,
               sources.localId,
-              sources.paths,
+              sources.paths.where(
+                (path) => !kept.contains(resolveStoredPhotoPath(path)),
+              ),
             );
           }
           madeProgress = true;
           continue;
         }
-        _reportPhotoRejections(waypointSave.rejectedPhotoCount);
-        if (waypointSave.photoJobDropped)
-          throw StateError('Photo target is unavailable');
-        hasPendingPhotos |=
-            saved.localPhotos.isNotEmpty || waypointSave.photoJobPending;
-        madeProgress |=
-            isLocalId(waypointEntity.id) ||
-            saved.photos.length != waypointEntity.photos.length ||
-            (waypointModel.localPhotos.isNotEmpty && saved.localPhotos.isEmpty);
-        writeServerWaypointId(
-          store,
-          localId: localId,
-          waypointLocalKey: waypointLocalKey,
-          serverWaypointId: saved.id,
-          serverPhotoFilenames: saved.photos,
-          completedPhotoPaths: !waypointSave.photoJobPending
-              ? waypointEntity.localPhotos
-              : ref.read(waypointSaveProvider.notifier).completedPhotoPaths,
-        );
-        if (!waypointSave.photoJobPending) {
-          await ref
-              .read(photoMutationServiceProvider)
-              .pruneCompleted(
-                PhotoTarget.waypoint(saved.id),
-                authorId,
-                serverBaseUrl: session.baseUrl,
-              );
-        }
+        observe(result);
+        if (result.dropped) throw StateError('Photo target is unavailable');
       }
 
-      if (hasPendingPhotos) {
+      if (fresh() == null) return;
+      void keepPending() {
         recordPendingPhotos(
           store,
           localId,
           accountId: accountId,
           madeProgress: madeProgress,
-          now: DateTime.now(),
+          now: now(),
           backoff: syncBackoffDelay,
+          accepts: live,
+          photoNextAttemptAt: nextPhotoAttempt,
         );
         ref.invalidate(localTrailProvider(localId));
+      }
+
+      if (hasPendingPhotos) {
+        keepPending();
         return;
       }
 
@@ -594,11 +810,51 @@ class TrailSync extends _$TrailSync {
       // This also retires step 2's photo-list reasoning: the row's
       // `photos` column no longer has to survive anything, because the
       // row does not.
-      final retirement = retireUploadedLocalTrail(store, localId);
+      bool hasReceipt(PhotoTarget target) => journal.hasCaptureReceipt(
+        target,
+        actorId: authorId,
+        base: session.baseUrl,
+        documents: documentsPath,
+        directory: directory,
+      );
+      List<Waypoint> confirmedWaypoints = const [];
+      final retirement = retireUploadedLocalTrail(
+        store,
+        localId,
+        accountId: accountId,
+        obxId: entity.obxId,
+        expectedServerId: serverTrailId,
+        onRetiring: (row) {
+          confirmedWaypoints = List.unmodifiable(
+            row.waypoints.map((point) => point.toModel()),
+          );
+        },
+        hasPhotoWork: (row) =>
+            sources(row.localPhotos).isNotEmpty ||
+            hasReceipt(PhotoTarget.trail(row.id)) ||
+            row.waypoints.any(
+              (point) =>
+                  sources(point.localPhotos).isNotEmpty ||
+                  hasReceipt(PhotoTarget.waypoint(point.id)),
+            ),
+      );
       final retiredServerId = retirement.serverId;
-      if (retiredServerId != null) {
-        _rememberRetiredServerId(localId, retiredServerId, accountId);
+      if (retiredServerId == null) {
+        // A new pick/receipt or child arrived while an earlier step was in
+        // flight. The stamped capture is ready to follow up, not to retire.
+        if (fresh() != null) {
+          madeProgress = true;
+          keepPending();
+        }
+        return;
       }
+      _rememberRetiredServerId(
+        localId,
+        retiredServerId,
+        rowKey,
+        scope,
+        confirmedWaypoints,
+      );
       // The remove branch runs only when `savedByUserIds` is
       // empty, so nothing holds this trail offline any more -- but
       // `library/<serverId>/` may still exist from when something did, and
@@ -606,7 +862,7 @@ class TrailSync extends _$TrailSync {
       // here, mirroring `deleteUnsynced`'s `removed` branch. On the demote
       // branch the row is kept as an ordinary downloaded row and those files
       // are still its photos, so it is deliberately left alone.
-      if (retirement.rowRemoved && retiredServerId != null) {
+      if (retirement.rowRemoved) {
         await _deleteLibraryDirBestEffort(retiredServerId);
       }
       // A hiker sitting on `/trail/local/<localId>` while the upload
@@ -623,25 +879,31 @@ class TrailSync extends _$TrailSync {
       // row, so a directory left behind by a crash between these two
       // lines is reclaimed by `main.dart`'s startup sweep. The reverse
       // order would leave a live row pointing at deleted files.
-      await _deletePhotoDirBestEffort(accountId, localId);
+      await _deletePhotoDirBestEffort(
+        accountId,
+        localId,
+        documentsPath: documentsPath,
+      );
 
       ref.invalidate(trailLibraryProvider);
-      ref.invalidate(profileTrailsProvider('@${userEntity.preferredUsername}'));
+      if (current()) {
+        final user = store.box<UserEntity>().getAll().firstOrNull!;
+        ref.invalidate(profileTrailsProvider('@${user.preferredUsername}'));
+      }
     } catch (e, st) {
       // Step 5: any thrown failure -- network, parse, or otherwise -- is
       // caught here rather than escaping the notifier. The photo directory
       // is deliberately NOT deleted on failure; the retry still needs it.
       debugPrint('trail_sync_provider: drain failed for "$localId": $e\n$st');
-      if (isLegacyPhotoFieldRemoved(e)) {
-        ref.read(serverCapabilitiesProvider).markAssetApi();
-        resetDrainBackoff(store, localId, accountId: accountId);
-      } else {
+      if (current()) {
         recordDrainFailure(
           store,
           localId: localId,
-          now: DateTime.now(),
+          now: now(),
           maxAttempts: kMaxSyncAttempts,
           backoff: syncBackoffDelay,
+          accepts: (row) =>
+              owns(row) && row.syncState == TrailSyncState.uploading,
         );
       }
       // A mounted detail screen must re-read the row's new failed or
@@ -649,7 +911,10 @@ class TrailSync extends _$TrailSync {
       // pending state with an Upload now button.
       ref.invalidate(localTrailProvider(localId));
     } finally {
-      state = {...state}..remove(localId);
+      _activeCaptures.remove(rowKey);
+      if (ref.mounted && state.contains(localId)) {
+        state = {...state}..remove(localId);
+      }
     }
   }
 
@@ -738,23 +1003,41 @@ class TrailSync extends _$TrailSync {
     }
   }
 
-  /// The manual retry: resets the row's backoff/attempt bookkeeping
-  /// then immediately re-drains.
-  ///
-  /// Safe to call on a row that is already draining -- [_drainOne]'s
-  /// in-flight guard makes the resulting pass a no-op for THAT row. Safe to
-  /// call while some OTHER trail is draining too: [drainIfOnline] records the
-  /// request and the running pass loops again, so the reset row is picked up
-  /// as soon as the current one finishes rather than waiting for the next
-  /// foreground or connectivity trigger.
+  /// One-shot Retry for this exact capture. Only an admitted online pass can
+  /// reset the row, and only its own stamped photo jobs can bypass a deadline.
   Future<void> retry(String localId) async {
     final store = ref.read(objectBoxProvider);
-    // Read fresh, never cached -- a null account means nothing to
-    // scope the reset to, so the retry is a no-op rather than an unscoped
-    // write.
-    final accountId = currentAccountId(store);
-    if (accountId == null) return;
-    resetDrainBackoff(store, localId, accountId: accountId);
+    final scope = _scope(store);
+    if (scope == null) return;
+    final query = store
+        .box<TrailEntity>()
+        .query(
+          TrailEntity_.localId.equals(localId) &
+              TrailEntity_.owner.equals(scope.account),
+        )
+        .build();
+    final row = query.findFirst();
+    query.close();
+    if (row == null || !_canRetry(row)) return;
+    final request = (
+      scope: scope,
+      rowId: row.obxId,
+      trailId: row.id,
+      waypointIds: _waypointStamps(row),
+      order: _retryOrder++,
+      afterEdit: false,
+    );
+    final key = (
+      store: store,
+      owner: scope.account,
+      localId: localId,
+      obxId: row.obxId,
+    );
+    if (_editingCaptures[key] case final lease?) {
+      lease.park(request);
+      return;
+    }
+    _retries[localId] = request;
     await drainIfOnline();
   }
 
@@ -1043,19 +1326,6 @@ class TrailSync extends _$TrailSync {
     }
     return await deleteUnsynced(localId) == UnsyncedDeleteResult.deleted;
   }
-}
-
-List<String> _queuePhotoPaths(
-  List<String> stored,
-  String documents,
-  String accountId,
-  String localId,
-) {
-  final directory = unsyncedTrailPhotoDir(documents, accountId, localId);
-  return stored
-      .map((path) => resolvePhotoPath(documents, path))
-      .where((path) => p.isWithin(directory, path))
-      .toList();
 }
 
 List<String> _serverPhotos(List<String> photos) => photos

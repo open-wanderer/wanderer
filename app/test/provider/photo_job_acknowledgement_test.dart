@@ -9,7 +9,6 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/photo_api_provider.dart';
 import 'package:wanderer/provider/trail/trail_save_provider.dart';
 import 'package:wanderer/provider/waypoint/waypoint_provider.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
@@ -189,20 +188,32 @@ void main() {
   test(
     'queued waypoint receipts remain until the database acknowledgement',
     () async {
-      await container
-          .read(waypointSaveProvider.notifier)
-          .saveQueuedWaypoint(
-            waypoint().copyWith(id: '', localPhotos: [photo.path]),
-            authorId: actor,
-            trailId: trail().id,
-            mode: PhotoApiMode.assets,
-          );
-      expect(await jobs(), hasLength(1));
-      await service.pruneCompleted(
-        const PhotoTarget.waypoint('waypoint0000001'),
-        actor,
+      final root = '${directory.path}/unsynced/account/local-1-1';
+      Directory(root).createSync(recursive: true);
+      final source = photo.copySync('$root/queued.jpg');
+      final target = PhotoTarget.waypoint(waypoint().id);
+      Future<PhotoMutationResult> flush(bool persisted) => service.apply(
+        target: target,
+        actorId: actor,
+        capture: QueuedPhotoWrite(
+          directory: root,
+          isCurrent: () => true,
+          currentSources: () => [source.path],
+          retry: false,
+          persistReceipt: (receipt) {
+            expect(receipt.completedPaths, [source.path]);
+            return persisted;
+          },
+        ),
       );
+      await flush(false);
+      expect(await jobs(), hasLength(1));
+      await flush(true);
       expect(await jobs(), isEmpty);
+      expect(
+        requests.where((request) => request.uri.path.endsWith('/assets')),
+        hasLength(1),
+      );
     },
   );
 

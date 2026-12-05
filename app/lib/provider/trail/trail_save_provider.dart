@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/photo_asset.dart';
 import 'package:wanderer/models/tag.dart';
@@ -9,13 +10,15 @@ import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
-import 'package:wanderer/store/current_account.dart';
-import 'package:wanderer/store/local_trail_store.dart';
-import 'package:wanderer/store/local_photo_store.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/services/photo_mutation_service.dart';
 import 'package:wanderer/provider/trail/tag_provider.dart';
 import 'package:wanderer/provider/waypoint/waypoint_provider.dart';
+import 'package:wanderer/store/current_account.dart';
+import 'package:wanderer/store/local_photo_store.dart';
+import 'package:wanderer/store/local_trail_store.dart';
+import 'package:wanderer/util/gpx/conversion.dart';
+import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/util/local/id.dart';
 import 'package:wanderer/util/trail/form_data.dart';
 import 'package:wanderer/util/object_diff.dart';
@@ -44,12 +47,19 @@ class TrailSaveResult {
   /// Editor-only cover selection; it does not change [trail]'s server cover.
   final String? pendingCoverPath;
 
+  /// The completed trail photo job could not be cleaned up locally. The
+  /// returned photo and waypoint identities are still confirmed.
+  final bool photoCleanupFailed;
+  final Set<String> confirmedEditorPhotoIds;
+
   const TrailSaveResult({
     required this.trail,
     this.hadWaypointFailures = false,
     this.hasPendingPhotos = false,
     this.rejectedPhotoCount = 0,
     this.pendingCoverPath,
+    this.photoCleanupFailed = false,
+    this.confirmedEditorPhotoIds = const {},
   });
 }
 
@@ -86,8 +96,9 @@ class TrailSave extends _$TrailSave {
     Trail trail,
     PhotoWriteSession session, {
     required bool create,
+    bool captureEdit = false,
   }) async {
-    final form = await trail.toFormData(isCreate: create);
+    final form = trail.toFormData(isCreate: create);
     final route = session.route(
       create ? '/trail/form' : '/trail/form/${trail.id}',
     );
@@ -102,7 +113,24 @@ class TrailSave extends _$TrailSave {
             data: form,
             queryParameters: {'expand': 'category,tags,author'},
           );
-    return photoMetadataWrite(request, trail.toJson());
+    final fallback = trail.toJson();
+    if (captureEdit) {
+      // A committed write may return a partial savedRecord. Do not make
+      // optional defaults look like fields explicitly returned by the server.
+      for (final key in [
+        'moving_duration',
+        'lat',
+        'lon',
+        'min_lat',
+        'max_lat',
+        'min_lon',
+        'max_lon',
+        'expand',
+      ]) {
+        fallback.remove(key);
+      }
+    }
+    return photoMetadataWrite(request, fallback);
   }
 
   Future<TrailSaveResult> createTrail(
@@ -213,20 +241,28 @@ class TrailSave extends _$TrailSave {
     bool setCover = false,
     String? oldPendingCoverPath,
     List<String> removedPendingPaths = const [],
+    PhotoWriteSession? writeSession,
+    bool captureEdit = false,
+    void Function(Trail, CaptureTrackFields)? onCaptureMetadataAccepted,
   }) async {
-    final api = ref.read(apiProvider);
-    final session = PhotoWriteSession(
-      api,
-      currentEpoch: () => ref.read(apiProvider.notifier).sessionEpoch,
-    );
+    final session =
+        writeSession ??
+        PhotoWriteSession(
+          ref.read(apiProvider),
+          currentEpoch: () => ref.read(apiProvider.notifier).sessionEpoch,
+        );
     final resolvedTags = await resolveTags(
       newTrail.expand?.tags ?? const [],
       session: session,
     );
 
+    final draftTrack = newTrail.expand?.gpxData;
     final trailToSend = newTrail.copyWith(
       author: oldTrail.author,
       tags: resolvedTags.map((t) => t.id!).toList(),
+      expand: captureEdit && draftTrack != null && draftTrack.trim().isEmpty
+          ? newTrail.expand?.copyWith(gpxData: null, gpx: null)
+          : newTrail.expand,
     );
 
     final selectedCover = setCover
@@ -242,13 +278,34 @@ class TrailSave extends _$TrailSave {
     final coverChanged = setCover
         ? selectedCover != previousCover
         : oldTrail.thumbnail != newTrail.thumbnail;
-    final body = await _writeMetadata(trailToSend, session, create: false);
+    final body = await _writeMetadata(
+      trailToSend,
+      session,
+      create: false,
+      captureEdit: captureEdit,
+    );
+    session.check();
+    if (captureEdit && body['id'] != newTrail.id) {
+      throw const FormatException('Unexpected trail ID in save response');
+    }
 
     var model = _withKnownPreviewMetadata(Trail.fromJson(body), oldTrail);
+    if (captureEdit) {
+      final effective = _effectiveCaptureTrack(model, trailToSend, body);
+      model = effective.trail.copyWith(
+        expand: effective.trail.expand!.copyWith(tags: resolvedTags),
+      );
+      // The route POST is already committed independently of the photo
+      // journal and child writes below. Reconcile it before any later I/O
+      // can fail and leave the next editor sending last week's track.
+      session.check();
+      onCaptureMetadataAccepted?.call(model, effective.fields);
+    }
     var pendingPhotos = false;
     String? pendingCoverPath;
     var rejected = 0;
     var completedPhotoJob = false;
+    var confirmedEditorPhotoIds = const <String>{};
     if (newPhotos.isNotEmpty ||
         oldTrail.localPhotos.isNotEmpty ||
         removedPhotoFilenames.isNotEmpty ||
@@ -273,6 +330,12 @@ class TrailSave extends _$TrailSave {
       rejected += result.rejectedCount;
       model = _withPhotoResult(model, result);
       completedPhotoJob = !result.pending;
+      if (captureEdit) {
+        confirmedEditorPhotoIds = result.editorUploadReceipts.values
+            .map(photoAssetId)
+            .nonNulls
+            .toSet();
+      }
     }
 
     final diff = compareObjectArrays<Waypoint>(
@@ -293,12 +356,14 @@ class TrailSave extends _$TrailSave {
     for (final wp in diff.added) {
       session.check();
       try {
+        final created = await waypointNotifier.create(
+          wp,
+          authorId: authorId,
+          trailId: newTrail.id,
+          writeSession: session,
+        );
         finalWaypoints.add(
-          await waypointNotifier.create(
-            wp,
-            authorId: authorId,
-            trailId: newTrail.id,
-          ),
+          captureEdit ? created.copyWith(localKey: wp.localKey) : created,
         );
         rejected += waypointNotifier.rejectedPhotoCount;
       } catch (_) {
@@ -328,8 +393,14 @@ class TrailSave extends _$TrailSave {
         continue;
       }
       try {
+        final updated = await waypointNotifier.updateWaypoint(
+          old,
+          wp,
+          authorId: authorId,
+          writeSession: session,
+        );
         finalWaypoints.add(
-          await waypointNotifier.updateWaypoint(old, wp, authorId: authorId),
+          captureEdit ? updated.copyWith(localKey: wp.localKey) : updated,
         );
         rejected += waypointNotifier.rejectedPhotoCount;
       } catch (_) {
@@ -339,12 +410,12 @@ class TrailSave extends _$TrailSave {
 
     for (final wp in diff.deleted) {
       session.check();
+      final store = ref.read(objectBoxProvider);
+      final accountId = currentAccountId(store);
       try {
-        await waypointNotifier.delete(wp);
+        await waypointNotifier.delete(wp, writeSession: session);
         session.check();
-        final store = ref.read(objectBoxProvider);
-        final accountId = currentAccountId(store);
-        if (accountId != null) {
+        if (accountId != null && currentAccountId(store) == accountId) {
           final removed = removeQueuedWaypoint(
             store,
             accountId: accountId,
@@ -368,22 +439,37 @@ class TrailSave extends _$TrailSave {
       expand: (model.expand ?? const TrailExpand()).copyWith(
         waypointsViaTrail: finalWaypoints,
         tags: resolvedTags,
-        gpx: trailToSend.expand?.gpx,
-        gpxData: trailToSend.expand?.gpxData,
+        gpx: captureEdit ? model.expand?.gpx : trailToSend.expand?.gpx,
+        gpxData: captureEdit
+            ? model.expand?.gpxData
+            : trailToSend.expand?.gpxData,
       ),
     );
 
     pendingPhotos |= (model.expand?.waypointsViaTrail ?? const []).any(
       (waypoint) => waypoint.localPhotos.isNotEmpty,
     );
+    var photoCleanupFailed = false;
     if (completedPhotoJob) {
-      await ref
-          .read(photoMutationServiceProvider)
-          .acknowledge(
-            PhotoTarget.trail(model.id),
-            authorId,
-            serverBaseUrl: session.baseUrl,
-          );
+      session.check();
+      try {
+        await ref
+            .read(photoMutationServiceProvider)
+            .acknowledge(
+              PhotoTarget.trail(model.id),
+              authorId,
+              serverBaseUrl: session.baseUrl,
+            );
+      } on FileSystemException catch (error, stack) {
+        if (!captureEdit) rethrow;
+        session.check();
+        // This acknowledgement is local cleanup, not part of committing the
+        // already confirmed route photos or children. Retain their IDs in
+        // the editor to avoid a second child create on the next Save.
+        photoCleanupFailed = true;
+        debugPrint('Capture edit photo acknowledgement failed: $error\n$stack');
+      }
+      if (captureEdit) session.check();
     }
     return TrailSaveResult(
       trail: model,
@@ -391,6 +477,90 @@ class TrailSave extends _$TrailSave {
       hasPendingPhotos: pendingPhotos,
       rejectedPhotoCount: rejected,
       pendingCoverPath: pendingCoverPath,
+      photoCleanupFailed: photoCleanupFailed,
+      confirmedEditorPhotoIds: confirmedEditorPhotoIds,
+    );
+  }
+
+  ({Trail trail, CaptureTrackFields fields}) _effectiveCaptureTrack(
+    Trail returned,
+    Trail submitted,
+    Map<String, dynamic> response,
+  ) {
+    bool nonempty(String? text) => text != null && text.trim().isNotEmpty;
+    final submittedXml = submitted.expand?.gpxData;
+    final returnedXml = returned.expand?.gpxData;
+    final xml = nonempty(returnedXml) ? returnedXml : submittedXml;
+    final gpx = xml == submittedXml && submitted.expand?.gpx != null
+        ? submitted.expand?.gpx
+        : xml == null
+        ? null
+        : parseGpxSafely(xml);
+    final bounds = gpx?.getBounds();
+    double? scalar(String key) {
+      final value = response[key];
+      return value is num && value.isFinite ? value.toDouble() : null;
+    }
+
+    final maxLat = scalar('max_lat') ?? bounds?.latitudeNorth;
+    final minLat = scalar('min_lat') ?? bounds?.latitudeSouth;
+    final maxLon = scalar('max_lon') ?? bounds?.longitudeEast;
+    final minLon = scalar('min_lon') ?? bounds?.longitudeWest;
+    return (
+      trail: returned.copyWith(
+        name: response.containsKey('name') ? returned.name : submitted.name,
+        location: response.containsKey('location')
+            ? returned.location
+            : submitted.location,
+        date: response.containsKey('date') ? returned.date : submitted.date,
+        public: response.containsKey('public')
+            ? returned.public
+            : submitted.public,
+        completed: response.containsKey('completed')
+            ? returned.completed
+            : submitted.completed,
+        difficulty: response.containsKey('difficulty')
+            ? returned.difficulty
+            : submitted.difficulty,
+        description: response.containsKey('description')
+            ? returned.description
+            : submitted.description,
+        category: response.containsKey('category')
+            ? returned.category
+            : submitted.category,
+        subcategory: response.containsKey('subcategory')
+            ? returned.subcategory
+            : submitted.subcategory,
+        distance: scalar('distance') ?? submitted.distance,
+        elevationGain: scalar('elevation_gain') ?? submitted.elevationGain,
+        elevationLoss: scalar('elevation_loss') ?? submitted.elevationLoss,
+        duration: scalar('duration') ?? submitted.duration,
+        movingDuration: response.containsKey('moving_duration')
+            ? returned.movingDuration
+            : submitted.movingDuration,
+        lat: response.containsKey('lat') ? returned.lat : submitted.lat,
+        lon: response.containsKey('lon') ? returned.lon : submitted.lon,
+        maxLat: maxLat ?? submitted.maxLat,
+        minLat: minLat ?? submitted.minLat,
+        maxLon: maxLon ?? submitted.maxLon,
+        minLon: minLon ?? submitted.minLon,
+        expand: (returned.expand ?? const TrailExpand()).copyWith(
+          gpx: gpx,
+          gpxData: xml,
+        ),
+      ),
+      fields: (
+        movingDuration:
+            response.containsKey('moving_duration') ||
+            submitted.movingDuration != null,
+        lat: response.containsKey('lat') || submitted.lat != null,
+        lon: response.containsKey('lon') || submitted.lon != null,
+        bounds:
+            maxLat != null &&
+            minLat != null &&
+            maxLon != null &&
+            minLon != null,
+      ),
     );
   }
 

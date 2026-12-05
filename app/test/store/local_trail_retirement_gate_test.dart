@@ -87,7 +87,7 @@ void main() {
           'still matters.',
     );
 
-    final bodyEnd = codeOnly.indexOf('\n}', sigStart);
+    final bodyEnd = codeOnly.indexOf('\n}\n', sigStart);
     expect(
       bodyEnd,
       isNot(-1),
@@ -277,7 +277,7 @@ void main() {
             'gate rather than deleting it -- the invariant still matters.',
       );
 
-      final bodyEnd = codeOnly.indexOf('\n  }', sigStart);
+      final bodyEnd = codeOnly.indexOf('\n  }\n', sigStart);
       expect(
         bodyEnd,
         isNot(-1),
@@ -308,9 +308,9 @@ void main() {
       final body = drainOneBody();
 
       final loopIdx =
-          RegExp(
-            r'for\s*\(final waypointEntity in entity\.waypoints(?:\.toList\(\))?\)\s*\{',
-          ).firstMatch(body)?.start ??
+          RegExp(r'for\s*\(final waypointEntity in waypoints\)\s*\{')
+              .firstMatch(body)
+              ?.start ??
           -1;
       final retireIdx = body.indexOf('retireUploadedLocalTrail(');
 
@@ -348,9 +348,7 @@ void main() {
       final body = drainOneBody();
 
       final retireIdx = body.indexOf('retireUploadedLocalTrail(');
-      final sweepIdx = body.indexOf(
-        '_deletePhotoDirBestEffort(accountId, localId)',
-      );
+      final sweepIdx = body.indexOf('_deletePhotoDirBestEffort(');
 
       expect(retireIdx, isNot(-1));
       expect(sweepIdx, isNot(-1));
@@ -916,7 +914,7 @@ void main() {
           .where((line) => !RegExp(r'^\s*//').hasMatch(line))
           .join('\n');
 
-      final sigStart = codeOnly.indexOf('void writeServerWaypointId(');
+      final sigStart = codeOnly.indexOf('bool writeServerWaypointId(');
       expect(
         sigStart,
         isNot(-1),
@@ -926,7 +924,7 @@ void main() {
             'invariant still matters.',
       );
 
-      final bodyEnd = codeOnly.indexOf('\n}', sigStart);
+      final bodyEnd = codeOnly.indexOf('\n}\n', sigStart);
       expect(
         bodyEnd,
         isNot(-1),

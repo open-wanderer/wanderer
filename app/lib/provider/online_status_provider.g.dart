@@ -70,7 +70,7 @@ final class OnlineStatusProvider extends $NotifierProvider<OnlineStatus, bool> {
   }
 }
 
-String _$onlineStatusHash() => r'ddc57c807dc7ceb952ac866ee246ffb5d3cb0fae';
+String _$onlineStatusHash() => r'97648224d072f43bbe898008d65dffb04e0d1775';
 
 /// The app's single keepAlive source of truth for "is the backend reachable
 /// right now". Optimistic by default (`true`), kept live by an
