@@ -9,6 +9,10 @@ import (
 
 const AssetProvenanceField = "source_metadata"
 
+// AssetRoutePreviewProofKey is private to the renderer and cleanup hooks. It
+// binds cleanup authority to the PocketBase storage key (record ID and file).
+const AssetRoutePreviewProofKey = "source_route_preview_file"
+
 // The source_ prefix keeps this server-owned flag out of public metadata, even
 // when the write hooks accept legacy metadata input.
 const assetHandoverProvenanceKey = "source_handover_internal"
@@ -17,11 +21,12 @@ func IsAssetProvenanceKey(key string) bool {
 	return strings.HasPrefix(key, "source_") || key == "copied_from" || key == "original_filename" || key == "merged_assets"
 }
 
-// AssetProvenanceMetadata is an internal mapping. The schema hides it from
-// both responses and user-supplied filters, including relation traversals.
+// AssetProvenanceMetadata returns lineage, not internal route preview proof.
+// The schema hides the source field from public responses and filters.
 func AssetProvenanceMetadata(record *core.Record) map[string]any {
 	metadata, _ := readAssetMetadataObject(record, "metadata")
 	provenance, _ := assetRecordProvenance(record, metadata)
+	delete(provenance, AssetRoutePreviewProofKey)
 	return provenance
 }
 
@@ -34,7 +39,7 @@ func assetRecordProvenance(record *core.Record, metadata map[string]any) (map[st
 	}
 	// Internal migration/import callers can still use the legacy input form.
 	for key, value := range metadata {
-		if IsAssetProvenanceKey(key) {
+		if key != AssetRoutePreviewProofKey && IsAssetProvenanceKey(key) {
 			provenance[key] = value
 		}
 	}
@@ -57,8 +62,11 @@ func AssetMetadataForPrivilegedExport(record *core.Record) (metadata map[string]
 	if _, internal := provenance[assetHandoverProvenanceKey]; internal || !valid {
 		return stripAssetProvenance(metadata), true
 	}
+	_, hideSource = provenance[AssetRoutePreviewProofKey]
+	delete(provenance, AssetRoutePreviewProofKey)
+	delete(metadata, AssetRoutePreviewProofKey)
 	maps.Copy(metadata, provenance)
-	return metadata, false
+	return metadata, hideSource
 }
 
 func AssetPublicMetadata(record *core.Record) map[string]any {

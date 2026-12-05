@@ -5,6 +5,7 @@
 !hooks
 !go.*
 !integrations
+!internal
 !*.go
 *_test.go
 !migrations

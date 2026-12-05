@@ -1,6 +1,9 @@
 package hooks
 
 import (
+	"database/sql"
+	"errors"
+	"pocketbase/internal/routepreview"
 	"pocketbase/util"
 
 	"github.com/pocketbase/pocketbase/core"
@@ -61,8 +64,7 @@ func PreserveAssetSourceMetadata() func(*core.RecordRequestEvent) error {
 	}
 }
 
-// StoreAssetSourceMetadata handles trusted migration/import/merge writes.
-// Public JSON contains only metadata that may also be queried by a viewer.
+// StoreAssetSourceMetadata separates trusted server provenance from public JSON.
 func StoreAssetSourceMetadata() func(*core.RecordEvent) error {
 	return func(e *core.RecordEvent) error {
 		metadata, err := assetMetadataMap(e.Record)
@@ -70,6 +72,22 @@ func StoreAssetSourceMetadata() func(*core.RecordEvent) error {
 			metadata = map[string]any{}
 		}
 		provenance := util.AssetProvenanceMetadata(e.Record)
+		original := e.Record.Original()
+		var existingProof string
+		if e.Record.IsNew() {
+			// Even a trusted import or copy cannot mint cleanup authority.
+			if e.Context.Value(renderedRoutePreviewKey{}) == e.Record {
+				if proof := routepreview.RawFileProof(e.Record); proof != "" {
+					provenance[util.AssetRoutePreviewProofKey] = proof
+				}
+			}
+		} else if len(e.Record.GetUnsavedFiles("file")) == 0 && e.Record.GetString("author") == original.GetString("author") {
+			// An upload is a replacement even if an internal caller reused
+			// the same basename. A handover or change of kind also revokes proof.
+			if proof := routepreview.FileProof(e.Record); proof != "" && proof == routepreview.FileProof(original) {
+				existingProof = proof
+			}
+		}
 		for key := range metadata {
 			if util.IsAssetProvenanceKey(key) {
 				delete(metadata, key)
@@ -77,15 +95,31 @@ func StoreAssetSourceMetadata() func(*core.RecordEvent) error {
 		}
 		e.Record.Set("metadata", metadata)
 		e.Record.Set(util.AssetProvenanceField, provenance)
-		if len(util.AssetLegacyPhotoAliases(e.Record)) == 0 && len(util.AssetLegacyPhotoAliases(e.Record.Original())) == 0 {
+		syncAliases := len(util.AssetLegacyPhotoAliases(e.Record)) != 0 || len(util.AssetLegacyPhotoAliases(original)) != 0
+		if !syncAliases && existingProof == "" {
 			return e.Next()
 		}
 		originalApp := e.App
 		return originalApp.RunInTransaction(func(tx core.App) error {
 			e.App = tx
 			defer func() { e.App = originalApp }()
+			if existingProof != "" {
+				// A stale Record.Original snapshot must not resurrect proof
+				// revoked by a prior replacement. Check under the same writer.
+				stored, err := tx.FindRecordById(e.Record.Collection(), e.Record.Id)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+				if stored != nil && routepreview.FileProof(stored) == existingProof {
+					provenance[util.AssetRoutePreviewProofKey] = existingProof
+					e.Record.Set(util.AssetProvenanceField, provenance)
+				}
+			}
 			if err := e.Next(); err != nil {
 				return err
+			}
+			if !syncAliases {
+				return nil
 			}
 			return util.SyncAssetLegacyPhotoAliases(tx, e.Record)
 		})

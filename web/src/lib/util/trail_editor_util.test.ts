@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import GPX from "#lib/models/gpx/gpx.ts";
 import { Trail } from "#lib/models/trail.ts";
 import { Waypoint } from "#lib/models/waypoint.ts";
-import { copyTrailEditorValues, initialTrailFormValues } from "./trail_editor_util";
+import { SummitLog } from "#lib/models/summit_log.ts";
+import { copyTrailEditorValues, initialTrailFormValues, preserveExistingWaypointDistances, sameTrailEditorFields, snapshotTrailEditorFields } from "./trail_editor_util";
 
 describe("initialTrailFormValues", () => {
     it.each([false, true])("preserves an existing trail's public value of %s", (isPublic) => {
@@ -122,5 +123,83 @@ describe("copyTrailEditorValues", () => {
         expect(form.expand!.gpx).toBeInstanceOf(GPX);
         expect(form.expand!.gpx).not.toBe(saved.expand!.gpx);
         expect(typeof form.expand!.gpx!.getTotals).toBe("function");
+    });
+});
+
+describe("trail editor save snapshot", () => {
+    it("ignores Felte bookkeeping, map handles, and the top-level photo picker", () => {
+        const cyclic: Record<string, unknown> = {};
+        cyclic.inner = cyclic;
+        const waypoint = Object.assign(new Waypoint(47, 8), { key: "felte-key", marker: cyclic });
+        const draft = new Trail("Draft");
+        draft.expand!.waypoints_via_trail = [waypoint as unknown as Waypoint];
+        const initial = snapshotTrailEditorFields(draft);
+        const twin = copyTrailEditorValues(draft);
+        expect(twin.expand!.waypoints_via_trail![0].marker).toBe(cyclic);
+        Object.assign(twin.expand!.waypoints_via_trail![0], { key: "new-key", marker: undefined, unused: undefined });
+        twin.photos = ["picker item"];
+        twin.thumbnail = 1;
+        expect(sameTrailEditorFields(initial, snapshotTrailEditorFields(twin))).toBe(true);
+    });
+
+    it("detects privacy and an in-place waypoint edit in the actual draft", () => {
+        const waypoint = new Waypoint(47, 8);
+        const draft = new Trail("Draft", { public: false, waypoints: [waypoint] });
+        const initial = snapshotTrailEditorFields(draft);
+        draft.public = true;
+        expect(sameTrailEditorFields(initial, snapshotTrailEditorFields(draft))).toBe(false);
+        draft.public = false;
+        waypoint.lat = 46;
+        expect(sameTrailEditorFields(initial, snapshotTrailEditorFields(draft))).toBe(false);
+    });
+
+    it("detects child additions and a replacement File even with the same name and size", () => {
+        const file = new File(["one"], "same.jpg");
+        const child = new SummitLog("2026-12-01");
+        child._photos = [file];
+        const draft = new Trail("Draft");
+        const empty = snapshotTrailEditorFields(draft);
+        draft.expand!.summit_logs_via_trail!.push(child);
+        const initial = snapshotTrailEditorFields(draft);
+        expect(sameTrailEditorFields(empty, initial)).toBe(false);
+        expect(sameTrailEditorFields(initial, snapshotTrailEditorFields(copyTrailEditorValues(draft)))).toBe(true);
+        child._photos[0] = new File(["two"], file.name);
+        expect(sameTrailEditorFields(initial, snapshotTrailEditorFields(draft))).toBe(false);
+    });
+});
+
+describe("preserveExistingWaypointDistances", () => {
+    it.each([650, undefined])("carries the live hint %s without replacing confirmed fields", (distance) => {
+        const file = new File(["pending"], "pending.jpg");
+        const acknowledged = Object.assign(new Waypoint(47, 8), {
+            id: "existing", name: "Server name", distance_from_start: 100,
+            photos: ["linked.jpg"], _photos: [file], _assetLinks: ["link-id"],
+        });
+        const live = Object.assign(new Waypoint(47, 8), {
+            id: "existing", name: "Unsaved name", distance_from_start: distance,
+            photos: ["older.jpg"], _photos: [],
+        });
+        const keptFiles = acknowledged._photos;
+        const keptLinks = acknowledged._assetLinks;
+        const keptPhotos = acknowledged.photos;
+
+        preserveExistingWaypointDistances([acknowledged], [live], ["existing"]);
+
+        expect(acknowledged).toMatchObject({ id: "existing", name: "Server name", distance_from_start: distance });
+        expect(acknowledged.photos).toBe(keptPhotos);
+        expect(acknowledged._photos).toBe(keptFiles);
+        expect(acknowledged._photos?.[0]).toBe(file);
+        expect(acknowledged._assetLinks).toBe(keptLinks);
+    });
+
+    it("ignores new, missing, ambiguous and moved matches", () => {
+        const point = (id?: string, distance = 100, lat = 47) => ({ id, lat, lon: 8, distance_from_start: distance });
+        const result = [point("new"), point("absentDraft"), point("duplicateSaved"), point("duplicateResult"),
+            point("duplicateResult"), point("duplicateDraft"), point("moved"), point()];
+        const live = [point("new", 200), point("duplicateSaved", 200), point("duplicateResult", 200),
+            point("duplicateDraft", 200), point("duplicateDraft", 300), point("moved", 200, 48), point(undefined, 200)];
+        const saved = ["absentDraft", "duplicateSaved", "duplicateSaved", "duplicateResult", "duplicateDraft", "moved", undefined];
+        preserveExistingWaypointDistances(result, live, saved);
+        expect(result.map((waypoint) => waypoint.distance_from_start)).toEqual(result.map(() => 100));
     });
 });

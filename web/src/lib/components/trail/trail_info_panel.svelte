@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { APIError } from "#lib/util/api_util.ts";
     import { sanitizeHTML } from "#lib/util/sanitize_html.ts";
     import { goto } from "$app/navigation";
     import { page } from "$app/state";
@@ -39,6 +40,7 @@
     import * as M from "maplibre-gl";
     import "photoswipe/style.css";
     import { onMount, untrack } from "svelte";
+    import { get } from "svelte/store";
     import { _, locale } from "svelte-i18n";
     import Button from "../base/button.svelte";
     import Chip from "../base/chip.svelte";
@@ -55,6 +57,7 @@
     import {
         summit_logs_create,
         summit_logs_delete,
+        summit_logs_get,
         summit_logs_index,
         summit_logs_update,
         summitLog,
@@ -134,7 +137,9 @@
     let commentDeleteLoading: boolean = false;
 
     let summitLogsLoading: boolean = $state(untrack(() => activeTab == 0));
-    let summitLogCreateLoading: boolean = $state(false);
+    let pendingSummitLogCompletionID: string | undefined;
+    let summitLogToDelete: SummitLog | undefined;
+    const summitLogsSaving = new Set<string>();
 
     let fullDescription: boolean = $state(false);
 
@@ -282,7 +287,17 @@
         }
     }
 
+    function summitLogSaveInFlight(id: string | undefined) {
+        if (id && summitLogsSaving.has(id)) {
+            show_toast({ type: "info", icon: "clock", text: $_("summit-log-save-busy") });
+            return true;
+        }
+        return false;
+    }
+
     function beforeSummitLogModalOpen(currentSummitLog?: SummitLog) {
+        if (summitLogSaveInFlight(currentSummitLog?.id)) return;
+        pendingSummitLogCompletionID = undefined;
         currentSummitLog ??= new SummitLog(
             new Date().toISOString().split("T")[0],
         );
@@ -291,44 +306,88 @@
         summitLogModal.openModal();
     }
 
-    async function saveSummitLog(log: SummitLog) {
-        summitLogCreateLoading = true;
-        if (log.id) {
-            let oldLogIndex = $summitLogs.findIndex((l) => l.id === log.id);
-            if (oldLogIndex < 0) {
-                return;
+    async function publishSummitLog(saved: SummitLog, before: SummitLog | undefined, creating: boolean) {
+        const { id } = saved;
+        if (!id) return;
+        const current = get(summitLogs).find((item) => item.id === id);
+        if (current && current !== before) {
+            // A refetch can list a create before its reply; another edit can
+            // even finish first. Don't overwrite newer text or resurrect a
+            // deliberately removed photo with the older receipt's snapshot.
+            try {
+                const latest = await summit_logs_get(id);
+                summitLogs.update((items) => items.map((item) => item === current ? latest : item));
+            } catch {
+                // Keep the displayed row if the read fails. The write's
+                // outcome and its current-session retry data are independent.
             }
-            const updatedLog = await summit_logs_update(
-                $summitLogs[oldLogIndex],
-                log,
-            );
-            $summitLogs[oldLogIndex] = updatedLog;
-        } else {
-            log.trail = trail.id;
-            const newLog = await summit_logs_create(log);
-            summitLogs.set([...$summitLogs, newLog]);
-            if (
-                $summitLogs.length == 1 &&
-                trail.author == $currentUser?.actor &&
-                !trail.completed
-            ) {
-                markTrailAsCompletedModal.openModal();
-            }
+        } else if (current) {
+            summitLogs.update((items) => items.map((item) => item.id === id ? saved : item));
+        } else if (creating) {
+            summitLogs.update((items) => [...items, saved]);
         }
-        summitLogCreateLoading = false;
+    }
+
+    async function saveSummitLog(log: SummitLog, isCurrent: () => boolean, removedPhotoIds: ReadonlySet<string>) {
+        if (!isCurrent()) return false;
+        const editingID = log.id;
+        const creating = !editingID;
+        // A closed attempt only reserves its own existing record. It never
+        // disables Add Entry or the controls of another draft.
+        if (editingID && summitLogsSaving.has(editingID)) return false;
+        if (pendingSummitLogCompletionID !== editingID) pendingSummitLogCompletionID = undefined;
+        if (editingID) summitLogsSaving.add(editingID);
+        const before = editingID ? get(summitLogs).find((item) => item.id === editingID) : undefined;
+        try {
+            let saved: SummitLog;
+            if (editingID) {
+                saved = await summit_logs_update({ removedPhotoIds }, log);
+            } else {
+                log.trail = trail.id;
+                saved = await summit_logs_create(log);
+            }
+            await publishSummitLog(saved, before, creating);
+            if (isCurrent()) {
+                if ((creating || pendingSummitLogCompletionID === log.id) &&
+                    $summitLogs.length === 1 && trail.author === $currentUser?.actor && !trail.completed) {
+                    markTrailAsCompletedModal.openModal();
+                }
+                pendingSummitLogCompletionID = undefined;
+            } else {
+                show_toast({ type: "success", icon: "check", text: $_("summit-log-saved-after-close") });
+            }
+        } catch (error) {
+            const detail = error instanceof APIError ? error.detail : undefined;
+            const saved = detail?.savedSummitLog as SummitLog | undefined;
+            if (saved?.id) {
+                await publishSummitLog(saved, before, creating);
+                if (creating && isCurrent()) pendingSummitLogCompletionID = saved.id;
+            }
+            // A submitted write can settle after dismissal. Report its real
+            // outcome without sending retry state to a different form.
+            const message = detail?.completedAttachments?.rejectedFile === true
+                ? "summit-log-save-photo-conflict"
+                : !isCurrent() && (saved?.id || detail?.recordCommitted === true)
+                    ? "summit-log-save-partial" : "error-saving-summit-log";
+            show_toast({ type: "error", icon: "close", text: $_(message) });
+            return false;
+        } finally {
+            if (editingID) summitLogsSaving.delete(editingID);
+        }
     }
 
     function beforeConfirmModalOpen(currentSummitLog: SummitLog) {
-        summitLog.set(currentSummitLog);
+        if (summitLogSaveInFlight(currentSummitLog.id)) return;
+        summitLogToDelete = currentSummitLog;
         confirmModal.openModal();
     }
 
     async function deleteSummitLog() {
-        await summit_logs_delete($summitLog);
-        const newSummitLogList = $summitLogs.filter(
-            (l) => l.id !== $summitLog.id,
-        );
-        summitLogs.set(newSummitLogList);
+        const log = summitLogToDelete;
+        summitLogToDelete = undefined;
+        if (!log?.id || summitLogSaveInFlight(log.id)) return;
+        await summit_logs_delete(log);
+        summitLogs.update((items) => items.filter((item) => item.id !== log.id));
     }
 
     function handleTrailMerge(result: MergeResult) {
@@ -897,8 +956,6 @@
                         <Button
                             secondary
                             type="button"
-                            loading={summitLogCreateLoading}
-                            disabled={summitLogCreateLoading}
                             onclick={() => beforeSummitLogModalOpen()}
                             ><i class="fa fa-plus mr-2"></i>{$_(
                                 "add-entry",
@@ -1049,7 +1106,7 @@
     </section>
 </div>
 
-<SummitLogModal bind:this={summitLogModal} onsave={(log) => saveSummitLog(log)}
+<SummitLogModal bind:this={summitLogModal} onsave={saveSummitLog}
 ></SummitLogModal>
 
 <ConfirmModal

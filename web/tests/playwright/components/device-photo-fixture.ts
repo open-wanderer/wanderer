@@ -61,7 +61,7 @@ export async function buildDevicePhotoFixture(initialPhotos?: { saved: number; p
                 if (id === '\0fixture:$app/env') return 'export const browser = true;';
                 if (id === '\0fixture:$app/env/public') return 'export const PUBLIC_POCKETBASE_URL = "https://a.example"; export const PUBLIC_MAP_MAX_POLYLINES = undefined; export const PUBLIC_PRIVATE_INSTANCE = undefined;';
                 if (id === '\0fixture:$app/state') return 'export const page = { url: new URL(location.href), params: { id: "new" }, data: {} };';
-                if (id === '\0fixture:$app/navigation') return 'export function goto() {}';
+                if (id === '\0fixture:$app/navigation') return 'export function goto() {} export function beforeNavigate() {}';
                 if (id === '\0fixture:i18n') return `
                     import { writable } from 'svelte/store';
                     export const _ = writable((key, options) => options?.values ? key + ' ' + JSON.stringify(options.values) : key);
