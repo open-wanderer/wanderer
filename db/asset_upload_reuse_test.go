@@ -33,7 +33,7 @@ const reuseTestName = "ridge_photo.png"
 
 func newExactReuseFixture(t *testing.T) *assetUploadFixture {
 	t.Helper()
-	return newExactReuseFixtureOn(t, newRealSchemaApp(t))
+	return newExactReuseFixtureOn(t, newExactReuseSchemaApp(t))
 }
 
 func newExactReuseFixtureOn(t *testing.T, app *core.BaseApp) *assetUploadFixture {
