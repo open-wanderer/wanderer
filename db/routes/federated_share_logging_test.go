@@ -25,15 +25,26 @@ func TestFederatedShareRequestLogsKeepCredentialsOutOfPersistedRequests(t *testi
 			t.Cleanup(app.Cleanup)
 			app.Settings().Logs.MaxDays = 1
 			app.Settings().Logs.MinLevel = 0
+			handler, ok := app.Logger().Handler().(*logger.BatchHandler)
+			if !ok {
+				t.Fatalf("unexpected app log handler %T", app.Logger().Handler())
+			}
+			// The app logger can persist background warnings before the request log.
+			app.Logger().Warn("Notify dir watcher failure.", "error", "synthetic watcher warning")
+			if err := handler.WriteAll(t.Context()); err != nil {
+				t.Fatalf("flush fixture warning: %v", err)
+			}
 			router, err := apis.NewRouter(app)
 			if err != nil {
 				t.Fatal(err)
 			}
 			router.Bind(RedactFederatedShareRequestLogs())
 			token := "abcdefghijklmnopqrstuvwxyz012345"
+			const requestLogMarker = "federated-share-photo"
 			handled := false
 			router.GET("/request-log/photo", func(e *core.RequestEvent) error {
 				handled = true
+				e.Set(apis.RequestEventKeyLogMeta, requestLogMarker)
 				if e.Request.URL.Query().Get("share") != token {
 					t.Fatal("handler lost its share credential")
 				}
@@ -82,36 +93,51 @@ func TestFederatedShareRequestLogsKeepCredentialsOutOfPersistedRequests(t *testi
 			}
 			// PocketBase queues request logs asynchronously, then persists its
 			// actual batch handler to the auxiliary database.
-			handler, ok := app.Logger().Handler().(*logger.BatchHandler)
-			if !ok {
-				t.Fatalf("unexpected app log handler %T", app.Logger().Handler())
-			}
-			var logs []*core.Log
-			deadline := time.Now().Add(2 * time.Second)
-			for time.Now().Before(deadline) {
+			readLogs := func() (logs, matches []*core.Log) {
+				t.Helper()
 				if err := handler.WriteAll(t.Context()); err != nil {
-					t.Fatal(err)
+					t.Fatalf("flush request logs: %v", err)
 				}
 				if err := app.LogQuery().All(&logs); err != nil {
-					t.Fatal(err)
+					t.Fatalf("query persisted logs: %v", err)
 				}
-				if len(logs) > 0 {
+				// Match only on the route-supplied marker so missing or
+				// unredacted URL fields cannot hide a request log.
+				for _, log := range logs {
+					if log.Data["meta"] == requestLogMarker {
+						matches = append(matches, log)
+					}
+				}
+				return logs, matches
+			}
+			deadline := time.Now().Add(2 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, matches := readLogs(); len(matches) > 0 {
 					break
 				}
 				time.Sleep(5 * time.Millisecond)
 			}
-			if len(logs) != 1 {
-				t.Fatalf("persisted request logs=%d want=1", len(logs))
+			// Flush again and check the full persisted snapshot, including
+			// unmarked rows that the request-log count ignores.
+			logs, matches := readLogs()
+			for _, log := range logs {
+				data, err := json.Marshal(log)
+				if err != nil {
+					t.Fatalf("could not encode persisted log (id=%q level=%d)", log.Id, log.Level)
+				}
+				if strings.Contains(string(data), token) {
+					t.Fatalf("persisted log contains share credential (id=%q level=%d)", log.Id, log.Level)
+				}
 			}
-			data, err := json.Marshal(logs[0])
-			if err != nil {
-				t.Fatal(err)
+			if len(matches) != 1 {
+				t.Fatalf("persisted request logs for %q=%d want=1 (%d total logs)", requestLogMarker, len(matches), len(logs))
 			}
-			if strings.Contains(string(data), token) {
-				t.Fatal("persisted request log contains share credential")
+			requestLog := matches[0]
+			if requestLog.Data["type"] != "request" || requestLog.Data["method"] != http.MethodGet {
+				t.Fatalf("unexpected request log identity (id=%q level=%d)", requestLog.Id, requestLog.Level)
 			}
-			if logs[0].Data["url"] != "/request-log/photo?expand=asset" || logs[0].Data["referer"] != "https://a.example/trail?tab=photos" {
-				t.Fatalf("request log lost ordinary URL context: %s", data)
+			if requestLog.Data["url"] != "/request-log/photo?expand=asset" || requestLog.Data["referer"] != "https://a.example/trail?tab=photos" {
+				t.Fatalf("request log lost ordinary URL context (id=%q level=%d)", requestLog.Id, requestLog.Level)
 			}
 		})
 	}
