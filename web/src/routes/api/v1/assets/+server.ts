@@ -47,6 +47,15 @@ interface AssetLinkTarget {
  *                   Generate 128 random bits for each logical file and keep its key for retries of the same file and
  *                   target. A replay returns the same attached asset and counts as a completed file. Without keys,
  *                   raw uploads have legacy behavior and retrying may create duplicates.
+ *               reuseExactPhoto:
+ *                 type: string
+ *                 enum: ['true', 'false']
+ *                 description: >
+ *                   Optional single multipart text part. Omit it or send `false` to keep existing behavior.
+ *                   `true` requires one or more `files` parts, all nonempty files, and a distinct valid
+ *                   `uploadKeys` value for each in order. Reuse across distinct targets depends on compatible
+ *                   photo data and current exposure and is not guaranteed. It does not replace retrying with the
+ *                   original upload key.
  *               assetIds:
  *                 type: array
  *                 items:
@@ -71,7 +80,9 @@ interface AssetLinkTarget {
  *                 description: JSON object stored as `metadata` on every asset created from `files`.
  *     responses:
  *       200:
- *         description: The assets attached from assetIds, followed by uploaded files. Copies include sourceAssetId.
+ *         description: >
+ *           The assets attached from `assetIds`, followed by one entry per uploaded file in request order.
+ *           Asset IDs may repeat. Copies include `sourceAssetId`.
  *         content:
  *           application/json:
  *             schema:
@@ -79,7 +90,9 @@ interface AssetLinkTarget {
  *               items:
  *                 $ref: '#/components/schemas/AttachedAsset'
  *       400:
- *         description: Missing or invalid target relation or upload, including malformed or mispaired `uploadKeys`.
+ *         description: >
+ *           Missing or invalid target relation or upload. Malformed or mispaired `uploadKeys` and invalid
+ *           `reuseExactPhoto` values or opt-in envelopes are rejected before any attachment writes, including `assetIds`.
  *       401:
  *         description: Unauthorized
  *       403:
@@ -91,6 +104,7 @@ interface AssetLinkTarget {
  *           Non-retryable conflict for this key. The bound target or payload differs, or the uploaded asset or
  *           one of its recorded links was removed or handed over. This request does not recreate them.
  *           Earlier successes, including replays, are returned in `detail` when present.
+ *           Completed files are counted by occurrence even when asset IDs repeat.
  *         content:
  *           application/json:
  *             schema:
@@ -141,6 +155,7 @@ export async function PUT(event: RequestEvent) {
         const fileParts = data.getAll("files");
         const files = fileParts.filter(isUploadedFile);
         const uploadKeys = readUploadKeys(data, fileParts.length, files.length);
+        const reuseExactPhoto = readReuseExactPhoto(data, files, uploadKeys);
         const assetIds = [...new Set(data
             .getAll("assetIds")
             .filter((id): id is string => typeof id === "string" && RecordIdValueSchema.safeParse(id).success))];
@@ -172,7 +187,7 @@ export async function PUT(event: RequestEvent) {
 
         for (const [index, file] of files.entries()) {
             const record = uploadKeys
-                ? await uploadKeyedAsset(event, file, uploadKeys[index], requestedTarget, metadata)
+                ? await uploadKeyedAsset(event, file, uploadKeys[index], requestedTarget, metadata, reuseExactPhoto)
                 : await uploadLegacyAsset(event, file, target, metadata);
             created.push(record);
             uploadedAssets.push(record);
@@ -213,10 +228,37 @@ function readUploadKeys(data: FormData, partCount: number, fileCount: number): s
     return keys;
 }
 
-function uploadKeyedAsset(event: RequestEvent, file: File, key: string, target: AssetLinkTarget, metadata?: Record<string, unknown>) {
+function readReuseExactPhoto(data: FormData, files: File[], uploadKeys: string[] | undefined): boolean {
+    const parts = data.getAll("reuseExactPhoto");
+    if (!parts.length) return false;
+    if (parts.length !== 1 || (parts[0] !== "true" && parts[0] !== "false")) {
+        throw new ClientResponseError({
+            status: 400,
+            response: { message: "reuseExactPhoto must be a single text value of true or false" },
+        });
+    }
+    if (parts[0] === "false") return false;
+    if (!uploadKeys || !files.length || files.some((file) => file.size === 0)) {
+        throw new ClientResponseError({
+            status: 400,
+            response: { message: "reuseExactPhoto=true requires nonempty files with uploadKeys" },
+        });
+    }
+    return true;
+}
+
+function uploadKeyedAsset(
+    event: RequestEvent,
+    file: File,
+    key: string,
+    target: AssetLinkTarget,
+    metadata: Record<string, unknown> | undefined,
+    reuseExactPhoto: boolean,
+) {
     const data = new FormData();
     data.append("file", file);
     data.append("uploadKey", key);
+    if (reuseExactPhoto) data.append("reuseExactPhoto", "true");
     if (metadata) data.append("metadata", JSON.stringify(metadata));
     // Forward the requested trail context as well as child IDs. The backend
     // re-authorizes and canonicalizes them in the file's write transaction.

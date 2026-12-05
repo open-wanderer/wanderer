@@ -25,7 +25,7 @@ function trail(photos: string[] = []): Trail {
     return Object.assign(new Trail("Outing", { id: "trail", public: false, photos }), { author: user.actor, expand: {} });
 }
 
-function server(failure: "none" | "response" | "network" | "conflict" = "response", partial = 0, failAt = 2) {
+function server(failure: "none" | "response" | "network" | "conflict" = "response", partial = 0, failAt = 2, reusedAsset?: Asset) {
     const stored = new Map<string, string[]>();
     const uploaded: string[] = [];
     const batches: string[][] = [];
@@ -33,7 +33,10 @@ function server(failure: "none" | "response" | "network" | "conflict" = "respons
     const covers: string[] = [];
     const creates = { trail: 0, waypoint: 0, summit_log: 0 };
     let failed = false;
-    const photos = (target: string) => [...(stored.get(target) ?? [])];
+    // Target snapshots are galleries, independent of the number of file receipts.
+    const photos = (target: string) => [...new Set(stored.get(target))];
+    const photoOf = (record: Asset) => record.file
+        ? `/api/v1/files/${record.collectionId}/${record.id}/${record.file}` : photo(record.id);
     const request = vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
         const url = new URL(String(input), "https://a.example");
         const path = url.pathname;
@@ -41,6 +44,10 @@ function server(failure: "none" | "response" | "network" | "conflict" = "respons
         if (path === "/api/v1/assets") {
             const form = options!.body as FormData;
             const target = ["summit_log", "waypoint", "trail"].find(key => form.has(key))!;
+            if (reusedAsset && form.get("assetIds") === reusedAsset.id) {
+                stored.set(target, [...photos(target), photoOf(reusedAsset)]);
+                return Response.json([reusedAsset]);
+            }
             const files = form.getAll("files") as File[];
             batches.push(files.map(file => file.name));
             const uploadKeys = form.getAll("uploadKeys") as string[];
@@ -53,15 +60,20 @@ function server(failure: "none" | "response" | "network" | "conflict" = "respons
             if (fail && failure === "network") throw new TypeError("Connection interrupted");
             const saved = (fail ? files.slice(0, partial) : files).map(file => {
                 uploaded.push(file.name);
-                return asset(file.name);
+                const record = asset(file.name);
+                return record.id === reusedAsset?.id ? reusedAsset : record;
             });
-            stored.set(target, [...photos(target), ...saved.map(record => photo(record.id))]);
+            stored.set(target, [...photos(target), ...saved.map(photoOf)]);
             const conflict = fail && failure === "conflict";
             return fail ? Response.json({
                 message: "Photo save interrupted",
                 code: conflict ? "upload_key_conflict" : undefined,
                 detail: saved.length ? { uploadedAssets: saved, attachedAssets: saved, completedFileCount: saved.length } : undefined,
             }, { status: conflict ? 409 : 503 }) : Response.json(saved);
+        }
+        if (reusedAsset && options?.method === "DELETE" && path === `/api/v1/assets/${reusedAsset.id}` && url.search === "?trail=trail") {
+            stored.set("trail", photos("trail").filter(value => value !== photoOf(reusedAsset)));
+            return Response.json({ acknowledged: true });
         }
         if (path.endsWith("/thumbnail")) {
             covers.push(JSON.parse(String(options!.body)).asset);
@@ -109,6 +121,9 @@ describe("photo upload batches", () => {
         expect(remote.uploaded).toEqual(files.map(file => file.name));
         expect(saved.map(record => record.id)).toEqual(files.map(file => asset(file.name).id));
         expect(remote.request.mock.calls.every(([, options]) => (options!.body as FormData).get("trail") === "trail")).toBe(true);
+        for (const [, options] of remote.request.mock.calls) {
+            expect((options!.body as FormData).getAll("reuseExactPhoto")).toEqual(["true"]);
+        }
     });
 
     it.each([["response", 2], ["response", 3], ["network", 2], ["network", 3]] as const)("reports prior successful batches after a %s failure in request %s", async (failure, failAt) => {
@@ -126,6 +141,37 @@ describe("photo upload batches", () => {
 });
 
 describe("large photo selection save retries", () => {
+    it("consumes a repeated-ID prefix by completed files, not by the number of gallery photos", async () => {
+        // A synthetic repeated-ID receipt; two fresh same-target keys do not share a link.
+        const remote = server("response", 2, 1);
+        const [first, , last] = selection(3);
+        const files = [first, first, last];
+        const baseline = trail();
+        const pending = trail();
+        const firstPhoto = photo(asset(first.name).id);
+
+        await expect(trails_update(baseline, pending, files)).rejects.toMatchObject({
+            status: 503,
+            detail: {
+                completedFileCount: 2,
+                uploadedAssets: [asset(first.name), asset(first.name)],
+                completedAttachments: { uploadedFiles: 2 },
+                attachedPhotos: [firstPhoto],
+            },
+        });
+        expect(files).toHaveLength(1);
+        expect(files[0]).toBe(last);
+        expect(pending.photos).toEqual([firstPhoto]);
+        expect(baseline.photos).toEqual([firstPhoto]);
+        expect(remote.batches).toEqual([[first.name, first.name, last.name]]);
+
+        const result = await trails_update(baseline, pending, files);
+        expect(remote.batches[1]).toEqual([last.name]);
+        expect(remote.keys[1]).toEqual([remote.keys[0][2]]);
+        expect(result.photos).toEqual([firstPhoto, photo(asset(last.name).id)]);
+        expect(files).toHaveLength(0);
+    });
+
     it("keeps the other photos and cover when one upload key conflicts after a partial batch", async () => {
         const remote = server("conflict", 2);
         const files = selection(16);
@@ -204,4 +250,67 @@ describe("large photo selection save retries", () => {
             expect(remote.creates.summit_log).toBe(mode === "create" ? 1 : 0);
         });
     }
+});
+
+describe("upload reuse while duplicating an actor's own trail", () => {
+    const sourcePhoto: Asset = {
+        id: "photo0000000000", collectionId: "assets", collectionName: "assets", author: user.actor,
+        type: "photo", storage_mode: "copy", remote_status: "available", file: "photo0_abcdefghij.jpg",
+    };
+    const sourceURL = `/api/v1/files/assets/${sourcePhoto.id}/photo0_abcdefghij.jpg`;
+    function duplicate() {
+        const source = trail([sourceURL]);
+        Object.assign(source, { id: "source", public: true });
+        source.expand = { trail_assets_via_trail: [{ asset: sourcePhoto.id, expand: { asset: sourcePhoto } }] };
+        return Trail.from(source, user.actor, { trailPhotos: true });
+    }
+    const picks = () => [
+        new File(["original bytes"], "photo0.jpg", { type: "image/jpeg" }),
+        new File(["other bytes"], "photo1.jpg", { type: "image/jpeg" }),
+    ];
+
+    it.each([
+        { interruption: "network", completed: 0, status: 502 },
+        { interruption: "response", completed: 1, status: 503 },
+    ] as const)("keeps a cover pick through a $interruption retry with a reused photo also selected by ID", async ({ interruption, completed, status }) => {
+        const remote = server(interruption, completed, 1, sourcePhoto);
+        const pending = duplicate();
+        const files = picks();
+        // The picker shows the copy's linked-by-ID photo before the two device picks.
+        pending.thumbnail = 2;
+        const failure = await trails_create(pending, files, null, remote.request, user).catch(error => error);
+        expect(failure).toMatchObject({ status, detail: { completedFileCount: completed } });
+        const baseline: Trail = failure.detail.savedTrail;
+        pending.id = baseline.id;
+        expect(pending.photos).toEqual([sourceURL]);
+
+        const result = await trails_update(baseline, pending, files);
+        const linkForm = remote.request.mock.calls
+            .filter(([url]) => url === "/api/v1/assets")
+            .map(([, init]) => init!.body as FormData)
+            .find(form => form.has("assetIds"))!;
+        expect(linkForm.getAll("assetIds")).toEqual([sourcePhoto.id]);
+        expect(linkForm.getAll("reuseExactPhoto")).toEqual([]);
+        expect(remote.keys[1]).toEqual(remote.keys[0].slice(completed));
+        expect(result.photos).toEqual([sourceURL, photo("photo0000000001")]);
+        expect(remote.covers).toEqual(["photo0000000001"]);
+    });
+
+    it("can remove a reused upload from the duplicate after a partial save, before its explicit link request", async () => {
+        const remote = server("response", 1, 1, sourcePhoto);
+        const pending = duplicate();
+        const files = picks();
+        const failure = await trails_create(pending, files, null, remote.request, user).catch(error => error);
+        expect(failure).toMatchObject({ status: 503, detail: { completedFileCount: 1 } });
+        expect(pending.photos).toEqual([sourceURL]);
+        const baseline: Trail = failure.detail.savedTrail;
+        pending.id = baseline.id;
+        pending.photos = []; // Remove the visible photo before retrying the second file.
+
+        const result = await trails_update(baseline, pending, files);
+        const deletes = remote.request.mock.calls.filter(([, init]) => init?.method === "DELETE");
+        expect(deletes.map(([url]) => url)).toEqual([`/api/v1/assets/${sourcePhoto.id}?trail=trail`]);
+        expect(remote.keys[1]).toEqual([remote.keys[0][1]]);
+        expect(result.photos).toEqual([photo("photo0000000001")]);
+    });
 });

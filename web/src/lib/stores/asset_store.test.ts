@@ -21,6 +21,60 @@ it("retains uploaded photos and completion information after linking fails", asy
     const error = await assets_attach_to_target({ files: [new File(["photo"], "photo.jpg")], assetIds: ["source000000001"], target: { trail: "trail" }, f: request }).catch((error) => error);
     expect(error.detail).toMatchObject({ attachedPhotos: [photo], completedAttachments: { files: true, assetIds: false } });
     expect((request.mock.calls[1][1]?.body as FormData).has("uploadKeys")).toBe(false);
+    expect(request.mock.calls.map(([, init]) => (init!.body as FormData).getAll("reuseExactPhoto"))).toEqual([["true"], []]);
+});
+
+it("does not send an upload request for an empty selection", async () => {
+    const request = vi.fn(async () => Response.json([]));
+    expect(await assets_create([], { trail: "trail" }, request)).toEqual([]);
+    expect(request).not.toHaveBeenCalled();
+});
+
+it("keeps repeated response IDs positional and projects one photo", async () => {
+    const file = new File(["photo"], "photo.jpg", { type: "image/jpeg" });
+    const files = [file, file];
+    const target = { trail: "trail" };
+    // Synthetic receipts exercise the consumer, not same-target link sharing.
+    const f = async () => Response.json([asset, asset]);
+    expect(await assets_create(files, target, f)).toEqual([asset, asset]);
+    expect(await assets_attach_to_target({ files, target, f })).toEqual([photo]);
+});
+
+it("keeps a repeated-ID error prefix positional and resends only the unfinished file on retry", async () => {
+    const first = new File(["first bytes"], "photo.jpg", { type: "image/jpeg" });
+    const last = new File(["last bytes"], "last.jpg", { type: "image/jpeg" });
+    const lastAsset = { ...asset, id: "photo0000000002", file: "last.jpg" };
+    const target = { trail: "trail" };
+    const f = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json([lastAsset]));
+    f.mockResolvedValueOnce(Response.json({
+        message: "Upload interrupted",
+        detail: { uploadedAssets: [asset, asset], attachedAssets: [asset, asset], completedFileCount: 2 },
+    }, { status: 503 }));
+
+    await expect(assets_attach_to_target({ files: [first, first, last], target, f })).rejects.toMatchObject({
+        status: 503,
+        message: "Upload interrupted",
+        detail: {
+            uploadedAssets: [asset, asset],
+            attachedAssets: [asset, asset],
+            completedFileCount: 2,
+            completedAttachments: { files: false, uploadedFiles: 2, assetIds: false },
+            attachedPhotos: [photo],
+        },
+    });
+    expect(f).toHaveBeenCalledOnce();
+    expect(await assets_create([last], target, f)).toEqual([lastAsset]);
+
+    const [initial, retry] = f.mock.calls.map(([, init]) => init!.body as FormData);
+    const keys = initial.getAll("uploadKeys");
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
+    expect(retry.getAll("uploadKeys")).toEqual([keys[2]]);
+    const parts = (body: FormData) => Promise.all((body.getAll("files") as File[])
+        .map(async (file) => [file.name, await file.text()]));
+    expect(await parts(initial)).toEqual([["photo.jpg", "first bytes"], ["photo.jpg", "first bytes"], ["last.jpg", "last bytes"]]);
+    expect(await parts(retry)).toEqual([["last.jpg", "last bytes"]]);
+    expect([initial, retry].map(body => body.getAll("reuseExactPhoto"))).toEqual([["true"], ["true"]]);
 });
 
 it("gives equal-byte picks distinct keys and retains suffix keys after acknowledging one occurrence", async () => {
@@ -37,7 +91,6 @@ it("gives equal-byte picks distinct keys and retains suffix keys after acknowled
         expect(new Set(keys).size).toBe(files.length);
         expect(keys.every(key => /^[0-9a-f]{32}$/.test(key))).toBe(true);
         attempts.push(keys);
-        // Model an older server: unknown multipart fields are ignored.
         const saved = files.slice(0, attempts.length === 1 ? 1 : files.length)
             .map(file => ({ ...asset, id: `photo${String(++created).padStart(10, "0")}`, file: file.name }));
         if (attempts.length === 1) {

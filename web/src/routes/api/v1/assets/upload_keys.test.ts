@@ -39,7 +39,9 @@ function uploadEvent(body: FormData) {
         if (pathname.endsWith(`/summit_logs/records/${entry}`)) return Response.json({ id: entry, author: actor, trail });
         if (pathname.endsWith(`/assets/records/${selected.id}`)) return Response.json(selected);
         if (pathname.endsWith("/assets/records") && init?.method === "POST") {
-            expect((init?.body as FormData).get("author")).toBe(actor);
+            const legacy = init.body as FormData;
+            expect(legacy.get("author")).toBe(actor);
+            expect(legacy.getAll("reuseExactPhoto")).toEqual([]);
             writes.push("legacy upload");
             return Response.json(first);
         }
@@ -83,7 +85,40 @@ it.each([
     expect(backend).not.toHaveBeenCalled();
 });
 
-it("pairs keys and files by order, forwarding child targets and explicit trail context to authenticated PocketBase", async () => {
+it.each([
+    { reason: "repeated true", flags: ["true", "true"] },
+    { reason: "repeated false", flags: ["false", "false"] },
+    { reason: "conflicting flags", flags: ["true", "false"] },
+    { reason: "empty value", flags: [""] },
+    { reason: "uppercase value", flags: ["TRUE"] },
+    { reason: "numeric value", flags: ["1"] },
+    { reason: "whitespace", flags: ["true "] },
+    { reason: "file-typed value", flags: [new File(["true"], "flag.txt", { type: "text/plain" })] },
+    { reason: "missing keys", keys: [] },
+    { reason: "missing files", files: [], keys: [] },
+    { reason: "empty file", files: [file(), new File([], "empty.png", { type: "image/png" })], keys: [key, nextKey] },
+    { reason: "mispaired keys", files: [file(), file()] },
+    { reason: "duplicate keys", files: [file(), file()], keys: [key, key] },
+    { reason: "text in files", files: [file(), "not a file"] },
+])("rejects invalid exact-photo reuse before any attachment write ($reason)", async ({ flags = ["true"], files = [file()], keys = [key] }) => {
+    const body = uploadForm();
+    body.append("assetIds", selected.id);
+    for (const part of flags) body.append("reuseExactPhoto", part);
+    for (const part of files) body.append("files", part);
+    for (const part of keys) body.append("uploadKeys", part);
+    const { event, backend, keyed } = uploadEvent(body);
+    keyed.mockImplementation(async () => Response.json(first));
+    const response = await PUT(event);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ message: expect.any(String) });
+    expect(backend).not.toHaveBeenCalled();
+});
+
+it.each([
+    { flag: undefined, forwarded: [], assets: [first, second] },
+    { flag: "false", forwarded: [], assets: [first, second] },
+    { flag: "true", forwarded: ["true"], assets: [first, first] },
+])("forwards opt-in per file without collapsing receipts (reuseExactPhoto=$flag)", async ({ flag, forwarded, assets }) => {
     const body = uploadForm();
     body.append("waypoint", waypoint);
     body.append("summit_log", entry);
@@ -92,14 +127,17 @@ it("pairs keys and files by order, forwarding child targets and explicit trail c
     body.append("uploadKeys", nextKey);
     body.append("files", file("first.png"));
     body.append("files", file("second.png"));
+    if (flag !== undefined) body.append("reuseExactPhoto", flag);
     const { event, keyed, writes } = uploadEvent(body);
-    keyed.mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second));
+    keyed.mockResolvedValueOnce(Response.json(assets[0])).mockResolvedValueOnce(Response.json(assets[1]));
     const response = await PUT(event);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual([first, second]);
+    expect(await response.json()).toEqual(assets);
     expect(writes).toEqual(["keyed upload", "keyed upload"]);
     for (const [index, [sent]] of keyed.mock.calls.entries()) {
-        expect([...sent.keys()].sort()).toEqual(["file", "metadata", "summit_log", "trail", "uploadKey", "waypoint"]);
+        expect(sent.getAll("reuseExactPhoto")).toEqual(forwarded);
+        expect([...sent.keys()].filter((part) => part !== "reuseExactPhoto").sort())
+            .toEqual(["file", "metadata", "summit_log", "trail", "uploadKey", "waypoint"]);
         expect(sent.get("uploadKey")).toBe([key, nextKey][index]);
         expect(sent.get("trail")).toBe(trail);
         expect(sent.get("waypoint")).toBe(waypoint);
@@ -128,6 +166,28 @@ it("preserves the conflict code and counts a successful replay in the existing p
     expect(writes).toEqual([`link ${selected.id}`, "keyed upload", "keyed upload"]);
 });
 
+it("keeps both successful opt-in occurrences in the partial 409 prefix when their asset IDs match", async () => {
+    const body = uploadForm();
+    body.append("assetIds", selected.id);
+    body.append("reuseExactPhoto", "true");
+    for (const uploadKey of [key, nextKey, thirdKey]) {
+        body.append("files", file());
+        body.append("uploadKeys", uploadKey);
+    }
+    const { event, keyed, writes } = uploadEvent(body);
+    keyed.mockResolvedValueOnce(Response.json(first))
+        .mockResolvedValueOnce(Response.json(first))
+        .mockResolvedValueOnce(Response.json(conflict, { status: 409 }));
+    const response = await responseOverHttp(await PUT(event));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+        ...conflict,
+        detail: { attachedAssets: [selected, first, first], uploadedAssets: [first, first], completedFileCount: 2 },
+    });
+    expect(writes).toEqual([`link ${selected.id}`, "keyed upload", "keyed upload", "keyed upload"]);
+    expect(keyed.mock.calls.map(([sent]) => sent.getAll("reuseExactPhoto"))).toEqual([["true"], ["true"], ["true"]]);
+});
+
 it("does not fall back to a raw create on a keyed conflict or missing backend route", async () => {
     for (const [status, json] of [[409, conflict], [404, { message: "Not found" }]] as const) {
         const body = uploadForm();
@@ -144,15 +204,28 @@ it("does not fall back to a raw create on a keyed conflict or missing backend ro
     }
 });
 
-it("keeps legacy assetIds and uploads in their original order when uploadKeys is absent", async () => {
+it.each([undefined, "false"])("keeps legacy assetIds and uploads in order without keys (reuseExactPhoto=%s)", async (flag) => {
     const body = uploadForm();
     body.append("assetIds", selected.id);
     body.append("files", "legacy behavior ignores a string part");
     body.append("files", file());
+    if (flag !== undefined) body.append("reuseExactPhoto", flag);
     const { event, writes, keyed } = uploadEvent(body);
     const response = await PUT(event);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([selected, first]);
     expect(writes).toEqual([`link ${selected.id}`, "legacy upload", `link ${first.id}`]);
+    expect(keyed).not.toHaveBeenCalled();
+});
+
+it("accepts explicit false with assetIds alone", async () => {
+    const body = uploadForm();
+    body.append("assetIds", selected.id);
+    body.append("reuseExactPhoto", "false");
+    const { event, writes, keyed } = uploadEvent(body);
+    const response = await PUT(event);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([selected]);
+    expect(writes).toEqual([`link ${selected.id}`]);
     expect(keyed).not.toHaveBeenCalled();
 });

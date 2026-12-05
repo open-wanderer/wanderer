@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '../../fixtures';
 import type { APIRequestContext } from '@playwright/test';
@@ -83,6 +84,116 @@ test('creates and edits a trail using real JPEG and HEIC device photos', async (
     expect(edited.photos).toHaveLength(2);
     expect(edited.photos).not.toContain(created.photos[0]);
     for (const url of edited.photos) expect((await page.request.get(url)).ok()).toBe(true);
+});
+
+test.describe('exact photo reuse', () => {
+    test.use({ locale: 'en-US', storageState: { cookies: [], origins: [] } });
+
+    test('reuses an exact device photo across trails', async ({ page, context, playwright, baseURL }) => {
+        // The editor and all asset requests stay real; the default avatar is external.
+        await context.route('https://api.dicebear.com/**', route => route.fulfill({
+            contentType: 'image/svg+xml',
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>',
+        }));
+        const username = `PhotoReuse${randomUUID().replaceAll('-', '')}`;
+        const password = 'photo-password';
+        const photo = { name: 'asset-upload.jpg', mimeType: 'image/jpeg', buffer: await readFile(jpeg) };
+        const created = await page.request.put('/api/v1/user', {
+            data: { username, email: `${username.toLowerCase()}@a.example`, password, passwordConfirm: password },
+        });
+        await expect(created).toBeOK();
+        const { id: userId } = await created.json();
+        const visitor = await playwright.request.newContext({ baseURL });
+        const trailIds: string[] = [];
+        try {
+            const author = await actor(page.request, username, password);
+            const first = await createTrail(page.request, author, 'First photo outing', true);
+            trailIds.push(first);
+            const second = await createTrail(page.request, author, 'Second photo outing', true);
+            trailIds.push(second);
+            expect(second).not.toBe(first);
+
+            const readTrail = async (id: string) => {
+                const response = await visitor.get(`/api/v1/trail/${id}`, { params: { expand: 'trail_assets_via_trail.asset' } });
+                await expect(response).toBeOK();
+                const trail = await response.json();
+                expect(trail).toMatchObject({ id, author, public: true });
+                return trail;
+            };
+            const readPhoto = async (id: string) => {
+                const trail = await readTrail(id);
+                expect(trail.expand.trail_assets_via_trail).toHaveLength(1);
+                const [link] = trail.expand.trail_assets_via_trail;
+                const asset = link.expand?.asset;
+                expect(asset).toMatchObject({
+                    id: expect.stringMatching(/^[a-z0-9]{15}$/), author,
+                    file: expect.stringMatching(/\.jpe?g$/i),
+                    lat: expect.any(Number), lon: expect.any(Number), taken_at: expect.any(String),
+                    created: expect.stringMatching(/\S/), updated: expect.stringMatching(/\S/),
+                });
+                expect(link).toMatchObject({ id: expect.stringMatching(/^[a-z0-9]{15}$/), trail: id, asset: asset.id });
+                const url = `/api/v1/files/${asset.collectionId}/${asset.id}/${asset.file}`;
+                expect(trail.photos).toEqual([url]);
+                return { linkId: link.id, asset, url };
+            };
+            const expectOriginal = async (url: string) => {
+                const response = await visitor.get(url);
+                await expect(response).toBeOK();
+                expect(await response.body()).toEqual(photo.buffer);
+            };
+            const input = page.locator('#trail-photo-input');
+            const deletePhoto = input.locator('..').getByRole('button', { name: 'Delete photo' });
+            const save = async (id: string) => {
+                // The metadata response alone does not mean the attachment save and reload finished.
+                const savedToast = page.getByRole('status').getByText('Trail saved successfully', { exact: true });
+                await expect(savedToast).toHaveCount(0);
+                expect(await saveEditor(page)).toBe(id);
+                await expect(page.getByRole('button', { name: 'Save Trail', exact: true })).toBeEnabled();
+            };
+            const upload = async (id: string) => {
+                await page.goto(`/trail/edit/${id}`, { waitUntil: 'networkidle' });
+                await input.setInputFiles(photo);
+                await expect(deletePhoto).toHaveCount(1);
+                await save(id);
+                return readPhoto(id);
+            };
+
+            await readTrail(first);
+            await readTrail(second);
+            const original = await upload(first);
+            await expectOriginal(original.url);
+            const attached = await upload(second);
+            expect(attached.linkId).not.toBe(original.linkId);
+            expect(await readPhoto(first)).toEqual(original);
+
+            const activity = await visitor.get(`/api/v1/trail/${second}`, { headers: { Accept: 'application/activity+json' } });
+            await expect(activity).toBeOK();
+            expect(activity.headers()['content-type']).toContain('application/activity+json');
+            const { attachment } = await activity.json();
+            expect(attachment).toEqual([expect.objectContaining({ type: 'Image', url: expect.any(String) })]);
+            expect(new URL(attachment[0].url, baseURL).pathname).toBe(attached.url);
+            await expectOriginal(attached.url);
+
+            await page.goto(`/trail/edit/${first}`, { waitUntil: 'networkidle' });
+            await deletePhoto.click();
+            await save(first);
+            expect(await readTrail(first)).toMatchObject({ photos: [], expand: { trail_assets_via_trail: [] } });
+            expect(await readPhoto(second)).toEqual(attached);
+            await expectOriginal(attached.url);
+
+            expect(attached.asset.id, 'both trail links point to the same asset').toBe(original.asset.id);
+            expect(attached.asset).toMatchObject(original.asset);
+        } finally {
+            // Leave the editor before deleting the fixture records and their files.
+            try {
+                await page.goto('about:blank');
+            } finally {
+                await visitor.dispose();
+                for (const id of trailIds) await expect.soft(await page.request.delete(`/api/v1/trail/${id}`)).toBeOK();
+                await expect.soft(await page.request.delete(`/api/v1/user/${userId}`)).toBeOK();
+            }
+        }
+    });
 });
 
 test('creates a waypoint from a real HEIC device photo with its original GPS position', async ({ page }) => {

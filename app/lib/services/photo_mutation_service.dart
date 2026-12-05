@@ -1313,10 +1313,17 @@ class PhotoMutationService {
       return true;
     }
 
+    // A pending filename-only removal can resolve against a newly reused
+    // link after a lost DELETE reply. Keep the upload keyed, but don't
+    // reintroduce an old filename while this job still owes that lookup.
+    final reuseExactPhoto = (job['removed'] as List).cast<String>().every(
+      (photo) => photoAssetId(photo) != null,
+    );
     while (true) {
       final missing = _files(job).where(_waiting).take(batchLimit).toList();
       if (missing.isEmpty || transient) break;
       try {
+        var acknowledged = 0;
         await client.upload(
           missing
               .map((entry) => resolvePhotoPath(docs, entry['path'] as String))
@@ -1326,16 +1333,29 @@ class PhotoMutationService {
           uploadKeys: missing
               .map((entry) => entry['uploadKey'] as String)
               .toList(),
+          reuseExactPhoto: reuseExactPhoto,
           onProgress: (count, uploaded) async {
-            for (var i = 0; i < count; i++) {
-              missing[i]['photo'] = uploaded[i];
-              if (!photos.contains(uploaded[i])) photos.add(uploaded[i]);
+            for (var i = acknowledged; i < count; i++) {
+              final photo = uploaded[i];
+              missing[i]['photo'] = photo;
+              if (!photos.contains(photo)) photos.add(photo);
+              // This receipt confirms the target's link. Persist it without
+              // a stale intent to unlink or hide that same asset again.
+              final assetId = photoAssetId(photo);
+              if (assetId == null) continue;
+              bool sameAsset(Object? value) =>
+                  value is String && photoAssetId(value) == assetId;
+              (job['removed'] as List).removeWhere(sameAsset);
+              if (job['deleted'] case final List deleted) {
+                deleted.removeWhere(sameAsset);
+              }
             }
             progress = true;
             job['photos'] = photos;
             await _write(file, job);
-            for (final entry in missing.take(count))
+            for (final entry in missing.getRange(acknowledged, count))
               await _delete(entry['path'] as String?, docs);
+            acknowledged = count;
           },
         );
       } catch (error) {

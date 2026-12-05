@@ -305,6 +305,86 @@ void main() {
     },
   );
 
+  test('T5-DI-01: a synthetic partial receipt clears only its canonical deletion tombstone', () async {
+    const legacy = 'shared.jpg';
+    final restoredUrl = _url(1, legacy);
+    final oldUrl = 'https://a.example$restoredUrl?v=1';
+    final unrelated = _url(9, 'other.jpg');
+    respond = (options, handler) {
+      if (options.method == 'PUT') return failure(options, handler, 503);
+      success(
+        options,
+        handler,
+        options.method == 'GET'
+            ? {
+                'photos': [oldUrl],
+              }
+            : {'acknowledged': true},
+      );
+    };
+    final initial = await service.apply(
+      target: _target,
+      actorId: _actor,
+      newPhotos: [await picked('repick.jpg'), await picked('suffix.jpg')],
+      existingPhotos: [oldUrl, unrelated],
+      removedPhotos: [legacy],
+    );
+    // No confirmed receipt on the first upload: the ordinary legacy
+    // inventory lookup and targeted removal still ran.
+    expect(requests.map((r) => r.method), ['PUT', 'GET', 'DELETE']);
+    expect(requests.last.uri.path, '/api/v1/assets/000000000000001');
+    expect(initial.pendingPaths, hasLength(2));
+    final file = (await jobs()).single;
+    expect((jsonDecode(file.readAsStringSync()) as Map)['deleted'], [
+      legacy,
+      oldUrl,
+    ]);
+
+    respond = (options, handler) {
+      if (options.method != 'PUT') {
+        return success(options, handler, {'acknowledged': true});
+      }
+      const reused = {
+        'id': '000000000000001',
+        'collectionId': 'assets',
+        'file': legacy,
+      };
+      failure(options, handler, 503, {
+        'detail': {
+          'completedFileCount': 1,
+          'uploadedAssets': [reused],
+          'attachedAssets': [reused],
+        },
+      });
+    };
+    service = build();
+    final restored = await service.apply(
+      target: _target,
+      actorId: _actor,
+      removedPhotos: [unrelated],
+    );
+    expect(restored.photos, [restoredUrl]);
+    expect(restored.pendingPaths, [initial.pendingPaths.last]);
+    expect(restored.editorUploadReceipts, {
+      initial.pendingPaths.first: restoredUrl,
+    });
+    // A bare filename is not proof of identity; the unrelated deletion
+    // still runs, and its receipt and the opaque legacy marker remain.
+    expect((jsonDecode(file.readAsStringSync()) as Map)['deleted'], [
+      legacy,
+      unrelated,
+    ]);
+    expect(requests.map((r) => r.method), [
+      'PUT',
+      'GET',
+      'DELETE',
+      'PUT',
+      'DELETE',
+    ]);
+    expect(requests.last.uri.path, '/api/v1/assets/000000000000009');
+    expect(requests.last.uri.queryParameters, _target.fields);
+  });
+
   test('a failed legacy lookup stays pending and never clears cover', () async {
     maySend = false;
     await service.apply(
