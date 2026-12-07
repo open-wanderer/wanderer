@@ -32,12 +32,12 @@ func wrapLon(v float64) float64 {
 // clipped and longitude wrapped here and nowhere else: bounds, centroid and
 // start keep the file's values (corpus fixture 16).
 //
-// Pitfall 1: Go may fuse x*y + z into one fused multiply-add on arm64, which
+// Go may fuse x*y + z into one fused multiply-add on arm64, which
 // rounds once where JavaScript rounds twice. Every product that feeds a sum is
 // wrapped in float64(), which the spec defines as a rounding barrier, so the
 // result matches JS on amd64 and on the arm64 production hosts.
 //
-// Pitfall 2: the scale is R*c rounded first and then times 1000, with R in
+// The scale is R*c rounded first and then times 1000, with R in
 // kilometres, not 6371000*c, which differs in the last bit.
 func haversine(lat1, lon1, lat2, lon2 float64) float64 {
 	lat1, lat2 = clipLat(lat1), clipLat(lat2)

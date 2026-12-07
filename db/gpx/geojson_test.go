@@ -297,7 +297,7 @@ func TestGeoJSONPositionsWithoutElevation(t *testing.T) {
 	wantLen := []int{3, 3, 2, 3, 3}
 	for i, c := range coords {
 		if len(c) != wantLen[i] {
-			t.Errorf("position %d = %v, want %d elements (D-18: no fabricated elevation)", i, c, wantLen[i])
+			t.Errorf("position %d = %v, want %d elements (no fabricated elevation)", i, c, wantLen[i])
 		}
 	}
 	if c := coords[0]; c[0] != 11 || c[1] != 47 || c[2] != 1000 {
@@ -453,7 +453,7 @@ func TestGeoJSONAnchors(t *testing.T) {
 	}
 
 	// The index is into the feature's own coordinates: a positionless point
-	// before the anchor does not shift it (Pitfall 13).
+	// before the anchor does not shift it.
 	doc, _ = decodeGeoJSON(t, parseDoc(t, trkptsDoc(
 		`<trkpt/>`,
 		`<trkpt lat="47" lon="11"/>`,
@@ -510,7 +510,7 @@ func TestGeoJSONPromotedRoutes(t *testing.T) {
 		t.Errorf("a waypoint was emitted")
 	}
 
-	// Fixture 18: the routes of a mixed file are not emitted (D-04).
+	// Fixture 18: the routes of a mixed file are not emitted.
 	doc, _ = decodeGeoJSON(t, parseCorpusFixture(t, "18-mixed-rte-trk"))
 	if len(doc.Features) != 1 {
 		t.Fatalf("%d features, want 1", len(doc.Features))
@@ -603,7 +603,7 @@ func TestGeoJSONGzipAndWriterOwnership(t *testing.T) {
 	}
 }
 
-// WR-01: years outside 0000-9999 are written in the six-digit signed form of
+// Years outside 0000-9999 are written in the six-digit signed form of
 // Date.prototype.toISOString, so JavaScript's Date reads every time back.
 func TestGeoJSONExtendedYearTimes(t *testing.T) {
 	res := parseDoc(t, trkptsDoc(

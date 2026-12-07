@@ -97,20 +97,20 @@ func (g *geoJSONWriter) stringProperty(key, value string) {
 // After the features come bbox, [minLon, minLat, maxLon, maxLat], and the
 // foreign member wanderer: {"v": 1, "elevation": "file"} or
 // {"v": 1, "elevation": "none"}. The elevation value is "none" exactly when
-// Result.HasElevation is false. The reserved third value, "dem", belongs to a
-// later phase and is never written here.
+// Result.HasElevation is false. A third value, "dem", is reserved for
+// positions that carry terrain-model heights; this encoder never writes it.
 //
-// This is a costly contract. A later phase stores these bytes and serves them,
+// This is a costly contract. The server is meant to store and serve these bytes,
 // so every property name and marker value is part of the on-disk format, and
 // wanderer.v exists so the format can evolve. Compare the output only after
 // decompression: the deflate bytes may change between Go releases.
 //
-// Two read-path dependencies are recorded here for the phase that serves the
-// file. First (Pitfall 12), the vendored elevation profile formats
+// Two read-path dependencies are recorded here for whoever reads the file.
+// First, the vendored elevation profile formats
 // position[2].toFixed(2) for its tooltip, which throws on a two-element
 // position, so the file is consumed unchanged only for tracks in which every
-// point has an elevation until the read path handles the others. Second
-// (T-46-21), the file is gzipped, so whoever reads it back must cap the
+// point has an elevation until the read path handles the others. Second, the
+// file is gzipped, so whoever reads it back must cap the
 // gunzipped size against a decompression bomb.
 //
 // EncodeGeoJSON streams through a reused 32 KiB buffer into gzip and never

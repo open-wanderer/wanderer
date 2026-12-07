@@ -42,8 +42,7 @@ func TestParseTime(t *testing.T) {
 		{"negative six-digit year", "-000001-01-01T00:00:00Z", -62198755200000, true},
 
 		// V8 normalises a day that the month lacks instead of rejecting it, so
-		// the TypeScript oracle reads Feb 30 as Mar 1 (this refines the plan's
-		// A8, which assumed rejection).
+		// the TypeScript oracle reads Feb 30 as Mar 1.
 		{"Feb 30 rolls over", "2024-02-30", 1709251200000, true},
 		{"Feb 30 with time rolls over", "2024-02-30T10:00:00Z", 1709287200000, true},
 		{"Feb 29 in a common year rolls over", "2023-02-29", 1677628800000, true},
