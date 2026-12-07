@@ -4,9 +4,26 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"strconv"
 )
+
+// GeoJSONVersion is the wanderer.v of the files this encoder writes. The
+// startup backfill re-selects rows whose stored version is lower, so raising it
+// rewrites every stored track once.
+const GeoJSONVersion = 1
+
+// MaxGeoJSONBytes caps the uncompressed size of the document EncodeGeoJSON
+// writes. It is the same number as the maxSize of the stored track field and
+// the cap the web and app readers put on the gunzipped size, so a track the
+// server stores can always be read back.
+const MaxGeoJSONBytes int64 = 64 << 20
+
+// ErrGeoJSONTooLarge reports that the document would pass MaxGeoJSONBytes. A
+// track repeats its name and description on every segment, so a small file can
+// grow far beyond its own size.
+var ErrGeoJSONTooLarge = errors.New("gpx: geojson output exceeds MaxGeoJSONBytes")
 
 // flushThreshold is the size at which the encoder hands its buffer to gzip. The
 // buffer never holds more than this plus one position or one feature header.
@@ -15,15 +32,24 @@ const flushThreshold = 32 << 10
 // geoJSONWriter streams JSON text into a gzip writer through one reused buffer.
 // The first write error is kept and every later write is skipped.
 type geoJSONWriter struct {
-	gz  *gzip.Writer
-	buf []byte
-	err error
+	gz      *gzip.Writer
+	buf     []byte
+	err     error
+	written int64 // uncompressed bytes handed to gzip
+	max     int64 // the most uncompressed bytes the document may have
 }
 
-// flush writes the buffer to gzip and empties it.
+// flush writes the buffer to gzip and empties it. A buffer that would take the
+// document past max is dropped and ends the encode with ErrGeoJSONTooLarge.
 func (g *geoJSONWriter) flush() {
 	if g.err == nil && len(g.buf) > 0 {
-		_, g.err = g.gz.Write(g.buf)
+		if g.written+int64(len(g.buf)) > g.max {
+			g.err = ErrGeoJSONTooLarge
+		} else {
+			var n int
+			n, g.err = g.gz.Write(g.buf)
+			g.written += int64(n)
+		}
 	}
 	g.buf = g.buf[:0]
 }
@@ -95,29 +121,32 @@ func (g *geoJSONWriter) stringProperty(key, value string) {
 // was dropped; the time of a dropped point is lost.
 //
 // After the features come bbox, [minLon, minLat, maxLon, maxLat], and the
-// foreign member wanderer: {"v": 1, "elevation": "file"} or
-// {"v": 1, "elevation": "none"}. The elevation value is "none" exactly when
-// Result.HasElevation is false. A third value, "dem", is reserved for
-// positions that carry terrain-model heights; this encoder never writes it.
+// foreign member wanderer: {"v": GeoJSONVersion, "elevation": ...}. The
+// elevation value is "none" when Result.HasElevation is false, "file" when the
+// positions carry the file's own heights, and "dem" when ApplyElevations put
+// terrain-model heights on them (Result.DEMElevation).
 //
-// This is a costly contract. The server is meant to store and serve these bytes,
-// so every property name and marker value is part of the on-disk format, and
+// This is a costly contract. The server stores these bytes and serves them, so
+// every property name and marker value is part of the on-disk format, and
 // wanderer.v exists so the format can evolve. Compare the output only after
 // decompression: the deflate bytes may change between Go releases.
 //
-// Two read-path dependencies are recorded here for whoever reads the file.
-// First, the vendored elevation profile formats
-// position[2].toFixed(2) for its tooltip, which throws on a two-element
-// position, so the file is consumed unchanged only for tracks in which every
-// point has an elevation until the read path handles the others. Second, the
-// file is gzipped, so whoever reads it back must cap the
-// gunzipped size against a decompression bomb.
+// Two read-path dependencies are recorded here for whoever reads the file. A
+// position has two elements where a point has no elevation, so the reader must
+// handle both lengths. The file is gzipped, so the reader must cap the
+// gunzipped size against a decompression bomb; the encoder itself stops with
+// ErrGeoJSONTooLarge once its output would pass MaxGeoJSONBytes.
 //
 // EncodeGeoJSON streams through a reused 32 KiB buffer into gzip and never
 // holds the document. The caller owns w: the gzip stream is finished but w is
 // never closed. The first write error is returned.
 func (r *Result) EncodeGeoJSON(w io.Writer) error {
-	g := &geoJSONWriter{gz: gzip.NewWriter(w), buf: make([]byte, 0, flushThreshold+4096)}
+	return r.encodeGeoJSON(w, MaxGeoJSONBytes)
+}
+
+// encodeGeoJSON is EncodeGeoJSON with the output cap as a parameter.
+func (r *Result) encodeGeoJSON(w io.Writer, max int64) error {
+	g := &geoJSONWriter{gz: gzip.NewWriter(w), buf: make([]byte, 0, flushThreshold+4096), max: max}
 
 	g.str(`{"type":"FeatureCollection","features":[`)
 	first := true
@@ -147,11 +176,14 @@ func (r *Result) EncodeGeoJSON(w io.Writer) error {
 	g.float(r.Bounds.MaxLon)
 	g.str(",")
 	g.float(r.Bounds.MaxLat)
+	elevation := "none"
 	if r.HasElevation {
-		g.str(`],"wanderer":{"v":1,"elevation":"file"}}`)
-	} else {
-		g.str(`],"wanderer":{"v":1,"elevation":"none"}}`)
+		elevation = "file"
+		if r.DEMElevation {
+			elevation = "dem"
+		}
 	}
+	g.str(`],"wanderer":{"v":` + strconv.Itoa(GeoJSONVersion) + `,"elevation":"` + elevation + `"}}`)
 	g.flush()
 
 	// Close finishes the gzip stream. It does not close w.
@@ -165,6 +197,9 @@ func (r *Result) EncodeGeoJSON(w io.Writer) error {
 func (g *geoJSONWriter) writeFeature(t *measuredTrack, s *measuredSegment) {
 	g.str(`{"type":"Feature","geometry":{"type":"LineString","coordinates":[`)
 	for i := range s.lat {
+		if g.err != nil {
+			return
+		}
 		if i > 0 {
 			g.str(",")
 		}
@@ -194,6 +229,9 @@ func (g *geoJSONWriter) writeFeature(t *measuredTrack, s *measuredSegment) {
 
 	g.str(`"coordinateProperties":{"times":[`)
 	for i, ms := range s.timeMs {
+		if g.err != nil {
+			return
+		}
 		if i > 0 {
 			g.str(",")
 		}

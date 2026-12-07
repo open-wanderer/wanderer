@@ -1,3 +1,4 @@
+import type { TrackCollection } from "#lib/util/track_util.ts";
 import type { Actor } from "./activitypub/actor";
 import type { Trail } from "./trail";
 
@@ -20,6 +21,8 @@ class SummitLog {
 
   expand?: {
     gpx_data?: string;
+    // The server's track for display (D-09); the editor keeps gpx_data.
+    track?: TrackCollection;
     trail?: Trail;
     author?: Actor
   }

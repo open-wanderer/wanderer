@@ -148,7 +148,7 @@
             {/if}
         </td>
     {/if}
-    <td class:py-4={!log.expand?.gpx_data}
+    <td class:py-4={!log.gpx}
         >{new Date(log.date).toLocaleDateString(undefined, {
             month: "2-digit",
             day: "2-digit",

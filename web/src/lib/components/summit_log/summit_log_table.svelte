@@ -5,13 +5,13 @@
     import Modal from "../base/modal.svelte";
     import SummitLogTableRow from "./summit_log_table_row.svelte";
 
-    import GPX from "#lib/models/gpx/gpx.ts";
-    import { hasUsablePosition } from "#lib/models/gpx/waypoint.ts";
-    import { Trail } from "#lib/models/trail.ts";
+    import { page } from "$app/state";
+    import type { Trail } from "#lib/models/trail.ts";
     import * as M from "maplibre-gl";
     import { _ } from "svelte-i18n";
     import MapWithElevationMaplibre from "../trail/map_with_elevation_maplibre.svelte";
-    import { fetchGPX } from "#lib/stores/trail_store.ts";
+    import { fetchTrack } from "#lib/stores/trail_store.ts";
+    import { summitLogMapTrail } from "#lib/util/summit_log_track.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
 
     interface Props {
@@ -56,31 +56,16 @@
     onMount(async () => {});
 
     async function openMap(log: SummitLog) {
-        if (!log.expand?.gpx_data) {
-            const gpxData: string = await fetchGPX(log as any, fetch);
+        if (!log.expand?.track) {
+            // A missing track opens the map without a line.
+            const share = page.url.searchParams.get("share") ?? undefined;
             log.expand = {
                 ...(log.expand ?? {}),
-                gpx_data: gpxData,
+                track: await fetchTrack(log, "summit_logs", fetch, share),
             };
         }
 
-        // The map needs the track and a start marker, not measurements.
-        const mapTrail = new Trail("");
-        mapTrail.id = log.id;
-        mapTrail.expand!.gpx_data = log.expand.gpx_data;
-
-        const gpx = GPX.parse(log.expand.gpx_data!);
-        if (!(gpx instanceof Error)) {
-            gpx.convertRoutesToTracks();
-            const start = gpx.firstTrackWithPositions()?.trkseg
-                ?.flatMap((segment) => segment.trkpt ?? [])
-                .find(hasUsablePosition);
-            if (start?.$.lat !== undefined && start.$.lon !== undefined) {
-                mapTrail.lat = start.$.lat;
-                mapTrail.lon = start.$.lon;
-            }
-        }
-        trail = mapTrail;
+        trail = summitLogMapTrail(log, log.expand.track);
 
         mapModal.openModal();
         await tick();

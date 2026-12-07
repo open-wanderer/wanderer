@@ -33,6 +33,14 @@ import 'package:wanderer/util/trail/route_location.dart';
 double? timelineTotalDistance(Trail trail) =>
     trail.expand?.gpx == null ? null : trail.distance;
 
+/// Whether the detail screens show an elevation chart for [trail]: there is a
+/// line to chart and the server track did not report "none" for its elevation.
+///
+/// A GPX-drawn trail has no marker (null) and always charts. The chart widget
+/// itself is unchanged and still bridges points without elevation.
+bool showsElevationChart(Trail trail) =>
+    trail.expand?.gpx != null && trail.expand?.elevationSource != 'none';
+
 class TrailPanel extends ConsumerWidget {
   const TrailPanel({
     super.key,
@@ -171,18 +179,20 @@ class TrailPanel extends ConsumerWidget {
                 ),
               ],
             ),
-            SizedBox(height: 16),
-            InkWell(
-              onTap: mapLocation == null
-                  ? null
-                  : () => context.push(mapLocation),
-              child: ElevationProfile(
-                trail: trail,
-                gpx: trail.expand!.gpx!,
-                enableLineTouch: false,
+            if (showsElevationChart(trail)) ...{
+              SizedBox(height: 16),
+              InkWell(
+                onTap: mapLocation == null
+                    ? null
+                    : () => context.push(mapLocation),
+                child: ElevationProfile(
+                  trail: trail,
+                  gpx: trail.expand!.gpx!,
+                  enableLineTouch: false,
+                ),
               ),
-            ),
-            SizedBox(height: 16),
+              SizedBox(height: 16),
+            },
           },
           // The mock trail carries no gpx (loading one would mean fetching map
           // tiles for a trail that does not exist), so without this the

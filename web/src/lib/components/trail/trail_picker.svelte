@@ -4,10 +4,13 @@
 
     import GPX from "#lib/models/gpx/gpx.ts";
     import { fromFile } from "#lib/util/gpx_util.ts";
+    import type { TrackCollection } from "#lib/util/track_util.ts";
     import { onMount } from "svelte";
     interface Props {
         trailFile: File | Blob | undefined | null;
         trailData: string | undefined;
+        // The stored route of an existing record, drawn while no file is picked.
+        track?: TrackCollection;
         hasTrail?: boolean;
         label?: string;
         onchange: (data: string | null) => void;
@@ -16,6 +19,7 @@
     let {
         trailFile = $bindable(),
         trailData = $bindable(),
+        track = undefined,
         hasTrail = false,
         label = "",
         onchange
@@ -80,18 +84,23 @@
     }
 
     async function showTrailOnMap() {
-        if (!trailData || !map) {
+        if (!(trailData || track) || !map) {
             return;
         }
         const sourceId = "trail-picker-geojson-source";
         const layerId = "trail-picker-geojson-layer";
 
-        const gpx = GPX.parse(trailData)
-        if(gpx instanceof Error) {
-            throw gpx;
+        // A picked file is parsed locally; otherwise the stored track is drawn.
+        let geojson;
+        if (trailData) {
+            const gpx = GPX.parse(trailData)
+            if(gpx instanceof Error) {
+                throw gpx;
+            }
+            geojson = gpx.toGeoJSON()
+        } else {
+            geojson = track!;
         }
-
-        const geojson = gpx.toGeoJSON()
 
         if (layer) {
             map.removeLayer(layerId);
@@ -131,7 +140,7 @@
         }
     }
     $effect(() => {
-        if (trailData !== undefined) {
+        if (trailData !== undefined || track !== undefined) {
             showTrailOnMap();
         } else {
             removeTrailFromMap();

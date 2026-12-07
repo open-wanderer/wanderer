@@ -2,11 +2,13 @@ package gpxsave_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -91,6 +93,7 @@ func newGpxSaveFixture(t *testing.T) gpxSaveFixture {
 	})
 
 	hooks.BindGpxRequestHooks(app)
+	hooks.BindTrackHooks(app)
 
 	router, err := apis.NewRouter(app)
 	if err != nil {
@@ -299,4 +302,65 @@ func measureRequest(t *testing.T, handler http.Handler, auth *core.Record, query
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	return response
+}
+
+// storedTrack reloads the record and returns its track file name, its
+// track_version and the decoded GeoJSON document. doc is nil when the record
+// has no track file.
+func storedTrack(t *testing.T, app core.App, collection, id string) (name string, version int, doc map[string]any) {
+	t.Helper()
+	record, err := app.FindRecordById(collection, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name = record.GetString("track")
+	version = record.GetInt("track_version")
+	if name == "" {
+		return name, version, nil
+	}
+	fsys, err := app.NewFilesystem()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fsys.Close()
+	reader, err := fsys.GetReader(record.BaseFilesPath() + "/" + name)
+	if err != nil {
+		t.Fatalf("open stored track %s: %v", name, err)
+	}
+	defer reader.Close()
+	gz, err := gzip.NewReader(reader)
+	if err != nil {
+		t.Fatalf("gunzip stored track: %v", err)
+	}
+	defer gz.Close()
+	if err := json.NewDecoder(gz).Decode(&doc); err != nil {
+		t.Fatalf("decode stored track: %v", err)
+	}
+	return name, version, doc
+}
+
+// trackObjects lists the storage keys of the record whose base name starts with
+// "track".
+func trackObjects(t *testing.T, app core.App, collection, id string) []string {
+	t.Helper()
+	record, err := app.FindRecordById(collection, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsys, err := app.NewFilesystem()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fsys.Close()
+	objects, err := fsys.List(record.BaseFilesPath() + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, object := range objects {
+		if strings.HasPrefix(path.Base(object.Key), "track") {
+			keys = append(keys, object.Key)
+		}
+	}
+	return keys
 }

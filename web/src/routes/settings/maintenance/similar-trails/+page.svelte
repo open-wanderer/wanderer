@@ -117,7 +117,7 @@
             if (trailIdsToLoad.length > 0) {
                 const loadedTrails = await Promise.all(
                     trailIdsToLoad.map((trailId) =>
-                        trails_show(trailId, undefined, undefined, true),
+                        trails_show(trailId, undefined, undefined, "track"),
                     ),
                 );
 
