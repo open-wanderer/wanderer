@@ -163,7 +163,7 @@ func ImportTrail(ctx context.Context, app core.App, item pluginsystem.TrailImpor
 	}
 	record.Set("gpx", gpxFile)
 	// The track hook encodes this already DEM-corrected result, so the stored
-	// track carries the heights the stored gain and loss came from (D-14)
+	// track carries the heights the stored gain and loss came from
 	// without a second Valhalla call, and the placeholder hook reuses the same
 	// bytes. The record is not marked derived: the after-success SavePolyline
 	// still has to run for imports.

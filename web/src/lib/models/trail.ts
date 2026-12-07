@@ -64,7 +64,7 @@ class Trail {
         comments_via_trail?: Comment[]
         gpx_data?: string
         gpx?: GPX
-        // The server's track for display (D-09); the editor keeps gpx_data.
+        // The server's track for display; the editor keeps gpx_data.
         track?: TrackCollection
         trail_share_via_trail?: TrailShare[]
         trail_like_via_trail?: TrailLike[]

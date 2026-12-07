@@ -400,7 +400,7 @@
         return activeId ? gpxDataMap[activeId] : undefined;
     }
 
-    // D-13: a track that carries no elevation has nothing to chart.
+    // A track that carries no elevation has nothing to chart.
     function activeShowsElevation(): boolean {
         const active = activeCollection();
         return !active || trackShowsElevation(active);

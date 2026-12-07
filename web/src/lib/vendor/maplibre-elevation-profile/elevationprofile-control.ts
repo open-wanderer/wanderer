@@ -186,7 +186,7 @@ export class ElevationProfileControl implements IControl {
 
     /**
      * Shows or hides the toggle button, e.g. for a track that has no elevation
-     * to chart (D-13). Hiding it also closes the profile. A button hidden by the
+     * to chart. Hiding it also closes the profile. A button hidden by the
      * `showButton` option stays hidden.
      */
     setToggleVisible(visible: boolean): void {

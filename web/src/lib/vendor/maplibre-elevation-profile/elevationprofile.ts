@@ -468,7 +468,7 @@ export class ElevationProfile {
                         // borderColor: this.settings.profileLineColor ?? "#0000",
                         backgroundColor: this.settings.profileBackgroundColor ?? "#0000",
                         tension: 0.1,
-                        // A position without elevation is a gap (D-12): the line breaks there.
+                        // A position without elevation is a gap: the line breaks there.
                         spanGaps: false,
 
                         // If line color is null, the line width is set to 0
@@ -991,7 +991,7 @@ export class ElevationProfile {
                 const elevationDelta = elevation - elevationPrevious;
                 const segmentDistance =
                     this.cumulatedDistance[i] - this.cumulatedDistance[segmentStartIndex];
-                // Only a pair of known elevations climbs (D-12).
+                // Only a pair of known elevations climbs.
                 if (Number.isFinite(elevation) && Number.isFinite(elevationPrevious)) {
                     cumulatedDPlus += Math.max(0, elevationDelta);
                 }

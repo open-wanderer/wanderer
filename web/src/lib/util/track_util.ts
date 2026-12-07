@@ -20,7 +20,7 @@ export type TrackCollection = FeatureCollection<LineString, TrackProperties> & {
 };
 
 // Same cap as db/gpx MaxGeoJSONBytes, the track field size and the app. It
-// guards against a decompression bomb (T-46-21).
+// guards against a decompression bomb.
 export const MAX_TRACK_BYTES = 64 * 1024 * 1024;
 
 const TRACK_ELEVATIONS: ReadonlyArray<string> = ["file", "dem", "none"];
