@@ -49,7 +49,7 @@ func gpxFieldError(err error) error {
 // nowhere: the upload's file name without directories and extension. An empty
 // result or "blob" (what a browser Blob upload arrives as) means no name, so the
 // server never invents one and the required name fails exactly as it does for a
-// bare upload today (D-07, D-08).
+// bare upload today.
 func gpxFallbackName(originalName string) string {
 	name := originalName
 	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
@@ -86,11 +86,11 @@ func truncateRunes(s string, max int) string {
 // ValidateGpxHandler runs on API create and update requests of the collections
 // with a gpx field. It reads the pending upload once, rejects an unusable file
 // with a coded 400, and writes the server-measured values into the same save,
-// so the response already carries them (D-05, D-06).
+// so the response already carries them.
 //
-// Duration, elevation_gain and elevation_loss follow D-05b: the value measured
-// from the new file, else the value the client sent in this same request, else
-// 0. Never the value stored for the previous file.
+// Duration, elevation_gain and elevation_loss take the value measured from the
+// new file, else the value sent in this request, else 0, never the value stored
+// for the previous file.
 func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 	return func(e *core.RecordRequestEvent) error {
 		rec := e.Record
@@ -119,8 +119,8 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 		}
 		if errors.Is(err, gpx.ErrNoTrack) {
 			// The web editor uploads a track-less gpx when the user deletes
-			// every anchor, so this saves with zeroed metrics and no geometry
-			// (D-02). Nothing is filled: there is no file data to fill from.
+			// every anchor, so this saves with zeroed metrics and no geometry.
+			// Nothing is filled: there is no file data to fill from.
 			for _, name := range []string{"distance", "elevation_gain", "elevation_loss", "duration"} {
 				if has(name) {
 					rec.Set(name, 0)
@@ -150,8 +150,8 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 				return err
 			}
 		}
-		// D-05b: a file with elevation measures gain and loss. One without keeps
-		// the values the client sent in this request (D-05a: they are DEM-
+		// A file with elevation measures gain and loss. One without keeps
+		// the values the client sent in this request (they are DEM-
 		// corrected, so a measured value is the only thing that replaces them)
 		// and otherwise resets to 0, never the previous file's values.
 		if res.HasElevation {
@@ -169,7 +169,7 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 			}
 		}
 
-		// Missing values only: a client-sent name, date or start always wins (D-07).
+		// Missing values only: a client-sent name, date or start always wins.
 		if has("name") && rec.GetString("name") == "" && res.Name != "" {
 			rec.Set("name", truncateRunes(res.Name, nameMax(rec)))
 		}
@@ -214,10 +214,10 @@ func requestSets(info *core.RequestInfo, field string) bool {
 	return false
 }
 
-// resetUnlessSent applies D-05b step 3 for a field the new file could not
-// measure: it keeps what the client sent in this request and otherwise sets 0,
-// so a replacement file never inherits the previous track's value. The decision
-// reads only this request's own cached RequestInfo and record.
+// resetUnlessSent handles a field the new file could not measure: it keeps
+// what the client sent in this request and otherwise sets 0, so a replacement
+// file never inherits the previous track's value. The decision reads only this
+// request's own cached RequestInfo and record.
 func resetUnlessSent(e *core.RecordRequestEvent, field string) error {
 	if e.Record.Collection().Fields.GetByName(field) == nil {
 		return nil
@@ -241,7 +241,7 @@ func resetGeometry(rec *core.Record) {
 
 // BindGpxRequestHooks binds the gpx validator on the API request hooks only.
 // Model and after-success hooks also fire for federation ingest and the plugin
-// importer, where one bad remote file must never drop a trail (D-01).
+// importer, where one bad remote file must never drop a trail.
 func BindGpxRequestHooks(app core.App) {
 	app.OnRecordCreateRequest("trails", "summit_logs").BindFunc(ValidateGpxHandler())
 	app.OnRecordUpdateRequest("trails", "summit_logs").BindFunc(ValidateGpxHandler())

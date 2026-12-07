@@ -84,7 +84,7 @@ func ImportTrail(ctx context.Context, app core.App, item pluginsystem.TrailImpor
 		return nil, err
 	}
 	// A trails collection without a gpx file field is a schema fault, not a bad
-	// track, so it aborts the sync (D-08).
+	// track, so it aborts the sync.
 	maxBytes, err := gpxfile.MaxSize(collection)
 	if err != nil {
 		return nil, err
@@ -96,7 +96,7 @@ func ImportTrail(ctx context.Context, app core.App, item pluginsystem.TrailImpor
 	}
 
 	// The plugin's name wins, then the GPX's own, so an import without a name
-	// still gets a real one (D-03).
+	// still gets a real one.
 	name := resolveName(item.Name, res.Name, nameMaxFor(collection))
 	gpxFile, err := filesystem.NewFileFromBytes(gpxBytes, safeGPXFileName(name))
 	if err != nil {
@@ -227,7 +227,7 @@ const maxProviderStartDistanceMeters = 1000
 // ErrUnusableTrack marks plugin track content the host cannot import. The sync
 // loop skips the item and retries it on the next sync. App failures (database,
 // ORIGIN, a cancelled context, a schema fault) never carry it and keep aborting
-// the sync (D-05, D-06).
+// the sync.
 var ErrUnusableTrack = errors.New("unusable plugin track")
 
 // decodeAndParseGPX decodes the plugin's base64 GPX and measures it with

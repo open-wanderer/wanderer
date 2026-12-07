@@ -17,7 +17,7 @@ func encodedTrack(doc string) pluginsystem.Track {
 	return pluginsystem.Track{Format: "gpx", ContentBase64: base64.StdEncoding.EncodeToString([]byte(doc))}
 }
 
-// TestImportUnusableTrackSavesNothing pins every D-06 track-content case as an
+// TestImportUnusableTrackSavesNothing pins every track-content failure as an
 // ErrUnusableTrack that saves no trail and no external reference, so the next
 // sync can try the item again.
 func TestImportUnusableTrackSavesNothing(t *testing.T) {
@@ -37,7 +37,7 @@ func TestImportUnusableTrackSavesNothing(t *testing.T) {
 		{"invalid base64", pluginsystem.Track{Format: "gpx", ContentBase64: "!!!not-base64"}, nil},
 		{"malformed document", encodedTrack(" \n\t "), gpx.ErrMalformed},
 		{"truncated document", encodedTrack(string(goodDoc[:len(goodDoc)/2])), gpx.ErrTruncated},
-		// D-07: a trackless file is skipped, never saved at 0,0.
+		// A trackless file is skipped, never saved at 0,0.
 		{"no track", encodedTrack(`<gpx version="1.1"></gpx>`), gpx.ErrNoTrack},
 		{"track without a usable point", encodedTrack(`<gpx version="1.1"><trk><trkseg></trkseg></trk></gpx>`), gpx.ErrNoTrack},
 	}
@@ -70,7 +70,7 @@ func TestImportUnusableTrackSavesNothing(t *testing.T) {
 	}
 }
 
-// TestImportAppFaultsAreNotUnusableTrack pins the other half of D-06: a fault
+// TestImportAppFaultsAreNotUnusableTrack: a fault
 // of the app, not of the track, must keep aborting the sync.
 func TestImportAppFaultsAreNotUnusableTrack(t *testing.T) {
 	validItem := func(id string) pluginsystem.TrailImport {

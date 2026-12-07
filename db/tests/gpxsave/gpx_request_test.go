@@ -89,7 +89,7 @@ func TestTimelessGpxKeepsClientDuration(t *testing.T) {
 	})
 }
 
-// TestUnmeasuredFieldsOnUpdate pins D-05b on update: a replacement file that
+// TestUnmeasuredFieldsOnUpdate: a replacement file that
 // cannot measure duration, gain or loss stores what the same request sent, else 0,
 // never the previous track's value.
 func TestUnmeasuredFieldsOnUpdate(t *testing.T) {
@@ -256,7 +256,7 @@ func polylineOf(t *testing.T, input []byte) string {
 	return encoded
 }
 
-// TestCorpusTrailCreate is the HTTP-level D-08 parity oracle: every corpus file
+// TestCorpusTrailCreate is the HTTP-level parity oracle: every corpus file
 // uploaded bare saves with the values the TS and Dart suites assert.
 func TestCorpusTrailCreate(t *testing.T) {
 	f := newGpxSaveFixture(t)

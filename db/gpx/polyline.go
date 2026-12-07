@@ -30,8 +30,7 @@ import (
 // gpxgo's arithmetic, and the same expressions compile to the same instructions
 // (fused or not) on every architecture. The frozen files were produced once on
 // the platform their header records (darwin/amd64, go1.26.1), so identity on
-// arm64 is unverified until arm64 CI runs the suite (PARSE-F01, research
-// Pitfall 8).
+// arm64 is unverified until arm64 CI runs the suite.
 
 const oneDegree = 1000.0 * 10000.8 / 90.0
 const earthRadius = 6371 * 1000

@@ -20,7 +20,7 @@ import (
 
 // startGpxSaveMeili starts a real Meilisearch, so the after-success trail
 // hooks run against the search service they run against in production. A
-// missing binary skips the test; the phase gate treats a skip as a failure.
+// missing binary skips the test.
 func startGpxSaveMeili(t *testing.T) meilisearch.ServiceManager {
 	t.Helper()
 	binary := os.Getenv("WANDERER_TEST_MEILISEARCH")
@@ -265,7 +265,7 @@ func assertDefaultGeometry(t *testing.T, r *core.Record) {
 }
 
 // A federated or imported update whose new gpx cannot be parsed must not leave
-// the previous file's polyline and bbox behind (D-06a).
+// the previous file's polyline and bbox behind.
 func TestNonRequestUpdateWithUnusableGpxResetsGeometry(t *testing.T) {
 	f := newCoexistenceFixture(t)
 	stored := f.storeNonRequest(t, corpusInput(t, "17-route-only-promotion"), 999)

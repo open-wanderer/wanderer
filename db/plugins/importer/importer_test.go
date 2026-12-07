@@ -205,7 +205,7 @@ func importTestApp(t *testing.T, gpxMaxSize int64) (core.App, Options) {
 }
 
 // TestImportTrailCapsGpxAtTheCollectionLimit proves the decode cap comes from
-// the trails collection's gpx field (D-08). The real 25 MiB cap is not built
+// the trails collection's gpx field. The real 25 MiB cap is not built
 // here: the size of the input is the only difference, so a small field cap
 // proves the same wiring.
 func TestImportTrailCapsGpxAtTheCollectionLimit(t *testing.T) {

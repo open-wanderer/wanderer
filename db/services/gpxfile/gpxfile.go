@@ -1,5 +1,5 @@
 // Package gpxfile is the one place that turns a record's gpx file into a
-// db/gpx Result under the collection's own byte cap (D-03, 46-D-10).
+// db/gpx Result under the collection's own byte cap.
 //
 // It is a leaf package. It imports only PocketBase and pocketbase/gpx, because
 // util imports services/routeimage: a helper living in util could not be used
@@ -23,8 +23,7 @@ var ErrNoFile = errors.New("gpxfile: record has no gpx file")
 
 // Custom record keys. They are not schema fields, so PocketBase neither
 // persists them nor puts them in the JSON response (unless the response is
-// built with WithCustomData(true)). That was reproduced against a real app in
-// the phase research.
+// built with WithCustomData(true)).
 const (
 	parsedKey  = "__gpx_parsed"
 	derivedKey = "__gpx_derived"

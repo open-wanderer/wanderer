@@ -179,7 +179,7 @@ type corpusFixture struct {
 }
 
 // loadCorpusFixtures reads every fixture of the shared GPX corpus and fails
-// when the corpus has shrunk below the 19 fixtures this phase is pinned to.
+// when the corpus has shrunk below its 19 fixtures.
 func loadCorpusFixtures(t *testing.T) []corpusFixture {
 	t.Helper()
 	root := filepath.Join("..", "..", "..", "fixtures", "gpx-corpus")
