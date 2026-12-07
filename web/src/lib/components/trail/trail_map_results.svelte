@@ -483,10 +483,15 @@
 
 </script>
 
-{#snippet selectionTrigger({ toggleMenu, loading }: { toggleMenu: (event: MouseEvent) => void; loading: boolean })}
-    <button type="button" class="btn-icon selection-menu" aria-label={$_("trail-results-selection-actions")}
+{#snippet selectionTrigger({ toggleMenu, loading, progress }: { toggleMenu: (event: MouseEvent) => void; loading: boolean; progress?: { done: number; total: number } | null })}
+    <button type="button" class="btn-icon selection-menu" class:inline-flex={loading && progress} class:items-center={loading && progress} class:gap-1={loading && progress} class:px-2={loading && progress}
+        style:aspect-ratio={loading && progress ? "auto" : undefined} aria-label={$_("trail-results-selection-actions")}
         aria-busy={loading} disabled={loading} onclick={toggleMenu}>
         <i class={`fa ${loading ? "fa-spinner fa-spin" : "fa-ellipsis-vertical"}`} aria-hidden="true"></i>
+        {#if loading && progress}
+            <span class="text-sm tabular-nums" aria-hidden="true">{progress.done} / {progress.total}</span>
+            <span class="sr-only" aria-live="polite">{$_("elevation-progress", { values: { done: progress.done, total: progress.total } })}</span>
+        {/if}
     </button>
 {/snippet}
 

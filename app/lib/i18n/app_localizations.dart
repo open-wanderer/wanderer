@@ -562,11 +562,29 @@ abstract class AppLocalizations {
   /// **'Elevation Loss'**
   String get elevation_loss;
 
+  /// Toast after choosing 'Update elevation with terrain data' from the trail or summit log menu when the server has no terrain data for the track. The correction was refused and nothing was changed.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no usable terrain data for this track. Nothing was changed.'**
+  String get elevation_no_terrain_data;
+
   /// No description provided for @elevation_profile.
   ///
   /// In en, this message translates to:
   /// **'Elevation Profile'**
   String get elevation_profile;
+
+  /// Toast when changing the elevation of a trail or summit log from its menu failed for any reason other than missing terrain data. Nothing was changed.
+  ///
+  /// In en, this message translates to:
+  /// **'The elevation could not be updated. Nothing was changed.'**
+  String get elevation_update_failed;
+
+  /// Success toast after the trail or summit log menu switched the stored elevation gain and loss to terrain data or back to the file's heights.
+  ///
+  /// In en, this message translates to:
+  /// **'Elevation updated'**
+  String get elevation_updated;
 
   /// No description provided for @email.
   ///
@@ -1552,6 +1570,12 @@ abstract class AppLocalizations {
   /// **'Units'**
   String get units;
 
+  /// Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards. Replaces the track's stored elevation gain and loss with values computed from terrain data.
+  ///
+  /// In en, this message translates to:
+  /// **'Update elevation with terrain data'**
+  String get update_elevation_with_terrain_data;
+
   /// No description provided for @users.
   ///
   /// In en, this message translates to:
@@ -1983,6 +2007,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use custom URL instead'**
   String get use_custom_url_instead;
+
+  /// Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards, shown once the elevation was replaced with terrain data. Resets the elevation gain and loss to the values computed from the heights recorded in the track file.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset elevation data'**
+  String get reset_elevation_data;
 
   /// No description provided for @select_instance.
   ///

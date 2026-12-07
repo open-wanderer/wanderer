@@ -1,5 +1,6 @@
 import { trailFromMeasurement } from "#lib/models/gpx_measurement.ts";
 import type { Trail, TrailSearchResult } from "#lib/models/trail.ts";
+import { fetchElevationState } from "#lib/server/elevation.ts";
 import { measureGpx } from "#lib/server/gpx_measure.ts";
 import { withParseSlot } from "#lib/server/parse_slot.ts";
 import { searchLocationReverse } from "#lib/stores/search_store.ts";
@@ -15,7 +16,7 @@ import { ClientResponseError } from "pocketbase";
  * /api/v1/trail/upload:
  *   put:
  *     summary: Upload a track file as trail
- *     description: Converts the uploaded file to GPX and has the server measure it without the elevation correction (distance, duration, start point, the file's own elevation gain and loss, bounding box and the file's waypoints). Duplicates are trails starting within 100 m whose distance differs by less than 50 m and, when the file carries elevation, whose gain and loss differ by less than 50 m. Then creates the trail, which is indexed in search. A supplied grade is stored; difficulty is not inferred from the file. Saving the trail computes gain and loss from Valhalla elevation data for a file without elevation when the server has VALHALLA_URL set, with one Valhalla request per file. The name is the name stored in the file, else the name field without its file extension, else trail followed by the upload time.
+ *     description: Converts the uploaded file to GPX and has the server measure it without the elevation correction (distance, duration, start point, the file's own elevation gain and loss, bounding box and the file's waypoints). Duplicates are trails starting within 100 m whose distance differs by less than 50 m and, when the file carries elevation, whose gain and loss differ by less than 50 m, or, for a file with elevation, trails within the same start and distance whose gain and loss were updated with terrain data. Then creates the trail, which is indexed in search. A supplied grade is stored; difficulty is not inferred from the file. Saving the trail computes gain and loss from Valhalla elevation data for a file without elevation when the server has VALHALLA_URL set, with one Valhalla request per file. The name is the name stored in the file, else the name field without its file extension, else trail followed by the upload time.
  *     tags:
  *       - Trails
  *     requestBody:
@@ -106,7 +107,7 @@ export async function PUT(event: RequestEvent) {
         if (!ignoreDuplicates) {
             let duplicate: TrailSearchResult | null = null;
             try {
-                duplicate = await findDuplicate(event.locals.ms, trail, measurement.has_elevation)
+                duplicate = await findDuplicate(event.locals.ms, trail, measurement.has_elevation, (ids) => correctedTrailIds(event, ids))
             } catch (e: any) {
                 throw new ClientResponseError({ status: 500, response: { message: "Error checking for duplicates" } })
             }
@@ -157,7 +158,32 @@ export async function PUT(event: RequestEvent) {
     }
 }
 
-async function findDuplicate(ms: Meilisearch, t1: Trail, hasElevation: boolean) {
+// A stored trail corrected with terrain data carries terrain gain and loss, so the file's own
+// numbers miss it. At most this many trails near the start point with a similar distance are
+// asked whether their numbers come from terrain data.
+const DUPLICATE_CANDIDATE_LIMIT = 20;
+
+const DUPLICATE_FIELDS = ["id", "name", "author_name", "domain"];
+
+async function correctedTrailIds(event: RequestEvent, ids: string[]): Promise<Set<string>> {
+    try {
+        const state = await fetchElevationState(event, "trails", ids);
+        return new Set(ids.filter((id) => state.records[id]?.terrain));
+    } catch (e) {
+        // An older backend without the state route has no corrected trails.
+        if (e instanceof ClientResponseError && e.status === 404) {
+            return new Set();
+        }
+        throw e;
+    }
+}
+
+async function findDuplicate(
+    ms: Meilisearch,
+    t1: Trail,
+    hasElevation: boolean,
+    correctedTrailIds: (ids: string[]) => Promise<Set<string>>,
+) {
     const distance = t1.distance ?? 0;
     const elevationGain = t1.elevation_gain ?? 0;
     const elevationLoss = t1.elevation_loss ?? 0;
@@ -165,18 +191,39 @@ async function findDuplicate(ms: Meilisearch, t1: Trail, hasElevation: boolean) 
     // The 100 m radius follows Meilisearch's inclusive geo boundary; the
     // distance and elevation differences remain strictly less than 50 m.
     // A preview without elevation carries 0 gain/loss while the stored trail
-    // carries DEM numbers, so only start point and distance are compared then.
-    const response = await ms.index("trails").search<TrailSearchResult>("", {
+    // carries terrain numbers, so only start point and distance are compared then.
+    const locationFilter = [
+        `_geoRadius(${t1.lat ?? 0}, ${t1.lon ?? 0}, 100)`,
+        `distance > ${distance - 50} AND distance < ${distance + 50}`,
+    ];
+    const strict = await ms.index("trails").search<TrailSearchResult>("", {
         filter: [
-            `_geoRadius(${t1.lat ?? 0}, ${t1.lon ?? 0}, 100)`,
-            `distance > ${distance - 50} AND distance < ${distance + 50}`,
+            ...locationFilter,
             ...(hasElevation ? [
                 `elevation_gain > ${elevationGain - 50} AND elevation_gain < ${elevationGain + 50}`,
                 `elevation_loss > ${elevationLoss - 50} AND elevation_loss < ${elevationLoss + 50}`,
             ] : []),
         ],
-        attributesToRetrieve: ["id", "name", "author_name", "domain"],
+        attributesToRetrieve: DUPLICATE_FIELDS,
         limit: 1,
     });
-    return response.hits[0] ?? null;
+    if (strict.hits[0]) {
+        return strict.hits[0];
+    }
+    if (!hasElevation) {
+        return null;
+    }
+
+    // A trail corrected with terrain data no longer has the file's numbers, so it is matched
+    // on start point and distance once the state route confirms the correction.
+    const candidates = await ms.index("trails").search<TrailSearchResult>("", {
+        filter: locationFilter,
+        attributesToRetrieve: DUPLICATE_FIELDS,
+        limit: DUPLICATE_CANDIDATE_LIMIT,
+    });
+    if (!candidates.hits.length) {
+        return null;
+    }
+    const corrected = await correctedTrailIds(candidates.hits.map((hit) => hit.id));
+    return candidates.hits.find((hit) => corrected.has(hit.id)) ?? null;
 }

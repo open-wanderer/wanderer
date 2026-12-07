@@ -259,7 +259,18 @@ class AppLocalizationsNo extends AppLocalizations {
   String get elevation_loss => 'Høydemeter ned';
 
   @override
+  String get elevation_no_terrain_data =>
+      'There is no usable terrain data for this track. Nothing was changed.';
+
+  @override
   String get elevation_profile => 'Elevation Profile';
+
+  @override
+  String get elevation_update_failed =>
+      'The elevation could not be updated. Nothing was changed.';
+
+  @override
+  String get elevation_updated => 'Elevation updated';
 
   @override
   String get email => 'E-post';
@@ -842,6 +853,10 @@ class AppLocalizationsNo extends AppLocalizations {
   String get units => 'Enheter';
 
   @override
+  String get update_elevation_with_terrain_data =>
+      'Update elevation with terrain data';
+
+  @override
   String get users => 'Users';
 
   @override
@@ -1107,6 +1122,9 @@ class AppLocalizationsNo extends AppLocalizations {
 
   @override
   String get use_custom_url_instead => 'Use custom URL instead';
+
+  @override
+  String get reset_elevation_data => 'Reset elevation data';
 
   @override
   String get select_instance => 'Select Instance';
