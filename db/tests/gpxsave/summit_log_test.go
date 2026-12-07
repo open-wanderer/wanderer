@@ -19,7 +19,7 @@ func newOwnedTrail(t *testing.T, f gpxSaveFixture) string {
 	}).Id
 }
 
-// TestCorpusSummitLogCreate pins D-09 and D-09a: a summit log is measured like
+// TestCorpusSummitLogCreate: a summit log is measured like
 // a trail, keeps the client's date, and never gets a polyline or a bbox.
 func TestCorpusSummitLogCreate(t *testing.T) {
 	f := newGpxSaveFixture(t)
@@ -109,9 +109,9 @@ func TestSummitLogRejectsBadGpx(t *testing.T) {
 	}
 }
 
-// TestSummitLogTimelessKeepsClientDuration pins D-05b for summit logs (D-09):
-// a timeless file keeps the duration sent in the same request, and a
-// replacement timeless file without one resets it to 0.
+// TestSummitLogTimelessKeepsClientDuration: a timeless file keeps the duration
+// sent in the same request, and a replacement timeless file without one resets
+// it to 0.
 func TestSummitLogTimelessKeepsClientDuration(t *testing.T) {
 	f := newGpxSaveFixture(t)
 	trailID := newOwnedTrail(t, f)

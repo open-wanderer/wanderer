@@ -664,7 +664,7 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 			})
 			if err != nil {
 				// Unusable track content skips only this item. Nothing was saved, so
-				// the next sync fetches and tries it again (D-05). App failures keep
+				// the next sync fetches and tries it again. App failures keep
 				// aborting the sync.
 				if errors.Is(err, importer.ErrUnusableTrack) {
 					result.Skipped++

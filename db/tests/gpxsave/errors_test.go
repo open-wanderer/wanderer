@@ -12,7 +12,7 @@ import (
 
 // TestGpxErrorCodes drives every reachable gpx sentinel over real HTTP and
 // requires the stable code, the static message, no parser text and nothing
-// saved (PARSE-02, D-04).
+// saved.
 func TestGpxErrorCodes(t *testing.T) {
 	f := newGpxSaveFixture(t)
 	input := corpusInput(t, "10-realistic-track")
@@ -144,7 +144,7 @@ func batchRequest(t *testing.T, f gpxSaveFixture, body map[string]any, content [
 }
 
 // TestBatchCreateRunsGpxValidation proves /api/batch goes through the same
-// request hook as a direct create (threat T-47-10, assumption A3).
+// request hook as a direct create.
 func TestBatchCreateRunsGpxValidation(t *testing.T) {
 	f := newGpxSaveFixture(t)
 	f.app.Settings().Batch.Enabled = true

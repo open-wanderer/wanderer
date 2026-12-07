@@ -414,7 +414,7 @@ func TestNoPlaceholderForEmptyTrackBesideRoute(t *testing.T) {
 }
 
 // The seed hashes every byte of the file, also what follows the closing root
-// element that Parse never reads (Pitfall 8), so existing placeholders keep
+// element that Parse never reads, so existing placeholders keep
 // their look.
 func TestPlaceholderSeedCoversWholeFile(t *testing.T) {
 	full := []byte(trackGPX + "\n<!-- tail -->\n")

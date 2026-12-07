@@ -222,7 +222,7 @@ func TestSavePolylineUnreadable(t *testing.T) {
 	}
 }
 
-// A file that is new in this save and unusable resets the geometry (D-06a),
+// A file that is new in this save and unusable resets the geometry,
 // as federation ingest and the importer see it: the record's gpx differs from
 // Original().
 func TestSavePolylineNewUnreadableFileResetsGeometry(t *testing.T) {
@@ -259,7 +259,7 @@ func TestSavePolylineNewUnreadableFileResetsGeometry(t *testing.T) {
 
 // A polyline that has to be dropped still saves the real bbox, and SavePolyline
 // reports it as saved: the migration keeps the bounds it stored and the
-// backfill reindexes the trail (D-11a). It is idempotent, because the backfill
+// backfill reindexes the trail. It is idempotent, because the backfill
 // re-selects a trail with an empty polyline on every boot.
 func TestSavePolylineDroppedPolylineKeepsBounds(t *testing.T) {
 	lowerPolylineLimit(t, 1)
