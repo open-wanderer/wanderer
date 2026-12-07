@@ -118,8 +118,7 @@ func TestPolylineGoldenCorpus(t *testing.T) {
 	}
 }
 
-// goldenCases is the number of generated documents; the plan requires at least
-// 1000.
+// goldenCases is the number of generated documents, at least 1000.
 const goldenCases = 1200
 
 // genDoc writes one generated GPX document. The coordinates are formatted with
