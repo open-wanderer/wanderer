@@ -258,9 +258,8 @@ func TestSavePolylineNewUnreadableFileResetsGeometry(t *testing.T) {
 }
 
 // A polyline that has to be dropped still saves the real bbox, and SavePolyline
-// reports it as saved: the migration keeps the bounds it stored and the
-// backfill reindexes the trail. It is idempotent, because the backfill
-// re-selects a trail with an empty polyline on every boot.
+// reports it as saved. It is idempotent, because the backfill re-selects a
+// trail with an empty polyline on every boot.
 func TestSavePolylineDroppedPolylineKeepsBounds(t *testing.T) {
 	lowerPolylineLimit(t, 1)
 	app := setupPolylineApp(t)

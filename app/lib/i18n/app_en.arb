@@ -175,6 +175,22 @@
   "followers": "Followers",
   "following": "Following",
   "from_photos": "From Photos",
+  "gpx_error_malformed": "The GPX file could not be read.",
+  "@gpx_error_malformed": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_malformed code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_too_complex": "The GPX track is too complex to process.",
+  "@gpx_error_too_complex": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_too_complex code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_too_large": "The GPX file is too large.",
+  "@gpx_error_too_large": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_too_large code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_truncated": "The GPX file is incomplete. Export it again and try once more.",
+  "@gpx_error_truncated": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_truncated code, for example while importing a file or saving a trail."
+  },
   "help": "Help",
   "hiking": "Hiking",
   "home": "Home",

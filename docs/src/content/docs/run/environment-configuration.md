@@ -158,7 +158,7 @@ These variables configure where the mobile app loads map vector tiles, fonts (gl
 
 | Environment Variable | Service | Description                                                    | Default                            |
 | -------------------- | ------- | -------------------------------------------------------------- | ---------------------------------- |
-| VALHALLA_URL         | `web`   | Valhalla API URL used for auto-routing and elevation data       | https://valhalla1.openstreetmap.de  |
+| VALHALLA_URL         | `web`, `db` | Valhalla API URL. `web` uses it for auto-routing and the heights of drawn routes; `db` uses it for the elevation gain and loss of uploaded files without elevation. Unset: the `web` routing endpoints answer an error and `db` saves files without the elevation correction | none; the sample `.env` sets `https://valhalla1.openstreetmap.de` |
 | NOMINATIM_URL        | `db`    | Nominatim API URL for search and reverse geocoding             | https://nominatim.openstreetmap.org |
 | OVERPASS_API_URL     | `web`   | Overpass API URL used for map points of interest                | https://overpass-api.de             |
 
@@ -177,6 +177,20 @@ remove the obsolete Nominatim settings from `web`.
 Use the final URL reachable from `db`; a URL without a scheme uses HTTPS.
 An explicitly empty or invalid Nominatim setting on `db` disables geocoding
 without falling back to the public service.
+
+### Elevation of files without elevation
+
+When a GPX file has no usable elevation, the backend asks Valhalla for the heights of its points and computes gain and loss from them. This applies to a file that is uploaded, saved through the API, logged as a summit or imported by a plugin. A file that carries its own elevation keeps it, so recorded barometric data is not replaced.
+
+The measurement preview that the web editor, the summit log dialog, the bulk upload and the app use when a file is picked does not ask Valhalla. It shows the gain and loss stored in the file, which is 0 for a file without elevation, until the file is saved. The save then asks Valhalla, so each file costs at most one Valhalla request. The elevation correction in the web route editor and Recalculate heights in the app ask Valhalla when you use them.
+
+The backend sends only the coordinates of the track points to Valhalla's `/height` endpoint. This includes private trails and plugin imports, so use a Valhalla instance you trust with that data.
+
+If Valhalla is unreachable, answers with an error or returns unusable heights, or if `VALHALLA_URL` is unset or empty, the file is saved without the correction. Saving, updating and importing never fail because of it.
+
+A save sent through PocketBase's batch API (`/api/batch`, off unless enabled in the PocketBase settings) runs inside one database transaction and is saved without the correction, so the database is never locked while the backend waits for Valhalla.
+
+To turn the correction off for the backend only, set `VALHALLA_URL` to an empty value in the `environment` of the `db` service. The sample Compose file passes `.env` to both services, so an empty value there would also affect `web`.
 
 ## Custom CA certificates
 
@@ -199,6 +213,8 @@ services:
     volumes:
       - ./certs/ca.pem:/etc/ssl/private-ca/ca.pem:ro
 ```
+
+For a Valhalla behind a private CA, mount the CA bundle into the `db` service and set `SSL_CERT_FILE` to its path. The Go runtime of the `db` image reads it on Linux.
 
 Provider plugin connector CAs are configured per connector when a plugin
 supports custom TLS. They are not read from `NODE_EXTRA_CA_CERTS`.

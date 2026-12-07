@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { gpx2trail } from "#lib/util/gpx_util.ts";
 import GPX from "./gpx";
 
 // The corpus is a single, on-disk, language-neutral fixture set at the repo root,
@@ -167,85 +166,6 @@ describe("GPX corpus - metrics", () => {
       // per-point distance array, or the track-shape hash. Both exist on the TS class but
       // are outside the corpus's public-metrics-only contract.
       expect(gpx.flatten().length).toBe(fixture.expected.metrics.pointCount);
-    });
-  }
-});
-
-describe("GPX corpus - trail assembly", () => {
-  for (const fixture of fixtures) {
-    it(`${fixture.dir}: gpx2trail() reproduces the corpus's trail block`, async () => {
-      // correctElevation left at its default `false` so gpx2trail performs no fetch.
-      const { trail } = await gpx2trail(fixture.inputGpx);
-
-      const nameAndLocation: Record<string, string | number | null> = {
-        name: trail.name,
-        description: trail.description ?? null,
-        lat: trail.lat ?? null,
-        lon: trail.lon ?? null,
-      };
-      const expectedNameAndLocation = {
-        name: fixture.expected.trail.name,
-        description: fixture.expected.trail.description,
-        lat: fixture.expected.trail.lat,
-        lon: fixture.expected.trail.lon,
-      };
-      expectCorpusMatch(nameAndLocation, expectedNameAndLocation);
-
-      // trail.date is only asserted when the fixture supplies GPX timestamps. The Trail
-      // constructor defaults `date` to *today's* date (a non-deterministic value) whenever
-      // gpx2trail finds no start/end trkpt time to derive it from — that default is a Trail
-      // model implementation detail, not part of the GPX-derived contract this corpus pins.
-      if (fixture.expected.trail.date !== null) {
-        expect(trail.date).toBe(fixture.expected.trail.date);
-      }
-
-      expectCorpusMatch(
-        {
-          distance: trail.distance,
-          elevationGain: trail.elevation_gain,
-          elevationLoss: trail.elevation_loss,
-        },
-        {
-          distance: fixture.expected.trail.distance,
-          elevationGain: fixture.expected.trail.elevationGain,
-          elevationLoss: fixture.expected.trail.elevationLoss,
-        },
-        { distance: METRE_TOLERANCE, elevationGain: METRE_TOLERANCE, elevationLoss: METRE_TOLERANCE },
-      );
-
-      expect(trail.duration).toBe(fixture.expected.trail.duration);
-
-      expectCorpusMatch(
-        {
-          minLat: trail.min_lat ?? null,
-          maxLat: trail.max_lat ?? null,
-          minLon: trail.min_lon ?? null,
-          maxLon: trail.max_lon ?? null,
-        },
-        {
-          minLat: fixture.expected.trail.minLat,
-          maxLat: fixture.expected.trail.maxLat,
-          minLon: fixture.expected.trail.minLon,
-          maxLon: fixture.expected.trail.maxLon,
-        },
-      );
-
-      const actualWaypoints = trail.expand?.waypoints_via_trail ?? [];
-      expect(actualWaypoints.length).toBe(fixture.expected.trail.waypoints.length);
-
-      fixture.expected.trail.waypoints.forEach((expectedWaypoint, index) => {
-        const actualWaypoint = actualWaypoints[index];
-        expectCorpusMatch(
-          {
-            lat: actualWaypoint.lat,
-            lon: actualWaypoint.lon,
-            name: actualWaypoint.name ?? null,
-            description: actualWaypoint.description ?? null,
-            icon: actualWaypoint.icon ?? null,
-          },
-          expectedWaypoint,
-        );
-      });
     });
   }
 });

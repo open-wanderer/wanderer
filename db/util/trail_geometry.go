@@ -10,38 +10,25 @@ import (
 )
 
 // polylineLimit is the longest encoded polyline GeometryFromResult keeps. It is
-// a variable only so a test can lower it, like rdpWorkBudget in db/gpx.
+// a variable so a test can lower it.
 var polylineLimit = PolylineMaxLength
 
 // ErrPolylineTooLong reports an encoded polyline over PolylineMaxLength.
 var ErrPolylineTooLong = errors.New("polyline exceeds maximum length")
 
-// GeometryFromResult maps a db/gpx Result to the stored trail geometry. It is
-// pure, so the request hook and SavePolyline share one mapping.
+// GeometryFromResult maps a db/gpx Result to the stored trail geometry.
 //
-// The geometry is never nil, even when err is not. A nil res gives the default
-// geometry: the bounding box collapses to lat/lon, no polyline, diagonal 0. When
-// the polyline can not be produced err wraps gpx.ErrTooComplex or is
-// ErrPolylineTooLong and Polyline is "". Callers apply the geometry anyway, so
-// a recompute never leaves a stale polyline behind.
+// The geometry is never nil, even when err is not. A nil res gives the default:
+// the bounding box collapsed to lat/lon, no polyline, diagonal 0. When the
+// polyline can not be produced, err wraps gpx.ErrTooComplex or is
+// ErrPolylineTooLong and Polyline is ""; callers apply the geometry anyway.
 func GeometryFromResult(res *gpx.Result, lat, lon float64) (*TrailGeometry, error) {
 	if res == nil {
 		return &TrailGeometry{MinLat: lat, MaxLat: lat, MinLon: lon, MaxLon: lon}, nil
 	}
 
-	geometry := &TrailGeometry{
-		MinLat: res.Bounds.MinLat,
-		MaxLat: res.Bounds.MaxLat,
-		MinLon: res.Bounds.MinLon,
-		MaxLon: res.Bounds.MaxLon,
-	}
-	// A NumberField rejects NaN and Inf, and the haversine can leave its valid
-	// range for out-of-range bounds.
-	diagonal := HaversineDistance(geometry.MinLat, geometry.MinLon, geometry.MaxLat, geometry.MaxLon)
-	if math.IsNaN(diagonal) || math.IsInf(diagonal, 0) {
-		diagonal = 0
-	}
-	geometry.BoundingBoxDiagonal = diagonal
+	bounds := BoundsGeometry(res)
+	geometry := &bounds
 
 	encoded, err := res.Polyline()
 	if err != nil {
@@ -49,6 +36,24 @@ func GeometryFromResult(res *gpx.Result, lat, lon float64) (*TrailGeometry, erro
 	}
 	geometry.Polyline, err = capPolyline(encoded, polylineLimit)
 	return geometry, err
+}
+
+// BoundsGeometry maps the bounding box of a Result to a geometry with no
+// polyline: the box is the file's own and the diagonal is the haversine of its
+// corners, with NaN and Inf mapped to 0 because a NumberField rejects them.
+func BoundsGeometry(res *gpx.Result) TrailGeometry {
+	geometry := TrailGeometry{
+		MinLat: res.Bounds.MinLat,
+		MaxLat: res.Bounds.MaxLat,
+		MinLon: res.Bounds.MinLon,
+		MaxLon: res.Bounds.MaxLon,
+	}
+	diagonal := HaversineDistance(geometry.MinLat, geometry.MinLon, geometry.MaxLat, geometry.MaxLon)
+	if math.IsNaN(diagonal) || math.IsInf(diagonal, 0) {
+		diagonal = 0
+	}
+	geometry.BoundingBoxDiagonal = diagonal
+	return geometry
 }
 
 // capPolyline drops a polyline that would not fit the field. Encoded polylines

@@ -18,19 +18,13 @@ import (
 	"github.com/twpayne/go-polyline"
 )
 
-// This file is an exact port of the simplification that gpxgo v1.4.0 did for
-// SimplifyTracks(50), so the polyline recomputed here is byte-identical to the
-// one existing trails store. The port is pinned byte for byte by the frozen gpxgo
-// v1.4.0 output in testdata/gpxgo-v1.4.0 (golden_test.go); gpxgo itself is not a
-// dependency.
+// The simplification below must stay byte-identical to gpxgo v1.4.0's
+// SimplifyTracks(50), which produced the polylines already stored. It is pinned
+// by the frozen output in testdata/gpxgo-v1.4.0 (golden_test.go).
 //
-// Unlike metrics.go, the RDP expressions below are deliberately textually
-// identical to gpxgo and carry no explicit rounding barriers: the barriers in
-// metrics.go exist to match JavaScript bit for bit, whereas here the target is
-// gpxgo's arithmetic, and the same expressions compile to the same instructions
-// (fused or not) on every architecture. The frozen files were produced once on
-// the platform their header records (darwin/amd64, go1.26.1), so identity on
-// arm64 is unverified until arm64 CI runs the suite.
+// Unlike metrics.go, the RDP expressions carry no explicit rounding barriers and
+// must stay textually identical to gpxgo's. The frozen files were produced on
+// darwin/amd64, so identity on arm64 is unverified.
 
 const oneDegree = 1000.0 * 10000.8 / 90.0
 const earthRadius = 6371 * 1000
@@ -168,10 +162,10 @@ func simplify(lat, lon []float64, maxDistance float64, budget *int64) ([]int, er
 }
 
 // Polyline is the encoded, simplified track: every segment of the measured
-// source is simplified on its own at 50 m and the kept points are
+// source is simplified on its own at 50 m (D-07) and the kept points are
 // concatenated, in order, as one encoded string of [lat, lon] pairs at 1e5
 // precision. The measured source already holds a route-only file's promoted
-// routes and leaves a mixed file's routes out. The caller decides
+// routes and leaves a mixed file's routes out (D-04, D-06). The caller decides
 // what to do with a polyline over its own length limit.
 //
 // It returns ErrTooComplex when the geometry would need more work than the

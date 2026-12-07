@@ -3,9 +3,6 @@ import { ClientResponseError } from "pocketbase";
 // A heavy track file takes most of a small server's heap while it is parsed,
 // so two at once can kill the process however small each one is.
 const MAX_WAITING = 8;
-const ELEVATION_TIMEOUT_MS = 30_000;
-
-type Fetch = (url: RequestInfo | URL, config?: RequestInit) => Promise<Response>;
 
 let busy = false;
 const waiting: (() => void)[] = [];
@@ -29,9 +26,4 @@ export async function withParseSlot<T>(task: () => Promise<T>): Promise<T> {
             busy = false;
         }
     }
-}
-
-/** A fetch for the elevation lookup inside a slot, so a hung Valhalla cannot hold it. */
-export function elevationFetch(f: Fetch): Fetch {
-    return (url, config) => f(url, { ...config, signal: AbortSignal.timeout(ELEVATION_TIMEOUT_MS) });
 }

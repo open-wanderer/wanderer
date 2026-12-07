@@ -5,8 +5,8 @@
     import Modal from "../base/modal.svelte";
     import SummitLogTableRow from "./summit_log_table_row.svelte";
 
-    import type { Trail } from "#lib/models/trail.ts";
-    import { gpx2trail } from "#lib/util/gpx_util.ts";
+    import GPX from "#lib/models/gpx/gpx.ts";
+    import { Trail } from "#lib/models/trail.ts";
     import * as M from "maplibre-gl";
     import { _ } from "svelte-i18n";
     import MapWithElevationMaplibre from "../trail/map_with_elevation_maplibre.svelte";
@@ -63,9 +63,21 @@
             };
         }
 
-        trail = (await gpx2trail(log.expand.gpx_data!)).trail;
-        trail.id = log.id;
-        trail.expand!.gpx_data = log.expand.gpx_data;
+        // The map needs the track and a start marker, not measurements.
+        const mapTrail = new Trail("");
+        mapTrail.id = log.id;
+        mapTrail.expand!.gpx_data = log.expand.gpx_data;
+
+        const gpx = GPX.parse(log.expand.gpx_data!);
+        if (!(gpx instanceof Error)) {
+            gpx.convertRoutesToTracks();
+            const start = gpx.trk?.at(0)?.trkseg?.at(0)?.trkpt?.at(0);
+            if (start?.$.lat !== undefined && start.$.lon !== undefined) {
+                mapTrail.lat = start.$.lat;
+                mapTrail.lon = start.$.lon;
+            }
+        }
+        trail = mapTrail;
 
         mapModal.openModal();
         await tick();

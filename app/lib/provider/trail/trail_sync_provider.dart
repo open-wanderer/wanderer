@@ -323,6 +323,9 @@ class TrailSync extends _$TrailSync {
         // to find `[]` -- the value `TrailEntity.fromModel` leaves behind --
         // and step 4 persisted that emptiness before deleting the on-disk
         // copies.
+        //
+        // The server's measurements ride along too, so the row shows the
+        // same numbers as the web. Moving time stays the client's.
         final body = response.data;
         final rawBody = body is Map ? body : const {};
         final rawId = rawBody['id'];
@@ -346,6 +349,7 @@ class TrailSync extends _$TrailSync {
             serverPhotoFilenames: rawPhotos is List
                 ? rawPhotos.whereType<String>().toList()
                 : null,
+            measurements: ServerTrailMeasurements.fromRawBody(rawBody),
           );
         }
 
