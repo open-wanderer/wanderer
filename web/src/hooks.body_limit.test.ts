@@ -17,6 +17,7 @@ import { LOGIN_BODY_LIMIT, REQUEST_BODY_LIMIT } from "#lib/server/request_body.t
 import { DEFAULT_GPX_FIELD_LIMIT } from "#lib/util/track_limits.ts";
 import { POST as convert } from "./routes/api/v1/trail/convert/+server";
 import { POST as measure } from "./routes/api/v1/gpx/measure/+server";
+import { POST as previewGpx } from "./routes/api/v1/elevation/preview/gpx/+server";
 
 // No backend answers here, so the limit is the field's default plus multipart headers.
 const TRACK_BODY_LIMIT = DEFAULT_GPX_FIELD_LIMIT + 64 * 1024;
@@ -128,6 +129,41 @@ describe("POST /api/v1/gpx/measure through the installed hook", () => {
 
     it("rejects a declared body above the track limit before the route", async () => {
         const { resolve, response } = measureThroughHandle(new Request(url, {
+            method: "POST", body: "x", headers: { "content-length": String(TRACK_BODY_LIMIT + 1) },
+        }));
+
+        expect((await response).status).toBe(413);
+        expect(resolve).not.toHaveBeenCalled();
+    });
+});
+
+describe("POST /api/v1/elevation/preview/gpx through the installed hook", () => {
+    const url = "https://local.example/api/v1/elevation/preview/gpx?collection=trails";
+
+    function previewThroughHandle(request: Request) {
+        const send = vi.fn().mockResolvedValue({ elevation_gain: 1, elevation_loss: 1, terrain: true, file_heights: false });
+        const event = { url: new URL(request.url), request, route: { id: "/api/v1/elevation/preview/gpx" },
+            cookies: { get: () => `search-token|public|1|${Date.now() + 3_600_000}`, set: vi.fn(), delete: vi.fn() },
+            fetch: vi.fn().mockResolvedValue(new Response("{}", { status: 500 })), locals: {} } as unknown as RequestEvent;
+        const resolve = vi.fn(async (input: RequestEvent) => {
+            input.locals.user = { id: "user" } as never;
+            input.locals.pb.send = send as never;
+            return previewGpx(input);
+        });
+        return { resolve, send, response: handle({ event, resolve }) };
+    }
+
+    it("takes a raw GPX body above the default body limit", async () => {
+        const body = new Uint8Array(2 * REQUEST_BODY_LIMIT).fill(32);
+        const { response, send } = previewThroughHandle(new Request(url, { method: "POST", body }));
+
+        expect((await response).status).toBe(200);
+        expect(send).toHaveBeenCalledTimes(1);
+        expect((send.mock.calls[0][1] as { body: Uint8Array }).body.byteLength).toBe(body.byteLength);
+    });
+
+    it("rejects a declared body above the track limit before the route", async () => {
+        const { resolve, response } = previewThroughHandle(new Request(url, {
             method: "POST", body: "x", headers: { "content-length": String(TRACK_BODY_LIMIT + 1) },
         }));
 

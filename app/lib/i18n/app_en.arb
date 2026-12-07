@@ -145,7 +145,19 @@
   },
   "elevation_gain": "Elevation Gain",
   "elevation_loss": "Elevation Loss",
+  "elevation_no_terrain_data": "There is no usable terrain data for this track. Nothing was changed.",
+  "@elevation_no_terrain_data": {
+    "description": "Toast after choosing 'Update elevation with terrain data' from the trail or summit log menu when the server has no terrain data for the track. The correction was refused and nothing was changed."
+  },
   "elevation_profile": "Elevation Profile",
+  "elevation_update_failed": "The elevation could not be updated. Nothing was changed.",
+  "@elevation_update_failed": {
+    "description": "Toast when changing the elevation of a trail or summit log from its menu failed for any reason other than missing terrain data. Nothing was changed."
+  },
+  "elevation_updated": "Elevation updated",
+  "@elevation_updated": {
+    "description": "Success toast after the trail or summit log menu switched the stored elevation gain and loss to terrain data or back to the file's heights."
+  },
   "email": "Email",
   "email_not_unique": "This email address is already in use.",
   "email_updated": "Email updated",
@@ -439,6 +451,10 @@
   "trail_uploaded_reopen_to_edit": "This trail finished uploading. Re-open it from your trails to keep editing.",
   "some_waypoints_failed_to_save": "Trail saved, but some waypoints failed to save",
   "units": "Units",
+  "update_elevation_with_terrain_data": "Update elevation with terrain data",
+  "@update_elevation_with_terrain_data": {
+    "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards. Replaces the track's stored elevation gain and loss with values computed from terrain data."
+  },
   "users": "Users",
   "username": "Username",
   "username_not_unique": "This username is already taken. Please try another.",
@@ -617,6 +633,10 @@
     }
   },
   "use_custom_url_instead": "Use custom URL instead",
+  "reset_elevation_data": "Reset elevation data",
+  "@reset_elevation_data": {
+    "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards, shown once the elevation was replaced with terrain data. Resets the elevation gain and loss to the values computed from the heights recorded in the track file."
+  },
   "select_instance": "Select Instance",
   "enter_server_url_hint": "Enter server URL (e.g. wanderer.to)",
   "last_used": "Last used",

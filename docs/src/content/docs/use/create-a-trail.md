@@ -119,3 +119,37 @@ Route editing works like drawing a new route, with a few differences:
 - Use **Reset route** if you want to discard the current route and upload or draw a new one.
 
 Saving an edited trail updates its route data, metadata, waypoints, photos, and search index.
+
+## Correct the elevation with terrain data
+
+The gain and loss of a trail normally come from the heights stored in its GPX file. If those heights are missing or unreliable, you can replace the numbers with heights from your instance's terrain service.
+
+Open one of your saved trails and choose **Update elevation with terrain data** from its menu. <span class="-tracking-[0.075em]">wanderer</span> measures the saved route again with terrain heights and updates the elevation gain, the elevation loss and the elevation profile. There is no confirmation.
+
+The GPX file stays exactly as you uploaded it. Once a trail uses terrain data, the same place in the menu offers **Reset elevation data**, which switches the numbers back to the heights of the file. This item only appears when the file has heights of its own.
+
+### Several trails at once
+
+Select several trails to find the item next to **Adjust**. It follows what most of the selected trails need: if most of them already use terrain data it switches them back to the file's heights, otherwise it updates them. With an even split, the trails are updated.
+
+The trails are processed one at a time, with a counter showing how many are done. When the run ends, a summary tells you how many trails were updated, how many failed and how many were skipped. If you close the page, the remaining trails are not processed, but the trails that were already finished stay updated.
+
+### In the editor
+
+While editing a trail, **Recalculate elevation data** (the mountain button in the route editing toolbar) shows the terrain numbers in the elevation gain and loss fields at once. Like every other change in the editor, they are only stored when you save the trail. This works for a saved route, for a route you have changed or a file you have picked but not saved yet, and for a new trail.
+
+Afterwards the button reads **Reset elevation data**. It switches the fields back, and that change is stored on save as well. For a trail that already uses terrain data, the button starts out as **Reset elevation data** and switches the fields to the numbers of the file.
+
+Changing the route, for example by moving an anchor, cropping it or picking another file, drops a change that is not saved yet, and the fields show the numbers of the new route again. Press the button again afterwards if you want terrain data for it. If the terrain data cannot be fetched while you save, the trail is not saved and a message says so.
+
+Uploading a new file follows the normal rule again: terrain heights are only used for files without elevation.
+
+:::note
+While a trail uses terrain data, a gain or loss you type in by hand is not kept. Use **Reset elevation data** first if you want to enter your own numbers.
+:::
+
+### Limits
+
+- The item is missing when your instance has no terrain service.
+- A flat track, such as a walk along a lake shore, can have no usable terrain data. The trail then stays unchanged and you see a message.
+- A track over the sea gets depth values from the terrain service. Use **Reset elevation data** there.

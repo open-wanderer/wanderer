@@ -28,6 +28,7 @@ import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
+import 'package:wanderer/provider/trail/elevation_provider.dart';
 import 'package:wanderer/provider/trail/local_trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_state_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
@@ -132,6 +133,12 @@ Widget _harness(
         () => _StubDownloadingTrailIds(downloading),
       ),
       if (api != null) apiProvider.overrideWith(() => _StubApi(api)),
+      // Answers "nothing to offer" without a request; the elevation item has its
+      // own tests.
+      elevationStateProvider(
+        'trails',
+        trail.id,
+      ).overrideWith((ref) async => ElevationState.unavailable),
       // This override is MANDATORY on every harness mount, not merely
       // available. `TrailDropdown` reads
       // `ownLiveCaptureProvider(trail.localId)` unconditionally in build();

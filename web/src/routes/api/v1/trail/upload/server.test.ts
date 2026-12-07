@@ -3,12 +3,13 @@ import { ClientResponseError } from "pocketbase";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const external = vi.hoisted(() => ({
-    fromFile: vi.fn(), measureGpx: vi.fn(), searchLocationReverse: vi.fn(), trails_create: vi.fn(),
+    fromFile: vi.fn(), measureGpx: vi.fn(), searchLocationReverse: vi.fn(), trails_create: vi.fn(), fetchElevationState: vi.fn(),
 }));
 vi.mock("#lib/util/gpx_util.ts", () => ({ fromUpload: external.fromFile }));
 vi.mock("#lib/server/gpx_measure.ts", () => ({ measureGpx: external.measureGpx }));
 vi.mock("#lib/stores/search_store.ts", () => ({ searchLocationReverse: external.searchLocationReverse }));
 vi.mock("#lib/stores/trail_store.ts", () => ({ trails_create: external.trails_create }));
+vi.mock("#lib/server/elevation.ts", () => ({ fetchElevationState: external.fetchElevationState }));
 
 import { PUT } from "./+server";
 
@@ -18,9 +19,17 @@ const preview = {
     bounding_box_diagonal: 25000, point_count: 12, has_elevation: true, elevation_source: "file", waypoints: [],
 };
 const duplicate = { id: "existing", name: "Existing route", author_name: "another-author", domain: "remote.example" };
+const corrected = { id: "corrected", name: "Corrected route", author_name: "another-author", domain: "" };
+const stateOf = (terrain: Record<string, boolean>) => ({
+    terrain_available: true,
+    records: Object.fromEntries(Object.entries(terrain).map(([id, t]) => [id, { correctable: false, terrain: t, file_heights: true }])),
+});
 
-function request(hits: unknown[] = [], options: { force?: boolean; authenticated?: boolean; name?: string; file?: File; difficulty?: (string | File)[] } = {}) {
-    const search = vi.fn().mockResolvedValue({ hits });
+// `hits` answers the first search (the strict query); `later` answers the following ones in order.
+// Any further search finds nothing.
+function request(hits: unknown[] = [], options: { force?: boolean; authenticated?: boolean; name?: string; later?: unknown[][]; file?: File; difficulty?: (string | File)[] } = {}) {
+    const search = vi.fn().mockResolvedValue({ hits: [] });
+    for (const answer of [hits, ...(options.later ?? [])]) search.mockResolvedValueOnce({ hits: answer });
     const index = vi.fn(() => ({ search }));
     const form = new FormData();
     form.set("file", options.file ?? new File(["<gpx/>"], "upload.gpx"));
@@ -147,6 +156,7 @@ describe("targeted upload duplicate detection", () => {
             message: "Duplicate trail", id: duplicate.id, name: duplicate.name, domain: "another-author@remote.example",
         });
         expect(external.trails_create).not.toHaveBeenCalled();
+        expect(external.fetchElevationState).not.toHaveBeenCalled();
         expect(index).toHaveBeenCalledWith("trails");
         expect(search).toHaveBeenCalledExactlyOnceWith("", {
             filter: [
@@ -170,6 +180,7 @@ describe("targeted upload duplicate detection", () => {
         expect(response.status).toBe(400);
         expect(await response.json()).toMatchObject({ message: "Duplicate trail", id: duplicate.id });
         expect(external.trails_create).not.toHaveBeenCalled();
+        expect(external.fetchElevationState).not.toHaveBeenCalled();
         expect(search).toHaveBeenCalledExactlyOnceWith("", {
             filter: ["_geoRadius(47, 8, 100)", "distance > 950 AND distance < 1050"],
             attributesToRetrieve: ["id", "name", "author_name", "domain"],
@@ -190,12 +201,13 @@ describe("targeted upload duplicate detection", () => {
         expect(created).toMatchObject({ elevation_gain: 0, elevation_loss: 0 });
     });
 
-    it("creates once after one empty filtered answer, without paging through other trails", async () => {
+    it("creates after an empty strict and an empty candidate answer, without paging or a state lookup", async () => {
         const { event, search } = request();
         const response = await PUT(event);
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ id: "created" });
-        expect(search).toHaveBeenCalledOnce();
+        expect(search).toHaveBeenCalledTimes(2);
+        expect(external.fetchElevationState).not.toHaveBeenCalled();
         expect(external.trails_create).toHaveBeenCalledOnce();
     });
 
@@ -257,12 +269,92 @@ describe("targeted upload duplicate detection", () => {
         expect(external.trails_create).not.toHaveBeenCalled();
     });
 
+    it("does not run a candidate query or a state lookup for a preview without elevation that matched nothing", async () => {
+        external.measureGpx.mockResolvedValue({
+            ...preview, has_elevation: false, elevation_source: "none", elevation_gain: 0, elevation_loss: 0,
+        });
+        const { event, search } = request();
+        expect((await PUT(event)).status).toBe(200);
+        expect(search).toHaveBeenCalledOnce();
+        expect(external.fetchElevationState).not.toHaveBeenCalled();
+    });
+
+    describe("a stored trail whose numbers come from terrain data", () => {
+        it("is reported as the duplicate when only start point and distance match", async () => {
+            external.fetchElevationState.mockResolvedValue(stateOf({ corrected: true }));
+            const { event, search } = request([], { later: [[corrected]] });
+            const response = await PUT(event);
+
+            expect(response.status).toBe(400);
+            expect(await response.json()).toMatchObject({ message: "Duplicate trail", id: "corrected", name: "Corrected route" });
+            expect(external.trails_create).not.toHaveBeenCalled();
+            expect(search).toHaveBeenCalledTimes(2);
+            expect(search).toHaveBeenNthCalledWith(2, "", {
+                filter: ["_geoRadius(47, 8, 100)", "distance > 950 AND distance < 1050"],
+                attributesToRetrieve: ["id", "name", "author_name", "domain"],
+                limit: 20,
+            });
+            expect(external.fetchElevationState).toHaveBeenCalledExactlyOnceWith(event, "trails", ["corrected"]);
+        });
+
+        it("picks the first candidate that says terrain among several", async () => {
+            const other = { ...corrected, id: "plain" };
+            const third = { ...corrected, id: "third" };
+            external.fetchElevationState.mockResolvedValue(stateOf({ plain: false, third: true }));
+            const { event } = request([], { later: [[other, third]] });
+            const response = await PUT(event);
+
+            expect(response.status).toBe(400);
+            expect(await response.json()).toMatchObject({ id: "third" });
+            expect(external.fetchElevationState).toHaveBeenCalledExactlyOnceWith(event, "trails", ["plain", "third"]);
+        });
+
+        it("lets the upload through when the candidate's numbers come from the file", async () => {
+            external.fetchElevationState.mockResolvedValue(stateOf({ corrected: false }));
+            const { event, search } = request([], { later: [[corrected]] });
+            const response = await PUT(event);
+
+            expect(response.status).toBe(200);
+            expect(search).toHaveBeenCalledTimes(2);
+            expect(external.fetchElevationState).toHaveBeenCalledOnce();
+            expect(external.trails_create).toHaveBeenCalledOnce();
+        });
+
+        it("lets the upload through when the state does not list the candidate", async () => {
+            external.fetchElevationState.mockResolvedValue(stateOf({}));
+            const { event } = request([], { later: [[corrected]] });
+            expect((await PUT(event)).status).toBe(200);
+            expect(external.trails_create).toHaveBeenCalledOnce();
+        });
+
+        it("treats a 404 of an older backend as no corrected candidates", async () => {
+            external.fetchElevationState.mockRejectedValue(new ClientResponseError({ status: 404, response: { message: "Not found" } }));
+            const { event } = request([], { later: [[corrected]] });
+            const response = await PUT(event);
+
+            expect(response.status).toBe(200);
+            expect(external.trails_create).toHaveBeenCalledOnce();
+        });
+
+        it("answers 500 and creates nothing when the state lookup fails otherwise", async () => {
+            external.fetchElevationState.mockRejectedValue(new ClientResponseError({ status: 500, response: { message: "boom" } }));
+            const { event } = request([], { later: [[corrected]] });
+            const response = await PUT(event);
+
+            expect(response.status).toBe(500);
+            expect(await response.json()).toMatchObject({ message: "Error checking for duplicates" });
+            expect(external.trails_create).not.toHaveBeenCalled();
+        });
+    });
+
     it.each([{ lat: 0, lon: 8 }, { lat: 47, lon: 0 }])("keeps zero coordinates for %j", async (coordinates) => {
         external.measureGpx.mockResolvedValue({ ...preview, ...coordinates });
         const { event, search } = request();
         await PUT(event);
-        expect(search).toHaveBeenCalledOnce();
-        expect(search.mock.calls[0][1].filter[0]).toBe(`_geoRadius(${coordinates.lat}, ${coordinates.lon}, 100)`);
+        expect(search).toHaveBeenCalledTimes(2);
+        for (const [, options] of search.mock.calls) {
+            expect(options.filter[0]).toBe(`_geoRadius(${coordinates.lat}, ${coordinates.lon}, 100)`);
+        }
     });
 
     it("searches with zero measurements for a preview that measured nothing", async () => {
@@ -298,6 +390,7 @@ describe("targeted upload duplicate detection", () => {
 
     it("does not create a trail if the candidate search fails", async () => {
         const { event, search } = request();
+        search.mockReset();
         search.mockRejectedValue(new Error("Search unavailable"));
         const response = await PUT(event);
         expect(response.status).toBe(500);

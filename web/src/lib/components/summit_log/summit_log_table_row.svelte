@@ -18,6 +18,18 @@
     import { _, locale } from "svelte-i18n";
     import PhotoGallery from "../photo/photo_gallery.svelte";
     import Dropdown, { type DropdownItem } from "../base/dropdown.svelte";
+    import type {
+        ElevationCorrection,
+        ElevationStateResponse,
+    } from "#lib/models/elevation.ts";
+    import {
+        elevation_correct,
+        elevation_state,
+        elevationAction,
+        elevationErrorKey,
+    } from "#lib/stores/elevation_store.ts";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
+    import { createLatestRequest } from "#lib/util/latest_request.ts";
 
     interface Props {
         log: SummitLog;
@@ -34,6 +46,10 @@
         onopen?: (summitLog: SummitLog) => void;
         ondelete?: (summitLog: SummitLog) => void;
         onedit?: (summitLog: SummitLog) => void;
+        onelevationupdate?: (
+            summitLog: SummitLog,
+            correction: ElevationCorrection,
+        ) => void;
     }
 
     let {
@@ -51,13 +67,27 @@
         ontext,
         ondelete,
         onedit,
+        onelevationupdate,
     }: Props = $props();
 
     let gallery: PhotoGallery | undefined = $state();
 
     let imgSrc: string[] = $state([]);
 
-    let dropdownItems: DropdownItem[] = [
+    let elevationStateResponse = $state<ElevationStateResponse | null>(null);
+    let elevationLoading = $state(false);
+    const elevationRequest = createLatestRequest();
+
+    let elevationDirection = $derived(
+        elevationStateResponse && log.id
+            ? elevationAction(
+                  elevationStateResponse.records[log.id],
+                  elevationStateResponse.terrain_available,
+              )
+            : null,
+    );
+
+    let dropdownItems: DropdownItem[] = $derived([
         {
             text: $_("edit"),
             value: "edit",
@@ -66,7 +96,61 @@
             text: $_("delete"),
             value: "delete",
         },
-    ];
+        ...(elevationDirection !== null
+            ? [
+                  {
+                      text: $_(
+                          elevationDirection === "dem"
+                              ? "update-elevation-with-terrain-data"
+                              : "reset-elevation-data",
+                      ),
+                      value: "elevation",
+                  },
+              ]
+            : []),
+    ]);
+
+    async function loadElevationState() {
+        const isCurrent = elevationRequest.begin();
+        elevationStateResponse = null;
+
+        if (!showMenu || !log.gpx || !log.id) {
+            return;
+        }
+
+        const response = await elevation_state("summit_logs", [log.id]);
+        if (isCurrent()) {
+            elevationStateResponse = response;
+        }
+    }
+
+    async function correctLogElevation() {
+        const direction = elevationDirection;
+        if (elevationLoading || direction === null || !log.id) {
+            return;
+        }
+
+        elevationLoading = true;
+        try {
+            const result = await elevation_correct("summit_logs", log.id, direction);
+            show_toast({
+                type: "success",
+                icon: "check",
+                text: $_("elevation-updated"),
+            });
+            onelevationupdate?.(log, result);
+        } catch (e) {
+            console.error(e);
+            show_toast({
+                type: "error",
+                icon: "close",
+                text: $_(elevationErrorKey(e)),
+            });
+        } finally {
+            elevationLoading = false;
+            elevationStateResponse = null;
+        }
+    }
     let categoryIconColor = $derived(
         categoryColorMap[trailCategoryKey(log.expand?.trail)],
     );
@@ -104,6 +188,8 @@
             onedit?.(log);
         } else if (item.value == "delete") {
             ondelete?.(log);
+        } else if (item.value == "elevation") {
+            void correctLogElevation();
         }
     }
 </script>
@@ -269,14 +355,24 @@
     {/if}
     {#if showMenu}
         <td>
-            <Dropdown onchange={handleDropdownClick} items={dropdownItems}>
+            <Dropdown
+                onchange={handleDropdownClick}
+                items={dropdownItems}
+                onmenuopen={loadElevationState}
+            >
                 {#snippet children({ toggleMenu: openDropdown })}
                     <button
                         aria-label="Open dropdown"
                         class="rounded-full bg-white text-black hover:bg-gray-200 focus:ring-4 ring-gray-100/50 transition-colors h-6 w-6"
+                        disabled={elevationLoading}
+                        aria-busy={elevationLoading}
                         onclick={openDropdown}
                     >
-                        <i class="fa fa-ellipsis-vertical"></i>
+                        <i
+                            class="fa {elevationLoading
+                                ? 'fa-spinner fa-spin'
+                                : 'fa-ellipsis-vertical'}"
+                        ></i>
                     </button>
                 {/snippet}
             </Dropdown>

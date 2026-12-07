@@ -61,6 +61,7 @@
         summitLogs,
     } from "#lib/stores/summit_log_store.ts";
     import { SummitLog } from "#lib/models/summit_log.ts";
+    import type { ElevationCorrection } from "#lib/models/elevation.ts";
     import SummitLogModal from "../summit_log/summit_log_modal.svelte";
     import SkeletonTable from "../base/skeleton_table.svelte";
     import ConfirmModal from "../confirm_modal.svelte";
@@ -329,6 +330,35 @@
             (l) => l.id !== $summitLog.id,
         );
         summitLogs.set(newSummitLogList);
+    }
+
+    function applySummitLogElevation(
+        log: SummitLog,
+        correction: ElevationCorrection,
+    ) {
+        const index = $summitLogs.findIndex((l) => l.id === log.id);
+        if (index < 0) {
+            return;
+        }
+
+        $summitLogs[index] = {
+            ...$summitLogs[index],
+            elevation_gain: correction.elevation_gain,
+            elevation_loss: correction.elevation_loss,
+        };
+    }
+
+    function handleTrailUpdate(updatedTrails?: Trail[]) {
+        const updated = updatedTrails?.find((t) => t.id === trail.id);
+        if (!updated) {
+            return;
+        }
+
+        trail = {
+            ...trail,
+            elevation_gain: updated.elevation_gain,
+            elevation_loss: updated.elevation_loss,
+        };
     }
 
     function handleTrailMerge(result: MergeResult) {
@@ -737,6 +767,7 @@
                         onDelete={() =>
                             history.length ? history.back() : goto("/trails")}
                         onMerge={handleTrailMerge}
+                        onUpdate={handleTrailUpdate}
                         {mode}
                     ></TrailDropdown>
                 </div>
@@ -908,7 +939,7 @@
                 </div>
                 {#if activeTab == 0}
                     <div
-                        class="overflow-x-auto overflow-y-clip pb-3 scroll-x-only min-h-[175px]"
+                        class="overflow-x-auto overflow-y-clip pb-3"
                     >
                         {#if summitLogsLoading}
                             <SkeletonTable></SkeletonTable>
@@ -922,6 +953,7 @@
                                 showMenu
                                 onedit={(log) => beforeSummitLogModalOpen(log)}
                                 ondelete={(log) => beforeConfirmModalOpen(log)}
+                                onelevationupdate={applySummitLogElevation}
                             ></SummitLogTable>
                         {/if}
                     </div>

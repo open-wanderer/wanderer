@@ -419,9 +419,8 @@ void main() {
     test(
       'An empty <ele></ele> is the parser landmine canary, treated identically to an omitted tag',
       () {
-        // Pre-fix: elevationGain 1015, elevationLoss 1005. This is the
-        // exact fixture that crashes the raw parser (see
-        // Pitfall 1).
+        // This fixture crashes a parser that reads an empty <ele> as a
+        // number.
         final xml = _gpxXml([
           _trkptXml(47.000, 11.0, ele: '1000'),
           _trkptXml(47.001, 11.0, ele: '1005'),
@@ -476,8 +475,8 @@ void main() {
     test(
       'A completed track reports finalElevationGain (88), not the monotonic totalElevationGainSmoothed (80)',
       () {
-        // The single test that catches porting the wrong one of the pair
-        // (Pitfall 2): this monotonic climb ends without a confirming
+        // The single test that catches porting the wrong one of the pair:
+        // this monotonic climb ends without a confirming
         // move, so its last 8 m step is still sitting in the noise
         // filter's pending slot.
         final trkpts = [

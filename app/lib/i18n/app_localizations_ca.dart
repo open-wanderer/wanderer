@@ -260,7 +260,18 @@ class AppLocalizationsCa extends AppLocalizations {
   String get elevation_loss => 'Desnivell negatiu';
 
   @override
+  String get elevation_no_terrain_data =>
+      'There is no usable terrain data for this track. Nothing was changed.';
+
+  @override
   String get elevation_profile => 'Perfil d\'elevació';
+
+  @override
+  String get elevation_update_failed =>
+      'The elevation could not be updated. Nothing was changed.';
+
+  @override
+  String get elevation_updated => 'Elevation updated';
 
   @override
   String get email => 'Correu electrònic';
@@ -851,6 +862,10 @@ class AppLocalizationsCa extends AppLocalizations {
   String get units => 'Unitats';
 
   @override
+  String get update_elevation_with_terrain_data =>
+      'Update elevation with terrain data';
+
+  @override
   String get users => 'Usuaris';
 
   @override
@@ -1119,6 +1134,9 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get use_custom_url_instead => 'Utilitza una URL personalitzada';
+
+  @override
+  String get reset_elevation_data => 'Reset elevation data';
 
   @override
   String get select_instance => 'Selecciona una instància';

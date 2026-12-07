@@ -1,3 +1,4 @@
+import type { ElevationDirection } from "#lib/models/elevation.ts";
 import type { GpxMeasureCollection, GpxMeasurement } from "#lib/models/gpx_measurement.ts";
 import type { SummitLog } from "#lib/models/summit_log.ts";
 import type { Tag } from "#lib/models/tag.ts";
@@ -423,7 +424,7 @@ export async function trails_measure(gpx: Blob | string, options: { collection?:
     return await r.json();
 }
 
-export async function trails_create(trail: Trail, photos: File[], gpx: File | Blob | null, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, user?: AuthRecord) {
+export async function trails_create(trail: Trail, photos: File[], gpx: File | Blob | null, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, user?: AuthRecord, elevationSource?: ElevationDirection) {
     user ??= get(currentUser)
     if (!user) {
         throw Error("Unauthenticated")
@@ -444,6 +445,11 @@ export async function trails_create(trail: Trail, photos: File[], gpx: File | Bl
         { ...trail, difficulty: trail.difficulty ?? "" },
         ["expand", "photos", "_duplicatePhotoSource"],
     )
+
+    // A request-only intent, never stored; set after the trail fields so none can shadow it.
+    if (elevationSource) {
+        formData.set("elevation_source", elevationSource);
+    }
 
     if (gpx) {
         formData.set("gpx", gpx);
@@ -504,7 +510,7 @@ export async function trails_create(trail: Trail, photos: File[], gpx: File | Bl
 
 }
 
-export async function trails_update(oldTrail: Trail, newTrail: Trail, photos?: File[], gpx?: File | Blob | null, exclude?: (keyof Trail)[]) {
+export async function trails_update(oldTrail: Trail, newTrail: Trail, photos?: File[], gpx?: File | Blob | null, exclude?: (keyof Trail)[], elevationSource?: ElevationDirection) {
     newTrail.author = oldTrail.author
 
     const waypointUpdates = compareObjectArrays<Waypoint>(oldTrail.expand?.waypoints_via_trail ?? [], newTrail.expand?.waypoints_via_trail ?? []);
@@ -562,6 +568,11 @@ export async function trails_update(oldTrail: Trail, newTrail: Trail, photos?: F
     }
 
     const formData = objectToFormData(newTrail, ["expand", ...(exclude ?? [])])
+
+    // A request-only intent, never stored; set after the trail fields so none can shadow it.
+    if (elevationSource) {
+        formData.set("elevation_source", elevationSource);
+    }
 
     if (gpx) {
         formData.append("gpx", gpx);
