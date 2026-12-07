@@ -110,7 +110,7 @@ func parseNumber(raw string) (float64, bool) {
 }
 
 // parseBounded is parseNumber plus a magnitude bound: a value whose absolute
-// value exceeds limit is unusable, like text that is not a number (D-01). The
+// value exceeds limit is unusable, like text that is not a number. The
 // bound is inclusive, so exactly +-limit is kept.
 func parseBounded(raw string, limit float64) (float64, bool) {
 	v, ok := parseNumber(raw)
@@ -137,8 +137,8 @@ func checkMeasurement(m measurement) error {
 //
 // A truncated document is a SyntaxError whose message starts with "unexpected
 // EOF". encoding/xml appends " in CDATA section" when the cut falls inside
-// CDATA, so the prefix is the contract D-08 relies on, and TestTruncated pins
-// the stdlib wording.
+// CDATA, so only the prefix is matched, and TestTruncated pins the stdlib
+// wording.
 func classifyDecodeError(err error) error {
 	var se *xml.SyntaxError
 	switch {
@@ -161,7 +161,7 @@ func classifyDecodeError(err error) error {
 //
 // The decoder is tolerant (Strict=false) and resolves the HTML entity set, so
 // "&nbsp;" and friends decode. Its HTML auto-close list stays unset: that list
-// marks <link> as void, which would split GPX <link><text> (Pitfall 4). The
+// marks <link> as void, which would split GPX <link><text>. The
 // charset reader is the identity because the pipeline has already decoded.
 //
 // Only the first top-level element is read: the result is built as soon as it
@@ -335,14 +335,14 @@ type builder struct {
 	// its points are positionless.
 	trkDuration, rteDuration int64
 	// Set when a sum into the matching duration overflowed an int64. Only the
-	// measured store's flag is read (D-04), so an overflowing route store beside
+	// measured store's flag is read, so an overflowing route store beside
 	// a track fails nothing. The store-level sum latches in the same
 	// order-dependent way as legsAccumulator.
 	trkOverflow, rteOverflow bool
 	// Times of the first <trkseg> of the first <trk>, and of the first <rte>.
 	trkFirst, rteFirst segmentTimes
 
-	// Text of the elements PARSE-04 reads. Only direct children of <metadata>,
+	// Text of the metadata elements read. Only direct children of <metadata>,
 	// <trk>, <rte> and <wpt> are collected, never <author><name> or
 	// <copyright>.
 	metaText, trkText, rteText textSet
@@ -738,7 +738,7 @@ func (b *builder) closeElement(name string) {
 
 // finish chooses the measured source and measures it. The source is the
 // tracks when the file has any <trk> element, otherwise its routes promoted to
-// one segment each (D-04). A <rte> beside a <trk> contributes nothing.
+// one segment each. A <rte> beside a <trk> contributes nothing.
 func (b *builder) finish(fallbackName string) (*Result, error) {
 	source, duration, first, overflow := b.routes, b.rteDuration, b.rteFirst, b.rteOverflow
 	if b.sawTrk {

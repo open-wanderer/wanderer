@@ -14,7 +14,7 @@ import (
 // startSampler records the peak live heap while it runs. A goroutine calls
 // runtime.ReadMemStats every interval and keeps the largest HeapAlloc it saw;
 // the returned stop function ends it and returns that peak. Peak live heap,
-// not cumulative allocation, is what a memory budget is about (Pitfall 10), so
+// not cumulative allocation, is what a memory budget is about, so
 // nothing here or in the tests that use it reads a cumulative counter.
 func startSampler(interval time.Duration) (stop func() uint64) {
 	var (

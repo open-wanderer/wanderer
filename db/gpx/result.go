@@ -13,8 +13,8 @@ func firstPoint(tracks []measuredTrack) (LatLon, bool) {
 	return LatLon{}, false
 }
 
-// hasElevation is the PARSE-06 rule. The population is every stored point of
-// the measured source (the same set as PointCount); a usable elevation is a
+// hasElevation's population is every stored point of the measured source (the
+// same set as PointCount); a usable elevation is a
 // non-NaN ele, which already passed parseNumber, so a literal 0 counts. The
 // flag is false when fewer than half of the points carry one (exactly half
 // passes) or when every usable elevation is identical, which includes a single
@@ -76,7 +76,7 @@ func (b *builder) deriveTrail(r *Result, fallbackName string) {
 	//
 	// StartDate is a four-digit-year date or nothing: the corpus and the stored
 	// date field take YYYY-MM-DD or null, and TS's toISOString().substring(0, 10)
-	// of an expanded-year string such as "+012345-01-01" is not a date (WR-01).
+	// of an expanded-year string such as "+012345-01-01" is not a date.
 	if r.firstTimes.start != noTime && r.firstTimes.end != noTime {
 		if t := time.UnixMilli(r.firstTimes.start).UTC(); t.Year() >= 0 && t.Year() <= 9999 {
 			r.StartDate = t.Format("2006-01-02")

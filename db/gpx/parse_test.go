@@ -125,7 +125,7 @@ func TestTruncated(t *testing.T) {
 	}
 
 	// A document cut inside CDATA, a comment or a processing instruction is
-	// truncated too (D-08). encoding/xml words the CDATA case differently.
+	// truncated too. encoding/xml words the CDATA case differently.
 	tolerant, err := os.ReadFile(filepath.Join("testdata", "exporters", "tolerant-fields.gpx"))
 	if err != nil {
 		t.Fatal(err)
@@ -478,7 +478,7 @@ func TestLimits(t *testing.T) {
 	})
 }
 
-// TestNesting pins WR-03: only the element that directly encloses a child may
+// TestNesting: only the element that directly encloses a child may
 // receive it, as in the TypeScript reader, which looks at direct children only.
 // Malformed nesting must neither move data to another owner nor end an owner
 // early.
@@ -558,7 +558,7 @@ func TestNesting(t *testing.T) {
 	})
 
 	// Content after the first top-level element is not parsed, as the node
-	// (xml2js) path of the TypeScript reader does (WR-02).
+	// (xml2js) path of the TypeScript reader does.
 	t.Run("double root reads only the first", func(t *testing.T) {
 		res, err := parseString(`<gpx>` + onePoint + `</gpx><gpx><trk><trkseg><trkpt lat="48" lon="12"/></trkseg></trk></gpx>`)
 		if err != nil {

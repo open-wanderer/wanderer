@@ -73,17 +73,17 @@ func fuzzSeeds(f *testing.F) [][]byte {
 		[]byte("<gpx>"+strings.Repeat("<a>", 200)+track+"</gpx>"),
 		[]byte(`<?xml version="1.0" encoding="x-bogus"?><gpx>`+track+`</gpx>`),
 		append(utf16le(`<gpx><trk><name>a`, 0xD800), utf16le(`b</name><trkseg><trkpt lat="47" lon="11"/></trkseg></trk></gpx>`)[2:]...),
-		// CR-01: finite numbers far beyond any real value. They once summed to
+		// Finite numbers far beyond any real value. They once summed to
 		// Inf and left a nil error beside a garbage polyline.
 		[]byte(`<gpx><trk><trkseg><trkpt lat="47" lon="11"><ele>1e308</ele></trkpt><trkpt lat="47.001" lon="11"><ele>-1e308</ele></trkpt></trkseg></trk></gpx>`),
 		[]byte(`<gpx><trk><trkseg><trkpt lat="1e308" lon="11"/><trkpt lat="1e308" lon="11"/><trkpt lat="47" lon="11"/></trkseg></trk></gpx>`),
-		// CR-02: a flood of empty track and route elements, then one real track.
+		// A flood of empty track and route elements, then one real track.
 		[]byte("<gpx>"+strings.Repeat("<trk/><rte/>", 40)+track+"</gpx>"),
-		// WR-03: malformed nesting of tracks, segments and waypoints.
+		// Malformed nesting of tracks, segments and waypoints.
 		[]byte(`<gpx><trk><name>A</name><trk><name>B</name></trk><trkseg><trkpt lat="47" lon="11"/><trkpt lat="47.001" lon="11"/></trkseg></trk></gpx>`),
 		[]byte(`<gpx><trk><trkseg><trkpt lat="47" lon="11"/><trkseg></trkseg><trkpt lat="47.001" lon="11"/></trkseg></trk></gpx>`),
 		[]byte(`<gpx><wpt lat="47.5" lon="11.5"><name>outer</name><wpt lat="1" lon="1"><name>inner</name></wpt><desc>d</desc></wpt>`+track+`</gpx>`),
-		// WR-01: times in the six-digit signed and four-digit boundary years.
+		// Times in the six-digit signed and four-digit boundary years.
 		[]byte(`<gpx><trk><trkseg><trkpt lat="47" lon="11"><time>+012345-01-01T00:00:00Z</time></trkpt><trkpt lat="47.001" lon="11"><time>-000001-06-01T12:00:00Z</time></trkpt><trkpt lat="47.002" lon="11"><time>9999-12-31T23:59:59.999Z</time></trkpt></trkseg></trk></gpx>`),
 	)
 	return seeds
@@ -158,7 +158,7 @@ func checkResult(t *testing.T, res *Result) {
 	}
 	if err == nil {
 		// The encoded track must decode back to coordinates inside Bounds. A
-		// garbage encoding of out-of-range values would not (CR-01).
+		// garbage encoding of out-of-range values would not.
 		coords, rest, derr := polyline.DecodeCoords([]byte(enc))
 		if derr != nil || len(rest) != 0 {
 			t.Fatalf("Polyline does not decode: %v with %d bytes left", derr, len(rest))
@@ -205,7 +205,7 @@ func checkResult(t *testing.T, res *Result) {
 	if len(doc.Bbox) != 4 || !finite(doc.Bbox...) {
 		t.Fatalf("GeoJSON bbox = %v, want four finite numbers", doc.Bbox)
 	}
-	// WR-01: every stored time is a toISOString string that parseTime reads back.
+	// Every stored time is a toISOString string that parseTime reads back.
 	for fi, feat := range doc.Features {
 		for ti, ts := range feat.Properties.CoordinateProperties.Times {
 			if ts == nil {

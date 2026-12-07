@@ -15,7 +15,7 @@ import (
 
 // This file pins Result.Polyline to the polyline db/util stores today, which
 // gpxgo v1.4.0 produces. It is the only file that may import gpxgo, and it is
-// deleted together with PARSE-08 (the removal of gpxgo). The alias is
+// deleted when gpxgo is removed. The alias is
 // required because both packages are named gpx.
 
 // encodeOld is the body of db/util/polyline.go that builds the stored polyline:
@@ -44,11 +44,11 @@ func encodeOld(t *testing.T, data []byte) (string, error) {
 // from an observed difference. A skipped fixture must really differ: an entry
 // whose fixture matches fails the test, so a stale skip cannot hide a pass.
 //
-// Observed against gpxgo v1.4.0 (the plan expected 03 here too, but gpxgo and
-// Polyline agree on it byte for byte, so it is not skipped).
+// Observed against gpxgo v1.4.0 (03 agrees byte for byte with Polyline, so it
+// is not skipped).
 var goldenSkips = []struct{ dir, reason string }{
 	{"14-positionless-ends", `gpxgo fails the whole parse on <wpt lat="bad"> (strconv.ParseFloat), and would read a <trkpt> without lat as 0; this package drops unusable points and waypoints`},
-	{"17-route-only-promotion", "gpxgo ignores <rte> for the polyline and yields an empty string; this package promotes routes (D-06), so a route-only file gets a real polyline"},
+	{"17-route-only-promotion", "gpxgo ignores <rte> for the polyline and yields an empty string; this package promotes routes, so a route-only file gets a real polyline"},
 }
 
 func goldenSkip(dir string) (string, bool) {
@@ -88,8 +88,7 @@ func TestPolylineGoldenCorpus(t *testing.T) {
 	}
 }
 
-// goldenCases is the number of generated documents; the plan requires at least
-// 1000.
+// goldenCases is the number of generated documents, at least 1000.
 const goldenCases = 1200
 
 // genDoc writes one generated GPX document. The coordinates are formatted with

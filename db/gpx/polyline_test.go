@@ -47,11 +47,11 @@ func TestPolylineRouteOnly(t *testing.T) {
 		t.Fatalf("Polyline: %v", err)
 	}
 	if got == "" {
-		t.Fatalf("route-only file got an empty polyline, want its promoted routes (D-06)")
+		t.Fatalf("route-only file got an empty polyline, want its promoted routes")
 	}
 	// Derived by hand from the fixture: the positionless first rtept is dropped,
 	// each of the two routes is collinear so it keeps its two ends, and the
-	// routes are simplified one at a time and concatenated (D-07).
+	// routes are simplified one at a time and concatenated.
 	want := [][]float64{{47.1, 11.2}, {47.102, 11.2}, {47.102, 11.2015}, {47.1, 11.2015}}
 	coords := decodePolyline(t, got)
 	if len(coords) != len(want) {
@@ -77,7 +77,7 @@ func TestPolylineMixed(t *testing.T) {
 	for i, c := range coords {
 		// The route is in Sydney (lat -33.85), the track in Tyrol (lat 47.2).
 		if c[0] < 47 {
-			t.Fatalf("point %d = %v comes from the <rte>, want <trk> points only (D-04)", i, c)
+			t.Fatalf("point %d = %v comes from the <rte>, want <trk> points only", i, c)
 		}
 	}
 }
