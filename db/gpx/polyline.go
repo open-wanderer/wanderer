@@ -162,10 +162,10 @@ func simplify(lat, lon []float64, maxDistance float64, budget *int64) ([]int, er
 }
 
 // Polyline is the encoded, simplified track: every segment of the measured
-// source is simplified on its own at 50 m (D-07) and the kept points are
+// source is simplified on its own at 50 m and the kept points are
 // concatenated, in order, as one encoded string of [lat, lon] pairs at 1e5
 // precision. The measured source already holds a route-only file's promoted
-// routes and leaves a mixed file's routes out (D-04, D-06). The caller decides
+// routes and leaves a mixed file's routes out. The caller decides
 // what to do with a polyline over its own length limit.
 //
 // It returns ErrTooComplex when the geometry would need more work than the
