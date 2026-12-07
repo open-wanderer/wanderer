@@ -88,3 +88,19 @@ func TestRemoteRecordFieldsKeepFilesAndRelations(t *testing.T) {
 		t.Fatalf("remote fields replaced sync values: %v", record.PublicExport())
 	}
 }
+
+func TestLoadRemoteRecordFieldsSkipsTrackVersion(t *testing.T) {
+	collection := core.NewBaseCollection("trails")
+	collection.Fields.Add(&core.TextField{Name: "name"})
+	collection.Fields.Add(&core.NumberField{Name: "track_version", OnlyInt: true})
+	record := core.NewRecord(collection)
+
+	loadRemoteRecordFields(record, map[string]any{"name": "Remote", "track_version": 9})
+
+	if got := record.GetString("name"); got != "Remote" {
+		t.Errorf("name = %q, want Remote", got)
+	}
+	if got := record.GetInt("track_version"); got != 0 {
+		t.Errorf("track_version = %d, want 0: a remote value must not reach the local record", got)
+	}
+}

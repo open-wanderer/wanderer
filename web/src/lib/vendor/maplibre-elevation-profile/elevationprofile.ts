@@ -381,7 +381,7 @@ const elevationProfileDefaultOptions: ElevationProfileOptions = {
 export class ElevationProfile {
     private canvas: HTMLCanvasElement;
     private settings: ElevationProfileOptions;
-    public chart: Chart<"line", Array<number>, number>;
+    public chart: Chart<"line", Array<number | null>, number>;
     private elevatedPositions: Position[] = [];
     private elevatedPositionsAdjustedUnit: Position[] = [];
     private cumulatedDistance: number[] = [];
@@ -449,7 +449,7 @@ export class ElevationProfile {
         const elevationUnit = this.settings.unit === "imperial" ? "ft" : "m";
         Chart.defaults.font.size = this.settings.fontSize;
 
-        this.chart = new Chart<"line", Array<number>, number>(this.canvas, {
+        this.chart = new Chart<"line", Array<number | null>, number>(this.canvas, {
             type: "line",
 
             data: {
@@ -468,7 +468,8 @@ export class ElevationProfile {
                         // borderColor: this.settings.profileLineColor ?? "#0000",
                         backgroundColor: this.settings.profileBackgroundColor ?? "#0000",
                         tension: 0.1,
-                        spanGaps: true,
+                        // A position without elevation is a gap (D-12): the line breaks there.
+                        spanGaps: false,
 
                         // If line color is null, the line width is set to 0
                         borderWidth: this.settings.profileLineColor
@@ -644,25 +645,29 @@ export class ElevationProfile {
                                     );
                                 }
 
-                                if (this.settings.tooltipDisplayElevation) {
+                                // Values the track does not have are left out of the tooltip.
+                                const tooltipElevation = this.elevatedPositionsAdjustedUnit[
+                                    tooltipItem.dataIndex
+                                ]?.[2];
+                                if (this.settings.tooltipDisplayElevation && Number.isFinite(tooltipElevation)) {
                                     tooltipInfo.push(
-                                        `Elevation: ${this.elevatedPositionsAdjustedUnit[
-                                            tooltipItem.dataIndex
-                                        ][2].toFixed(2)} ${elevationUnit}`
+                                        `Elevation: ${tooltipElevation.toFixed(2)} ${elevationUnit}`
                                     );
                                 }
 
-                                if (this.settings.tooltipDisplayDPlus) {
+                                const tooltipDPlus = this.cumulatedDPlus[tooltipItem.dataIndex];
+                                if (this.settings.tooltipDisplayDPlus && Number.isFinite(tooltipDPlus)) {
                                     tooltipInfo.push(
-                                        `D+: ${this.cumulatedDPlus[tooltipItem.dataIndex].toFixed(
+                                        `D+: ${tooltipDPlus.toFixed(
                                             0
                                         )} ${elevationUnit}`
                                     );
                                 }
 
-                                if (this.settings.tooltipDisplayGrade) {
+                                const tooltipGrade = this.grade[tooltipItem.dataIndex];
+                                if (this.settings.tooltipDisplayGrade && Number.isFinite(tooltipGrade)) {
                                     tooltipInfo.push(
-                                        `Grade: ${this.grade[tooltipItem.dataIndex].toFixed(1)}%`
+                                        `Grade: ${tooltipGrade.toFixed(1)}%`
                                     );
                                 }
 
@@ -986,7 +991,10 @@ export class ElevationProfile {
                 const elevationDelta = elevation - elevationPrevious;
                 const segmentDistance =
                     this.cumulatedDistance[i] - this.cumulatedDistance[segmentStartIndex];
-                cumulatedDPlus += Math.max(0, elevationDelta);
+                // Only a pair of known elevations climbs (D-12).
+                if (Number.isFinite(elevation) && Number.isFinite(elevationPrevious)) {
+                    cumulatedDPlus += Math.max(0, elevationDelta);
+                }
                 this.cumulatedDPlus.push(cumulatedDPlus);
 
                 if (time) {
@@ -1003,7 +1011,10 @@ export class ElevationProfile {
                     const elevationStart = this.elevatedPositions[segmentStartIndex][2];
                     const elevationEnd = this.elevatedPositions[i][2];
                     const elevationDelta = elevationEnd - elevationStart;
-                    const gradePercent = (elevationDelta / segmentDistance) * 100; // Grade as a percentage
+                    // A segment that starts or ends in a gap has no grade.
+                    const gradePercent = Number.isFinite(elevationStart) && Number.isFinite(elevationEnd)
+                        ? (elevationDelta / segmentDistance) * 100 // Grade as a percentage
+                        : NaN;
 
                     let speed;
                     if (this.times.length) {
@@ -1058,10 +1069,16 @@ export class ElevationProfile {
             }
         }
 
+        if (!Number.isFinite(minElevation) || !Number.isFinite(maxElevation)) {
+            // No position has an elevation, so there is nothing to scale to.
+            minElevation = 0;
+            maxElevation = 0;
+        }
+
         const elevationPadding = (maxElevation - minElevation) * 0.1;
         this.chart.data.labels = this.cumulatedDistanceAdjustedUnit;
         this.chart.data.datasets[0].data = this.elevatedPositionsAdjustedUnit.map(
-            (pos) => pos[2]
+            (pos) => (Number.isFinite(pos[2]) ? pos[2] : null)
         );
 
         const gradient = this.gradientFromElevation(this.chart, true);

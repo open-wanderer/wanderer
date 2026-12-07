@@ -165,7 +165,7 @@
             trail.iri ? trail.iri.substring(trail.iri.length - 15) : trail.id!,
             handleFromRecordWithIRI(trail),
             undefined,
-            true,
+            "track",
         );
         selectedTrail = fullTrail;
 

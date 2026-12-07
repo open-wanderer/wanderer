@@ -12,6 +12,7 @@
         FontawesomeMarker,
     } from "#lib/util/maplibre_util.ts";
     import { decodePolyline } from "#lib/util/polyline_util.ts";
+    import { trackShowsElevation } from "#lib/util/track_util.ts";
     import type { ElevationProfileControl } from "#lib/vendor/maplibre-elevation-profile/elevationprofile-control.ts";
     import { FullscreenControl } from "#lib/vendor/maplibre-fullscreen/fullscreen-control.ts";
     import MaplibreGraticule from "#lib/vendor/maplibre-graticule/maplibre-graticule.ts";
@@ -250,7 +251,17 @@
         trails.forEach((t) => {
             if (t.id) {
                 let fc: FeatureCollection | null = null;
-                if (t.expand?.gpx) {
+                if (t.expand?.track) {
+                    // The stored track lives in the trail store and the SSR data,
+                    // so copy it before adding the display property.
+                    fc = {
+                        ...t.expand.track,
+                        features: t.expand.track.features.map((f) => ({
+                            ...f,
+                            properties: { ...f.properties },
+                        })),
+                    } as FeatureCollection;
+                } else if (t.expand?.gpx) {
                     fc = t.expand.gpx.toGeoJSON();
                 } else if (t.expand?.gpx_data) {
                     fc = GPX.parse(t.expand.gpx_data).toGeoJSON();
@@ -384,14 +395,32 @@
         terrainEnabled = isTerrainEnabled;
     }
 
-    export function refreshElevationProfile() {
+    function activeCollection(): FeatureCollection | undefined {
         const activeId = activeTrail !== null ? trails[activeTrail]?.id : null;
-        if (activeId && gpxDataMap[activeId]) {
-            epc?.setData(gpxDataMap[activeId]!, waypoints);
+        return activeId ? gpxDataMap[activeId] : undefined;
+    }
+
+    // D-13: a track that carries no elevation has nothing to chart.
+    function activeShowsElevation(): boolean {
+        const active = activeCollection();
+        return !active || trackShowsElevation(active);
+    }
+
+    export function refreshElevationProfile() {
+        const active = activeCollection();
+        if (active && trackShowsElevation(active)) {
+            epc?.setData(active, waypoints);
         }
     }
 
     function syncElevationProfileVisibility() {
+        if (!activeShowsElevation()) {
+            epc?.hideProfile();
+            epc?.setToggleVisible(false);
+            return;
+        }
+        epc?.setToggleVisible(true);
+
         if (
             showElevation &&
             Object.keys(gpxDataMap).length &&
@@ -1049,6 +1078,10 @@
                     elevationMarker.setOpacity("0");
                 },
                 onToggle: (visible) => {
+                    if (visible && !activeShowsElevation()) {
+                        epc?.hideProfile();
+                        return;
+                    }
                     elevationProfileVisibilityPreference = visible;
                 },
                 onMove: (data) => {

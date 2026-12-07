@@ -10,8 +10,26 @@ import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/store/current_account.dart';
 import 'package:wanderer/store/local_trail_store.dart';
 import 'package:wanderer/util/gpx/conversion.dart';
+import 'package:wanderer/util/gpx/track_file.dart';
 
 part 'trail_provider.g.dart';
+
+/// The trail record for [id] with the relations the detail screen shows, and
+/// no line: neither the GPX nor the track is fetched here.
+Future<Trail> _fetchTrailRecord(Dio api, String id) async {
+  final response = await api.get(
+    "/trail/$id",
+    queryParameters: {
+      "expand": "category,waypoints_via_trail,trail_share_via_trail.actor,trail_like_via_trail,tags,author",
+    },
+  );
+
+  if (response.data == null) {
+    throw Exception("No trail data received from server");
+  }
+
+  return Trail.fromJson(response.data);
+}
 
 /// Fetches trail [id] from the server, network-only.
 ///
@@ -22,19 +40,7 @@ part 'trail_provider.g.dart';
 /// cache on failure. Throws on any failure -- the caller decides what
 /// "no server trail" means for its own flow.
 Future<Trail> fetchServerTrail(Dio api, String id) async {
-  final response = await api.get(
-    "/trail/$id",
-    queryParameters: {
-      "expand":
-          "category,waypoints_via_trail,trail_share_via_trail.actor,trail_like_via_trail,tags,author",
-    },
-  );
-
-  if (response.data == null) {
-    throw Exception("No trail data received from server");
-  }
-
-  var trail = Trail.fromJson(response.data);
+  var trail = await _fetchTrailRecord(api, id);
 
   if (trail.gpx != null && trail.gpx!.isNotEmpty) {
     final gpxResponse = await api.get("/files/trails/$id/${trail.gpx}");
@@ -73,6 +79,82 @@ Future<Trail> fetchServerTrail(Dio api, String id) async {
   return trail;
 }
 
+/// Fetches trail [id] with its line from the server's compressed track
+/// (`GET /trail/{id}/track`) instead of the GPX file.
+///
+/// The decoded track becomes `expand.gpx`, the Gpx the map, the chart and
+/// navigation already consume, and `expand.elevationSource` carries the
+/// server's elevation marker. `expand.gpxData` stays null: no GPX text was
+/// fetched (a download fetches it on its own, see [trailWithGpxForDownload]).
+///
+/// A missing track (404) returns the trail without a line, silently. Any other
+/// track failure (network, too large, malformed) is only logged and also
+/// returns the trail without a line: the record still shows. Only a failure of
+/// the record request itself throws.
+Future<Trail> fetchServerTrailWithTrack(Dio api, String id) async {
+  final trail = await _fetchTrailRecord(api, id);
+
+  if (trail.gpx == null || trail.gpx!.isEmpty) return trail;
+
+  try {
+    final response = await api.get(
+      "/trail/$id/track",
+      options: Options(responseType: ResponseType.bytes),
+    );
+    final data = response.data;
+    if (data is! List<int>) {
+      throw const TrackFormatException('The track response has no body');
+    }
+    final decoded = await compute(decodeTrack, Uint8List.fromList(data));
+
+    return trail.copyWith(
+      expand: (trail.expand ?? const TrailExpand()).copyWith(
+        gpx: decoded.gpx,
+        elevationSource: decoded.elevation,
+      ),
+    );
+  } on DioException catch (e) {
+    if (e.response?.statusCode != 404) {
+      debugPrint('fetchServerTrailWithTrack: track of "$id" failed: $e');
+    }
+    return trail;
+  } on TrackTooLarge catch (e) {
+    debugPrint('fetchServerTrailWithTrack: track of "$id" failed: $e');
+    return trail;
+  } on TrackFormatException catch (e) {
+    debugPrint('fetchServerTrailWithTrack: track of "$id" failed: $e');
+    return trail;
+  } on FormatException catch (e) {
+    debugPrint('fetchServerTrailWithTrack: track of "$id" failed: $e');
+    return trail;
+  }
+}
+
+/// Fetches trail [id] for display: the GPX path for a trail in this device's
+/// library ([onDevice], which also refreshes the downloaded row), the server
+/// track for any other trail.
+Future<Trail> fetchDisplayTrail(Dio api, String id, {required bool onDevice}) {
+  return onDevice
+      ? fetchServerTrail(api, id)
+      : fetchServerTrailWithTrack(api, id);
+}
+
+/// [trail] with the GPX text a download stores.
+///
+/// A trail opened from its server track carries no GPX text, and the download
+/// stores `expand.gpxData` (`TrailEntity.fromModel`), so without it the
+/// downloaded trail would have no route offline. This fetches the GPX through
+/// [fetchServerTrail] only when it is missing: a trail that already carries
+/// its GPX text, or has no GPX file at all, is returned as it is with no
+/// request. Throws when a request fails, for the download's own error
+/// handling to report.
+Future<Trail> trailWithGpxForDownload(Dio api, Trail trail) async {
+  final hasGpxText = trail.expand?.gpxData?.isNotEmpty ?? false;
+  if (hasGpxText || trail.gpx == null || trail.gpx!.isEmpty) return trail;
+
+  return fetchServerTrail(api, trail.id);
+}
+
 @riverpod
 class TrailNotifier extends _$TrailNotifier {
   /// Online always fetches; the ObjectBox row is the offline fallback
@@ -83,13 +165,17 @@ class TrailNotifier extends _$TrailNotifier {
     final api = ref.watch(apiProvider);
 
     try {
-      final trail = await fetchServerTrail(api, id);
+      // A trail in this account's library keeps the GPX path, which also
+      // refreshes its row; any other trail draws from the server's track.
+      final onDevice = _isOnDevice(id);
+      final trail = await fetchDisplayTrail(api, id, onDevice: onDevice);
 
       // The record and the GPX are both already in hand at this
       // point, so writing them into a downloaded row costs zero additional
       // network traffic. Photos are deliberately not refreshed here --
-      // that stays the explicit *Update* action's job.
-      _refreshLibraryRow(trail);
+      // that stays the explicit *Update* action's job. Only for a trail
+      // fetched with its GPX: a track-drawn trail has no GPX text to store.
+      if (onDevice) _refreshLibraryRow(trail);
 
       return trail;
     } catch (_) {
@@ -117,6 +203,31 @@ class TrailNotifier extends _$TrailNotifier {
       debugPrint(
         'TrailNotifier: _refreshLibraryRow failed for "${trail.id}": $e',
       );
+    }
+  }
+
+  /// Whether this account's device library holds [id]: the same
+  /// account-scoped query as [_readCached]. False without a signed-in account
+  /// or when the store cannot be read.
+  bool _isOnDevice(String id) {
+    try {
+      final store = ref.read(objectBoxProvider);
+      final userId = currentAccountId(store);
+      if (userId == null) return false;
+
+      final query = store
+          .box<TrailEntity>()
+          .query(
+            TrailEntity_.id.equals(id) &
+                TrailEntity_.savedByUserIds.containsElement(userId),
+          )
+          .build();
+      final count = query.count();
+      query.close();
+      return count > 0;
+    } catch (e) {
+      debugPrint('TrailNotifier: library lookup for "$id" failed: $e');
+      return false;
     }
   }
 

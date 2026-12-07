@@ -7,6 +7,7 @@ import type { Waypoint } from "#lib/models/waypoint.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import { deepEqual } from "#lib/util/deep_util.ts";
 import { getFileURL, objectToFormData } from "#lib/util/file_util.ts";
+import { readTrack, type TrackCollection } from "#lib/util/track_util.ts";
 import { activeTrailDifficultyOptions, noSubcategoryFilterCategory, trailFilterDateBoundary } from "#lib/util/trail_filter_util.ts";
 import { TRAIL_SEARCH_LIMIT } from "#lib/config/search.ts";
 import { buildTrailSearchBoundsFilter, type TrailSearchBounds } from "#lib/util/trail_search_util.ts";
@@ -336,7 +337,15 @@ export async function trails_search_map_data(
     return { mapTrails, clusters: clusterFeatureCollection };
 }
 
-export async function trails_show(id: string, handle?: string, share?: string, loadGPX?: boolean, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+/**
+ * What trails_show loads besides the record. "gpx": the full GPX of the trail
+ * and of every summit log, for the editor and the GPX download. "track": the
+ * server's track of the trail, for the display views (D-09). "none": the
+ * record only.
+ */
+export type TrailLoad = "none" | "gpx" | "track";
+
+export async function trails_show(id: string, handle?: string, share?: string, load: TrailLoad = "none", f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
 
     const r = await f(`/api/v1/trail/${id}?` + new URLSearchParams({
         expand: "category,subcategory,subcategory.category,waypoints_via_trail,summit_logs_via_trail,summit_logs_via_trail.author,trail_share_via_trail.actor,trail_like_via_trail,tags,author",
@@ -353,7 +362,12 @@ export async function trails_show(id: string, handle?: string, share?: string, l
 
     const response: Trail = await r.json()
 
-    if (loadGPX) {
+    if (load === "track") {
+        if (!response.expand) {
+            response.expand = {}
+        }
+        response.expand.track = await fetchTrack(response, "trails", f, share);
+    } else if (load === "gpx") {
         if (!response.expand) {
             response.expand = {}
         }
@@ -733,6 +747,35 @@ export async function fetchGPX(trail: { gpx?: string } & Record<string, any>, f:
     const gpxData = await response.text();
 
     return gpxData
+}
+
+/**
+ * Reads the track the server derived from a record's GPX (D-11). Resolves to
+ * undefined whenever there is nothing to draw: the record has no gpx (no
+ * request), the server answers 404 (the backfill may not have reached it, silent)
+ * or the request or decoding fails (console.warn). It never falls back to the GPX.
+ */
+export async function fetchTrack(
+    record: { id?: string; gpx?: string },
+    collection: "trails" | "summit_logs",
+    f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch,
+    share?: string,
+): Promise<TrackCollection | undefined> {
+    if (!record.id || !record.gpx) {
+        return undefined;
+    }
+    const kind = collection === "trails" ? "trail" : "summit-log";
+    const query = share ? "?" + new URLSearchParams({ share }) : "";
+    try {
+        const response = await f(`/api/v1/${kind}/${record.id}/track${query}`);
+        if (response.status === 404) {
+            return undefined;
+        }
+        return await readTrack(response);
+    } catch (e) {
+        console.warn("Could not read the track", e);
+        return undefined;
+    }
 }
 
 export async function searchResultToTrailList(hits: Hits<TrailSearchResult>): Promise<Trail[]> {
