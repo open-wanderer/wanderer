@@ -1,3 +1,4 @@
+import type { Route } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { buildDevicePhotoFixture, devicePhoto } from './device-photo-fixture';
 
@@ -9,6 +10,13 @@ declare global {
     }
 }
 
+// The editor asks for its trail's elevation state when it mounts.
+async function fulfillElevationState(route: Route): Promise<boolean> {
+    if (new URL(route.request().url()).pathname !== '/api/v1/elevation/state') return false;
+    await route.fulfill({ json: { terrain_available: false, records: {} } });
+    return true;
+}
+
 test('skips an oversized PNG before reading EXIF and keeps the exact size limit', async ({ page }) => {
     const clusteredNames: string[] = [];
     await page.route('http://device-photos.test/**', async route => {
@@ -16,6 +24,7 @@ test('skips an oversized PNG before reading EXIF and keeps the exact size limit'
             await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
             return;
         }
+        if (await fulfillElevationState(route)) return;
         const body = route.request().postDataJSON();
         clusteredNames.push(...body.photos.map((photo: { id: string }) => photo.id));
         await route.fulfill({ json: { mergeEnabled: false, mergeRadius: 0, clusters: body.photos.map((photo: { id: string; lat: number; lon: number }) => ({ lat: photo.lat, lon: photo.lon, photos: [photo.id] })) } });
@@ -53,6 +62,7 @@ test('enforces the photo limit across saved, pending and repeated clusters for o
             await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
             return;
         }
+        if (await fulfillElevationState(route)) return;
         const body = route.request().postDataJSON();
         const waypoint = body.waypoints[0];
         await route.fulfill({ json: { mergeEnabled: true, mergeRadius: 50, clusters: [
@@ -87,6 +97,7 @@ test('limits a new waypoint to 99 photos from one cluster', async ({ page }) => 
             await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
             return;
         }
+        if (await fulfillElevationState(route)) return;
         const body = route.request().postDataJSON();
         expect(body.waypoints).toEqual([]);
         await route.fulfill({ json: { mergeEnabled: true, mergeRadius: 50, clusters: [{
@@ -126,6 +137,7 @@ for (const format of ['jpeg', 'png', 'webp', 'heic', 'heif'] as const) {
                 await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
                 return;
             }
+            if (await fulfillElevationState(route)) return;
             const body = route.request().postDataJSON();
             await route.fulfill({ json: { mergeEnabled: false, mergeRadius: 0, clusters: body.photos.map((photo: { id: string; lat: number; lon: number }) => ({ lat: photo.lat, lon: photo.lon, photos: [photo.id] })) } });
         });
