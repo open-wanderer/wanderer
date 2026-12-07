@@ -21,6 +21,7 @@ import (
 	"pocketbase/gpx"
 	_ "pocketbase/migrations"
 	"pocketbase/routes"
+	"pocketbase/services/gpxfile"
 	"pocketbase/services/trackfile"
 )
 
@@ -636,5 +637,93 @@ func TestPauseAfter(t *testing.T) {
 	}
 	if got := trackfile.PauseAfter(100*time.Millisecond, opts); got != 200*time.Millisecond {
 		t.Errorf("pauseAfter(100ms) = %v, want 200ms", got)
+	}
+}
+
+func TestWriteSetsElevationState(t *testing.T) {
+	app := newBackfillApp(t)
+	actor := newActor(t, app)
+
+	for _, tc := range []struct {
+		name     string
+		withEle  bool
+		wantFile bool
+	}{
+		{"with heights", true, true},
+		{"without heights", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := saveBacklogTrail(t, app, actor, tc.name, tc.withEle)
+			outcome, err := trackfile.Write(app, record)
+			if err != nil || outcome != trackfile.Written {
+				t.Fatalf("Write = %v, %v, want Written", outcome, err)
+			}
+			for _, r := range []*core.Record{record, mustFind(t, app, "trails", record.Id)} {
+				if r.GetBool("elevation_dem") {
+					t.Error("elevation_dem = true, want false")
+				}
+				if got := r.GetBool("file_has_elevation"); got != tc.wantFile {
+					t.Errorf("file_has_elevation = %v, want %v", got, tc.wantFile)
+				}
+			}
+		})
+	}
+}
+
+func mustFind(t *testing.T, app core.App, collection, id string) *core.Record {
+	t.Helper()
+	record, err := app.FindRecordById(collection, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
+func TestApplyStoresFileHeightsFromTheOverride(t *testing.T) {
+	app := newBackfillApp(t)
+	yes, no := true, false
+
+	for _, tc := range []struct {
+		name         string
+		dem          bool
+		override     *bool
+		wantDem      bool
+		wantFileHigh bool
+	}{
+		{"file heights, no override", false, nil, false, true},
+		{"terrain heights, no override", true, nil, true, false},
+		{"terrain heights, override true", true, &yes, true, true},
+		{"terrain heights, override false", true, &no, true, false},
+		{"file heights, override false", false, &no, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := gpx.Parse(strings.NewReader(string(minimalGpx(true))), 25<<20, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.DEMElevation = tc.dem
+
+			collection, err := app.FindCollectionByNameOrId("trails")
+			if err != nil {
+				t.Fatal(err)
+			}
+			record := core.NewRecord(collection)
+			file, err := filesystem.NewFileFromBytes(minimalGpx(true), "walk.gpx")
+			if err != nil {
+				t.Fatal(err)
+			}
+			record.Set("gpx", file)
+			gpxfile.Stash(record, &gpxfile.Parsed{Result: res, FileHeights: tc.override})
+
+			if outcome := trackfile.Apply(app, record); outcome != trackfile.Written {
+				t.Fatalf("Apply = %v, want Written", outcome)
+			}
+			if got := record.GetBool("elevation_dem"); got != tc.wantDem {
+				t.Errorf("elevation_dem = %v, want %v", got, tc.wantDem)
+			}
+			if got := record.GetBool("file_has_elevation"); got != tc.wantFileHigh {
+				t.Errorf("file_has_elevation = %v, want %v", got, tc.wantFileHigh)
+			}
+		})
 	}
 }
