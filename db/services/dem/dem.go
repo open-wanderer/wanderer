@@ -6,14 +6,15 @@
 // docker-internal Valhalla needs. Instead no redirect is followed, the path is
 // fixed, only coordinates are sent, and the response is size-capped.
 //
-// Correct blocks on the network, so it must never be called while a database
-// transaction is open.
+// Correct and Apply block on the network, so they must never be called while a
+// database transaction is open.
 package dem
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -38,14 +39,14 @@ var (
 	requestTimeout = 15 * time.Second
 	// totalTimeout bounds the whole correction of one file.
 	totalTimeout = 30 * time.Second
-	// maxResponseBytes is the most a response may carry.
-	maxResponseBytes int64 = 32 << 20
 	// correctSlots bounds the corrections that wait on Valhalla at once; its
 	// capacity is the limit.
 	correctSlots = make(chan struct{}, 3)
 	// slotWait is the longest Correct waits for a free slot before it skips the
 	// correction.
 	slotWait = 5 * time.Second
+	// maxResponseBytes is the most a response may carry.
+	maxResponseBytes int64 = 32 << 20
 )
 
 // httpClient never follows a redirect. It has no Timeout of its own; every
@@ -162,12 +163,59 @@ func heightsChunk(ctx context.Context, base string, points []gpx.LatLon) ([]floa
 	return out, nil
 }
 
-// Correct gives res its gain and loss from Valhalla heights when res has no
-// elevation of its own. It reports true only when heights were applied, and
-// then res.HasElevation and res.DEMElevation are both true.
-//
-// Any failure, including heights the parser would not count as usable
-// elevation, leaves res untouched and is logged without a coordinate.
+var (
+	ErrNotConfigured = errors.New("dem: VALHALLA_URL is not set")
+	ErrUnusableURL   = errors.New("dem: VALHALLA_URL is not a usable URL")
+	ErrNoPoints      = errors.New("dem: no points")
+	// ErrNoUsableHeights: Valhalla answered with heights the parser does not
+	// count as elevation, e.g. a flat track.
+	ErrNoUsableHeights = errors.New("dem: valhalla heights give no usable elevation")
+)
+
+// Configured reports whether a usable Valhalla URL is set.
+func Configured() bool {
+	base := baseURL()
+	if base == "" {
+		return false
+	}
+	u, err := url.Parse(base)
+	return err == nil && u.Host != ""
+}
+
+// Apply replaces every height of res with Valhalla's, even when res has its
+// own, and re-measures gain and loss. Every error leaves res untouched.
+func Apply(ctx context.Context, res *gpx.Result) error {
+	if res == nil || res.PointCount == 0 {
+		return ErrNoPoints
+	}
+	base := baseURL()
+	if base == "" {
+		return ErrNotConfigured
+	}
+	if u, err := url.Parse(base); err != nil || u.Host == "" {
+		return ErrUnusableURL
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
+	defer cancel()
+
+	var points []gpx.LatLon
+	for _, segment := range res.Segments() {
+		points = append(points, segment...)
+	}
+	h, err := heights(ctx, base, points)
+	if err != nil {
+		return fmt.Errorf("valhalla heights: %w", err)
+	}
+	if err := res.ApplyElevations(h); err != nil {
+		return fmt.Errorf("%w: %v", ErrNoUsableHeights, err)
+	}
+	return nil
+}
+
+// Correct applies Valhalla heights only when res has no elevation of its own
+// and reports whether it did. Failures leave res untouched and are logged
+// without coordinates.
 //
 // At most cap(correctSlots) corrections run at once. A call that finds no free
 // slot within slotWait, or whose context ends while it waits, is skipped like a
@@ -179,39 +227,31 @@ func Correct(ctx context.Context, logger *slog.Logger, res *gpx.Result) bool {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	base := baseURL()
-	if base == "" {
-		disabledOnce.Do(func() {
-			logger.Info("dem correction disabled: VALHALLA_URL is not set")
-		})
-		return false
-	}
-	if u, err := url.Parse(base); err != nil || u.Host == "" {
-		logger.Warn("dem correction skipped", "error", "VALHALLA_URL is not a usable URL", "points", res.PointCount)
-		return false
-	}
 
 	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
 	defer cancel()
 
-	release, err := slot.Acquire(ctx, correctSlots, slotWait)
-	if err != nil {
+	// An unconfigured URL fails in Apply at once, so only a real request waits.
+	if Configured() {
+		release, err := slot.Acquire(ctx, correctSlots, slotWait)
+		if err != nil {
+			logger.Warn("dem correction skipped", "error", err, "points", res.PointCount)
+			return false
+		}
+		defer release()
+	}
+	err := Apply(ctx, res)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, ErrNotConfigured):
+		disabledOnce.Do(func() {
+			logger.Info("dem correction disabled: VALHALLA_URL is not set")
+		})
+	case errors.Is(err, ErrUnusableURL):
+		logger.Warn("dem correction skipped", "error", "VALHALLA_URL is not a usable URL", "points", res.PointCount)
+	default:
 		logger.Warn("dem correction skipped", "error", err, "points", res.PointCount)
-		return false
 	}
-	defer release()
-
-	var points []gpx.LatLon
-	for _, segment := range res.Segments() {
-		points = append(points, segment...)
-	}
-	h, err := heights(ctx, base, points)
-	if err == nil {
-		err = res.ApplyElevations(h)
-	}
-	if err != nil {
-		logger.Warn("dem correction skipped", "error", err, "points", res.PointCount)
-		return false
-	}
-	return true
+	return false
 }

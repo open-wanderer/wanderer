@@ -36,6 +36,9 @@ type Parsed struct {
 	Content []byte
 	// Result is nil when Parse failed, including gpx.ErrNoTrack.
 	Result *gpx.Result
+	// FileHeights records whether the file had usable heights before a forced
+	// terrain step, which Result no longer tells; nil means derive it from Result.
+	FileHeights *bool
 }
 
 // MaxSize returns the byte cap of the collection's own gpx file field. A field

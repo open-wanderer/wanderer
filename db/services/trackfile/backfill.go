@@ -35,12 +35,18 @@ import (
 // the current version (Terminal), so the pass does not read it again. A storage
 // failure returns Failed and leaves the version alone, so the next start
 // retries it.
+//
+// The same UPDATE sets elevation_dem to false, since the backfill never calls
+// Valhalla, and file_has_elevation.
 func Write(app core.App, r *core.Record) (Outcome, error) {
 	gpxName := r.GetString("gpx")
 	if gpxName == "" || r.Collection().Fields.GetByName("track") == nil {
 		return Skipped, nil
 	}
 	oldTrack := r.GetString("track")
+	fields := r.Collection().Fields
+	hasDem := fields.GetByName("elevation_dem") != nil
+	hasFileFlag := fields.GetByName("file_has_elevation") != nil
 
 	p, err := gpxfile.Load(app, r, "")
 	if p == nil {
@@ -77,9 +83,17 @@ func Write(app core.App, r *core.Record) (Outcome, error) {
 		}
 	}
 
+	fileHeights := outcome == Written && p.Result.HasElevation
+	params := dbx.Params{"track": newName, "track_version": gpx.GeoJSONVersion}
+	if hasDem {
+		params["elevation_dem"] = false
+	}
+	if hasFileFlag {
+		params["file_has_elevation"] = fileHeights
+	}
 	res, err := app.NonconcurrentDB().Update(
 		r.Collection().Name,
-		dbx.Params{"track": newName, "track_version": gpx.GeoJSONVersion},
+		params,
 		dbx.And(
 			dbx.HashExp{"id": r.Id, "gpx": gpxName, "track": oldTrack},
 			dbx.NewExp("COALESCE(track_version, 0) < {:v}", dbx.Params{"v": gpx.GeoJSONVersion}),
@@ -108,6 +122,12 @@ func Write(app core.App, r *core.Record) (Outcome, error) {
 	}
 	r.SetRaw("track", newName)
 	r.SetRaw("track_version", gpx.GeoJSONVersion)
+	if hasDem {
+		r.SetRaw("elevation_dem", false)
+	}
+	if hasFileFlag {
+		r.SetRaw("file_has_elevation", fileHeights)
+	}
 	return outcome, nil
 }
 

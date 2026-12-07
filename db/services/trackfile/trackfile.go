@@ -5,6 +5,9 @@
 // util imports services/routeimage, so anything more risks an import cycle. It
 // never calls dem or Valhalla. DEM heights reach the file only through the
 // gpx.Result that the request hook or the importer stashed.
+//
+// The writers keep elevation_dem and file_has_elevation in step with the track
+// they write.
 package trackfile
 
 import (
@@ -91,6 +94,7 @@ func Apply(app core.App, r *core.Record) Outcome {
 			return Unchanged
 		}
 		set(r, "", 0)
+		setElevationState(r, false, false)
 		return Cleared
 	case r.IsNew() || r.GetString("gpx") != r.Original().GetString("gpx"):
 		p, err = gpxfile.Load(app, r, "")
@@ -107,11 +111,13 @@ func Apply(app core.App, r *core.Record) Outcome {
 		// A storage or configuration failure, not a bad file.
 		warn(app, r, err)
 		set(r, "", 0)
+		setElevationState(r, false, false)
 		return Failed
 	}
 	if err != nil || p.Result == nil {
 		// The file has no usable track: derived, nothing to draw.
 		set(r, "", gpx.GeoJSONVersion)
+		setElevationState(r, false, false)
 		return Terminal
 	}
 
@@ -120,14 +126,60 @@ func Apply(app core.App, r *core.Record) Outcome {
 	case errors.Is(err, gpx.ErrGeoJSONTooLarge):
 		warn(app, r, err)
 		set(r, "", gpx.GeoJSONVersion)
+		setElevationState(r, false, false)
 		return Terminal
 	case err != nil:
 		warn(app, r, err)
 		set(r, "", 0)
+		setElevationState(r, false, false)
 		return Failed
 	}
 	set(r, file, gpx.GeoJSONVersion)
+	res := p.Result
+	// After a terrain step, Result no longer tells whether the file had heights.
+	fileHeights := res.HasElevation && !res.DEMElevation
+	if p.FileHeights != nil {
+		fileHeights = *p.FileHeights
+	}
+	setElevationState(r, res.DEMElevation, fileHeights)
 	return Written
+}
+
+// Replace encodes res onto a record whose gpx is unchanged (Apply would skip
+// it), without saving. A nil res or a track over the GeoJSON cap empties the
+// track (Terminal); on Failed r is untouched and must not be saved.
+func Replace(r *core.Record, res *gpx.Result, fileHasElevation bool) Outcome {
+	if r.Collection().Fields.GetByName("track") == nil {
+		return Unchanged
+	}
+	dem := res != nil && res.DEMElevation
+	if res == nil {
+		set(r, "", gpx.GeoJSONVersion)
+		setElevationState(r, dem, fileHasElevation)
+		return Terminal
+	}
+	file, err := NewFile(res)
+	switch {
+	case errors.Is(err, gpx.ErrGeoJSONTooLarge):
+		set(r, "", gpx.GeoJSONVersion)
+		setElevationState(r, dem, fileHasElevation)
+		return Terminal
+	case err != nil:
+		return Failed
+	}
+	set(r, file, gpx.GeoJSONVersion)
+	setElevationState(r, dem, fileHasElevation)
+	return Written
+}
+
+func setElevationState(r *core.Record, dem, fileHeights bool) {
+	fields := r.Collection().Fields
+	if fields.GetByName("elevation_dem") != nil {
+		r.Set("elevation_dem", dem)
+	}
+	if fields.GetByName("file_has_elevation") != nil {
+		r.Set("file_has_elevation", fileHeights)
+	}
 }
 
 func set(r *core.Record, track any, version int) {

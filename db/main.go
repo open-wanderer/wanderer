@@ -345,6 +345,7 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	se.Router.GET("/health", routes.Health)
 	se.Router.GET("/trail/gpx-limit", routes.TrailGpxLimit)
 	routes.RegisterGpxMeasure(se.Router)
+	routes.RegisterElevation(se.Router)
 	routes.RegisterTrackRoutes(se.Router)
 
 	se.Router.POST("/auth/token", routes.AuthToken)
