@@ -67,7 +67,7 @@
     "canvg": "^4.0.3",
     "chart.js": "^4.6.2",
     "chartjs-plugin-crosshair": "^2.0.0",
-    "chartjs-plugin-zoom": "^2.2.0",
+    "chartjs-plugin-zoom": "^3.0.2",
     "chokidar": "^6.0.0",
     "crypto-random-string": "^6.0.0",
     "exifreader": "^4.55.1",
