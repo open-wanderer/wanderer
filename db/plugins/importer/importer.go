@@ -21,6 +21,7 @@ import (
 
 	"pocketbase/gpx"
 	"pocketbase/pluginsystem"
+	"pocketbase/services/dem"
 	"pocketbase/services/gpxfile"
 	"pocketbase/util"
 
@@ -93,6 +94,12 @@ func ImportTrail(ctx context.Context, app core.App, item pluginsystem.TrailImpor
 	gpxBytes, res, err := decodeAndParseGPX(item.Track, maxBytes)
 	if err != nil {
 		return nil, err
+	}
+
+	// Runs outside the transaction below, so a slow Valhalla holds no database
+	// lock. Skipped when the provider's numbers override it anyway.
+	if res != nil && !providerSuppliesElevation(item.Metadata) {
+		dem.Correct(ctx, app.Logger(), res)
 	}
 
 	metrics := metricsFromResult(res)
@@ -244,8 +251,7 @@ const maxProviderStartDistanceMeters = 1000
 
 // ErrUnusableTrack marks plugin track content the host cannot import. The sync
 // loop skips the item and retries it on the next sync. App failures (database,
-// ORIGIN, a cancelled context, a schema fault) never carry it and keep aborting
-// the sync.
+// ORIGIN, a cancelled context, a schema fault) never carry it and abort the sync.
 var ErrUnusableTrack = errors.New("unusable plugin track")
 
 // decodeAndParseGPX decodes the plugin's base64 GPX and measures it with
@@ -495,6 +501,15 @@ func applyProviderMetrics(metrics *trailMetrics, metadata map[string]any) {
 	if value, ok := positiveFloatMetadata(metadata, "duration"); ok {
 		metrics.Duration = value
 	}
+}
+
+// providerSuppliesElevation reports whether metadata carries a positive
+// elevationGain and a positive elevationLoss. applyProviderMetrics then
+// overrides both values, so a DEM result would be discarded.
+func providerSuppliesElevation(metadata map[string]any) bool {
+	_, gain := positiveFloatMetadata(metadata, "elevationGain")
+	_, loss := positiveFloatMetadata(metadata, "elevationLoss")
+	return gain && loss
 }
 
 func positiveFloatMetadata(metadata map[string]any, key string) (float64, bool) {

@@ -2,10 +2,12 @@
     import { type Snippet } from "svelte";
 
     import { SummitLogCreateSchema } from "#lib/models/api/summit_log_schema.ts";
-    import GPX from "#lib/models/gpx/gpx.ts";
     import { summitLog } from "#lib/stores/summit_log_store.ts";
-    import { fetchGPX } from "#lib/stores/trail_store.ts";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
+    import { fetchGPX, trails_measure } from "#lib/stores/trail_store.ts";
     import { cloneDeep } from "#lib/util/deep_util.ts";
+    import { gpxErrorMessage } from "#lib/util/gpx_error.ts";
+    import { createLatestRequest } from "#lib/util/latest_request.ts";
     import { validator } from "#lib/vendor/felte-validator-zod/index.ts";
     import { createForm } from "felte";
     import { _ } from "svelte-i18n";
@@ -51,8 +53,11 @@
         },
     });
 
+    const trailSelection = createLatestRequest();
+
     $effect(() => {
         setFields(cloneDeep($summitLog));
+        trailSelection.invalidate();
     });
 
     $effect(() => {
@@ -86,40 +91,47 @@
         void ensureGpxDataLoaded();
     });
 
+    function clearTrailSelection(): void {
+        $data.duration = undefined;
+        $data.elevation_gain = undefined;
+        $data.elevation_loss = undefined;
+        $data.distance = undefined;
+        $data.gpx = "";
+        if ($data.expand) {
+            $data.expand.gpx_data = undefined;
+        }
+        $data._gpx = null;
+    }
+
     async function handleTrailSelection(trailData: string | null) {
+        const isCurrent = trailSelection.begin();
         if (!trailData) {
-            $data.duration = undefined;
-            $data.elevation_gain = undefined;
-            $data.elevation_loss = undefined;
-            $data.distance = undefined;
-            $data.gpx = "";
-            if ($data.expand) {
-                $data.expand.gpx_data = undefined;
-            }
-            $data._gpx = null;
+            clearTrailSelection();
             return;
         }
-        const gpxObject = GPX.parse(trailData);
+
+        // The preview has no elevation correction; the save applies it.
         try {
-            await gpxObject.correctElevation();
+            const measurement = await trails_measure(trailData, { collection: "summit_logs" });
+            if (!isCurrent()) return;
+            $data.duration = measurement.duration;
+            $data.elevation_gain = measurement.elevation_gain;
+            $data.elevation_loss = measurement.elevation_loss;
+            $data.distance = measurement.distance;
+            if (measurement.date) {
+                $data.date = measurement.date;
+            }
         } catch (e) {
-            console.warn("Unable to correct elevation: " + e);
-        }
+            console.error(e);
+            if (!isCurrent()) return;
 
-        const totals = gpxObject.features;
-        $data.duration = totals.duration / 1000;
-        $data.elevation_gain = totals.elevationGain;
-        $data.elevation_loss = totals.elevationLoss;
-        $data.distance = totals.distance;
-        const gpxDate = gpxObject.trk
-            ?.at(0)
-            ?.trkseg?.at(0)
-            ?.trkpt?.at(0)
-            ?.time?.toISOString()
-            ?.substring(0, 10);
-
-        if (gpxDate !== undefined) {
-            $data.date = gpxDate;
+            show_toast({
+                type: "error",
+                icon: "close",
+                text: $_(gpxErrorMessage(e, "error-reading-file")),
+            });
+            clearTrailSelection();
+            return;
         }
         $data.expand!.gpx_data = trailData;
     }

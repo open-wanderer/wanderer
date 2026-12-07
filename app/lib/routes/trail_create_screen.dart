@@ -54,6 +54,7 @@ import 'package:wanderer/util/category/preference_sort.dart';
 import 'package:wanderer/store/current_account.dart';
 import 'package:wanderer/util/exif.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
+import 'package:wanderer/util/gpx/server_measure.dart';
 import 'package:wanderer/util/local/id.dart';
 import 'package:wanderer/store/local_photo_store.dart';
 import 'package:wanderer/store/local_trail_store.dart';
@@ -977,7 +978,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
             ToastMessage(
               type: ToastType.error,
               icon: FontAwesomeIcons.circleExclamation,
-              text: l10n.error_saving_trail,
+              text: gpxErrorMessage(l10n, e) ?? l10n.error_saving_trail,
             ),
           );
     } finally {

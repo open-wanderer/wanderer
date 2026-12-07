@@ -22,9 +22,7 @@ type trailPoint struct {
 }
 
 // TrailCoordinates returns the stored trail's measured points as [lat, lon]
-// pairs, read through db/gpx so it sees the same point set as the metrics and
-// the polyline: a route-only file gives its route points, a mixed file only its
-// track points, and a point without a usable position never appears.
+// pairs: the same point set as the metrics and the polyline.
 //
 // A record without a gpx file, or a file with no track, has no coordinates and
 // returns (nil, nil). Any other read or parse error is returned.

@@ -8,7 +8,8 @@ import { trails_show } from "#lib/stores/trail_store.ts";
 import { DOMParser as XMLDOMParser } from "@xmldom/xmldom";
 import JSZip from "jszip";
 import type { AuthRecord } from "pocketbase";
-import { applyGpxToForm, FileTooLargeError, fromFile, fromKMZ, summitLogGpxFields, trail2gpx, trailGpxFields } from "./gpx_util";
+import { ClientResponseError } from "pocketbase";
+import { convertFormGpx, FileTooLargeError, fromFile, fromKMZ, trail2gpx } from "./gpx_util";
 import { joinContiguousTrackSegments, routeAnchorNamespace, routeToStoredGpx, splitTrackSegmentsAtAnchors } from "./gpx_segment_util";
 
 vi.mock("#lib/stores/trail_store.ts", () => ({ trails_show: vi.fn() }));
@@ -604,44 +605,97 @@ describe("server limits of fromFile", () => {
     });
 });
 
-describe("applyGpxToForm and moving_duration", () => {
+describe("convertFormGpx", () => {
     const file = (points: string) => new File([`<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>${points}</trkseg></trk></gpx>`], "track.gpx");
     const twoPoints = `<trkpt lat="47" lon="11"/><trkpt lat="47.001" lon="11.001"/>`;
+    const measuredFields = ["distance", "duration", "elevation_gain", "elevation_loss", "lat", "lon"];
 
-    it("clears it when a GPX replaces the track", async () => {
+    it("clears moving_duration when a GPX replaces the track, and adds no measured field", async () => {
         const form = new FormData();
-        form.set("gpx", file(`<trkpt lat="47" lon="11"/>`));
+        const part = file(`<trkpt lat="47" lon="11"/>`);
+        form.set("gpx", part);
 
-        await applyGpxToForm(form, trailGpxFields, false);
+        await convertFormGpx(form, "trails");
 
         expect(form.get("moving_duration")).toBe("0");
-        expect(form.get("distance")).toBe("0");
+        for (const field of measuredFields) {
+            expect(form.has(field)).toBe(false);
+        }
+        expect(form.get("gpx")).toBeInstanceOf(Blob);
     });
 
-    it("keeps an explicit value", async () => {
+    it("keeps an explicit moving_duration", async () => {
         const form = new FormData();
         form.set("gpx", file(twoPoints));
         form.set("moving_duration", "5000");
 
-        await applyGpxToForm(form, trailGpxFields, false);
+        await convertFormGpx(form, "trails");
 
         expect(form.get("moving_duration")).toBe("5000");
     });
 
-    it("leaves it alone without a GPX", async () => {
+    it("leaves the form alone without a GPX", async () => {
         const form = new FormData();
 
-        await applyGpxToForm(form, trailGpxFields, false);
+        await convertFormGpx(form, "trails");
 
         expect(form.has("moving_duration")).toBe(false);
+        expect([...form.keys()]).toEqual([]);
     });
 
-    it("does not add it to a summit log", async () => {
+    it("never adds moving_duration to a summit log", async () => {
         const form = new FormData();
         form.set("gpx", file(twoPoints));
 
-        await applyGpxToForm(form, summitLogGpxFields, false);
+        await convertFormGpx(form, "summit_logs");
 
         expect(form.has("moving_duration")).toBe(false);
+        for (const field of measuredFields) {
+            expect(form.has(field)).toBe(false);
+        }
+    });
+
+    it("replaces a KML with a converted GPX named after the file", async () => {
+        const form = new FormData();
+        const kml = `<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><LineString><coordinates>11,47 11.001,47.001</coordinates></LineString></Placemark></Document></kml>`;
+        form.set("gpx", new File([kml], "hike.kml"));
+
+        await convertFormGpx(form, "trails");
+
+        const converted = form.get("gpx") as File;
+        expect(converted.name).toBe("hike.gpx");
+        expect(await converted.text()).toContain("<trkpt");
+    });
+
+    it("leaves a plain GPX as the same Blob", async () => {
+        const form = new FormData();
+        const part = file(twoPoints);
+        form.set("gpx", part);
+
+        await convertFormGpx(form, "summit_logs");
+
+        expect(await (form.get("gpx") as File).text()).toBe(await part.text());
+        expect((form.get("gpx") as File).name).toBe("track.gpx");
+    });
+
+    it("answers an unreadable file with a 400", async () => {
+        const form = new FormData();
+        form.set("gpx", new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3])], "broken.kmz"));
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            const error = await convertFormGpx(form, "trails").catch((e) => e);
+
+            expect(error).toBeInstanceOf(ClientResponseError);
+            expect(error.status).toBe(400);
+        } finally {
+            log.mockRestore();
+        }
+    });
+
+    it("refuses an oversized file with FileTooLargeError", async () => {
+        const form = new FormData();
+        form.set("gpx", new File([`<kml xmlns="http://www.opengis.net/kml/2.2">${" ".repeat(4 * 1024 * 1024)}</kml>`], "big.kml"));
+
+        await expect(convertFormGpx(form, "trails")).rejects.toBeInstanceOf(FileTooLargeError);
     });
 });

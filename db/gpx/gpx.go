@@ -97,6 +97,10 @@ type Result struct {
 	// usable elevation, or when every usable elevation is identical. Gain and
 	// loss are never zeroed by it.
 	HasElevation bool
+	// DEMElevation is true when ApplyElevations replaced the file's elevations
+	// with externally measured heights (a DEM). It is only ever true together
+	// with HasElevation.
+	DEMElevation bool
 	// Waypoints are the usable <wpt> elements, in file order.
 	Waypoints []Waypoint
 

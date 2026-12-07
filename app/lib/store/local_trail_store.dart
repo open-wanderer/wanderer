@@ -1394,11 +1394,15 @@ List<TrailEntity> selectDrainCandidates(
 /// only copies left on the device. It is nullable, and null means "leave
 /// `photos` alone", so a
 /// response that carries an id but no usable photo list cannot erase one.
+///
+/// [measurements] commits in that same transaction too. It never touches
+/// `movingDuration`; null leaves the measurement columns alone.
 void writeServerTrailId(
   Store store, {
   required String localId,
   required String serverId,
   List<String>? serverPhotoFilenames,
+  ServerTrailMeasurements? measurements,
 }) {
   store.runInTransaction(TxMode.write, () {
     final box = store.box<TrailEntity>();
@@ -1411,8 +1415,79 @@ void writeServerTrailId(
     if (serverPhotoFilenames != null) {
       entity.photos = serverPhotoFilenames;
     }
+    if (measurements != null) {
+      applyServerTrailMeasurements(entity, measurements);
+    }
     box.put(entity);
   });
+}
+
+/// The numbers the server measured from an uploaded GPX, read off the raw
+/// `PUT /trail/form` response body.
+///
+/// Read from the raw body rather than `Trail.fromJson`, so a body the freezed
+/// model cannot parse still yields the numbers. Only finite JSON numbers count;
+/// anything else reads as null ("leave the column as it was"), and
+/// [ServerTrailMeasurements.fromRawBody] never throws.
+///
+/// `moving_duration`, `lat` and `lon` are not read: moving time is known only
+/// to the client, and the server's lat/lon already equal the row's.
+class ServerTrailMeasurements {
+  const ServerTrailMeasurements({
+    this.distance,
+    this.duration,
+    this.elevationGain,
+    this.elevationLoss,
+    this.minLat,
+    this.maxLat,
+    this.minLon,
+    this.maxLon,
+  });
+
+  factory ServerTrailMeasurements.fromRawBody(Map<dynamic, dynamic> raw) {
+    double? finite(String key) {
+      final value = raw[key];
+      if (value is! num) return null;
+      final asDouble = value.toDouble();
+      return asDouble.isFinite ? asDouble : null;
+    }
+
+    return ServerTrailMeasurements(
+      distance: finite('distance'),
+      duration: finite('duration'),
+      elevationGain: finite('elevation_gain'),
+      elevationLoss: finite('elevation_loss'),
+      minLat: finite('min_lat'),
+      maxLat: finite('max_lat'),
+      minLon: finite('min_lon'),
+      maxLon: finite('max_lon'),
+    );
+  }
+
+  final double? distance;
+  final double? duration;
+  final double? elevationGain;
+  final double? elevationLoss;
+  final double? minLat;
+  final double? maxLat;
+  final double? minLon;
+  final double? maxLon;
+}
+
+/// Writes each non-null value of [m] onto the matching column of [entity] and
+/// touches nothing else.
+void applyServerTrailMeasurements(
+  TrailEntity entity,
+  ServerTrailMeasurements m,
+) {
+  if (m.distance != null) entity.distance = m.distance;
+  if (m.duration != null) entity.duration = m.duration;
+  if (m.elevationGain != null) entity.elevationGain = m.elevationGain;
+  if (m.elevationLoss != null) entity.elevationLoss = m.elevationLoss;
+  if (m.minLat != null) entity.minLat = m.minLat!;
+  if (m.maxLat != null) entity.maxLat = m.maxLat!;
+  if (m.minLon != null) entity.minLon = m.minLon!;
+  if (m.maxLon != null) entity.maxLon = m.maxLon!;
 }
 
 /// Stamps the server-assigned [serverWaypointId] and [serverPhotoFilenames]

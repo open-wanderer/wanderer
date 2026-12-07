@@ -15,6 +15,7 @@ import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/util/gpx/conversion.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
+import 'package:wanderer/util/gpx/server_measure.dart';
 import 'package:wanderer/util/geo/reverse_geocode.dart';
 
 /// Supported trail file extensions for both the in-app picker and inbound
@@ -31,18 +32,22 @@ Trail? pendingImportedTrail;
 /// navigates to the trail create/edit screen with the resulting [Trail].
 /// Shared by the Import picker and the OS share-sheet handler.
 ///
-/// A `.gpx` file is read and converted entirely on-device — no
-/// network call for the conversion itself. Every other supported extension
-/// is transcoded server-side via [transcodeToGpx] and then
-/// measured locally, same as a native `.gpx`.
+/// A `.gpx` file is read on-device. Every other supported extension
+/// is transcoded server-side via [transcodeToGpx]. The GPX is then measured
+/// on the device ([buildLocalTrail]) and, when online, the numbers are taken
+/// from the server's `POST /gpx/measure` preview instead. For a file without
+/// elevation the preview has no DEM step, so gain and loss show 0 until the
+/// save. Offline, and against a server without the route (a 404), the device's
+/// numbers are kept; the upload drain adopts the stored values after the save.
 ///
-/// The parsed track is used unchanged and also kept as the trail's original
+/// The parsed track is also kept as the trail's original
 /// track; "Follow roads" and "Recalculate heights" are offered in the editor
-/// (see `track_transforms.dart`). A `.gpx` import therefore completes
-/// end to end with no network call.
+/// (see `track_transforms.dart`).
 ///
-/// Shows an error toast (and does not navigate) on an unsupported extension
-/// or a genuine conversion failure.
+/// Shows an error toast (and does not navigate) on an unsupported extension,
+/// a genuine conversion failure, or any preview failure while online other
+/// than a 404. A GPX the server rejects shows the message for its
+/// `validation_gpx_*` code.
 Future<void> importTrailFile({
   required WidgetRef ref,
   required String path,
@@ -110,12 +115,23 @@ Future<void> importTrailFile({
       return;
     }
 
-    final built = await buildLocalTrail(
+    var built = await buildLocalTrail(
       ref,
       gpx,
       fallbackName: name,
       gpxData: gpxXml,
     );
+    if (!isOffline) {
+      final measurement = await measureGpxOnServer(
+        ref.read(apiProvider),
+        gpxXml,
+        filename: name,
+      );
+      // Null: a server without the route (404), keep the device's numbers.
+      if (measurement != null) {
+        built = applyServerMeasurement(built, measurement);
+      }
+    }
     // The file text doubles as the original track, so the editor can apply
     // "Follow roads" / "Recalculate heights" and undo them until the trail is
     // saved.
@@ -128,7 +144,7 @@ Future<void> importTrailFile({
     // diagnosable in the field at all; it was previously bound and
     // dropped on the floor.
     debugPrint('importTrailFile failed for "$name": $e\n$st');
-    showError(l10n.trail_source_import_error);
+    showError(gpxErrorMessage(l10n, e) ?? l10n.trail_source_import_error);
     return;
   }
 

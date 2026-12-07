@@ -4,11 +4,9 @@ import (
 	"testing"
 )
 
-// TestTrailFieldParity pins the trail-field rows of the TS/Dart/Go parity table
-// that TestNameFallback, TestStartDate, TestNoTrack and TestCorpusTrail
-// do not already pin. The server fills name, date and start point from this
-// package only when the client left them empty, so every row here is a shape
-// where a client would have sent something different.
+// TestTrailFieldParity pins the name, date and start point this package
+// derives against the TS and Dart clients, for the shapes the other tests do
+// not cover.
 //
 // The TS reference is web/src/lib/util/gpx_util.ts gpx2trail and the Dart one
 // is app/lib/util/gpx/conversion.dart trailFromGpx.

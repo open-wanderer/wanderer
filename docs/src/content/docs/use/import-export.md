@@ -39,6 +39,9 @@ The bulk upload process uses API tokens to authenticate requests and determine w
 **Example structure**:
     `/app/uploads/wanderer_key_<...>/my_trail.gpx`
 
+#### How files are measured
+Each file is measured by the server, like any other upload. The distance, the duration and the start point come from the file. The elevation gain and loss come from the elevation stored in the file. If the file has no elevation, they are calculated from Valhalla elevation data, provided `VALHALLA_URL` is set (see the [environment configuration](/run/environment-configuration/#elevation-of-files-without-elevation)). The elevation correction runs once per file, when the trail is saved. A file without elevation is compared with existing trails by start point and distance only, because its gain and loss are not known before the save.
+
 
 ## Export
 
