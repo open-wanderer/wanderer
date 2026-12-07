@@ -467,7 +467,8 @@ The host imports the trails, writes PocketBase records, applies visibility
 rules, deduplicates by provider/external ID, and stores the returned state.
 Trail photos are attached to the imported trail. Waypoint photos are attached to
 the corresponding waypoint records. Waypoint `distance_from_start` is derived
-by the host from the nearest position on the imported GPX track.
+by the host from the nearest position on the imported GPX track, or on its
+route when the GPX has no track.
 
 Trail photos with a position move to waypoints before the import. A photo near
 one of the item's waypoints joins it; the others are grouped into new, unnamed
@@ -569,6 +570,40 @@ derived metrics otherwise. Start location comes from the GPX unless
 `providerStart` is present and close enough to the imported GPX track to be
 plausible. Plugins should not map `providerCategory` to local category IDs; the
 host owns that mapping.
+
+### How the host reads the GPX
+
+**Format and size.** `track.format` must be `gpx`, and `contentBase64` must be
+non-empty, valid base64. The decoded file may not exceed the maximum file size
+of the `trails.gpx` field, which is 25 MiB by default.
+
+**Route-only files.** A GPX that has a `<trk>` is measured from its tracks only.
+A GPX without a `<trk>` is measured from its `<rte>` routes, so route-only files
+get a start, a distance, and waypoint positions.
+
+**Unusable track content.** The host skips only the affected item when the track
+content is unusable: an unsupported format, missing or invalid content, a
+malformed or truncated GPX, a file over the size limit, or a file without any
+usable point. The sync continues, nothing is saved for that item, and it is
+retried on the next sync. The reason is written to the server log.
+
+**Fallbacks.** A value the plugin sends always wins.
+
+- `name` falls back to the GPX name (metadata first, then the first track, then
+  the first route), then to "Imported trail". A GPX name is cut to the trail
+  name length limit.
+- The trail date falls back to the GPX start date when `startedAt` is absent,
+  then to the import time. The GPX date has day precision (midnight UTC).
+
+**Measured values.** When `metadata` has no value for them, the host measures:
+
+- the distance from the points
+- elevation gain and loss, only when the GPX carries usable elevation
+- the duration as the summed time between consecutive points
+- the start from the first usable point
+
+A positive `metadata` value still overrides each of these, and `providerStart`
+replaces the start when it lies within 1 km of the track.
 
 ## Host config
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"mime"
@@ -16,15 +17,17 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"pocketbase/gpx"
 	"pocketbase/pluginsystem"
+	"pocketbase/services/gpxfile"
 	"pocketbase/util"
 
 	"github.com/gabriel-vasile/mimetype"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 	"github.com/pocketbase/pocketbase/tools/security"
-	"github.com/tkrajina/gpxgo/gpx"
 )
 
 type Options struct {
@@ -76,24 +79,33 @@ func ImportTrail(ctx context.Context, app core.App, item pluginsystem.TrailImpor
 	}
 	difficulty := normalizedDifficulty(item.Difficulty)
 
-	gpxBytes, parsedGPX, err := decodeAndParseGPX(item.Track)
-	if err != nil {
-		return nil, err
-	}
-
-	gpxFile, err := filesystem.NewFileFromBytes(gpxBytes, safeGPXFileName(item.Name))
-	if err != nil {
-		return nil, err
-	}
-
 	collection, err := app.FindCollectionByNameOrId("trails")
+	if err != nil {
+		return nil, err
+	}
+	// A trails collection without a gpx file field is a schema fault, not a bad
+	// track, so it aborts the sync (D-08).
+	maxBytes, err := gpxfile.MaxSize(collection)
+	if err != nil {
+		return nil, err
+	}
+
+	gpxBytes, res, err := decodeAndParseGPX(item.Track, maxBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	// The plugin's name wins, then the GPX's own, so an import without a name
+	// still gets a real one (D-03).
+	name := resolveName(item.Name, res.Name, nameMaxFor(collection))
+	gpxFile, err := filesystem.NewFileFromBytes(gpxBytes, safeGPXFileName(name))
 	if err != nil {
 		return nil, err
 	}
 
 	record := core.NewRecord(collection)
-	metrics := metricsFromGPX(parsedGPX)
-	trackIndex := trackDistanceIndexFromGPX(parsedGPX)
+	metrics := metricsFromResult(res)
+	trackIndex := trackDistanceIndexFromSegments(res.Segments())
 	applyProviderStart(&metrics, trackIndex, item.Metadata)
 	applyProviderMetrics(&metrics, item.Metadata)
 	public := publicFromPrivacy(item.Privacy, opts.DefaultPublic)
@@ -103,12 +115,12 @@ func ImportTrail(ctx context.Context, app core.App, item pluginsystem.TrailImpor
 	mediaContext := pluginMediaLogContext{
 		Provider:        item.Source.Provider,
 		TrailExternalID: item.Source.ExternalID,
-		TrailName:       fallbackName(item.Name),
+		TrailName:       name,
 	}
 	photos := photoFiles(ctx, app, collection, item.Photos, opts, mediaBudget, mediaContext)
 
 	record.Load(map[string]any{
-		"name":           fallbackName(item.Name),
+		"name":           name,
 		"description":    item.Description,
 		"public":         public,
 		"completed":      item.Kind == "completed",
@@ -212,55 +224,67 @@ type indexedTrackSegment struct {
 
 const maxProviderStartDistanceMeters = 1000
 
-// decodeAndParseGPX keeps the importer strict for now: plugins must return GPX
-// as base64 so the host can compute canonical trail metrics itself.
-func decodeAndParseGPX(track pluginsystem.Track) ([]byte, *gpx.GPX, error) {
+// ErrUnusableTrack marks plugin track content the host cannot import. The sync
+// loop skips the item and retries it on the next sync. App failures (database,
+// ORIGIN, a cancelled context, a schema fault) never carry it and keep aborting
+// the sync (D-05, D-06).
+var ErrUnusableTrack = errors.New("unusable plugin track")
+
+// decodeAndParseGPX decodes the plugin's base64 GPX and measures it with
+// db/gpx under maxBytes, the byte cap of the trails collection's gpx field.
+// Plugins must return GPX so the host can compute canonical trail metrics
+// itself. Every failure wraps ErrUnusableTrack: all of them are properties of
+// the plugin's track content, since a bytes.Reader cannot fail.
+func decodeAndParseGPX(track pluginsystem.Track, maxBytes int64) ([]byte, *gpx.Result, error) {
 	if track.Format != "gpx" {
-		return nil, nil, fmt.Errorf("unsupported track format %q", track.Format)
+		return nil, nil, fmt.Errorf("%w: unsupported track format %q", ErrUnusableTrack, track.Format)
 	}
 	if track.ContentBase64 == "" {
-		return nil, nil, fmt.Errorf("track contentBase64 is required")
+		return nil, nil, fmt.Errorf("%w: track contentBase64 is required", ErrUnusableTrack)
 	}
 
 	content, err := base64.StdEncoding.DecodeString(track.ContentBase64)
 	if err != nil {
-		return nil, nil, fmt.Errorf("decode GPX: %w", err)
+		return nil, nil, fmt.Errorf("%w: decode GPX: %w", ErrUnusableTrack, err)
+	}
+	// Parse stops at the root close, so trailing bytes can exceed the cap without
+	// ErrTooLarge, and PocketBase would then reject the file at Save and abort the
+	// sync.
+	if int64(len(content)) > maxBytes {
+		return nil, nil, fmt.Errorf("%w: decoded GPX exceeds %d bytes: %w", ErrUnusableTrack, maxBytes, gpx.ErrTooLarge)
 	}
 
-	parsed, err := gpx.Parse(bytes.NewReader(content))
+	// The empty fallback name lets res.Name == "" mean "the GPX names nothing".
+	res, err := gpx.Parse(bytes.NewReader(content), maxBytes, "")
 	if err != nil {
-		return nil, nil, fmt.Errorf("parse GPX: %w", err)
+		return nil, nil, fmt.Errorf("%w: parse GPX: %w", ErrUnusableTrack, err)
 	}
 
-	return content, parsed, nil
+	return content, res, nil
 }
 
-// metricsFromGPX derives fallback trail fields from the GPX. Provider metadata
-// may override summary metrics and, when plausible, the displayed start point.
-func metricsFromGPX(gpxData *gpx.GPX) trailMetrics {
-	uphillDownhill := gpxData.UphillDownhill()
-	movingData := gpxData.MovingData()
-	timeBounds := gpxData.TimeBounds()
-
+// metricsFromResult derives fallback trail fields from the parsed GPX. An
+// import without provider metrics stores what an API upload of the same file
+// stores. Provider metadata may override summary metrics and, when plausible,
+// the displayed start point.
+func metricsFromResult(res *gpx.Result) trailMetrics {
 	metrics := trailMetrics{
-		Distance:      gpxData.Length2D(),
-		ElevationGain: uphillDownhill.Uphill,
-		ElevationLoss: uphillDownhill.Downhill,
-		Duration:      movingData.MovingTime + movingData.StoppedTime,
-		StartTime:     timeBounds.StartTime,
+		Distance: res.Distance,
+		Duration: float64(res.DurationMs) / 1000,
+		StartLat: res.Start.Lat,
+		StartLon: res.Start.Lon,
 	}
-
-	for _, track := range gpxData.Tracks {
-		for _, segment := range track.Segments {
-			if len(segment.Points) == 0 {
-				continue
-			}
-			metrics.StartLat = segment.Points[0].Latitude
-			metrics.StartLon = segment.Points[0].Longitude
-			return metrics
+	// db/gpx does not zero gain and loss when HasElevation is false.
+	if res.HasElevation {
+		metrics.ElevationGain = res.ElevationGain
+		metrics.ElevationLoss = res.ElevationLoss
+	}
+	// StartDate is a UTC date without a time of day, so StartTime is midnight.
+	if res.StartDate != "" {
+		if start, err := time.Parse("2006-01-02", res.StartDate); err == nil {
+			metrics.StartTime = start
 		}
 	}
-
 	return metrics
 }
 
@@ -315,46 +339,41 @@ type trackDistance struct {
 	offTrack  float64
 }
 
-func trackDistanceIndexFromGPX(gpxData *gpx.GPX) trackDistanceIndex {
+func trackDistanceIndexFromSegments(segments [][]gpx.LatLon) trackDistanceIndex {
 	index := trackDistanceIndex{}
-	if gpxData == nil {
-		return index
-	}
 	// The distance runs on across the gaps between segments and tracks, as the
 	// web's distance from start does, but a gap is no recorded track that a
 	// waypoint could be projected onto.
 	totalDistance := 0.0
 	var previous geoPoint
 	hasPrevious := false
-	for _, track := range gpxData.Tracks {
-		for _, segment := range track.Segments {
-			for i, point := range segment.Points {
-				current := geoPoint{Lat: point.Latitude, Lon: point.Longitude}
-				if !hasPrevious {
-					index.points = append(index.points, indexedTrackPoint{
-						point:    current,
-						distance: totalDistance,
-					})
-					previous = current
-					hasPrevious = true
-					continue
-				}
-				length := util.HaversineDistanceMeters(previous.Lat, previous.Lon, current.Lat, current.Lon)
-				if length > 0 && i > 0 {
-					index.segments = append(index.segments, indexedTrackSegment{
-						start:         previous,
-						end:           current,
-						startDistance: totalDistance,
-						length:        length,
-					})
-				}
-				totalDistance += length
+	for _, segment := range segments {
+		for i, point := range segment {
+			current := geoPoint{Lat: point.Lat, Lon: point.Lon}
+			if !hasPrevious {
 				index.points = append(index.points, indexedTrackPoint{
 					point:    current,
 					distance: totalDistance,
 				})
 				previous = current
+				hasPrevious = true
+				continue
 			}
+			length := util.HaversineDistanceMeters(previous.Lat, previous.Lon, current.Lat, current.Lon)
+			if length > 0 && i > 0 {
+				index.segments = append(index.segments, indexedTrackSegment{
+					start:         previous,
+					end:           current,
+					startDistance: totalDistance,
+					length:        length,
+				})
+			}
+			totalDistance += length
+			index.points = append(index.points, indexedTrackPoint{
+				point:    current,
+				distance: totalDistance,
+			})
+			previous = current
 		}
 	}
 	return index
@@ -470,7 +489,8 @@ func publicFromPrivacy(privacy *string, defaultPublic bool) bool {
 }
 
 // dateFromImport chooses the best available trail date: provider start time,
-// GPX start time, then the import time.
+// GPX start date, then the import time. The GPX date has day precision: db/gpx
+// reports a UTC date, so it is stored as UTC midnight.
 func dateFromImport(item pluginsystem.TrailImport, metrics trailMetrics) time.Time {
 	if item.StartedAt != nil {
 		return *item.StartedAt
@@ -1078,6 +1098,40 @@ func resolveCategoryMappingTarget(app core.App, target CategoryMappingValue) (Ca
 	return CategoryMappingTarget{}, false
 }
 
+// defaultNameMax is PocketBase's text field limit when TextField.Max is 0.
+const defaultNameMax = 5000
+
+// nameMaxFor returns the trails name limit in code points.
+func nameMaxFor(collection *core.Collection) int {
+	if field, ok := collection.Fields.GetByName("name").(*core.TextField); ok && field.Max > 0 {
+		return field.Max
+	}
+	return defaultNameMax
+}
+
+// truncateRunes cuts s to at most max code points. It mirrors
+// hooks/gpx_request.go: PocketBase measures text length in code points, so
+// cutting by bytes would split a character or still fail validation.
+func truncateRunes(s string, max int) string {
+	if max < 0 || utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	return string([]rune(s)[:max])
+}
+
+// resolveName picks the trail name: the plugin's own name, unchanged as it
+// always was, else the GPX's name cut to the trails limit so a hostile <name>
+// cannot fail the save and abort the sync, else the generic fallback.
+func resolveName(itemName, gpxName string, max int) string {
+	if strings.TrimSpace(itemName) != "" {
+		return itemName
+	}
+	if gpxName != "" {
+		return truncateRunes(gpxName, max)
+	}
+	return fallbackName("")
+}
+
 func fallbackName(name string) string {
 	if strings.TrimSpace(name) != "" {
 		return name
@@ -1101,7 +1155,24 @@ func safeGPXFileName(name string) string {
 			return r
 		}
 	}, name)
-	return name + ".gpx"
+	return truncateBytesAtRune(name, maxGPXFileStemBytes) + ".gpx"
+}
+
+// maxGPXFileStemBytes keeps a stored GPX file name well under the 300 bytes
+// PocketBase keeps of an upload's name. PocketBase cuts a longer name by bytes,
+// which splits a multibyte character and fails the upload, so a long GPX name
+// could otherwise abort the sync.
+const maxGPXFileStemBytes = 100
+
+// truncateBytesAtRune cuts s to at most max bytes without splitting a character.
+func truncateBytesAtRune(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
 }
 
 // safeMediaFileName picks the first safe candidate filename and adds a best

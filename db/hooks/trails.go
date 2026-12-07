@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"pocketbase/federation"
+	"pocketbase/services/gpxfile"
 	"pocketbase/util"
 	"time"
 
@@ -16,6 +17,18 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
+// shouldSavePolyline reports whether the after-success hook has to recompute
+// the stored geometry. An API save already derived it in the request hook, from
+// the very bytes being saved, so it is skipped there. Saves that never pass a
+// request hook (federation ingest, the importer) carry no marker and recompute
+// as before.
+func shouldSavePolyline(record *core.Record, created bool) bool {
+	if gpxfile.IsDerived(record) {
+		return false
+	}
+	return created || record.GetString("gpx") != record.Original().GetString("gpx")
+}
+
 func CreateTrailHandler(client meilisearch.ServiceManager) func(e *core.RecordEvent) error {
 	return func(e *core.RecordEvent) error {
 		record := e.Record
@@ -24,8 +37,10 @@ func CreateTrailHandler(client meilisearch.ServiceManager) func(e *core.RecordEv
 		if err != nil {
 			return err
 		}
-		if err := util.SavePolyline(e.App, record); err != nil {
-			log.Printf("failed to save polyline for trail %s: %v", record.Id, err)
+		if shouldSavePolyline(record, true) {
+			if err := util.SavePolyline(e.App, record); err != nil {
+				log.Printf("failed to save polyline for trail %s: %v", record.Id, err)
+			}
 		}
 
 		// add local iri
@@ -105,7 +120,7 @@ func UpdateTrailHandler(client meilisearch.ServiceManager) func(e *core.RecordEv
 			return err
 		}
 
-		if record.GetString("gpx") != record.Original().GetString("gpx") {
+		if shouldSavePolyline(record, false) {
 			if err := util.SavePolyline(e.App, record); err != nil {
 				log.Printf("failed to save polyline for trail %s: %v", record.Id, err)
 			}

@@ -1,0 +1,22 @@
+# Polylines written by gpxgo v1.4.0: SimplifyTracks(50), [lat, lon] over tracks and segments, Google polyline encoding.
+# Generated once with go1.26.1 on darwin/amd64. arm64 identity is unverified until PARSE-F01.
+# Do not edit by hand. Regenerating needs gpxgo v1.4.0 re-added temporarily (48-CONTEXT D-09).
+# Format: <fixture-dir> <polyline>, one line per corpus fixture not in goldenSkips.
+01-two-point-segment _uz}G_mcbAgEgE
+02-first-point-extremes _ocsF_c`|@_evi@_ibE_ibE_ibE
+03-missing-vs-empty-ele _uz}G_mcbA_X?
+04-switchback-scramble _uz}G_mcbAG?
+05-stationary-noise-returns _uz}G_mcbA??
+06-stationary-ends-mid-swing _uz}G_mcbA??
+07-rolling-terrain _uz}G_mcbAc[?
+08-jittery-track _uz}G_mcbAsD?
+09-multi-segment-planner-route _uz}G_mcbAoK???oK?
+10-realistic-track yeo_H}hpdAobByeA
+11-malformed-time _uz}G_mcbAoKoK
+12-dense-switchback _uz}G_mcbAsB?
+13-exponent-coordinates _uz}G_mcbA_pR??_pR
+15-route-anchor _uz}G_mcbAwQ?
+16-out-of-range-coordinates _ye~O?_ptf@?~ezhO_}oca@?_mcbA
+18-mixed-rte-trk _wa_H_`~cA_NgJ
+19-descent-out-and-back _hu_H_qqdA??
+20-empty-trk-route-fallback 

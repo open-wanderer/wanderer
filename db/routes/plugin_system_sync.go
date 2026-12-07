@@ -663,6 +663,14 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 				Auth:                        auth,
 			})
 			if err != nil {
+				// Unusable track content skips only this item. Nothing was saved, so
+				// the next sync fetches and tries it again (D-05). App failures keep
+				// aborting the sync.
+				if errors.Is(err, importer.ErrUnusableTrack) {
+					result.Skipped++
+					app.Logger().Warn("skipping plugin item with unusable track", "plugin", plugin.Manifest.ID, "instance", instance.Id, "capability", capability.Name, "provider", item.Source.Provider, "external_id", item.Source.ExternalID, "error", err)
+					continue
+				}
 				return nil, err
 			}
 			if imported.Created || imported.Skipped {
