@@ -103,7 +103,7 @@ describe('tools', () => {
         it('leaves a gap where a position has no elevation and ignores it in its neighbours', () => {
             // Positions 0, 1, 3 and 4 average only their finite neighbours with
             // the same increasing weights; nothing is interpolated across the
-            // gap and nothing reads it as 0 (D-12).
+            // gap and nothing reads it as 0.
             const points: Position[] = [[0, 0, 10], [1, 1, 20], [2, 2], [3, 3, 40], [4, 4, 50]];
             const smoothed = smoothElevations(points, 3);
             expect(smoothed[0][2]).toBeCloseTo(50 / 3, 2);

@@ -8,19 +8,19 @@ import (
 )
 
 // TrackGet serves the stored track (gzipped GeoJSON) of one record of the given
-// collection, found from the record id alone (D-06).
+// collection, found from the record id alone.
 //
-// The collection's own view rule decides who may read it (D-07): the rule is
+// The collection's own view rule decides who may read it: the rule is
 // evaluated with the request's auth and its ?share= query through
 // CanAccessRecord, so link shares and trail shares work without the rule being
 // copied here. Every refusal, a missing record, a record without a track and a
 // track missing from storage answer 404, never 403, so the route does not
 // confirm that a private record exists.
 //
-// The body is opaque gzip (D-16): no Content-Encoding and no Content-Disposition
+// The body is opaque gzip: no Content-Encoding and no Content-Disposition
 // header, because the client decompresses it itself and Safari has known bugs
 // with both. Every write of the track gets a new stored name, so the name is the
-// ETag and a client revalidates with If-None-Match (D-08).
+// ETag and a client revalidates with If-None-Match.
 func TrackGet(collectionName string) func(e *core.RequestEvent) error {
 	return func(e *core.RequestEvent) error {
 		collection, err := e.App.FindCachedCollectionByNameOrId(collectionName)
@@ -76,7 +76,7 @@ func TrackGet(collectionName string) func(e *core.RequestEvent) error {
 //
 // The routes are deliberately registered without an auth middleware: public
 // trails are readable anonymously, and the collection's view rule decides,
-// including ?share= link tokens (D-07).
+// including ?share= link tokens.
 func RegisterTrackRoutes(r *router.Router[*core.RequestEvent]) {
 	r.GET("/trail/{id}/track", TrackGet("trails"))
 	r.GET("/summit-log/{id}/track", TrackGet("summit_logs"))

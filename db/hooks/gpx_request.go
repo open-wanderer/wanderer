@@ -23,7 +23,7 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 		has := func(name string) bool { return rec.Collection().Fields.GetByName(name) != nil }
 
 		// Both are derived by the server from the gpx; whatever the client sent
-		// is discarded and the stored values stay (Pitfall 4). The track hook
+		// is discarded and the stored values stay. The track hook
 		// then writes only server-encoded bytes.
 		for _, name := range []string{"track", "track_version"} {
 			if has(name) {

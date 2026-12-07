@@ -140,8 +140,8 @@ function passScore(
  * Weighted moving average of the elevations. A position whose elevation is
  * missing or not finite stays a gap: it comes back with NaN, and its
  * neighbours average only the finite elevations in their window with the same
- * increasing weights. Nothing is interpolated and a gap is never read as 0
- * (D-12). Input where every position has an elevation gives the same values as
+ * increasing weights. Nothing is interpolated and a gap is never read as 0.
+ * Input where every position has an elevation gives the same values as
  * before.
  */
 export function smoothElevations(positions: Position[], windowSize: number): Position[] {

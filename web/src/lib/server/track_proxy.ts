@@ -8,7 +8,7 @@ export const TrackQuerySchema = z.object({ share: z.string().min(1).max(256).opt
 const forwardedRequestHeaders = ['If-None-Match', 'If-Modified-Since'];
 // Only these backend headers reach the client. The files proxy copies every
 // header, and after Node's fetch has decoded a body that leaves a stale
-// Content-Encoding on it (RESEARCH Pitfall 2); the track is opaque gzip bytes.
+// Content-Encoding on it; the track is opaque gzip bytes.
 const forwardedResponseHeaders = ['Content-Type', 'Content-Length', 'ETag', 'Last-Modified'];
 
 const BACKEND_HEADERS_TIMEOUT_MS = 30_000;

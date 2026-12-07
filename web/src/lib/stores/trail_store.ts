@@ -340,7 +340,7 @@ export async function trails_search_map_data(
 /**
  * What trails_show loads besides the record. "gpx": the full GPX of the trail
  * and of every summit log, for the editor and the GPX download. "track": the
- * server's track of the trail, for the display views (D-09). "none": the
+ * server's track of the trail, for the display views. "none": the
  * record only.
  */
 export type TrailLoad = "none" | "gpx" | "track";
@@ -750,7 +750,7 @@ export async function fetchGPX(trail: { gpx?: string } & Record<string, any>, f:
 }
 
 /**
- * Reads the track the server derived from a record's GPX (D-11). Resolves to
+ * Reads the track the server derived from a record's GPX. Resolves to
  * undefined whenever there is nothing to draw: the record has no gpx (no
  * request), the server answers 404 (the backfill may not have reached it, silent)
  * or the request or decoding fails (console.warn). It never falls back to the GPX.

@@ -4,7 +4,7 @@
 // It must import only PocketBase, pocketbase/gpx and pocketbase/services/gpxfile:
 // util imports services/routeimage, so anything more risks an import cycle. It
 // never calls dem or Valhalla. DEM heights reach the file only through the
-// gpx.Result that the request hook or the importer stashed (D-14, D-15).
+// gpx.Result that the request hook or the importer stashed.
 package trackfile
 
 import (
@@ -33,7 +33,7 @@ const (
 	Written
 	// Terminal: the gpx has no usable track or its GeoJSON is too large. The
 	// track is empty and the version is the current one, so the backfill does
-	// not retry the row (D-17).
+	// not retry the row.
 	Terminal
 	// Cleared: the gpx was removed, so the track and its version were reset.
 	Cleared

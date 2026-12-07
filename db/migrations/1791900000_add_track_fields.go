@@ -10,7 +10,7 @@ import (
 const trackFileLimit1791900000 int64 = 64 << 20
 
 // The track is derived server-side from the gpx. It is protected so it is read
-// only through the dedicated route (D-07), and track_version records the format
+// only through the dedicated route, and track_version records the format
 // version it was written in. Both fields are added only when missing, so an
 // upgrade from the release and from its -app twin applies the same migration.
 func init() {

@@ -8,8 +8,8 @@ func loadRemoteRecordFields(record *core.Record, data map[string]any, protected 
 	fields := make(map[string]any, len(data))
 	for key, value := range data {
 		switch key {
-		// track_version describes the track derived from this instance's own gpx
-		// (D-03); a remote value would hide a missing local track from the backfill.
+		// track_version describes the track derived from this instance's own gpx;
+		// a remote value would hide a missing local track from the backfill.
 		case "id", "iri", "author", "trail", "needs_full_sync", "full_sync_completed", "track_version":
 			continue
 		}

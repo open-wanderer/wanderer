@@ -27,7 +27,7 @@ import (
 // newBackfillApp builds the current schema in a temporary database. Only
 // migrations that exclusively configure external Meilisearch indexes are
 // excluded. No wanderer hook is bound, so a save leaves track empty and
-// track_version 0, the state of a row stored before this phase.
+// track_version 0, the state of a row stored before tracks existed.
 func newBackfillApp(t *testing.T) *core.BaseApp {
 	t.Helper()
 	t.Setenv("ORIGIN", "https://example.com")
