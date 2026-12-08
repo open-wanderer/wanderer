@@ -1,4 +1,4 @@
-import type { Map, MapSourceDataEvent } from "maplibre-gl";
+import type { Map } from "maplibre-gl";
 
 const MILLIMETERS_PER_INCH = 25.4;
 const PREVIEW_WAIT_MS = 900;
@@ -14,14 +14,6 @@ export function printMapEffectivePpi(pixelWidth: number, widthMm: number): numbe
 
 type Frame = { image: string; pixelWidth: number };
 type Viewport = { width: number; height: number; rendered: boolean };
-type Scene = {
-    camera: string;
-    layers: string;
-    revision: number;
-    route: ReturnType<Map["getSource"]>;
-};
-type SceneFrame = Frame & { scene: Scene };
-type ReadyFrame = { frame: SceneFrame; settled: boolean };
 
 /** Attach at construction (the print map doesn't supply an initial style), before its first render. */
 export function observePrintMap(map: Map) {
@@ -56,49 +48,54 @@ export function observePrintMap(map: Map) {
     };
 }
 
-// Wait for the current scene to be painted, preferably followed by idle
-// (tiles and fades). A route source can finish loading without painting.
 function waitForFrame(
     map: Map,
     signal: AbortSignal,
+    event: "render" | "idle",
     ready: () => boolean,
-    read: () => SceneFrame | undefined,
-    timeoutMs: number,
-    allowPainted: () => boolean,
-    retryRedraw?: () => void,
-): Promise<ReadyFrame | undefined> {
+    read: () => Frame | undefined,
+): Promise<Frame | undefined> {
     if (signal.aborted) return Promise.resolve(undefined);
 
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
+        const preview = event === "render";
         let finished = false;
-        const idle = () => { if (ready()) finish("idle"); };
+        function onFrame() {
+            if (finished || !ready()) return;
+            const frame = read();
+            if (frame || !preview) finish(frame);
+        }
+
+        function finish(frame?: Frame) {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            map.off(event, onFrame);
+            signal.removeEventListener("abort", abort);
+            resolve(frame);
+        }
+
+        function redrawPreview() {
+            try {
+                map.redraw();
+            } catch {
+                // The preview style or context may not be ready yet.
+            }
+        }
+
         const abort = () => finish();
         const timer = setTimeout(() => {
-            if (!ready()) retryRedraw?.();
-            finish(allowPainted() && ready() ? "painted" : undefined);
-        }, timeoutMs);
-
-        function cleanup() {
-            clearTimeout(timer);
-            map.off("idle", idle);
-            signal.removeEventListener("abort", abort);
-        }
-
-        function finish(ready?: "idle" | "painted") {
-            if (finished) return; // A synchronous redraw may already have fired idle.
-            finished = true;
-            cleanup();
-            const frame = ready && !signal.aborted ? read() : undefined;
-            resolve(frame && { frame, settled: ready === "idle" });
-        }
-
-        map.on("idle", idle);
+            // The worker can finish the route while RAF is throttled.
+            if (preview) redrawPreview();
+            finish();
+        }, preview ? PREVIEW_WAIT_MS : PRINT_WAIT_MS);
+        map.on(event, onFrame);
         signal.addEventListener("abort", abort);
         try {
-            map.triggerRepaint();
-        } catch (error) {
-            cleanup();
-            reject(error);
+            if (preview) redrawPreview();
+            else map.triggerRepaint();
+        } catch {
+            finish();
         }
     });
 }
@@ -132,13 +129,6 @@ function readFrame(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext): Frame
     }
 }
 
-function cameraKey(map: Map): string {
-    const { lng, lat } = map.getCenter();
-    const { top, right, bottom, left } = map.getPadding();
-    return [lng, lat, map.getZoom(), map.getBearing(), map.getPitch(), map.getRoll(),
-        map.getCenterElevation(), top, right, bottom, left].join(",");
-}
-
 /** Capture the live print preview; its map uses the default (device) pixel ratio. */
 async function capturePrintMap(map: Map, viewport: Viewport, pdfWidthMm: number, ppi: number, routeId?: string) {
     const canvas = map.getCanvas();
@@ -150,49 +140,15 @@ async function capturePrintMap(map: Map, viewport: Viewport, pdfWidthMm: number,
     if (!width || !height) throw new Error("The print map has no layout");
 
     const sameLayout = () => width === container.clientWidth && height === container.clientHeight;
-    const renderedLayout = () => viewport.rendered && viewport.width === width && viewport.height === height && sameLayout();
-    let revision = 0;
-    const styleChanged = () => { revision++; };
-    const routeChanged = (event: MapSourceDataEvent) => {
-        // Ignore individual tiles: a new tile for the same route doesn't
-        // make an already rendered preview stale.
-        if (routeId && event.sourceId === routeId && !event.tile) revision++;
-    };
-    const visibleRoute = () => routeId && map.getLayer(routeId) && map.getLayoutProperty(routeId, "visibility") !== "none"
-        ? map.getSource(routeId) : undefined;
-    const routeReady = () => !routeId || (!!visibleRoute() && map.isSourceLoaded(routeId));
-    const scene = (): Scene => ({
-        camera: cameraKey(map), layers: map.getLayersOrder().join("\0"),
-        revision, route: visibleRoute(),
-    });
-    const sameScene = (old: Scene) => old.revision === revision && old.camera === cameraKey(map) &&
-        // MapLibre discards its style on context loss, not its last good image.
-        (gl.isContextLost() || (old.route === visibleRoute() && old.layers === map.getLayersOrder().join("\0")));
-    const read = (state: Scene): SceneFrame | undefined => {
-        const frame = readFrame(canvas, gl);
-        return frame && { ...frame, scene: state };
-    };
+    const layoutApplied = () => viewport.width === width && viewport.height === height && sameLayout();
+    const read = () => readFrame(canvas, gl);
+    const frameReady = () => viewport.rendered && layoutApplied() && (
+        // The requested route may still be loading or just restored after "m".
+        !routeId || (!!map.getLayer(routeId) && map.isSourceLoaded(routeId))
+    );
 
-    let painted: Scene | undefined;
-    const onRender = () => { painted = renderedLayout() && routeReady() ? scene() : undefined; };
-    const ready = () => !!painted && renderedLayout() && !!routeReady() && sameScene(painted);
-    const readFresh = () => painted && ready() ? read(painted) : undefined;
-    const readyOrResized = () => !sameLayout() || ready();
-    const redraw = () => {
-        try {
-            if (!interrupted.signal.aborted && !gl.isContextLost()) map.redraw();
-        } catch {
-            // A style or context may not be ready yet; keep the bounded wait.
-        }
-    };
-
-    let preview: ReadyFrame | undefined;
-    let exported: ReadyFrame | undefined;
-    let capture: ReadyFrame | undefined;
-    let exportError: unknown;
-    let restoreError: unknown;
-    let overridden = false;
-    let previewCanvasLimit = map._maxCanvasSize;
+    let frame: Frame | undefined;
+    let previewCanvasLimit: Map["_maxCanvasSize"] | undefined;
     let removed = false;
     const interrupted = new AbortController();
     const stopWaiting = () => interrupted.abort();
@@ -202,32 +158,14 @@ async function capturePrintMap(map: Map, viewport: Viewport, pdfWidthMm: number,
     };
     map.on("remove", onRemove);
     map.on("webglcontextlost", stopWaiting);
-    map.on("render", onRender);
-    map.on("styledata", styleChanged);
-    map.on("styledataloading", styleChanged);
-    map.on("sourcedataloading", routeChanged);
 
     try {
-        const clean = map.loaded() && !map.isMoving() && routeReady();
-        // Never read a previously painted buffer when style, sources or
-        // camera changes may still be waiting for their first render.
-        let frame = clean && renderedLayout() ? read(scene()) : undefined;
+        // A loaded map at the current size can reuse its preview backing store.
+        frame = map.loaded() && frameReady() ? read() : undefined;
         if (!frame && !interrupted.signal.aborted && !gl.isContextLost()) {
-            if (clean || !renderedLayout()) map.resize();
-            if (!interrupted.signal.aborted && !gl.isContextLost()) {
-                previewCanvasLimit = map._maxCanvasSize;
-                if (!clean) {
-                    redraw();
-                    frame = readFresh();
-                }
-                // The worker may make the route ready while RAF is throttled.
-                if (!frame) {
-                    preview = await waitForFrame(map, interrupted.signal, readyOrResized, readFresh,
-                        PREVIEW_WAIT_MS, () => true, clean ? undefined : redraw);
-                }
-            }
+            if (!layoutApplied()) map.resize();
+            frame = await waitForFrame(map, interrupted.signal, "render", frameReady, read);
         }
-        if (frame) preview = { frame, settled: map.loaded() && !map.isMoving() };
 
         if (!interrupted.signal.aborted && !gl.isContextLost() && sameLayout()) {
             try {
@@ -242,25 +180,21 @@ async function capturePrintMap(map: Map, viewport: Viewport, pdfWidthMm: number,
                     Math.min(maxHeight, maxAttachment) / height,
                 );
                 previewCanvasLimit = map._maxCanvasSize;
-                overridden = true;
                 // Let MapLibre clamp further and keep its current tiles.
-                painted = undefined;
                 map.setPixelRatio(ratio);
+                viewport.rendered = false;
                 if (hasDrawingBuffer(canvas, gl)) {
-                    // Prefer a settled preview to a painted-only export at the deadline.
-                    exported = await waitForFrame(map, interrupted.signal, readyOrResized, readFresh, PRINT_WAIT_MS,
-                        () => !preview?.settled || !sameScene(preview.frame.scene));
+                    // A fresh render followed by idle is required, even if
+                    // a high-resolution buffer already has visible pixels.
+                    frame = await waitForFrame(map, interrupted.signal, "idle", frameReady, read) ?? frame;
                 }
-            } catch (error) {
-                exportError = error;
+            } catch {
+                // Keep any saved preview; no second resize attempt.
             }
-        }
-        if (!removed) {
-            capture = [exported, preview].find(candidate => candidate && sameScene(candidate.frame.scene));
         }
     } finally {
         try {
-            if (overridden && !removed) {
+            if (previewCanvasLimit && !removed) {
                 // Discard any cap learned at the temporary export size, but
                 // leave any real limit discovered while resizing the preview.
                 map._maxCanvasSize = previewCanvasLimit;
@@ -271,27 +205,15 @@ async function capturePrintMap(map: Map, viewport: Viewport, pdfWidthMm: number,
         } catch (error) {
             // MapLibre sets the override before resizing; on loss its own
             // restoration handler will resize again with the live ratio.
-            if (!gl.isContextLost()) restoreError = error;
+            if (!gl.isContextLost()) throw error;
         } finally {
-            // Before MapLibre handles webglcontextlost, a resize can record
-            // the lost context's 0×0 buffer as its canvas limit.
-            if (!removed && gl.isContextLost() && map._maxCanvasSize.includes(0)) {
-                map._maxCanvasSize = previewCanvasLimit;
-            }
             map.off("remove", onRemove);
             map.off("webglcontextlost", stopWaiting);
-            map.off("render", onRender);
-            map.off("styledata", styleChanged);
-            map.off("styledataloading", styleChanged);
-            map.off("sourcedataloading", routeChanged);
         }
     }
 
     if (removed) throw new Error("The print map was removed");
     if (!sameLayout()) throw new Error("The print map viewport changed during capture");
-    if (!capture || capture.frame.scene.camera !== cameraKey(map)) {
-        throw exportError ?? new Error("The print map did not render an image");
-    }
-    if (restoreError !== undefined) throw restoreError;
-    return { image: capture.frame.image, pixelWidth: capture.frame.pixelWidth, width, height };
+    if (!frame) throw new Error("The print map did not render an image");
+    return { ...frame, width, height };
 }
