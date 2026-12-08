@@ -1180,18 +1180,10 @@
     });
 
     let shortcutHiddenTrail: { id: string; hadCarets: boolean } | undefined;
-    const cancelledShortcutKeys = new Set<"m" | "p">();
 
     $effect(() => {
-        if (!shortcutsPaused) {
-            return;
-        }
-        // A held shortcut may not send another keydown until after export.
-        cancelledShortcutKeys.add("m");
-        cancelledShortcutKeys.add("p");
-        if (shortcutHiddenTrail) {
-            // End a momentary hide before export waits for the capture frame,
-            // not when the user releases the key during the capture.
+        if (shortcutsPaused) {
+            // Restore a trail already hidden by m before the capture frame.
             untrack(restoreShortcutTrail);
         }
     });
@@ -1199,7 +1191,8 @@
     function restoreShortcutTrail() {
         const hidden = shortcutHiddenTrail;
         shortcutHiddenTrail = undefined;
-        if (!hidden || !map || trails.length !== 1 || trails[0].id !== hidden.id) {
+        const trail = trails.length === 1 ? trails[0] : undefined;
+        if (!hidden || !map || trail?.id !== hidden.id) {
             return;
         }
         const data = gpxDataMap[hidden.id];
@@ -1207,7 +1200,7 @@
             return;
         }
         if (!map.getLayer(hidden.id)) {
-            addTrailLayer(trails[0], hidden.id, 0, data);
+            addTrailLayer(trail, hidden.id, 0, data);
         }
         if (hidden.hadCarets && !map.getLayer("direction-carets")) {
             addCaretLayer(data);
@@ -1223,19 +1216,7 @@
     }
 
     function handleKeydown(e: KeyboardEvent) {
-        const key = typeof e.key === "string" ? e.key.toLowerCase() : undefined;
-        if (key !== "m" && key !== "p") {
-            return;
-        }
-        if (shortcutsPaused) {
-            cancelledShortcutKeys.add(key);
-            return;
-        }
-        // Repeats and releases must not replay gestures cancelled by export.
-        if (!e.repeat) {
-            cancelledShortcutKeys.delete(key);
-        }
-        if (cancelledShortcutKeys.has(key) || e.key !== "m" || isInputField(e.target)) {
+        if (shortcutsPaused || e.key !== "m" || isInputField(e.target)) {
             return;
         }
 
@@ -1248,12 +1229,7 @@
     }
 
     function handleKeyup(e: KeyboardEvent) {
-        const key = typeof e.key === "string" ? e.key.toLowerCase() : undefined;
-        if (key !== "m" && key !== "p") {
-            return;
-        }
-        const cancelled = cancelledShortcutKeys.delete(key);
-        if (shortcutsPaused || cancelled || isInputField(e.target)) {
+        if (shortcutsPaused || isInputField(e.target)) {
             return;
         }
 
