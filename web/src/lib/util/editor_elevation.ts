@@ -58,6 +58,20 @@ export function editorElevationButton(input: EditorElevationInput): EditorElevat
 }
 
 /**
+ * Whether gain and loss are numbers the save decides, so typing them would be pointless. A save
+ * that keeps the stored file and stages no choice keeps a terrain correction's gain and loss
+ * whatever the client sends, which is why terrain availability and correctability are not
+ * read. A staged choice, in either direction, makes the server measure the stored file and
+ * overwrite them.
+ */
+export function elevationFieldsLocked(input: EditorElevationInput): boolean {
+  if (input.stage) {
+    return true;
+  }
+  return input.stored !== null && input.stored.terrain && input.storedHoldsRoute;
+}
+
+/**
  * `revision` counts route changes, `request` counts previews, unstages and saves; a preview
  * answer is only taken while both still match its ticket.
  */

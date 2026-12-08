@@ -9,6 +9,7 @@ import { APIError } from "#lib/util/api_util.ts";
 import { routeToStoredGpx } from "./gpx_segment_util";
 import {
     editorElevationButton,
+    elevationFieldsLocked,
     elevationPreviewAnswered,
     elevationPreviewStarted,
     elevationRouteChanged,
@@ -126,6 +127,61 @@ describe("editorElevationButton", () => {
         expect(
             editorElevationButton(input({ stored: null, storedHoldsRoute: false, hasRoute: false })),
         ).toEqual({ kind: "recalculate", action: "stage-dem", disabled: true });
+    });
+});
+
+describe("elevationFieldsLocked", () => {
+    const terrain = record({ terrain: true });
+
+    it("locks a stored terrain record that holds the route and has no stage", () => {
+        expect(elevationFieldsLocked(input({ stored: terrain }))).toBe(true);
+    });
+
+    it("locks a stored terrain record whose file has no heights", () => {
+        expect(
+            elevationFieldsLocked(input({ stored: record({ terrain: true, file_heights: false }) })),
+        ).toBe(true);
+    });
+
+    it("locks a stored terrain record that is not correctable", () => {
+        expect(
+            elevationFieldsLocked(input({ stored: record({ terrain: true, correctable: false }) })),
+        ).toBe(true);
+    });
+
+    it("locks a stored terrain record while terrain data is unavailable", () => {
+        expect(elevationFieldsLocked(input({ stored: terrain, terrainAvailable: false }))).toBe(true);
+    });
+
+    it("locks any staged choice, including a staged file choice on a terrain record", () => {
+        expect(elevationFieldsLocked(input({ stored: terrain, stage: fileStage }))).toBe(true);
+        expect(elevationFieldsLocked(input({ stored: terrain, stage: demStage }))).toBe(true);
+        expect(elevationFieldsLocked(input({ stage: fileStage }))).toBe(true);
+    });
+
+    it("leaves a stored terrain record editable while a new file or redrawn route is pending", () => {
+        expect(elevationFieldsLocked(input({ stored: terrain, storedHoldsRoute: false }))).toBe(
+            false,
+        );
+    });
+
+    it("locks a staged dem choice on a record that is not terrain", () => {
+        expect(elevationFieldsLocked(input({ stage: demStage }))).toBe(true);
+    });
+
+    it("locks a staged dem choice on a trail that is not stored yet", () => {
+        expect(elevationFieldsLocked(input({ stored: null, stage: demStage }))).toBe(true);
+        expect(
+            elevationFieldsLocked(input({ stored: null, storedHoldsRoute: false, stage: demStage })),
+        ).toBe(true);
+    });
+
+    it("leaves a record that is not terrain editable without a stage", () => {
+        expect(elevationFieldsLocked(input())).toBe(false);
+    });
+
+    it("leaves a trail that is not stored yet editable without a stage", () => {
+        expect(elevationFieldsLocked(input({ stored: null }))).toBe(false);
     });
 });
 
