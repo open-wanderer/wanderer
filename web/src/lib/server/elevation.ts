@@ -9,21 +9,30 @@ import type {
 import type { RequestEvent } from "@sveltejs/kit";
 
 /**
- * No timeout: the Go route bounds its own Valhalla wait, and a shorter proxy bound would report
- * a failure for a record that changes a moment later.
+ * Switches a stored record between terrain and file heights with an update that sends only
+ * elevation_source; the record's update rule applies. No timeout: the backend bounds its own
+ * Valhalla wait, and a shorter proxy bound would report a failure for a record that changes a
+ * moment later.
  */
 export async function sendElevationCorrection(
   event: RequestEvent,
   body: ElevationCorrectRequest,
 ): Promise<ElevationCorrection> {
-  return event.locals.pb.send<ElevationCorrection>("/elevation/correct", {
-    method: "POST",
-    body,
-    fetch: event.fetch,
-  });
+  const record = await event.locals.pb
+    .collection(body.collection)
+    .update<ElevationCorrection>(
+      body.id,
+      { elevation_source: body.direction },
+      { fields: "id,elevation_gain,elevation_loss", fetch: event.fetch },
+    );
+  return {
+    id: record.id,
+    elevation_gain: record.elevation_gain,
+    elevation_loss: record.elevation_loss,
+  };
 }
 
-/** No timeout, for the reason given at sendElevationCorrect. */
+/** No timeout, for the reason given at sendElevationCorrection. */
 export async function sendElevationPreview(
   event: RequestEvent,
   body: ElevationPreviewRequest,
@@ -31,21 +40,6 @@ export async function sendElevationPreview(
   return event.locals.pb.send<ElevationPreview>("/elevation/preview", {
     method: "POST",
     body,
-    fetch: event.fetch,
-  });
-}
-
-/** No timeout, for the reason given at sendElevationCorrect. */
-export async function sendElevationPreviewGpx(
-  event: RequestEvent,
-  gpx: Uint8Array | Blob,
-  collection: ElevationCollection,
-): Promise<ElevationPreview> {
-  return event.locals.pb.send<ElevationPreview>("/elevation/preview/gpx", {
-    method: "POST",
-    headers: { "content-type": "application/gpx+xml" },
-    body: gpx,
-    query: { collection },
     fetch: event.fetch,
   });
 }

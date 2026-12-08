@@ -19,8 +19,6 @@ export interface ElevationCorrection {
   id: string;
   elevation_gain: number;
   elevation_loss: number;
-  terrain: boolean;
-  file_heights: boolean;
 }
 
 export interface ElevationCorrectRequest {
@@ -30,12 +28,17 @@ export interface ElevationCorrectRequest {
 }
 
 export interface ElevationPreview {
+  id: string;
   elevation_gain: number;
   elevation_loss: number;
   terrain: boolean;
   file_heights: boolean;
-  /** Absent for a preview of unsaved bytes. */
-  id?: string;
+}
+
+/** The terrain gain and loss of unsaved GPX bytes. */
+export interface ElevationBytesPreview {
+  elevation_gain: number;
+  elevation_loss: number;
 }
 
 export interface ElevationPreviewRequest {

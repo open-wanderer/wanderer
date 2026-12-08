@@ -26,8 +26,6 @@ const correction = {
   id: "abcdefghijklmno",
   elevation_gain: 120,
   elevation_loss: 80,
-  terrain: true,
-  file_heights: true,
 };
 
 function jsonResponse(body: unknown, status = 200) {
@@ -139,12 +137,13 @@ describe("elevation_preview", () => {
 
 describe("elevation_preview_gpx", () => {
   const fetchMock = vi.fn();
-  const preview = {
+  const measurement = {
     elevation_gain: 120,
     elevation_loss: 80,
-    terrain: true,
-    file_heights: false,
+    elevation_source: "dem",
+    distance: 1500,
   };
+  const preview = { elevation_gain: 120, elevation_loss: 80 };
 
   beforeEach(() => {
     fetchMock.mockReset();
@@ -155,8 +154,8 @@ describe("elevation_preview_gpx", () => {
     vi.unstubAllGlobals();
   });
 
-  it("posts the blob with the GPX content type to the proxy and returns the parsed body", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(preview));
+  it("posts the blob to the terrain measurement and returns its gain and loss", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(measurement));
     const blob = new Blob(["<gpx/>"], { type: "application/gpx+xml" });
 
     const result = await elevation_preview_gpx(blob);
@@ -164,7 +163,7 @@ describe("elevation_preview_gpx", () => {
     expect(result).toEqual(preview);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/elevation/preview/gpx?collection=trails");
+    expect(url).toBe("/api/v1/gpx/measure?collection=trails&elevation_source=dem");
     expect(init.method).toBe("POST");
     expect(init.headers).toEqual({ "content-type": "application/gpx+xml" });
     expect(init.body).toBe(blob);
@@ -172,12 +171,12 @@ describe("elevation_preview_gpx", () => {
   });
 
   it("sends the collection it is given", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(preview));
+    fetchMock.mockResolvedValue(jsonResponse(measurement));
 
     await elevation_preview_gpx("<gpx/>", "summit_logs");
 
     expect(fetchMock.mock.calls[0][0]).toBe(
-      "/api/v1/elevation/preview/gpx?collection=summit_logs",
+      "/api/v1/gpx/measure?collection=summit_logs&elevation_source=dem",
     );
     expect(fetchMock.mock.calls[0][1].body).toBe("<gpx/>");
   });
@@ -414,7 +413,7 @@ describe("planElevationBulk", () => {
 });
 
 function correctionFor(id: string): ElevationCorrection {
-  return { id, elevation_gain: 1, elevation_loss: 2, terrain: true, file_heights: true };
+  return { id, elevation_gain: 1, elevation_loss: 2 };
 }
 
 function planOf(apply: string[], skipped: string[] = []): ElevationBulkPlan {

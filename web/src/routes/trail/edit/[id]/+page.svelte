@@ -32,7 +32,7 @@
         lists_remove_trail,
     } from "#lib/stores/list_store.ts";
     import type {
-        ElevationPreview,
+        ElevationBytesPreview,
         ElevationStateResponse,
     } from "#lib/models/elevation.ts";
     import {
@@ -1831,7 +1831,7 @@
         elevationSession = session;
         previewingElevation = true;
         try {
-            const result: ElevationPreview =
+            const result: ElevationBytesPreview =
                 target.kind === "bytes"
                     ? await elevation_preview_gpx(target.gpx, "trails")
                     : await elevation_preview("trails", $formData.id!, target.direction);

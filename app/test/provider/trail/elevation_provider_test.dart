@@ -143,14 +143,10 @@ void main() {
         'id': 'abc123def456ghi',
         'elevation_gain': 120,
         'elevation_loss': 98.5,
-        'terrain': true,
-        'file_heights': false,
       });
       expect(correction.id, 'abc123def456ghi');
       expect(correction.elevationGain, 120.0);
       expect(correction.elevationLoss, 98.5);
-      expect(correction.terrain, isTrue);
-      expect(correction.fileHeights, isFalse);
     });
   });
 
@@ -235,8 +231,6 @@ void main() {
           'id': 'abc123def456ghi',
           'elevation_gain': 10,
           'elevation_loss': 20,
-          'terrain': false,
-          'file_heights': true,
         }),
       );
 
@@ -254,7 +248,6 @@ void main() {
         'direction': 'file',
       });
       expect(correction.elevationGain, 10.0);
-      expect(correction.terrain, isFalse);
     });
 
     test('lets a refusal propagate', () async {

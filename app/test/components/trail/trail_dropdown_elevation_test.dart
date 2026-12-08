@@ -70,8 +70,6 @@ class _ElevationAdapter implements HttpClientAdapter {
       'id': 'abc123def456ghi',
       'elevation_gain': 100,
       'elevation_loss': 90,
-      'terrain': true,
-      'file_heights': true,
     },
   });
 
