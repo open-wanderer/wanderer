@@ -653,7 +653,10 @@ func TestWriteSetsElevationState(t *testing.T) {
 		{"without heights", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			record := saveBacklogTrail(t, app, actor, tc.name, tc.withEle)
+			record := saveBacklogRecord(t, app, "trails", map[string]any{
+				"name": tc.name, "author": actor.Id, "public": true,
+				"elevation_gain": 812, "elevation_loss": 790,
+			}, minimalGpx(tc.withEle))
 			outcome, err := trackfile.Write(app, record)
 			if err != nil || outcome != trackfile.Written {
 				t.Fatalf("Write = %v, %v, want Written", outcome, err)
@@ -665,6 +668,165 @@ func TestWriteSetsElevationState(t *testing.T) {
 				if got := r.GetBool("file_has_elevation"); got != tc.wantFile {
 					t.Errorf("file_has_elevation = %v, want %v", got, tc.wantFile)
 				}
+				if r.GetFloat("elevation_gain") != 812 || r.GetFloat("elevation_loss") != 790 {
+					t.Errorf("gain/loss = %v/%v, want 812/790", r.GetFloat("elevation_gain"), r.GetFloat("elevation_loss"))
+				}
+			}
+		})
+	}
+}
+
+func TestWriteKeepsTerrainState(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		withEle    bool
+		wantMarker string
+	}{
+		{"with heights", true, "file"},
+		{"without heights", false, "none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newBackfillApp(t)
+			actor := newActor(t, app)
+			record := saveBacklogRecord(t, app, "trails", map[string]any{
+				"name": "corrected", "author": actor.Id, "public": true,
+				"elevation_dem": true, "elevation_gain": 812, "elevation_loss": 790,
+				"file_has_elevation": !tc.withEle,
+			}, minimalGpx(tc.withEle))
+
+			outcome, err := trackfile.Write(app, record)
+			if err != nil || outcome != trackfile.Written {
+				t.Fatalf("Write = %v, %v, want Written", outcome, err)
+			}
+			for _, r := range []*core.Record{record, mustFind(t, app, "trails", record.Id)} {
+				if !r.GetBool("elevation_dem") {
+					t.Error("elevation_dem = false, want true")
+				}
+				if r.GetFloat("elevation_gain") != 812 || r.GetFloat("elevation_loss") != 790 {
+					t.Errorf("gain/loss = %v/%v, want 812/790", r.GetFloat("elevation_gain"), r.GetFloat("elevation_loss"))
+				}
+				if got := r.GetBool("file_has_elevation"); got != tc.withEle {
+					t.Errorf("file_has_elevation = %v, want %v", got, tc.withEle)
+				}
+			}
+			if _, _, doc := storedTrack(t, app, "trails", record.Id); elevationMarker(doc) != tc.wantMarker {
+				t.Errorf("marker = %q, want %q", elevationMarker(doc), tc.wantMarker)
+			}
+		})
+	}
+}
+
+func TestWriteSkipsWhenTerrainStateChangesMidPass(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		from, to bool
+	}{
+		{"false to true", false, true},
+		{"true to false", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newBackfillApp(t)
+			actor := newActor(t, app)
+			trail := saveBacklogRecord(t, app, "trails", map[string]any{
+				"name": "racing", "author": actor.Id, "public": true,
+				"elevation_dem": tc.from, "elevation_gain": 812, "elevation_loss": 790,
+			}, minimalGpx(true))
+			stale := mustFind(t, app, "trails", trail.Id)
+
+			if _, err := app.NonconcurrentDB().NewQuery("UPDATE trails SET elevation_dem = {:dem} WHERE id = {:id}").
+				Bind(map[string]any{"dem": tc.to, "id": trail.Id}).Execute(); err != nil {
+				t.Fatal(err)
+			}
+
+			outcome, err := trackfile.Write(app, stale)
+
+			if err != nil || outcome != trackfile.Skipped {
+				t.Fatalf("Write = %v, %v, want Skipped and no error", outcome, err)
+			}
+			current := mustFind(t, app, "trails", trail.Id)
+			if current.GetBool("elevation_dem") != tc.to {
+				t.Errorf("elevation_dem = %v, want the flipped %v", current.GetBool("elevation_dem"), tc.to)
+			}
+			if current.GetString("track") != "" || current.GetInt("track_version") != 0 {
+				t.Errorf("track %q version %d, want empty and 0", current.GetString("track"), current.GetInt("track_version"))
+			}
+			if current.GetFloat("elevation_gain") != 812 || current.GetFloat("elevation_loss") != 790 {
+				t.Errorf("gain/loss = %v/%v, want 812/790", current.GetFloat("elevation_gain"), current.GetFloat("elevation_loss"))
+			}
+			if keys := trackObjects(t, app, "trails", trail.Id); len(keys) != 0 {
+				t.Errorf("track objects left behind: %v", keys)
+			}
+		})
+	}
+}
+
+func TestBackfillKeepsTerrainCorrectionAfterRestoreRepair(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		withEle    bool
+		wantMarker string
+	}{
+		{"with heights", true, "file"},
+		{"without heights", false, "none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newBackfillApp(t)
+			actor := newActor(t, app)
+			backlog := saveBacklogTrail(t, app, actor, "corrected", tc.withEle)
+
+			res, err := gpx.Parse(strings.NewReader(string(minimalGpx(true))), 25<<20, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.DEMElevation = true
+			corrected := mustFind(t, app, "trails", backlog.Id)
+			if outcome := trackfile.Replace(corrected, res, tc.withEle); outcome != trackfile.Written {
+				t.Fatalf("Replace = %v, want Written", outcome)
+			}
+			corrected.Set("elevation_gain", 812)
+			corrected.Set("elevation_loss", 790)
+			if err := app.Save(corrected); err != nil {
+				t.Fatal(err)
+			}
+			oldName, _, doc := storedTrack(t, app, "trails", corrected.Id)
+			if elevationMarker(doc) != "dem" || !mustFind(t, app, "trails", corrected.Id).GetBool("elevation_dem") {
+				t.Fatalf("setup: marker %q, want a terrain-corrected record", elevationMarker(doc))
+			}
+
+			plain := saveBacklogTrail(t, app, actor, "plain", true)
+			if _, err := app.NonconcurrentDB().NewQuery("UPDATE trails SET track_version = 0").Execute(); err != nil {
+				t.Fatal(err)
+			}
+
+			stats := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 50})
+			if stats != (trackfile.BackfillStats{Written: 2}) {
+				t.Fatalf("stats = %+v, want 2 written", stats)
+			}
+
+			r := mustFind(t, app, "trails", corrected.Id)
+			if !r.GetBool("elevation_dem") {
+				t.Error("elevation_dem = false, want true")
+			}
+			if r.GetFloat("elevation_gain") != 812 || r.GetFloat("elevation_loss") != 790 {
+				t.Errorf("gain/loss = %v/%v, want 812/790", r.GetFloat("elevation_gain"), r.GetFloat("elevation_loss"))
+			}
+			name, version, doc := storedTrack(t, app, "trails", corrected.Id)
+			if version != gpx.GeoJSONVersion || name == "" || name == oldName {
+				t.Errorf("track %q version %d, want a new name and version %d", name, version, gpx.GeoJSONVersion)
+			}
+			if got := elevationMarker(doc); got != tc.wantMarker {
+				t.Errorf("marker = %q, want %q", got, tc.wantMarker)
+			}
+			if got := r.GetBool("file_has_elevation"); got != tc.withEle {
+				t.Errorf("file_has_elevation = %v, want %v", got, tc.withEle)
+			}
+			if keys := trackObjects(t, app, "trails", corrected.Id); len(keys) != 1 {
+				t.Errorf("track objects = %v, want exactly one", keys)
+			}
+
+			p := mustFind(t, app, "trails", plain.Id)
+			if p.GetBool("elevation_dem") || !p.GetBool("file_has_elevation") {
+				t.Errorf("uncorrected row: elevation_dem %v, file_has_elevation %v, want false and true", p.GetBool("elevation_dem"), p.GetBool("file_has_elevation"))
 			}
 		})
 	}

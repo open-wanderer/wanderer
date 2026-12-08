@@ -6,8 +6,9 @@
 // never calls dem or Valhalla. DEM heights reach the file only through the
 // gpx.Result that the request hook or the importer stashed.
 //
-// The writers keep elevation_dem and file_has_elevation in step with the track
-// they write.
+// Apply and Replace set elevation_dem and file_has_elevation from the
+// measurement they write, while Write, which never measures terrain, keeps
+// elevation_dem and sets only file_has_elevation.
 package trackfile
 
 import (
@@ -108,7 +109,9 @@ func Apply(app core.App, r *core.Record) Outcome {
 	}
 
 	if p == nil {
-		// A storage or configuration failure, not a bad file.
+		// Only a new or replaced gpx reaches this branch, since a save that keeps
+		// its gpx returned Unchanged above, and nothing was measured from it. The
+		// saved numbers are therefore not terrain numbers.
 		warn(app, r, err)
 		set(r, "", 0)
 		setElevationState(r, false, false)
@@ -121,27 +124,28 @@ func Apply(app core.App, r *core.Record) Outcome {
 		return Terminal
 	}
 
-	file, err := NewFile(p.Result)
-	switch {
-	case errors.Is(err, gpx.ErrGeoJSONTooLarge):
-		warn(app, r, err)
-		set(r, "", gpx.GeoJSONVersion)
-		setElevationState(r, false, false)
-		return Terminal
-	case err != nil:
-		warn(app, r, err)
-		set(r, "", 0)
-		setElevationState(r, false, false)
-		return Failed
-	}
-	set(r, file, gpx.GeoJSONVersion)
 	res := p.Result
 	// After a terrain step, Result no longer tells whether the file had heights.
 	fileHeights := res.HasElevation && !res.DEMElevation
 	if p.FileHeights != nil {
 		fileHeights = *p.FileHeights
 	}
+	// The request hook measured gain and loss from this Result, so the state
+	// follows it even when the track cannot be written.
 	setElevationState(r, res.DEMElevation, fileHeights)
+
+	file, err := NewFile(res)
+	switch {
+	case errors.Is(err, gpx.ErrGeoJSONTooLarge):
+		warn(app, r, err)
+		set(r, "", gpx.GeoJSONVersion)
+		return Terminal
+	case err != nil:
+		warn(app, r, err)
+		set(r, "", 0)
+		return Failed
+	}
+	set(r, file, gpx.GeoJSONVersion)
 	return Written
 }
 
