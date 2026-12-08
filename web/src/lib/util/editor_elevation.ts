@@ -139,26 +139,29 @@ export function elevationSaved(s: EditorElevationSession): EditorElevationSessio
 }
 
 export type ElevationPreviewTarget =
-  | { kind: "bytes"; gpx: Blob }
-  | { kind: "record"; direction: ElevationDirection }
+  | { kind: "bytes"; gpx: Blob | string; direction: ElevationDirection }
   | { kind: "none" };
 
-/** Pending upload bytes win over the stored record, since the next save uploads them. */
+/**
+ * Pending upload bytes win for stage-dem, since the next save uploads them. Otherwise the stored
+ * file is sent as it is, and only while the stored record holds the route: the save measures that
+ * file, so a file regenerated from the route could preview other numbers.
+ */
 export function previewTarget(
   action: EditorElevationAction,
   pendingUpload: Blob | null,
   storedHoldsRoute: boolean,
+  storedGpx: Blob | string | null,
 ): ElevationPreviewTarget {
-  if (action === "stage-file") {
-    return { kind: "record", direction: "file" };
+  if (action === "stage-dem" && pendingUpload) {
+    return { kind: "bytes", gpx: pendingUpload, direction: "dem" };
   }
-  if (action === "stage-dem") {
-    if (pendingUpload) {
-      return { kind: "bytes", gpx: pendingUpload };
-    }
-    if (storedHoldsRoute) {
-      return { kind: "record", direction: "dem" };
-    }
+  if ((action === "stage-dem" || action === "stage-file") && storedHoldsRoute && storedGpx) {
+    return {
+      kind: "bytes",
+      gpx: storedGpx,
+      direction: action === "stage-dem" ? "dem" : "file",
+    };
   }
   return { kind: "none" };
 }

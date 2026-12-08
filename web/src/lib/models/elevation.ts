@@ -37,22 +37,8 @@ export interface ElevationCorrectRequest {
   direction: ElevationDirection;
 }
 
-export interface ElevationPreview {
-  id: string;
-  elevation_gain: number;
-  elevation_loss: number;
-  terrain: boolean;
-  file_heights: boolean;
-}
-
-/** The terrain gain and loss of unsaved GPX bytes. */
+/** The gain and loss /gpx/measure reports for GPX bytes. */
 export interface ElevationBytesPreview {
   elevation_gain: number;
   elevation_loss: number;
-}
-
-export interface ElevationPreviewRequest {
-  collection: ElevationCollection;
-  id: string;
-  direction: ElevationDirection;
 }

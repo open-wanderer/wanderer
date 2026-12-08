@@ -265,22 +265,42 @@ describe("previewTarget", () => {
     const upload = new Blob([routeGpx], { type: "text/xml" });
 
     it("previews the pending upload bytes for stage-dem, whatever the stored record holds", () => {
-        expect(previewTarget("stage-dem", upload, true)).toEqual({ kind: "bytes", gpx: upload });
-        const target = previewTarget("stage-dem", upload, false);
-        expect(target.kind === "bytes" && target.gpx).toBe(upload);
+        for (const holdsRoute of [true, false]) {
+            for (const stored of [routeGpx, null]) {
+                const target = previewTarget("stage-dem", upload, holdsRoute, stored);
+                expect(target.kind).toBe("bytes");
+                expect(target.kind === "bytes" && target.gpx).toBe(upload);
+                expect(target.kind === "bytes" && target.direction).toBe("dem");
+            }
+        }
     });
 
-    it("previews the stored record for stage-dem without a pending upload", () => {
-        expect(previewTarget("stage-dem", null, true)).toEqual({ kind: "record", direction: "dem" });
+    it("previews the stored file's terrain numbers for stage-dem without a pending upload", () => {
+        const target = previewTarget("stage-dem", null, true, routeGpx);
+        expect(target).toEqual({ kind: "bytes", gpx: routeGpx, direction: "dem" });
+
+        const stored = new Blob([routeGpx]);
+        const blobTarget = previewTarget("stage-dem", null, true, stored);
+        expect(blobTarget.kind === "bytes" && blobTarget.gpx).toBe(stored);
     });
 
-    it("previews the stored record's file numbers for stage-file", () => {
-        expect(previewTarget("stage-file", null, true)).toEqual({ kind: "record", direction: "file" });
+    it("previews the stored file's own numbers for stage-file, even with a pending upload", () => {
+        const target = previewTarget("stage-file", upload, true, routeGpx);
+        expect(target).toEqual({ kind: "bytes", gpx: routeGpx, direction: "file" });
     });
 
-    it("has nothing to preview for unstage, or for stage-dem with neither upload nor stored route", () => {
-        expect(previewTarget("unstage", upload, true)).toEqual({ kind: "none" });
-        expect(previewTarget("stage-dem", null, false)).toEqual({ kind: "none" });
+    it("has nothing to preview without a stored route or stored bytes", () => {
+        expect(previewTarget("stage-file", null, false, routeGpx)).toEqual({ kind: "none" });
+        expect(previewTarget("stage-dem", null, false, routeGpx)).toEqual({ kind: "none" });
+        for (const action of ["stage-file", "stage-dem"] as const) {
+            expect(previewTarget(action, null, true, null)).toEqual({ kind: "none" });
+            expect(previewTarget(action, null, true, "")).toEqual({ kind: "none" });
+        }
+    });
+
+    it("has nothing to preview for unstage", () => {
+        expect(previewTarget("unstage", upload, true, routeGpx)).toEqual({ kind: "none" });
+        expect(previewTarget("unstage", null, true, routeGpx)).toEqual({ kind: "none" });
     });
 });
 

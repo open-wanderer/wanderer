@@ -1,8 +1,6 @@
 import type {
   ElevationCorrectRequest,
   ElevationCorrection,
-  ElevationPreview,
-  ElevationPreviewRequest,
 } from "#lib/models/elevation.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 
@@ -33,16 +31,4 @@ export async function sendElevationCorrection(
     elevation_dem: record.elevation_dem === true,
     file_has_elevation: record.file_has_elevation === true,
   };
-}
-
-/** No timeout, for the reason given at sendElevationCorrection. */
-export async function sendElevationPreview(
-  event: RequestEvent,
-  body: ElevationPreviewRequest,
-): Promise<ElevationPreview> {
-  return event.locals.pb.send<ElevationPreview>("/elevation/preview", {
-    method: "POST",
-    body,
-    fetch: event.fetch,
-  });
 }

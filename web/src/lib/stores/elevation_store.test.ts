@@ -7,7 +7,6 @@ import {
   ELEVATION_BUSY_RETRIES,
   ELEVATION_BUSY_RETRY_DELAY_MS,
   elevation_correct,
-  elevation_preview,
   elevation_preview_gpx,
   elevationAction,
   elevationErrorKey,
@@ -86,58 +85,6 @@ describe("elevation_correct", () => {
   });
 });
 
-describe("elevation_preview", () => {
-  const fetchMock = vi.fn();
-  const preview = {
-    elevation_gain: 120,
-    elevation_loss: 80,
-    terrain: true,
-    file_heights: true,
-  };
-
-  beforeEach(() => {
-    fetchMock.mockReset();
-    vi.stubGlobal("fetch", fetchMock);
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("posts the exact JSON to the preview proxy and returns the parsed body", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(preview));
-
-    const result = await elevation_preview("trails", "abcdefghijklmno", "dem");
-
-    expect(result).toEqual(preview);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/elevation/preview");
-    expect(init.method).toBe("POST");
-    expect(init.headers).toEqual({ "Content-Type": "application/json" });
-    expect(JSON.parse(init.body)).toEqual({
-      collection: "trails",
-      id: "abcdefghijklmno",
-      direction: "dem",
-    });
-    expect(init.signal).toBeUndefined();
-  });
-
-  it("rejects a 502 terrain_failed with an APIError carrying the code", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ message: "terrain_failed" }, 502));
-
-    const error = await elevation_preview(
-      "summit_logs",
-      "abcdefghijklmno",
-      "dem",
-    ).catch((e) => e);
-
-    expect(error).toBeInstanceOf(APIError);
-    expect(error.status).toBe(502);
-    expect(error.message).toBe("terrain_failed");
-  });
-});
-
 describe("elevation_preview_gpx", () => {
   const fetchMock = vi.fn();
   const measurement = {
@@ -171,6 +118,20 @@ describe("elevation_preview_gpx", () => {
     expect(init.headers).toEqual({ "content-type": "application/gpx+xml" });
     expect(init.body).toBe(blob);
     expect(init.signal).toBeUndefined();
+  });
+
+  it("posts the plain measurement for the file direction and returns its gain and loss", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(measurement));
+    const gpx = "<gpx/>";
+
+    const result = await elevation_preview_gpx(gpx, "trails", "file");
+
+    expect(result).toEqual(preview);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/v1/gpx/measure?collection=trails");
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({ "content-type": "application/gpx+xml" });
+    expect(init.body).toBe(gpx);
   });
 
   it("sends the collection it is given", async () => {

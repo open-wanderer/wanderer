@@ -4,7 +4,6 @@ import type {
   ElevationCorrection,
   ElevationDirection,
   ElevationFields,
-  ElevationPreview,
   ElevationRecordState,
   ElevationState,
 } from "#lib/models/elevation.ts";
@@ -35,36 +34,21 @@ export async function elevation_correct(
   return (await response.json()) as ElevationCorrection;
 }
 
-export async function elevation_preview(
-  collection: ElevationCollection,
-  id: string,
-  direction: ElevationDirection,
-): Promise<ElevationPreview> {
-  const response = await fetch("/api/v1/elevation/preview", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ collection, id, direction }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new APIError(response.status, error.message, error.detail);
-  }
-
-  return (await response.json()) as ElevationPreview;
-}
-
 /**
- * The terrain gain and loss of unsaved bytes, measured by /api/v1/gpx/measure. The 400 field codes
- * of an invalid file arrive in the APIError's `detail`.
+ * The gain and loss /api/v1/gpx/measure reports for these bytes. "dem" replaces every height with
+ * terrain heights; "file" keeps the file's own heights, which is what a save with that
+ * elevation_source stores. The 400 field codes of an invalid file arrive in the APIError's
+ * `detail`.
  */
 export async function elevation_preview_gpx(
   gpx: Blob | string,
   collection: ElevationCollection = "trails",
+  direction: ElevationDirection = "dem",
 ): Promise<ElevationBytesPreview> {
-  const params = new URLSearchParams({ collection, elevation_source: "dem" });
+  const params = new URLSearchParams({ collection });
+  if (direction === "dem") {
+    params.set("elevation_source", "dem");
+  }
 
   const response = await fetch("/api/v1/gpx/measure?" + params, {
     method: "POST",
