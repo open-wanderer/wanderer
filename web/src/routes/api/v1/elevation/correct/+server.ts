@@ -17,9 +17,10 @@ const ElevationCorrectSchema = z.object({
  *     description: >
  *       direction "dem" replaces the stored elevation gain, loss and track heights with terrain
  *       heights fetched by the server. direction "file" restores the heights of the stored GPX
- *       file. The GPX file itself is never changed. Only the owner of a local record may call
- *       this. Terrain heights are fetched from Valhalla, which can take up to 30 seconds.
- *       Requires a logged-in user.
+ *       file. The GPX file itself is never changed. This is an update of the record that sends
+ *       only elevation_source, so the record's update rule applies and a direction the record
+ *       already has changes nothing. Only local records can be updated. Terrain heights are
+ *       fetched from Valhalla, which can take up to 30 seconds. Requires a logged-in user.
  *     tags:
  *       - Trails
  *     requestBody:
@@ -53,12 +54,6 @@ const ElevationCorrectSchema = z.object({
  *                   type: number
  *                 elevation_loss:
  *                   type: number
- *                 terrain:
- *                   type: boolean
- *                   description: The stored numbers now come from terrain heights.
- *                 file_heights:
- *                   type: boolean
- *                   description: The stored GPX file has its own usable heights.
  *       400:
  *         description: Bad Request - invalid_params, invalid_json or invalid_request
  *       401:

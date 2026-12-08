@@ -1,4 +1,5 @@
 import type {
+  ElevationBytesPreview,
   ElevationCollection,
   ElevationCorrection,
   ElevationDirection,
@@ -54,14 +55,17 @@ export async function elevation_preview(
   return (await response.json()) as ElevationPreview;
 }
 
-/** The 400 field codes of an invalid file arrive in the APIError's `detail`. */
+/**
+ * The terrain gain and loss of unsaved bytes, measured by /api/v1/gpx/measure. The 400 field codes
+ * of an invalid file arrive in the APIError's `detail`.
+ */
 export async function elevation_preview_gpx(
   gpx: Blob | string,
   collection: ElevationCollection = "trails",
-): Promise<ElevationPreview> {
-  const params = new URLSearchParams({ collection });
+): Promise<ElevationBytesPreview> {
+  const params = new URLSearchParams({ collection, elevation_source: "dem" });
 
-  const response = await fetch("/api/v1/elevation/preview/gpx?" + params, {
+  const response = await fetch("/api/v1/gpx/measure?" + params, {
     method: "POST",
     headers: { "content-type": "application/gpx+xml" },
     body: gpx,
@@ -72,7 +76,11 @@ export async function elevation_preview_gpx(
     throw new APIError(response.status, error.message, error.detail);
   }
 
-  return (await response.json()) as ElevationPreview;
+  const measurement = (await response.json()) as ElevationBytesPreview;
+  return {
+    elevation_gain: measurement.elevation_gain,
+    elevation_loss: measurement.elevation_loss,
+  };
 }
 
 export function elevationErrorKey(e: unknown): string {

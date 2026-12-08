@@ -8,12 +8,11 @@ const result = {
   id: "abcdefghijklmno",
   elevation_gain: 120,
   elevation_loss: 80,
-  terrain: true,
-  file_heights: true,
 };
 
-function makeEvent(body: unknown, user: unknown, send = vi.fn()) {
+function makeEvent(body: unknown, user: unknown, update = vi.fn()) {
   const fetch = vi.fn();
+  const collection = vi.fn(() => ({ update }));
   const event = {
     request: new Request("http://localhost/api/v1/elevation/correct", {
       method: "POST",
@@ -21,9 +20,9 @@ function makeEvent(body: unknown, user: unknown, send = vi.fn()) {
     }),
     url: new URL("http://localhost/api/v1/elevation/correct"),
     fetch,
-    locals: { user, pb: { send } },
+    locals: { user, pb: { collection } },
   } as unknown as RequestEvent;
-  return { event, send, fetch };
+  return { event, send: update, collection, fetch };
 }
 
 describe("POST /api/v1/elevation/correct", () => {
@@ -65,29 +64,23 @@ describe("POST /api/v1/elevation/correct", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("forwards a valid body once, without any abort signal, and answers the backend JSON", async () => {
-    const { event, send, fetch } = makeEvent(
+  it("updates the record with only elevation_source, without any abort signal, and answers its gain and loss", async () => {
+    const { event, send, collection, fetch } = makeEvent(
       { collection: "summit_logs", id: "abcdefghijklmno", direction: "file" },
       { id: "u" },
-      vi.fn().mockResolvedValue(result),
+      vi.fn().mockResolvedValue({ ...result, collectionName: "summit_logs" }),
     );
 
     const res = await POST(event);
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(result);
+    expect(collection).toHaveBeenCalledWith("summit_logs");
     expect(send).toHaveBeenCalledTimes(1);
-    const [path, options] = send.mock.calls[0];
-    expect(path).toBe("/elevation/correct");
-    expect(options).toEqual({
-      method: "POST",
-      body: {
-        collection: "summit_logs",
-        id: "abcdefghijklmno",
-        direction: "file",
-      },
-      fetch,
-    });
+    const [id, data, options] = send.mock.calls[0];
+    expect(id).toBe("abcdefghijklmno");
+    expect(data).toEqual({ elevation_source: "file" });
+    expect(options).toEqual({ fields: "id,elevation_gain,elevation_loss", fetch });
     expect("signal" in options).toBe(false);
   });
 
@@ -97,7 +90,7 @@ describe("POST /api/v1/elevation/correct", () => {
       { id: "u" },
       vi.fn().mockRejectedValue(
         new ClientResponseError({
-          url: "http://db/elevation/correct",
+          url: "http://db/api/collections/trails/records/abcdefghijklmno",
           status: 502,
           response: { message: "terrain_failed" },
         }),

@@ -2,17 +2,25 @@ import type { GpxMeasureCollection, GpxMeasurement } from "#lib/models/gpx_measu
 import type { RequestEvent } from "@sveltejs/kit";
 
 /**
- * Asks the Go backend what a save of this GPX would store, without saving it.
+ * Asks the Go backend what a save of this GPX would store, without saving it. No timeout: with
+ * elevationSource "dem" the backend bounds its own Valhalla wait.
  * Errors stay ClientResponseErrors so the caller can pass them to handleError.
  */
 export async function measureGpx(
   event: RequestEvent,
   gpx: Uint8Array<ArrayBuffer> | Blob | string,
-  options: { collection: GpxMeasureCollection; filename?: string },
+  options: {
+    collection: GpxMeasureCollection;
+    filename?: string;
+    elevationSource?: "dem";
+  },
 ): Promise<GpxMeasurement> {
   const query: Record<string, string> = { collection: options.collection };
   if (options.filename) {
     query.filename = options.filename;
+  }
+  if (options.elevationSource) {
+    query.elevation_source = options.elevationSource;
   }
 
   return event.locals.pb.send<GpxMeasurement>("/gpx/measure", {

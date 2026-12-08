@@ -55,15 +55,11 @@ class ElevationCorrection {
   final String id;
   final double elevationGain;
   final double elevationLoss;
-  final bool terrain;
-  final bool fileHeights;
 
   const ElevationCorrection({
     required this.id,
     required this.elevationGain,
     required this.elevationLoss,
-    required this.terrain,
-    required this.fileHeights,
   });
 
   factory ElevationCorrection.fromJson(Map<String, dynamic> json) =>
@@ -71,8 +67,6 @@ class ElevationCorrection {
         id: json['id'] as String,
         elevationGain: (json['elevation_gain'] as num).toDouble(),
         elevationLoss: (json['elevation_loss'] as num).toDouble(),
-        terrain: json['terrain'] == true,
-        fileHeights: json['file_heights'] == true,
       );
 }
 

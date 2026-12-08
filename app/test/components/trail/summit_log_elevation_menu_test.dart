@@ -37,8 +37,6 @@ class _ElevationAdapter implements HttpClientAdapter {
       'id': 'sumlog123456789',
       'elevation_gain': 100,
       'elevation_loss': 90,
-      'terrain': true,
-      'file_heights': true,
     },
   });
 
