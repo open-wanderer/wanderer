@@ -85,10 +85,11 @@ func TestElevationSaveTracer(t *testing.T) {
 	fake := terrainFake(t)
 	gpxName, gpxBytes := storedGpxBytes(t, f, "trails", id)
 
-	status, previewed := preview(t, f, "trails", id, "dem")
-	if status != http.StatusOK {
-		t.Fatalf("preview: status %d, body %v", status, previewed)
+	measured := previewGpx(t, f, f.user, "?collection=trails", gpxBytes)
+	if measured.Code != http.StatusOK {
+		t.Fatalf("preview: status %d, body %s", measured.Code, measured.Body.String())
 	}
+	previewed := decodeBody(t, measured)
 	wantGain, wantLoss := num(t, previewed, "elevation_gain"), num(t, previewed, "elevation_loss")
 	if wantGain == 30 {
 		t.Fatal("the preview must differ from the file's gain")
@@ -120,10 +121,21 @@ func TestElevationSaveTracer(t *testing.T) {
 		t.Errorf("valhalla requests = %d, want 2 (the preview and the save)", requests)
 	}
 
+	fileMeasured := measureRequest(t, f.handler, f.user, "collection=trails", gpxBytes)
+	if fileMeasured.Code != http.StatusOK {
+		t.Fatalf("file preview: status %d, body %s", fileMeasured.Code, fileMeasured.Body.String())
+	}
+	fileBody := decodeBody(t, fileMeasured)
+	fileGain, fileLoss := num(t, fileBody, "elevation_gain"), num(t, fileBody, "elevation_loss")
+	if got := fake.Requests(); got != requests {
+		t.Errorf("valhalla requests = %d, want %d: the file measurement never calls it", got, requests)
+	}
+
 	rec = patchTrail(t, f, id, map[string]string{"elevation_source": "file"}, "", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("file: status %d, body %s", rec.Code, rec.Body.String())
 	}
+	requireStoredNumbers(t, f, "trails", id, fileGain, fileLoss)
 	requireStoredNumbers(t, f, "trails", id, 30, 0)
 	requireTrack(t, f, "trails", id, "file", 100, 130)
 	requireFlags(t, f, "trails", id, false, true)
