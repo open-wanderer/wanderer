@@ -727,44 +727,64 @@ void main() {
       expect(pendingImportedTrail!.distance, isNot(4321.0));
     });
 
+    void expectDeviceNumbers(
+      ({
+        WidgetRef ref,
+        BuildContext context,
+        _FakeOnlineStatus status,
+        _FakeApi api,
+      })
+      pumped,
+    ) {
+      expect(pumped.ref.read(toastProvider), isEmpty);
+      expect(pendingImportedTrail, isNotNull);
+      expect(pendingImportedTrail!.distance, isNot(4321.0));
+      expect(pendingImportedTrail!.distance, greaterThan(0));
+      expect(pumped.api.paths, contains('/gpx/measure'));
+    }
+
     for (final status in [500, 503]) {
-      testWidgets('online: a $status from /gpx/measure shows the import error '
-          'and does not navigate', (tester) async {
+      testWidgets('online: a $status from /gpx/measure keeps the device '
+          'numbers without a toast', (tester) async {
         final path = writeTempGpx();
         final pumped = await pumpRouterRef(
           tester,
           online: true,
           route: measureRoute(_Answer(status, {'message': 'server_busy'})),
         );
-        final l10n = AppLocalizations.of(pumped.context)!;
 
         await runImport(tester, pumped, path);
 
-        expect(
-          pumped.ref.read(toastProvider).single.text,
-          l10n.trail_source_import_error,
-        );
-        expect(pendingImportedTrail, isNull);
+        expectDeviceNumbers(pumped);
       });
     }
 
-    testWidgets('online: a connection error from /gpx/measure shows the '
-        'import error and does not navigate', (tester) async {
+    testWidgets('online: a connection error from /gpx/measure keeps the '
+        'device numbers without a toast', (tester) async {
       final path = writeTempGpx();
       final pumped = await pumpRouterRef(
         tester,
         online: true,
         shouldFailAll: true,
       );
-      final l10n = AppLocalizations.of(pumped.context)!;
 
       await runImport(tester, pumped, path);
 
-      expect(
-        pumped.ref.read(toastProvider).single.text,
-        l10n.trail_source_import_error,
+      expectDeviceNumbers(pumped);
+    });
+
+    testWidgets('online: a 400 without a validation code keeps the device '
+        'numbers without a toast', (tester) async {
+      final path = writeTempGpx();
+      final pumped = await pumpRouterRef(
+        tester,
+        online: true,
+        route: measureRoute(const _Answer(400, {'message': 'bad'})),
       );
-      expect(pendingImportedTrail, isNull);
+
+      await runImport(tester, pumped, path);
+
+      expectDeviceNumbers(pumped);
     });
 
     testWidgets('online: a 400 validation_gpx_malformed shows its translated '
@@ -793,23 +813,18 @@ void main() {
       expect(pendingImportedTrail, isNull);
     });
 
-    testWidgets('online: a 200 whose body is not a JSON object shows the '
-        'import error', (tester) async {
+    testWidgets('online: a 200 whose body is not a JSON object keeps the '
+        'device numbers without a toast', (tester) async {
       final path = writeTempGpx();
       final pumped = await pumpRouterRef(
         tester,
         online: true,
         route: measureRoute(const _Answer(200, '<html></html>')),
       );
-      final l10n = AppLocalizations.of(pumped.context)!;
 
       await runImport(tester, pumped, path);
 
-      expect(
-        pumped.ref.read(toastProvider).single.text,
-        l10n.trail_source_import_error,
-      );
-      expect(pendingImportedTrail, isNull);
+      expectDeviceNumbers(pumped);
     });
   });
 

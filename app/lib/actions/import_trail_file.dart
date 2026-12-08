@@ -37,17 +37,17 @@ Trail? pendingImportedTrail;
 /// on the device ([buildLocalTrail]) and, when online, the numbers are taken
 /// from the server's `POST /gpx/measure` preview instead. For a file without
 /// elevation the preview has no DEM step, so gain and loss show 0 until the
-/// save. Offline, and against a server without the route (a 404), the device's
-/// numbers are kept; the upload drain adopts the stored values after the save.
+/// save. Offline, against a server without the route, and whenever the preview
+/// fails for any reason other than a validation refusal, the device's numbers
+/// are kept; the upload drain adopts the stored values after the save.
 ///
 /// The parsed track is also kept as the trail's original
 /// track; "Follow roads" and "Recalculate heights" are offered in the editor
 /// (see `track_transforms.dart`).
 ///
 /// Shows an error toast (and does not navigate) on an unsupported extension,
-/// a genuine conversion failure, or any preview failure while online other
-/// than a 404. A GPX the server rejects shows the message for its
-/// `validation_gpx_*` code.
+/// a genuine conversion or parse failure, or a GPX the server refuses with a
+/// `validation_gpx_*` code, which gets the translated message for that code.
 Future<void> importTrailFile({
   required WidgetRef ref,
   required String path,
@@ -122,12 +122,13 @@ Future<void> importTrailFile({
       gpxData: gpxXml,
     );
     if (!isOffline) {
-      final measurement = await measureGpxOnServer(
+      final measurement = await measureGpxOnServerBestEffort(
         ref.read(apiProvider),
         gpxXml,
         filename: name,
       );
-      // Null: a server without the route (404), keep the device's numbers.
+      // Null: the server has no such route or the preview failed, so keep the
+      // device's numbers.
       if (measurement != null) {
         built = applyServerMeasurement(built, measurement);
       }

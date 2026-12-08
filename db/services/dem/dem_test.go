@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -361,5 +362,238 @@ func TestHeightsNullBecomesNaN(t *testing.T) {
 	}
 	if got[0] != 100 || !math.IsNaN(got[1]) {
 		t.Errorf("heights = %v, want [100 NaN]", got)
+	}
+}
+
+// gatedHeights holds every request at its first point until open is called and
+// tracks how many requests are in flight at once. It leaves the flight before
+// the response is written and Correct frees its slot only after reading that
+// response, so the peak can never exceed the number of slot holders.
+type gatedHeights struct {
+	mu       sync.Mutex
+	inFlight int
+	peak     int
+	arrived  chan struct{}
+	gate     chan struct{}
+	once     sync.Once
+}
+
+func newGatedHeights(calls int) *gatedHeights {
+	return &gatedHeights{arrived: make(chan struct{}, calls), gate: make(chan struct{})}
+}
+
+func (g *gatedHeights) open() { g.once.Do(func() { close(g.gate) }) }
+
+func (g *gatedHeights) height(index int, lat, lon float64) *float64 {
+	if index == 0 {
+		g.mu.Lock()
+		g.inFlight++
+		g.peak = max(g.peak, g.inFlight)
+		g.mu.Unlock()
+		g.arrived <- struct{}{}
+		<-g.gate
+	}
+	if index == pointCount-1 {
+		g.mu.Lock()
+		g.inFlight--
+		g.mu.Unlock()
+	}
+	return heightByIndex(index, lat, lon)
+}
+
+func (g *gatedHeights) peakInFlight() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.peak
+}
+
+func TestCorrectNeverExceedsTheSlotLimit(t *testing.T) {
+	const calls, slots = 6, 2
+	lower(t, &correctSlots, make(chan struct{}, slots))
+	lower(t, &slotWait, 10*time.Second)
+	gate := newGatedHeights(calls)
+	fake := useFake(t, gate.height)
+	// Registered after useFake so it runs before the fake server waits for its handlers.
+	t.Cleanup(gate.open)
+
+	results := make([]*gpx.Result, calls)
+	for i := range results {
+		results[i] = parse(t, gpxDoc(pointCount, false))
+	}
+	done := make(chan bool, calls)
+	var wg sync.WaitGroup
+	for _, res := range results {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			done <- Correct(context.Background(), quietLogger(), res)
+		}()
+	}
+
+	for i := 0; i < slots; i++ {
+		select {
+		case <-gate.arrived:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d requests reached valhalla, want %d", i, slots)
+		}
+	}
+	select {
+	case <-gate.arrived:
+		t.Fatal("a third request reached valhalla while every slot was held")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if got := len(correctSlots); got != slots {
+		t.Errorf("held slots = %d, want %d", got, slots)
+	}
+
+	gate.open()
+	wg.Wait()
+	close(done)
+	for ok := range done {
+		if !ok {
+			t.Error("Correct = false, want true for every call")
+		}
+	}
+	if got := gate.peakInFlight(); got != slots {
+		t.Errorf("peak concurrent requests = %d, want %d", got, slots)
+	}
+	if got := fake.Requests(); got != calls {
+		t.Errorf("valhalla requests = %d, want %d", got, calls)
+	}
+	if got := len(correctSlots); got != 0 {
+		t.Errorf("held slots afterwards = %d, want 0", got)
+	}
+}
+
+func TestCorrectSkipsWhenNoSlotFrees(t *testing.T) {
+	lower(t, &correctSlots, make(chan struct{}, 1))
+	lower(t, &slotWait, 50*time.Millisecond)
+	fake := useFake(t, heightByIndex)
+	correctSlots <- struct{}{}
+	res := parse(t, gpxDoc(pointCount, false))
+	before := *res
+	var log recorded
+
+	start := time.Now()
+	ok := Correct(context.Background(), log.logger(), res)
+	elapsed := time.Since(start)
+
+	if ok {
+		t.Fatal("Correct = true, want false when every slot is held")
+	}
+	if elapsed < 50*time.Millisecond || elapsed > 2*time.Second {
+		t.Errorf("Correct took %v, want about slotWait", elapsed)
+	}
+	if res.ElevationGain != before.ElevationGain || res.ElevationLoss != before.ElevationLoss ||
+		res.HasElevation || res.DEMElevation {
+		t.Errorf("result changed: gain %v loss %v has %v dem %v", res.ElevationGain, res.ElevationLoss, res.HasElevation, res.DEMElevation)
+	}
+	if got := fake.Requests(); got != 0 {
+		t.Errorf("valhalla requests = %d, want 0", got)
+	}
+	if got := len(correctSlots); got != 1 {
+		t.Errorf("held slots = %d, want 1: a skipped call must not free a slot it did not take", got)
+	}
+	out := log.lines.String()
+	if got := strings.Count(out, "dem correction skipped"); got != 1 {
+		t.Errorf("skip lines = %d, want 1: %q", got, out)
+	}
+	if !strings.Contains(out, "level=WARN") {
+		t.Errorf("skip not logged at warn level: %q", out)
+	}
+	for _, coordinate := range []string{"47.00", "11.000"} {
+		if strings.Contains(out, coordinate) {
+			t.Errorf("log contains coordinate %q: %q", coordinate, out)
+		}
+	}
+}
+
+func TestCorrectStopsWaitingWhenTheDeadlineEnds(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(t *testing.T) (context.Context, context.CancelFunc)
+	}{
+		{"caller context ends", func(t *testing.T) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 50*time.Millisecond)
+		}},
+		{"total deadline passes", func(t *testing.T) (context.Context, context.CancelFunc) {
+			lower(t, &totalTimeout, 50*time.Millisecond)
+			return context.WithCancel(context.Background())
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			lower(t, &correctSlots, make(chan struct{}, 1))
+			lower(t, &slotWait, 10*time.Second)
+			fake := useFake(t, heightByIndex)
+			correctSlots <- struct{}{}
+			ctx, cancel := c.setup(t)
+			defer cancel()
+			res := parse(t, gpxDoc(pointCount, false))
+			before := *res
+
+			start := time.Now()
+			ok := Correct(ctx, quietLogger(), res)
+			elapsed := time.Since(start)
+
+			if ok {
+				t.Fatal("Correct = true, want false")
+			}
+			if elapsed > 2*time.Second {
+				t.Errorf("Correct waited %v, want it to stop with the deadline", elapsed)
+			}
+			if res.ElevationGain != before.ElevationGain || res.ElevationLoss != before.ElevationLoss ||
+				res.HasElevation || res.DEMElevation {
+				t.Errorf("result changed: gain %v loss %v has %v dem %v", res.ElevationGain, res.ElevationLoss, res.HasElevation, res.DEMElevation)
+			}
+			if got := fake.Requests(); got != 0 {
+				t.Errorf("valhalla requests = %d, want 0", got)
+			}
+			if got := len(correctSlots); got != 1 {
+				t.Errorf("held slots = %d, want 1", got)
+			}
+		})
+	}
+}
+
+// TestCorrectReleasesItsSlotOnEveryPath runs two corrections in a row through
+// a single slot. A leaked slot turns the second call into a quick busy skip.
+func TestCorrectReleasesItsSlotOnEveryPath(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(t *testing.T) *demtest.Fake
+		want  bool
+	}{
+		{"success", func(t *testing.T) *demtest.Fake { return useFake(t, heightByIndex) }, true},
+		{"status 500", func(t *testing.T) *demtest.Fake { return useFake(t, heightByIndex).Status(500, "boom") }, false},
+		{"hangs past the total deadline", func(t *testing.T) *demtest.Fake {
+			lower(t, &totalTimeout, 100*time.Millisecond)
+			return useFake(t, heightByIndex).Hang()
+		}, false},
+		{"unusable heights", func(t *testing.T) *demtest.Fake {
+			return useFake(t, func(int, float64, float64) *float64 {
+				h := 100.0
+				return &h
+			})
+		}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			lower(t, &correctSlots, make(chan struct{}, 1))
+			lower(t, &slotWait, 100*time.Millisecond)
+			fake := c.setup(t)
+
+			for call := 1; call <= 2; call++ {
+				if got := Correct(context.Background(), quietLogger(), parse(t, gpxDoc(pointCount, false))); got != c.want {
+					t.Errorf("call %d: Correct = %v, want %v", call, got, c.want)
+				}
+				if got := len(correctSlots); got != 0 {
+					t.Errorf("call %d: held slots = %d, want 0", call, got)
+				}
+			}
+			if got := fake.Requests(); got != 2 {
+				t.Errorf("valhalla requests = %d, want 2", got)
+			}
+		})
 	}
 }

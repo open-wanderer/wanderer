@@ -228,6 +228,87 @@ void main() {
     });
   });
 
+  group('measureGpxOnServerBestEffort', () {
+    test('a 200 returns the measurement and posts the GPX text', () async {
+      final fake = _fakeDio(_status(200, _measurementJson));
+
+      final m = await measureGpxOnServerBestEffort(
+        fake.dio,
+        '<gpx/>',
+        filename: 'track.gpx',
+      );
+
+      expect(m, isNotNull);
+      expect(m!.distance, 4321.0);
+      final request = fake.requests.single;
+      expect(request.method, 'POST');
+      expect(request.path, '/gpx/measure');
+      expect(request.data, '<gpx/>');
+      expect(request.queryParameters, {
+        'collection': 'trails',
+        'filename': 'track.gpx',
+      });
+    });
+
+    test('a 404 returns null', () async {
+      final fake = _fakeDio(_status(404, {'message': 'not found'}));
+      expect(await measureGpxOnServerBestEffort(fake.dio, '<gpx/>'), isNull);
+    });
+
+    test('a 400 with a validation_gpx code still throws', () {
+      final fake = _fakeDio(
+        _status(400, {
+          'status': 400,
+          'data': {
+            'gpx': {'code': 'validation_gpx_malformed', 'message': 'x'},
+          },
+        }),
+      );
+      expect(
+        measureGpxOnServerBestEffort(fake.dio, '<gpx/>'),
+        throwsA(
+          isA<GpxMeasureException>().having(
+            (e) => e.code,
+            'code',
+            'validation_gpx_malformed',
+          ),
+        ),
+      );
+    });
+
+    final fallbacks =
+        <
+          String,
+          Future<void> Function(RequestOptions, RequestInterceptorHandler)
+        >{
+          'a 400 without a validation code': (o, h) =>
+              _status(400, {'message': 'bad'})(o, h),
+          'a 500': (o, h) => _status(500, {'message': 'oops'})(o, h),
+          'a 503 server_busy': (o, h) =>
+              _status(503, {'message': 'server_busy'})(o, h),
+          'a connection error': (o, h) async => h.reject(
+            DioException(
+              requestOptions: o,
+              type: DioExceptionType.connectionError,
+            ),
+          ),
+          'a receive timeout': (o, h) async => h.reject(
+            DioException(
+              requestOptions: o,
+              type: DioExceptionType.receiveTimeout,
+            ),
+          ),
+          'a 200 whose body is not a JSON object': (o, h) =>
+              _status(200, '<html></html>')(o, h),
+        };
+    for (final entry in fallbacks.entries) {
+      test('${entry.key} returns null without throwing', () async {
+        final fake = _fakeDio(entry.value);
+        expect(await measureGpxOnServerBestEffort(fake.dio, '<gpx/>'), isNull);
+      });
+    }
+  });
+
   group('gpxErrorCode', () {
     DioException dioError(dynamic body) {
       final options = RequestOptions(path: '/gpx/measure');
