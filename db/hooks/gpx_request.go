@@ -27,8 +27,8 @@ const elevationSourceField = "elevation_source"
 // for the previous file. An upload with the stored file's exact bytes is not a
 // new file: the stored file is kept and nothing is derived.
 //
-// A request with elevation_source is measured like POST /elevation/correct and
-// refused with that route's coded error when the measurement fails.
+// A request with elevation_source is measured in that direction and refused
+// with a coded error (elevation.APIError) when the measurement fails.
 func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 	return func(e *core.RecordRequestEvent) error {
 		rec := e.Record
@@ -291,9 +291,9 @@ func remeasureUpload(e *core.RecordRequestEvent, res *gpx.Result, direction stri
 }
 
 // stageStoredElevation measures the stored gpx of a save that uploads none and
-// sets gain, loss, track and elevation state on the record, as POST
-// /elevation/correct would store them. It reports false when the intent equals
-// the stored state.
+// sets gain, loss, track and elevation state on the record. This is how a
+// stored record switches between terrain and file heights. It reports false
+// when the intent equals the stored state.
 //
 // When it staged something it returns the per-record guard's release, which the
 // caller holds until after the save. The shared slot only bounds Valhalla work

@@ -308,11 +308,16 @@ func measureRequest(t *testing.T, handler http.Handler, auth *core.Record, query
 
 func elevationRequest(t *testing.T, handler http.Handler, auth *core.Record, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
+	return jsonRequestAs(t, handler, auth, http.MethodPost, path, body)
+}
+
+func jsonRequestAs(t *testing.T, handler http.Handler, auth *core.Record, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
 	raw, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
+	request := httptest.NewRequest(method, path, bytes.NewReader(raw))
 	request.Header.Set("Content-Type", "application/json")
 	if auth != nil {
 		token, err := auth.NewAuthToken()

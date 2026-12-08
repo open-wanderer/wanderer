@@ -142,8 +142,7 @@ func TestElevationFlagsAfterCorrection(t *testing.T) {
 	requireFlags(t, f, "trails", id, false, true)
 
 	newMinimalFake(t)
-	rec := elevationRequest(t, f.handler, f.user, elevationCorrectPath,
-		map[string]string{"collection": "trails", "id": id, "direction": "dem"})
+	rec := correct(t, f, "trails", id, "dem")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
 	}
