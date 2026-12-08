@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +26,7 @@ import (
 	"pocketbase/services/dem/demtest"
 	"pocketbase/services/gpxfile"
 	"pocketbase/services/trackfile"
+	"pocketbase/tests/testschema"
 )
 
 // newBackfillApp builds the current schema in a temporary database. Only
@@ -37,28 +37,7 @@ func newBackfillApp(t *testing.T) *core.BaseApp {
 	t.Helper()
 	t.Setenv("ORIGIN", "https://example.com")
 	t.Setenv("VALHALLA_URL", "")
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { app.ResetBootstrapState() })
-
-	migrations := slices.Clone(core.AppMigrations.Items())
-	sort.Slice(migrations, func(i, j int) bool {
-		return migrations[i].File < migrations[j].File
-	})
-	for _, migration := range migrations {
-		switch migration.File {
-		case "1742167033_init_meilisearch.go",
-			"1744651602_add_polyline.go",
-			"1749831369_update_sortable_attributes.go":
-			continue
-		}
-		if err := app.RunInTransaction(migration.Up); err != nil {
-			t.Fatalf("apply %s: %v", migration.File, err)
-		}
-	}
-	return app
+	return testschema.NewApp(t)
 }
 
 func saveRecord(t *testing.T, app core.App, collection string, data map[string]any) *core.Record {
