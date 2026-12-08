@@ -5,12 +5,13 @@ import (
 	m "github.com/pocketbase/pocketbase/migrations"
 )
 
-// elevation_dem: the stored track carries terrain heights. file_has_elevation:
-// the stored gpx has heights of its own. Both are visible so clients can pick
-// the elevation action from the record itself; the request hook discards
-// client-sent values. Existing rows need no backfill because false/false means
-// "never corrected". Fields are added only when missing, so the release and
-// -app images upgrade through the same migration.
+// elevation_dem: the stored gain and loss come from terrain heights, and the
+// stored track carries them unless it was rebuilt from the file, which keeps the
+// flag. file_has_elevation: the stored gpx has heights of its own. Both are
+// visible so clients can pick the elevation action from the record itself; the
+// request hook discards client-sent values. Existing rows need no backfill
+// because false/false means "never corrected". Fields are added only when
+// missing, so the release and -app images upgrade through the same migration.
 func init() {
 	m.Register(addElevationState1791900001, removeElevationState1791900001)
 }

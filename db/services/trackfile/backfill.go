@@ -17,8 +17,8 @@ import (
 
 // Write derives the track of r from the gpx stored on this instance and writes
 // it as a compare-and-set: the file is uploaded first, then one UPDATE sets
-// track and track_version only while id, gpx and track still hold the values
-// that were read. When no row matches, a save changed the record meanwhile; the
+// track and track_version only while id, gpx, track and elevation_dem still
+// hold the values that were read. When no row matches, a save changed the record meanwhile; the
 // uploaded object is deleted and Skipped is returned, so the newer writer wins.
 //
 // The UPDATE only sees saves that were written before it. A whole-record save
@@ -36,8 +36,11 @@ import (
 // failure returns Failed and leaves the version alone, so the next start
 // retries it.
 //
-// The same UPDATE sets elevation_dem to false, since the backfill never calls
-// Valhalla, and file_has_elevation.
+// The backfill never calls Valhalla, so it never changes a record's terrain
+// state. A row with elevation_dem keeps it and its elevation_gain and
+// elevation_loss, and its rewritten track carries the heights of the file or
+// none. file_has_elevation is written from the file. elevation_dem is part of
+// the compare-and-set, so a correction or reset that lands during the pass wins.
 func Write(app core.App, r *core.Record) (Outcome, error) {
 	gpxName := r.GetString("gpx")
 	if gpxName == "" || r.Collection().Fields.GetByName("track") == nil {
@@ -46,6 +49,7 @@ func Write(app core.App, r *core.Record) (Outcome, error) {
 	oldTrack := r.GetString("track")
 	fields := r.Collection().Fields
 	hasDem := fields.GetByName("elevation_dem") != nil
+	dem := hasDem && r.GetBool("elevation_dem")
 	hasFileFlag := fields.GetByName("file_has_elevation") != nil
 
 	p, err := gpxfile.Load(app, r, "")
@@ -85,17 +89,18 @@ func Write(app core.App, r *core.Record) (Outcome, error) {
 
 	fileHeights := outcome == Written && p.Result.HasElevation
 	params := dbx.Params{"track": newName, "track_version": gpx.GeoJSONVersion}
-	if hasDem {
-		params["elevation_dem"] = false
-	}
 	if hasFileFlag {
 		params["file_has_elevation"] = fileHeights
+	}
+	match := dbx.HashExp{"id": r.Id, "gpx": gpxName, "track": oldTrack}
+	if hasDem {
+		match["elevation_dem"] = dem
 	}
 	res, err := app.NonconcurrentDB().Update(
 		r.Collection().Name,
 		params,
 		dbx.And(
-			dbx.HashExp{"id": r.Id, "gpx": gpxName, "track": oldTrack},
+			match,
 			dbx.NewExp("COALESCE(track_version, 0) < {:v}", dbx.Params{"v": gpx.GeoJSONVersion}),
 		),
 	).Execute()
@@ -122,9 +127,6 @@ func Write(app core.App, r *core.Record) (Outcome, error) {
 	}
 	r.SetRaw("track", newName)
 	r.SetRaw("track_version", gpx.GeoJSONVersion)
-	if hasDem {
-		r.SetRaw("elevation_dem", false)
-	}
 	if hasFileFlag {
 		r.SetRaw("file_has_elevation", fileHeights)
 	}

@@ -70,3 +70,6 @@ Just like with the dashboard method, the Meilisearch index will then be rebuilt 
 <span class="-tracking-[0.075em]">wanderer</span> keeps a compressed track file next to the GPX file of every trail and summit log, and writes missing ones in the background at start (the backend log shows `backfill track started` and `backfill track completed`).
 If a database is restored without its matching file storage, a trail whose track file is missing is drawn from its GPX file.
 The first request for it logs `track file missing from storage` and marks it, and the next start rebuilds it. No manual step is needed.
+
+Trails and summit logs whose elevation was corrected with terrain data stay corrected after the rebuild: they keep their elevation gain and loss.
+Their elevation profile shows the heights from the GPX file (or none, if the file has no heights) until the terrain correction is reset and applied again.
