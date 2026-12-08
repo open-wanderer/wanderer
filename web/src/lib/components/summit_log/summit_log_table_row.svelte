@@ -18,18 +18,15 @@
     import { _, locale } from "svelte-i18n";
     import PhotoGallery from "../photo/photo_gallery.svelte";
     import Dropdown, { type DropdownItem } from "../base/dropdown.svelte";
-    import type {
-        ElevationCorrection,
-        ElevationStateResponse,
-    } from "#lib/models/elevation.ts";
+    import type { ElevationCorrection } from "#lib/models/elevation.ts";
     import {
         elevation_correct,
-        elevation_state,
         elevationAction,
         elevationErrorKey,
+        elevationRecordState,
+        terrain_available,
     } from "#lib/stores/elevation_store.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
-    import { createLatestRequest } from "#lib/util/latest_request.ts";
 
     interface Props {
         log: SummitLog;
@@ -74,16 +71,13 @@
 
     let imgSrc: string[] = $state([]);
 
-    let elevationStateResponse = $state<ElevationStateResponse | null>(null);
+    let terrainAvailable = $state(false);
     let elevationLoading = $state(false);
-    const elevationRequest = createLatestRequest();
 
+    // The menu is shown only on the user's own logs, so the author is local.
     let elevationDirection = $derived(
-        elevationStateResponse && log.id
-            ? elevationAction(
-                  elevationStateResponse.records[log.id],
-                  elevationStateResponse.terrain_available,
-              )
+        showMenu && log.id
+            ? elevationAction(elevationRecordState(log, true), terrainAvailable)
             : null,
     );
 
@@ -110,18 +104,8 @@
             : []),
     ]);
 
-    async function loadElevationState() {
-        const isCurrent = elevationRequest.begin();
-        elevationStateResponse = null;
-
-        if (!showMenu || !log.gpx || !log.id) {
-            return;
-        }
-
-        const response = await elevation_state("summit_logs", [log.id]);
-        if (isCurrent()) {
-            elevationStateResponse = response;
-        }
+    async function loadTerrainAvailable() {
+        terrainAvailable = await terrain_available();
     }
 
     async function correctLogElevation() {
@@ -148,7 +132,6 @@
             });
         } finally {
             elevationLoading = false;
-            elevationStateResponse = null;
         }
     }
     let categoryIconColor = $derived(
@@ -358,7 +341,7 @@
             <Dropdown
                 onchange={handleDropdownClick}
                 items={dropdownItems}
-                onmenuopen={loadElevationState}
+                onmenuopen={loadTerrainAvailable}
             >
                 {#snippet children({ toggleMenu: openDropdown })}
                     <button

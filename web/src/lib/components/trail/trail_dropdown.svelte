@@ -44,18 +44,20 @@
     import { hasSendCapablePlugin } from "#lib/stores/plugin_store.ts";
     import {
         elevation_correct,
-        elevation_state,
         elevationAction,
         elevationErrorKey,
+        elevationRecordState,
+        hasLocalAuthor,
         planElevationBulk,
         runElevationBulk,
+        terrain_available,
         type ElevationBulkPlan,
     } from "#lib/stores/elevation_store.ts";
     import type {
+        ElevationCorrection,
         ElevationDirection,
-        ElevationStateResponse,
+        ElevationRecordState,
     } from "#lib/models/elevation.ts";
-    import { createLatestRequest } from "#lib/util/latest_request.ts";
 
     export interface MergeResult {
         targetTrail: Trail;
@@ -89,67 +91,58 @@
 
     let loading: boolean = $state(false);
 
-    let elevationStateResponse: ElevationStateResponse | null = $state(null);
-    const elevationRequest = createLatestRequest();
+    let terrainAvailable = $state(false);
 
     let elevationProgress: { done: number; total: number } | null = $state(null);
 
-    function elevationCandidateIds(): string[] {
-        if (isMultiselectMode()) {
-            if (!allowBulkEdit()) {
-                return [];
-            }
-
-            return [...(trails ?? [])]
-                .filter((candidate) => candidate.gpx && candidate.id)
-                .map((candidate) => candidate.id!);
-        }
-
-        const candidate = trail();
-        if (allowEdit() && candidate?.gpx && candidate.id) {
-            return [candidate.id];
-        }
-
-        return [];
+    function trailElevationState(candidate: Trail): ElevationRecordState {
+        return elevationRecordState(
+            candidate,
+            canEditTrail(candidate) && hasLocalAuthor(candidate),
+        );
     }
 
     function bulkElevationPlan(): ElevationBulkPlan | null {
-        if (!isMultiselectMode() || !allowBulkEdit() || !elevationStateResponse) {
+        if (!isMultiselectMode() || !allowBulkEdit() || !terrainAvailable) {
             return null;
         }
 
-        const ids = [...(trails ?? [])]
-            .filter((candidate) => candidate.id)
-            .map((candidate) => candidate.id!);
-
-        return planElevationBulk(ids, elevationStateResponse);
+        const selected = [...(trails ?? [])].filter((candidate) => candidate.id);
+        return planElevationBulk(
+            selected.map((candidate) => candidate.id!),
+            {
+                terrain_available: true,
+                records: Object.fromEntries(
+                    selected.map((candidate) => [
+                        candidate.id!,
+                        trailElevationState(candidate),
+                    ]),
+                ),
+            },
+        );
     }
 
-    async function loadElevationState() {
-        const isCurrent = elevationRequest.begin();
-        elevationStateResponse = null;
-
-        const ids = elevationCandidateIds();
-        if (ids.length === 0) {
-            return;
-        }
-
-        const response = await elevation_state("trails", ids);
-        if (isCurrent()) {
-            elevationStateResponse = response;
-        }
+    async function loadTerrainAvailable() {
+        terrainAvailable = await terrain_available();
     }
 
     function singleElevationDirection(): ElevationDirection | null {
-        const id = trailId();
-        if (!allowEdit() || !elevationStateResponse || !id) {
+        const candidate = trail();
+        if (!allowEdit() || !candidate?.id) {
             return null;
         }
 
-        return elevationAction(
-            elevationStateResponse.records[id],
-            elevationStateResponse.terrain_available,
-        );
+        return elevationAction(trailElevationState(candidate), terrainAvailable);
+    }
+
+    function withCorrection(candidate: Trail, correction: ElevationCorrection): Trail {
+        return {
+            ...candidate,
+            elevation_gain: correction.elevation_gain,
+            elevation_loss: correction.elevation_loss,
+            elevation_dem: correction.elevation_dem,
+            file_has_elevation: correction.file_has_elevation,
+        };
     }
 
     function elevationItem(
@@ -733,13 +726,7 @@
                 icon: "check",
                 text: $_("elevation-updated"),
             });
-            onUpdate?.([
-                {
-                    ...t,
-                    elevation_gain: result.elevation_gain,
-                    elevation_loss: result.elevation_loss,
-                },
-            ]);
+            onUpdate?.([withCorrection(t, result)]);
         } catch (e) {
             console.error(e);
             show_toast({
@@ -749,7 +736,6 @@
             });
         } finally {
             loading = false;
-            elevationStateResponse = null;
         }
     }
 
@@ -770,7 +756,6 @@
         );
         loading = false;
         elevationProgress = null;
-        elevationStateResponse = null;
 
         const updatedCount = result.updated.length;
         const failedCount = result.failed.length;
@@ -807,14 +792,9 @@
         );
         const updatedTrails: Trail[] = selected
             .filter((candidate) => candidate.id && correctionById.has(candidate.id))
-            .map((candidate) => {
-                const correction = correctionById.get(candidate.id!)!;
-                return {
-                    ...candidate,
-                    elevation_gain: correction.elevation_gain,
-                    elevation_loss: correction.elevation_loss,
-                };
-            });
+            .map((candidate) =>
+                withCorrection(candidate, correctionById.get(candidate.id!)!),
+            );
         if (updatedTrails.length > 0) {
             onUpdate?.(updatedTrails);
         }
@@ -1175,7 +1155,7 @@
 <Dropdown
     items={dropdownItems()}
     onchange={(item) => handleDropdownClick(item)}
-    onmenuopen={loadElevationState}
+    onmenuopen={loadTerrainAvailable}
 >
     {#snippet children({ toggleMenu: openDropdown })}
         {#if toggle}{@render toggle({

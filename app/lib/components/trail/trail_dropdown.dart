@@ -14,6 +14,7 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/elevation_provider.dart';
+import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_state_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -135,15 +136,17 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
     final String? mapLocation = trailMapLocation(trail);
 
     // Watched here because the popup's item builder is synchronous. An unsynced
-    // capture has no server copy to correct.
+    // capture has no server copy to correct, and a row read from the device
+    // does not store the elevation flags.
     final canCorrectElevation =
         _canEditTrail(ref) &&
+        !trail.isLocal &&
         !isUnsyncedState(trail.syncState) &&
         trailHasServerId(trail.id);
     final ElevationDirection? elevationAction = canCorrectElevation
         ? elevationActionFor(
-            ref.watch(elevationStateProvider('trails', trail.id)).value ??
-                ElevationState.unavailable,
+            trailElevationState(trail, editable: true),
+            terrainAvailable: ref.watch(terrainElevationAvailableProvider),
           )
         : null;
     return PopupMenuButton<TrailAction>(
@@ -465,7 +468,6 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
       );
       if (!mounted) return;
       ref.invalidate(trailProvider(trail.id));
-      ref.invalidate(elevationStateProvider('trails', trail.id));
       ref.invalidate(trailSearchProvider);
     } catch (e) {
       debugPrint('trail_dropdown: elevation correction failed: $e');

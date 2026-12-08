@@ -31,15 +31,14 @@
         lists_add_trail,
         lists_remove_trail,
     } from "#lib/stores/list_store.ts";
-    import type {
-        ElevationBytesPreview,
-        ElevationStateResponse,
-    } from "#lib/models/elevation.ts";
+    import type { ElevationBytesPreview } from "#lib/models/elevation.ts";
     import {
         elevation_preview,
         elevation_preview_gpx,
-        elevation_state,
         elevationErrorKey,
+        elevationRecordState,
+        hasLocalAuthor,
+        terrain_available,
     } from "#lib/stores/elevation_store.ts";
     import {
         editorElevationButton,
@@ -360,7 +359,7 @@
     // Set when a refused save wrote waypoints or summit logs and the reload after it failed:
     // saving on the old baseline would write them a second time.
     let reloadRequired = $state(false);
-    let elevationStateResponse = $state.raw<ElevationStateResponse | null>(null);
+    let terrainAvailable = $state(false);
     let elevationSession = $state.raw(newElevationSession());
     let previewingElevation = $state(false);
     let elevationStage = $derived(elevationSession.stage);
@@ -504,7 +503,6 @@
                 overwriteGPX = false;
                 gpxFile = null;
                 elevationSession = elevationSaved(elevationSession);
-                void loadElevationState();
                 savedPublic = !!form.public;
                 startPublic = !!form.public;
                 show_toast({
@@ -606,7 +604,7 @@
     });
 
     onMount(async () => {
-        void loadElevationState();
+        void terrain_available().then((available) => (terrainAvailable = available));
         clearAnchors();
         clearRoute();
         clearUndoRedoStack();
@@ -1762,15 +1760,16 @@
             gpxFile === null,
     );
 
+    // Whoever has the editor open may edit the trail.
     let storedElevation = $derived(
         !(isNewTrail && !savedAtLeastOnce) && $formData.id
-            ? (elevationStateResponse?.records[$formData.id] ?? null)
+            ? elevationRecordState($formData, hasLocalAuthor($formData))
             : null,
     );
 
     let elevationButton = $derived(
         editorElevationButton({
-            terrainAvailable: elevationStateResponse?.terrain_available === true,
+            terrainAvailable,
             stored: storedElevation,
             storedHoldsRoute,
             hasRoute: routeHasTrackPoints(),
@@ -1787,14 +1786,6 @@
             pickedFile: gpxFile,
             routeHasTrackPoints: routeHasTrackPoints(),
         });
-    }
-
-    // A trail that is not stored yet is asked about with a throwaway id: only
-    // terrain_available is of use then.
-    async function loadElevationState() {
-        const stored = !(isNewTrail && !savedAtLeastOnce) && $formData.id;
-        const id = stored || cryptoRandomString({ length: 15 });
-        elevationStateResponse = await elevation_state("trails", [id]);
     }
 
     // Only the editor's fields change; Save sends elevation_source to store the choice.

@@ -345,6 +345,8 @@
             ...$summitLogs[index],
             elevation_gain: correction.elevation_gain,
             elevation_loss: correction.elevation_loss,
+            elevation_dem: correction.elevation_dem,
+            file_has_elevation: correction.file_has_elevation,
         };
     }
 
@@ -358,6 +360,8 @@
             ...trail,
             elevation_gain: updated.elevation_gain,
             elevation_loss: updated.elevation_loss,
+            elevation_dem: updated.elevation_dem,
+            file_has_elevation: updated.file_has_elevation,
         };
     }
 

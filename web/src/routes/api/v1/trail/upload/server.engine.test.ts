@@ -6,14 +6,13 @@ import { Meilisearch, type SearchParams } from "meilisearch";
 import { generateTenantToken } from "meilisearch/token";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const external = vi.hoisted(() => ({ measureGpx: vi.fn(), trails_create: vi.fn(), fetchElevationState: vi.fn() }));
+const external = vi.hoisted(() => ({ measureGpx: vi.fn(), trails_create: vi.fn() }));
 vi.mock("#lib/util/gpx_util.ts", () => ({
     fromUpload: async () => ({ gpxData: "<gpx/>", gpxFile: new Blob(["<gpx/>"]) }),
 }));
 vi.mock("#lib/server/gpx_measure.ts", () => ({ measureGpx: external.measureGpx }));
 vi.mock("#lib/stores/search_store.ts", () => ({ searchLocationReverse: async () => "Test location" }));
 vi.mock("#lib/stores/trail_store.ts", () => ({ trails_create: external.trails_create }));
-vi.mock("#lib/server/elevation.ts", () => ({ fetchElevationState: external.fetchElevationState }));
 import { PUT } from "./+server";
 
 const host = process.env.DUPLICATE_TEST_MEILI_URL;
@@ -22,9 +21,12 @@ const uid = `duplicate_regression_${randomUUID().replaceAll("-", "")}`;
 const base = { distance: 1000, elevation_gain: 200, elevation_loss: 150, lat: 47, lon: 8 };
 type Measurements = typeof base;
 
-function document(id: string, measurements: Measurements = base, visible = true) {
+function document(id: string, measurements: Measurements = base, visible = true, terrain = false) {
     const { lat, lon, ...metrics } = measurements;
-    return { id, ...metrics, _geo: { lat, lng: lon }, public: visible, name: "Existing route", author_name: "another-author", domain: "" };
+    return {
+        id, ...metrics, _geo: { lat, lng: lon }, public: visible, elevation_dem: terrain,
+        name: "Existing route", author_name: "another-author", domain: "",
+    };
 }
 
 describe.skipIf(!host || !apiKey)("duplicate search against Meilisearch", () => {
@@ -42,7 +44,7 @@ describe.skipIf(!host || !apiKey)("duplicate search against Meilisearch", () => 
         created = true;
         const index = admin.index(uid);
         expect((await index.updateSettings({
-            filterableAttributes: ["id", "public", "_geo", "distance", "elevation_gain", "elevation_loss"],
+            filterableAttributes: ["id", "public", "_geo", "distance", "elevation_gain", "elevation_loss", "elevation_dem"],
             pagination: { maxTotalHits: 1000 },
         }).waitTask()).status).toBe("succeeded");
         const docs = Array.from({ length: 20000 }, (_, i) => document(`unrelated-${i}`, { ...base, distance: 100000 + i }));
@@ -51,7 +53,9 @@ describe.skipIf(!host || !apiKey)("duplicate search against Meilisearch", () => 
         docs.push(document("far", { ...base, distance: 6000, lat: 47.002 }));
         docs.push(document("zero", { ...base, distance: 7000, lat: 0, lon: 0 }));
         // Stored after a terrain correction: its gain and loss are far from the file's.
-        docs.push(document("terrain", { ...base, distance: 9000, elevation_gain: 900, elevation_loss: 850 }));
+        docs.push(document("terrain", { ...base, distance: 9000, elevation_gain: 900, elevation_loss: 850 }, true, true));
+        // The same far numbers, but from the file.
+        docs.push(document("file-heights", { ...base, distance: 10000, elevation_gain: 900, elevation_loss: 850 }));
         // Meilisearch's radius includes its boundary, unlike the former JS < 100 comparison.
         docs.push(document("radius-boundary", { ...base, distance: 8000, lat: 47 + 100 / 6371000 * 180 / Math.PI }));
         for (const { field, difference, input } of boundaries) {
@@ -75,12 +79,6 @@ describe.skipIf(!host || !apiKey)("duplicate search against Meilisearch", () => 
     beforeEach(() => {
         vi.resetAllMocks();
         external.trails_create.mockResolvedValue({ id: "created" });
-        // No stored trail says terrain unless a test says so.
-        external.fetchElevationState.mockResolvedValue({ terrain_available: true, records: {} });
-    });
-
-    const terrainState = (id: string, terrain: boolean) => ({
-        terrain_available: true, records: { [id]: { correctable: false, terrain, file_heights: true } },
     });
 
     async function upload(measurements: Measurements & { has_elevation?: boolean }) {
@@ -131,18 +129,14 @@ describe.skipIf(!host || !apiKey)("duplicate search against Meilisearch", () => 
         expect(external.trails_create).toHaveBeenCalledOnce();
     });
 
-    it("finds a trail stored with terrain numbers when the state says terrain", async () => {
-        external.fetchElevationState.mockResolvedValue(terrainState("terrain", true));
+    it("finds a trail stored with terrain numbers", async () => {
         const preview = { ...base, distance: 9000, elevation_gain: 200, elevation_loss: 150 };
         expect(await upload(preview)).toMatchObject({ status: 400, body: { id: "terrain" } });
-        expect(external.fetchElevationState).toHaveBeenCalledOnce();
-        expect(external.fetchElevationState.mock.calls[0].slice(1)).toEqual(["trails", ["terrain"]]);
         expect(external.trails_create).not.toHaveBeenCalled();
     });
 
-    it("does not find that trail when the state says its numbers come from the file", async () => {
-        external.fetchElevationState.mockResolvedValue(terrainState("terrain", false));
-        const preview = { ...base, distance: 9000, elevation_gain: 200, elevation_loss: 150 };
+    it("does not find a trail with other numbers from its file", async () => {
+        const preview = { ...base, distance: 10000, elevation_gain: 200, elevation_loss: 150 };
         expect(await upload(preview)).toMatchObject({ status: 200, body: { id: "created" } });
         expect(external.trails_create).toHaveBeenCalledOnce();
     });

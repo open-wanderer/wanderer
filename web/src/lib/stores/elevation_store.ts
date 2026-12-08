@@ -3,9 +3,10 @@ import type {
   ElevationCollection,
   ElevationCorrection,
   ElevationDirection,
+  ElevationFields,
   ElevationPreview,
   ElevationRecordState,
-  ElevationStateResponse,
+  ElevationState,
 } from "#lib/models/elevation.ts";
 import { APIError } from "#lib/util/api_util.ts";
 
@@ -90,58 +91,55 @@ export function elevationErrorKey(e: unknown): string {
   return "elevation-update-failed";
 }
 
-const ELEVATION_STATE_CHUNK = 100;
-
 export const ELEVATION_BUSY_RETRY_DELAY_MS = 2000;
 
 export const ELEVATION_BUSY_RETRIES = 3;
 
-const TERRAIN_UNAVAILABLE: ElevationStateResponse = {
-  terrain_available: false,
-  records: {},
-};
+let terrainAvailable: Promise<boolean> | null = null;
 
 /**
- * Never throws: any failure, including a 404 from an older server, reads as "terrain unavailable,
- * no records" so the menu item stays hidden.
+ * Whether the server can fetch terrain heights, from the features in its NodeInfo. Read once per
+ * page load. Never throws: a failure reads as unavailable, so the items stay hidden, and the next
+ * call asks again.
  */
-export async function elevation_state(
-  collection: ElevationCollection,
-  ids: string[],
-): Promise<ElevationStateResponse> {
-  if (ids.length === 0) {
-    return { ...TERRAIN_UNAVAILABLE, records: {} };
-  }
-
-  let terrainAvailable = true;
-  const records: Record<string, ElevationRecordState> = {};
-
-  try {
-    for (let i = 0; i < ids.length; i += ELEVATION_STATE_CHUNK) {
-      const response = await fetch("/api/v1/elevation/state", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          collection,
-          ids: ids.slice(i, i + ELEVATION_STATE_CHUNK),
-        }),
-      });
-
+export function terrain_available(): Promise<boolean> {
+  terrainAvailable ??= fetch("/.well-known/nodeinfo/2.1")
+    .then(async (response) => {
       if (!response.ok) {
-        return { ...TERRAIN_UNAVAILABLE, records: {} };
+        throw new Error(`nodeinfo: ${response.status}`);
       }
+      const nodeinfo = await response.json();
+      return nodeinfo?.metadata?.features?.terrainElevation === true;
+    })
+    .catch(() => {
+      terrainAvailable = null;
+      return false;
+    });
+  return terrainAvailable;
+}
 
-      const chunk = (await response.json()) as ElevationStateResponse;
-      terrainAvailable = terrainAvailable && chunk.terrain_available === true;
-      Object.assign(records, chunk.records);
-    }
-  } catch {
-    return { ...TERRAIN_UNAVAILABLE, records: {} };
-  }
+/**
+ * The elevation state of a stored record. `editable` is the caller's own edit check and must
+ * include that the record's author is local, since a federated copy's metrics belong to its
+ * origin.
+ */
+export function elevationRecordState(
+  record: ElevationFields,
+  editable: boolean,
+): ElevationRecordState {
+  return {
+    correctable: editable && Boolean(record.gpx),
+    terrain: record.elevation_dem === true,
+    file_heights: record.file_has_elevation === true,
+  };
+}
 
-  return { terrain_available: terrainAvailable, records };
+/**
+ * Records with an expanded author know it; search hits mark a remote author with a domain.
+ */
+export function hasLocalAuthor(record: { domain?: string; expand?: object }): boolean {
+  const author = (record.expand as { author?: { is_local?: boolean } } | undefined)?.author;
+  return author ? author.is_local !== false : !record.domain;
 }
 
 /** null for a terrain-corrected record without file heights: Reset would have nothing to restore. */
@@ -170,7 +168,7 @@ export interface ElevationBulkPlan {
  */
 export function planElevationBulk(
   ids: string[],
-  response: ElevationStateResponse,
+  response: ElevationState,
 ): ElevationBulkPlan | null {
   if (!response.terrain_available) {
     return null;

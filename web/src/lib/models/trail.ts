@@ -34,6 +34,10 @@ class Trail {
     // Moving time in seconds for trails recorded in the Wanderer app; `duration`
     // always means GPX-derived elapsed time.
     moving_duration?: number;
+    // Set by the server: the stored gain and loss come from terrain heights, and the stored
+    // gpx has heights of its own.
+    elevation_dem?: boolean;
+    file_has_elevation?: boolean;
     difficulty?: "easy" | "moderate" | "difficult"
     lat?: number;
     lon?: number;
@@ -347,6 +351,8 @@ interface TrailSearchResult {
     elevation_loss: number;
     duration: number;
     moving_duration?: number;
+    elevation_dem?: boolean;
+    file_has_elevation?: boolean;
     difficulty: 0 | 1 | 2 | null;
     category: string;
     category_id?: string | null;
@@ -388,6 +394,8 @@ export const defaultTrailSearchAttributes = [
     "elevation_loss",
     "duration",
     "moving_duration",
+    "elevation_dem",
+    "file_has_elevation",
     "difficulty",
     "category",
     "category_id",

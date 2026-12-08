@@ -6,6 +6,7 @@ import 'package:wanderer/models/summit_log.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/elevation_provider.dart';
+import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/trail/summit_log_provider.dart';
 
 /// Visibility only: the server's update rule authorises every correction.
@@ -16,8 +17,8 @@ bool summitLogHasElevationMenu(SummitLog log, String? actorId) {
       log.gpx?.isNotEmpty == true;
 }
 
-/// Renders nothing until the state has loaded, and on servers without the
-/// elevation routes or terrain data.
+/// Renders nothing on servers without terrain data, and until their NodeInfo
+/// has said so.
 class SummitLogElevationMenu extends ConsumerWidget {
   final SummitLog summitLog;
 
@@ -27,8 +28,8 @@ class SummitLogElevationMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l18n = AppLocalizations.of(context)!;
     final action = elevationActionFor(
-      ref.watch(elevationStateProvider('summit_logs', summitLog.id)).value ??
-          ElevationState.unavailable,
+      summitLogElevationState(summitLog),
+      terrainAvailable: ref.watch(terrainElevationAvailableProvider),
     );
     if (action == null) return const SizedBox.shrink();
 
@@ -96,7 +97,6 @@ class SummitLogElevationMenu extends ConsumerWidget {
       );
       final trail = summitLog.trail;
       if (trail != null) container.invalidate(summitLogListProvider(trail));
-      container.invalidate(elevationStateProvider('summit_logs', summitLog.id));
     } catch (e) {
       debugPrint('summit_log_elevation_menu: correction failed: $e');
       toasts.add(

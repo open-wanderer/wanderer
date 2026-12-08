@@ -15,6 +15,7 @@ import 'package:wanderer/models/summit_log.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/elevation_provider.dart';
+import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 
 class _StubApi extends Api {
   _StubApi(this._dio);
@@ -27,11 +28,6 @@ class _StubApi extends Api {
 
 class _ElevationAdapter implements HttpClientAdapter {
   _ElevationAdapter({
-    this.stateStatus = 200,
-    this.terrainAvailable = true,
-    this.correctable = true,
-    this.terrain = false,
-    this.fileHeights = true,
     this.correctStatus = 200,
     this.correctBody = const {
       'id': 'sumlog123456789',
@@ -40,17 +36,10 @@ class _ElevationAdapter implements HttpClientAdapter {
     },
   });
 
-  final int stateStatus;
-  final bool terrainAvailable;
-  final bool correctable;
-  final bool terrain;
-  final bool fileHeights;
   final int correctStatus;
   final Map<String, Object?> correctBody;
   final List<RequestOptions> requests = [];
 
-  List<RequestOptions> get stateRequests =>
-      requests.where((r) => r.path == '/elevation/state').toList();
   List<RequestOptions> get correctRequests =>
       requests.where((r) => r.path == '/elevation/correct').toList();
 
@@ -69,21 +58,6 @@ class _ElevationAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
-    if (options.path == '/elevation/state') {
-      if (stateStatus != 200) return _json(stateStatus, {'message': 'x'});
-      final ids = (options.data as Map)['ids'] as List;
-      return _json(200, {
-        'terrain_available': terrainAvailable,
-        'records': {
-          for (final id in ids)
-            id: {
-              'correctable': correctable,
-              'terrain': terrain,
-              'file_heights': fileHeights,
-            },
-        },
-      });
-    }
     if (options.path == '/elevation/correct') {
       return _json(correctStatus, correctBody);
     }
@@ -99,6 +73,8 @@ SummitLog _log({
   String author = 'actor-id',
   String? gpx = 'track.gpx',
   String? trail = 'trail12345678901',
+  bool terrain = false,
+  bool fileHeights = true,
 }) => SummitLog(
   id: id,
   date: '2024-05-01',
@@ -107,15 +83,24 @@ SummitLog _log({
   author: author,
   gpx: gpx,
   trail: trail,
+  elevationDem: terrain,
+  fileHasElevation: fileHeights,
   created: DateTime(2024),
   updated: DateTime(2024),
 );
 
-Widget _harness(SummitLog log, _ElevationAdapter adapter) {
+Widget _harness(
+  SummitLog log,
+  _ElevationAdapter adapter, {
+  bool terrainAvailable = true,
+}) {
   final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
     ..httpClientAdapter = adapter;
   return ProviderScope(
-    overrides: [apiProvider.overrideWith(() => _StubApi(dio))],
+    overrides: [
+      apiProvider.overrideWith(() => _StubApi(dio)),
+      terrainElevationAvailableProvider.overrideWithValue(terrainAvailable),
+    ],
     child: MaterialApp(
       localizationsDelegates: const [
         AppLocalizations.delegate,
@@ -130,14 +115,6 @@ Widget _harness(SummitLog log, _ElevationAdapter adapter) {
       ),
     ),
   );
-}
-
-/// Dio hands the stub response over through stream and timer hops, which only
-/// advance as the fake clock does.
-Future<void> _settleState(WidgetTester tester) async {
-  for (var i = 0; i < 5; i++) {
-    await tester.pump(const Duration(milliseconds: 50));
-  }
 }
 
 Future<void> _openMenu(WidgetTester tester) async {
@@ -180,17 +157,12 @@ void main() {
     testWidgets('offers the terrain numbers and corrects the log', (
       tester,
     ) async {
-      final adapter = _ElevationAdapter(terrain: false);
-      await tester.pumpWidget(_harness(_log(), adapter));
-      await _settleState(tester);
+      final adapter = _ElevationAdapter();
+      await tester.pumpWidget(_harness(_log(terrain: false), adapter));
       await _openMenu(tester);
 
       expect(find.text(updateText), findsOneWidget);
       expect(find.text(resetText), findsNothing);
-      expect(adapter.stateRequests.single.data, {
-        'collection': 'summit_logs',
-        'ids': ['sumlog123456789'],
-      });
 
       await tester.tap(find.text(updateText));
       await tester.pumpAndSettle();
@@ -216,9 +188,10 @@ void main() {
     testWidgets('a corrected log with file heights offers the file heights', (
       tester,
     ) async {
-      final adapter = _ElevationAdapter(terrain: true, fileHeights: true);
-      await tester.pumpWidget(_harness(_log(), adapter));
-      await _settleState(tester);
+      final adapter = _ElevationAdapter();
+      await tester.pumpWidget(
+        _harness(_log(terrain: true, fileHeights: true), adapter),
+      );
       await _openMenu(tester);
 
       expect(find.text(resetText), findsOneWidget);
@@ -235,38 +208,22 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        _harness(_log(), _ElevationAdapter(terrain: true, fileHeights: false)),
+        _harness(_log(terrain: true, fileHeights: false), _ElevationAdapter()),
       );
-      await _settleState(tester);
 
       expect(find.byType(PopupMenuButton<ElevationDirection>), findsNothing);
     });
 
     testWidgets('terrain unavailable leaves no menu button', (tester) async {
       await tester.pumpWidget(
-        _harness(_log(), _ElevationAdapter(terrainAvailable: false)),
+        _harness(_log(), _ElevationAdapter(), terrainAvailable: false),
       );
-      await _settleState(tester);
 
       expect(find.byType(PopupMenuButton<ElevationDirection>), findsNothing);
     });
 
-    testWidgets('a non-correctable log leaves no menu button', (tester) async {
-      await tester.pumpWidget(
-        _harness(_log(), _ElevationAdapter(correctable: false)),
-      );
-      await _settleState(tester);
-
-      expect(find.byType(PopupMenuButton<ElevationDirection>), findsNothing);
-    });
-
-    testWidgets('a 404 from an older server leaves no menu button', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _harness(_log(), _ElevationAdapter(stateStatus: 404)),
-      );
-      await _settleState(tester);
+    testWidgets('a log without a gpx leaves no menu button', (tester) async {
+      await tester.pumpWidget(_harness(_log(gpx: null), _ElevationAdapter()));
 
       expect(find.byType(PopupMenuButton<ElevationDirection>), findsNothing);
     });
@@ -275,12 +232,10 @@ void main() {
       tester,
     ) async {
       final adapter = _ElevationAdapter(
-        terrain: false,
         correctStatus: 502,
         correctBody: const {'message': 'terrain_failed'},
       );
       await tester.pumpWidget(_harness(_log(), adapter));
-      await _settleState(tester);
       await _openMenu(tester);
 
       await tester.tap(find.text(updateText));
@@ -303,12 +258,10 @@ void main() {
       tester,
     ) async {
       final adapter = _ElevationAdapter(
-        terrain: false,
         correctStatus: 422,
         correctBody: const {'message': 'no_terrain_data'},
       );
       await tester.pumpWidget(_harness(_log(), adapter));
-      await _settleState(tester);
       await _openMenu(tester);
 
       await tester.tap(find.text(updateText));

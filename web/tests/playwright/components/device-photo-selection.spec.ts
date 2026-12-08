@@ -10,21 +10,21 @@ declare global {
     }
 }
 
-// The editor asks for its trail's elevation state when it mounts.
-async function fulfillElevationState(route: Route): Promise<boolean> {
-    if (new URL(route.request().url()).pathname !== '/api/v1/elevation/state') return false;
-    await route.fulfill({ json: { terrain_available: false, records: {} } });
+// The editor reads the server's features from NodeInfo when it mounts.
+async function fulfillNodeInfo(route: Route): Promise<boolean> {
+    if (new URL(route.request().url()).pathname !== '/.well-known/nodeinfo/2.1') return false;
+    await route.fulfill({ json: { metadata: { features: { terrainElevation: false } } } });
     return true;
 }
 
 test('skips an oversized PNG before reading EXIF and keeps the exact size limit', async ({ page }) => {
     const clusteredNames: string[] = [];
     await page.route('http://device-photos.test/**', async route => {
+        if (await fulfillNodeInfo(route)) return;
         if (route.request().method() === 'GET') {
             await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
             return;
         }
-        if (await fulfillElevationState(route)) return;
         const body = route.request().postDataJSON();
         clusteredNames.push(...body.photos.map((photo: { id: string }) => photo.id));
         await route.fulfill({ json: { mergeEnabled: false, mergeRadius: 0, clusters: body.photos.map((photo: { id: string; lat: number; lon: number }) => ({ lat: photo.lat, lon: photo.lon, photos: [photo.id] })) } });
@@ -58,11 +58,11 @@ test('skips an oversized PNG before reading EXIF and keeps the exact size limit'
 test('enforces the photo limit across saved, pending and repeated clusters for one waypoint', async ({ page }) => {
     const seededBundle = await buildDevicePhotoFixture({ saved: 50, pending: 47 });
     await page.route('http://device-photos.test/**', async route => {
+        if (await fulfillNodeInfo(route)) return;
         if (route.request().method() === 'GET') {
             await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
             return;
         }
-        if (await fulfillElevationState(route)) return;
         const body = route.request().postDataJSON();
         const waypoint = body.waypoints[0];
         await route.fulfill({ json: { mergeEnabled: true, mergeRadius: 50, clusters: [
@@ -93,11 +93,11 @@ test('enforces the photo limit across saved, pending and repeated clusters for o
 
 test('limits a new waypoint to 99 photos from one cluster', async ({ page }) => {
     await page.route('http://device-photos.test/**', async route => {
+        if (await fulfillNodeInfo(route)) return;
         if (route.request().method() === 'GET') {
             await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
             return;
         }
-        if (await fulfillElevationState(route)) return;
         const body = route.request().postDataJSON();
         expect(body.waypoints).toEqual([]);
         await route.fulfill({ json: { mergeEnabled: true, mergeRadius: 50, clusters: [{
@@ -133,11 +133,11 @@ for (const format of ['jpeg', 'png', 'webp', 'heic', 'heif'] as const) {
         const errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));
         await page.route('http://device-photos.test/**', async route => {
+            if (await fulfillNodeInfo(route)) return;
             if (route.request().method() === 'GET') {
                 await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
                 return;
             }
-            if (await fulfillElevationState(route)) return;
             const body = route.request().postDataJSON();
             await route.fulfill({ json: { mergeEnabled: false, mergeRadius: 0, clusters: body.photos.map((photo: { id: string; lat: number; lon: number }) => ({ lat: photo.lat, lon: photo.lon, photos: [photo.id] })) } });
         });
