@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -39,7 +40,16 @@ var (
 	totalTimeout = 30 * time.Second
 	// maxResponseBytes is the most a response may carry.
 	maxResponseBytes int64 = 32 << 20
+	// correctSlots bounds the corrections that wait on Valhalla at once; its
+	// capacity is the limit.
+	correctSlots = make(chan struct{}, 3)
+	// slotWait is the longest Correct waits for a free slot before it skips the
+	// correction.
+	slotWait = 5 * time.Second
 )
+
+// errNoSlot means no correction slot came free in time.
+var errNoSlot = errors.New("no correction slot came free in time")
 
 // httpClient never follows a redirect. It has no Timeout of its own; every
 // request carries a context deadline of requestTimeout.
@@ -161,6 +171,10 @@ func heightsChunk(ctx context.Context, base string, points []gpx.LatLon) ([]floa
 //
 // Any failure, including heights the parser would not count as usable
 // elevation, leaves res untouched and is logged without a coordinate.
+//
+// At most cap(correctSlots) corrections run at once. A call that finds no free
+// slot within slotWait, or whose context ends while it waits, is skipped like a
+// failure, and the wait counts against the same totalTimeout deadline.
 func Correct(ctx context.Context, logger *slog.Logger, res *gpx.Result) bool {
 	if res == nil || res.PointCount == 0 || res.HasElevation {
 		return false
@@ -183,6 +197,13 @@ func Correct(ctx context.Context, logger *slog.Logger, res *gpx.Result) bool {
 	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
 	defer cancel()
 
+	release, err := acquireSlot(ctx)
+	if err != nil {
+		logger.Warn("dem correction skipped", "error", err, "points", res.PointCount)
+		return false
+	}
+	defer release()
+
 	var points []gpx.LatLon
 	for _, segment := range res.Segments() {
 		points = append(points, segment...)
@@ -196,4 +217,25 @@ func Correct(ctx context.Context, logger *slog.Logger, res *gpx.Result) bool {
 		return false
 	}
 	return true
+}
+
+// acquireSlot waits for a free correction slot, for at most slotWait and not
+// past the end of ctx. The returned release frees the slot and must be called
+// exactly once.
+func acquireSlot(ctx context.Context) (release func(), err error) {
+	// A test may swap correctSlots, so take and release on the same channel.
+	slots := correctSlots
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	timer := time.NewTimer(slotWait)
+	defer timer.Stop()
+	select {
+	case slots <- struct{}{}:
+		return func() { <-slots }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-timer.C:
+		return nil, errNoSlot
+	}
 }

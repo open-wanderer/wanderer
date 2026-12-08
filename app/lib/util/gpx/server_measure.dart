@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 
@@ -129,6 +130,39 @@ Future<ServerMeasurement?> measureGpxOnServer(
     throw const FormatException('gpx/measure: response is not a JSON object');
   }
   return ServerMeasurement.fromJson(Map<String, dynamic>.from(data));
+}
+
+/// Like [measureGpxOnServer], but only a validation refusal
+/// ([GpxMeasureException]) reaches the caller. Every other failure returns
+/// null, the same as a server without the route: a 400 without a
+/// `validation_gpx_*` code, a 5xx or 503 `server_busy`, a timeout, a connection
+/// error, or a 200 whose body is not a JSON object. A null lets the caller keep
+/// the numbers it measured on the device, and the save measures the file again
+/// on the server.
+///
+/// Only [DioException] and [FormatException] are caught: Dio wraps socket, TLS
+/// and timeout failures in the former, so any other error type is a bug and
+/// propagates.
+Future<ServerMeasurement?> measureGpxOnServerBestEffort(
+  Dio api,
+  String gpxXml, {
+  String collection = 'trails',
+  String? filename,
+}) async {
+  try {
+    return await measureGpxOnServer(
+      api,
+      gpxXml,
+      collection: collection,
+      filename: filename,
+    );
+  } on DioException catch (err) {
+    debugPrint('gpx/measure preview failed, keeping the device numbers: $err');
+    return null;
+  } on FormatException catch (err) {
+    debugPrint('gpx/measure preview failed, keeping the device numbers: $err');
+    return null;
+  }
 }
 
 /// The `validation_gpx_*` code carried by [error], or null.
