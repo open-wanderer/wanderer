@@ -33,7 +33,6 @@
     } from "#lib/stores/list_store.ts";
     import type { ElevationBytesPreview } from "#lib/models/elevation.ts";
     import {
-        elevation_preview,
         elevation_preview_gpx,
         elevationErrorKey,
         elevationRecordState,
@@ -364,6 +363,9 @@
     let terrainAvailable = $state(false);
     let elevationSession = $state.raw(newElevationSession());
     let previewingElevation = $state(false);
+    // The stored file exactly as the server has it, which the save measures. Elevation previews of
+    // the stored trail send it and never a file regenerated from the route.
+    let storedGpx: Blob | string | null = null;
     let elevationStage = $derived(elevationSession.stage);
     let duplicateLegacyPhotosPromise: Promise<DuplicateLegacyPhotoClones> | undefined;
 
@@ -504,6 +506,7 @@
                 // Uploading the same GPX again would end a terrain correction through the upload rule.
                 overwriteGPX = false;
                 gpxFile = null;
+                if (upload) storedGpx = upload;
                 elevationSession = elevationSaved(elevationSession);
                 savedPublic = !!form.public;
                 startPublic = !!form.public;
@@ -612,6 +615,7 @@
         clearUndoRedoStack();
 
         const initialGpxData = $formData.expand?.gpx_data;
+        storedGpx = isNewTrail ? null : initialGpxData || null;
         if (initialGpxData) {
             $formData.id ??= cryptoRandomString({ length: 15 });
             const gpx = GPX.parse(initialGpxData);
@@ -1811,6 +1815,7 @@
             button.action,
             pendingUploadBlob(),
             storedHoldsRoute,
+            storedGpx,
         );
         if (target.kind === "none") {
             return;
@@ -1824,10 +1829,11 @@
         elevationSession = session;
         previewingElevation = true;
         try {
-            const result: ElevationBytesPreview =
-                target.kind === "bytes"
-                    ? await elevation_preview_gpx(target.gpx, "trails")
-                    : await elevation_preview("trails", $formData.id!, target.direction);
+            const result: ElevationBytesPreview = await elevation_preview_gpx(
+                target.gpx,
+                "trails",
+                target.direction,
+            );
             const answered = elevationPreviewAnswered(elevationSession, ticket, {
                 source: button.action === "stage-file" ? "file" : "dem",
                 restore: snapshot,
