@@ -37,7 +37,6 @@ func newBackfillApp(t *testing.T) *core.BaseApp {
 	t.Helper()
 	t.Setenv("ORIGIN", "https://example.com")
 	t.Setenv("VALHALLA_URL", "")
-	t.Setenv("PUBLIC_VALHALLA_URL", "")
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)

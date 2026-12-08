@@ -17,6 +17,7 @@ import (
 	"pocketbase/gpx"
 	"pocketbase/services/dem/demtest"
 	"pocketbase/services/slot"
+	"pocketbase/services/valhalla"
 )
 
 // pointCount of the inline files below, chosen so a chunk size of 3 leaves a
@@ -81,42 +82,6 @@ type recorded struct{ lines bytes.Buffer }
 func (r *recorded) logger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(&r.lines, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
-
-func TestBaseURL(t *testing.T) {
-	cases := []struct {
-		name        string
-		valhalla    *string
-		publicValue *string
-		want        string
-	}{
-		{"both unset", nil, nil, ""},
-		{"valhalla empty beats public", ptr(""), ptr("https://public.example"), ""},
-		{"public when valhalla unset", nil, ptr("https://public.example"), "https://public.example"},
-		{"adds https", ptr("valhalla.example:8002"), nil, "https://valhalla.example:8002"},
-		{"keeps http", ptr("http://127.0.0.1:8002"), nil, "http://127.0.0.1:8002"},
-		{"keeps scheme case", ptr("HTTP://127.0.0.1:8002"), nil, "HTTP://127.0.0.1:8002"},
-		{"strips one trailing slash", ptr("http://127.0.0.1:8002/"), nil, "http://127.0.0.1:8002"},
-		{"trims spaces", ptr("  http://127.0.0.1:8002  "), nil, "http://127.0.0.1:8002"},
-		{"blank is empty", ptr("   "), nil, ""},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			unset(t, "VALHALLA_URL")
-			unset(t, "PUBLIC_VALHALLA_URL")
-			if c.valhalla != nil {
-				t.Setenv("VALHALLA_URL", *c.valhalla)
-			}
-			if c.publicValue != nil {
-				t.Setenv("PUBLIC_VALHALLA_URL", *c.publicValue)
-			}
-			if got := baseURL(); got != c.want {
-				t.Errorf("baseURL() = %q, want %q", got, c.want)
-			}
-		})
-	}
-}
-
-func ptr(s string) *string { return &s }
 
 // unset removes a variable for the test and restores it afterwards.
 func unset(t *testing.T, key string) {
@@ -201,11 +166,11 @@ func TestCorrectLeavesResultUntouchedOnFailure(t *testing.T) {
 			return useFake(t, func(int, float64, float64) *float64 { return nil })
 		}},
 		{"body over the cap", func(t *testing.T) *demtest.Fake {
-			lower(t, &maxResponseBytes, 1<<10)
+			lower(t, &valhalla.MaxResponseBytes, 1<<10)
 			return useFake(t, heightByIndex).OversizeBody(4 << 10)
 		}},
 		{"hangs past the request deadline", func(t *testing.T) *demtest.Fake {
-			lower(t, &requestTimeout, 100*time.Millisecond)
+			lower(t, &valhalla.RequestTimeout, 100*time.Millisecond)
 			return useFake(t, heightByIndex).Hang()
 		}},
 		{"hangs past the total deadline", func(t *testing.T) *demtest.Fake {
@@ -663,7 +628,7 @@ func TestApplyCorrectsFileWithElevation(t *testing.T) {
 
 func TestApplyStopsAtTotalTimeout(t *testing.T) {
 	lower(t, &totalTimeout, 200*time.Millisecond)
-	lower(t, &requestTimeout, 100*time.Millisecond)
+	lower(t, &valhalla.RequestTimeout, 100*time.Millisecond)
 	useFake(t, heightByIndex).Hang()
 	res := parse(t, gpxDoc(pointCount, true))
 	before := *res
@@ -686,7 +651,6 @@ func TestApplyStopsAtTotalTimeout(t *testing.T) {
 
 func TestApplyWithoutConfiguration(t *testing.T) {
 	fake := demtest.NewFake(t, heightByIndex)
-	unset(t, "PUBLIC_VALHALLA_URL")
 	t.Setenv("VALHALLA_URL", "")
 
 	err := Apply(context.Background(), parse(t, gpxDoc(pointCount, false)))
