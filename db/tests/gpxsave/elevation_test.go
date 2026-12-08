@@ -7,11 +7,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/pocketbase/pocketbase/core"
+
 	"pocketbase/gpx"
 	"pocketbase/services/dem/demtest"
 )
-
-const elevationCorrectPath = "/elevation/correct"
 
 func storedGpxBytes(t *testing.T, f gpxSaveFixture, collection, id string) (name string, content []byte) {
 	t.Helper()
@@ -62,8 +62,7 @@ func TestElevationCorrectTracer(t *testing.T) {
 		t.Fatal("the reference must differ from the file's gain")
 	}
 
-	rec := elevationRequest(t, f.handler, f.user, elevationCorrectPath,
-		map[string]string{"collection": "trails", "id": id, "direction": "dem"})
+	rec := correct(t, f, "trails", id, "dem")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
 	}
@@ -74,9 +73,7 @@ func TestElevationCorrectTracer(t *testing.T) {
 	if got := num(t, body, "elevation_loss"); got != ref.ElevationLoss {
 		t.Errorf("answer loss = %v, want %v", got, ref.ElevationLoss)
 	}
-	if body["terrain"] != true || body["file_heights"] != true {
-		t.Errorf("terrain/file_heights = %v/%v, want true/true", body["terrain"], body["file_heights"])
-	}
+	requireFlags(t, f, "trails", id, true, true)
 
 	stored, err := f.app.FindRecordById("trails", id)
 	if err != nil {
@@ -151,10 +148,17 @@ func trackHeights(t *testing.T, doc map[string]any) []float64 {
 	return out
 }
 
+// correct switches a stored record between terrain and file heights the way
+// the clients do: a JSON update that sends only elevation_source.
 func correct(t *testing.T, f gpxSaveFixture, collection, id, direction string) *httptest.ResponseRecorder {
 	t.Helper()
-	return elevationRequest(t, f.handler, f.user, elevationCorrectPath,
-		map[string]string{"collection": collection, "id": id, "direction": direction})
+	return correctAs(t, f, f.user, collection, id, direction)
+}
+
+func correctAs(t *testing.T, f gpxSaveFixture, auth *core.Record, collection, id, direction string) *httptest.ResponseRecorder {
+	t.Helper()
+	return jsonRequestAs(t, f.handler, auth, http.MethodPatch, "/api/collections/"+collection+"/records/"+id,
+		map[string]string{"elevation_source": direction})
 }
 
 func TestElevationCorrectRestoresFileHeights(t *testing.T) {
@@ -190,9 +194,6 @@ func TestElevationCorrectRestoresFileHeights(t *testing.T) {
 	}
 	if got := num(t, body, "elevation_loss"); got != 0 {
 		t.Errorf("answer loss = %v, want 0", got)
-	}
-	if body["terrain"] != false || body["file_heights"] != true {
-		t.Errorf("terrain/file_heights = %v/%v, want false/true", body["terrain"], body["file_heights"])
 	}
 
 	stored, err := f.app.FindRecordById("trails", id)

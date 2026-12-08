@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 
 	"pocketbase/services/dem/demtest"
+	"pocketbase/services/elevation"
 )
 
 // recordSnapshot holds everything a correction may change, including the
@@ -120,48 +120,45 @@ func TestElevationCorrectAccess(t *testing.T) {
 	f := newGpxSaveFixture(t)
 	other, otherActor := secondUser(t, f, "other")
 	newMinimalFake(t)
-	post := func(auth *core.Record, body map[string]string) *httptest.ResponseRecorder {
-		return elevationRequest(t, f.handler, auth, elevationCorrectPath, body)
-	}
-	body := func(collection, id, direction string) map[string]string {
-		return map[string]string{"collection": collection, "id": id, "direction": direction}
+	post := func(auth *core.Record, id, direction string) *httptest.ResponseRecorder {
+		return correctAs(t, f, auth, "trails", id, direction)
 	}
 
 	trailID := newCorrectableTrail(t, f, map[string]string{"public": "false"})
 	before := takeSnapshot(t, f, "trails", trailID)
 
 	t.Run("no auth", func(t *testing.T) {
-		requireMessage(t, post(nil, body("trails", trailID, "dem")), http.StatusUnauthorized, "")
+		if rec := post(nil, trailID, "dem"); rec.Code != http.StatusNotFound && rec.Code != http.StatusUnauthorized {
+			t.Errorf("status %d, want the update rule's refusal", rec.Code)
+		}
 		requireUnchanged(t, f, "trails", trailID, before)
 	})
 	t.Run("stranger on a private trail", func(t *testing.T) {
-		requireMessage(t, post(other, body("trails", trailID, "dem")), http.StatusNotFound, "")
+		requireMessage(t, post(other, trailID, "dem"), http.StatusNotFound, "")
 		requireUnchanged(t, f, "trails", trailID, before)
 	})
 	t.Run("view share", func(t *testing.T) {
 		shareTrail(t, f, trailID, otherActor, "view")
-		requireMessage(t, post(other, body("trails", trailID, "dem")), http.StatusNotFound, "")
+		requireMessage(t, post(other, trailID, "dem"), http.StatusNotFound, "")
 		requireUnchanged(t, f, "trails", trailID, before)
 	})
 	t.Run("edit share", func(t *testing.T) {
 		shared := newCorrectableTrail(t, f, map[string]string{"public": "false"})
 		shareTrail(t, f, shared, otherActor, "edit")
-		requireMessage(t, post(other, body("trails", shared, "dem")), http.StatusOK, "")
+		requireMessage(t, post(other, shared, "dem"), http.StatusOK, "")
 	})
 	t.Run("remote author shared for edit", func(t *testing.T) {
 		remote := remoteTrail(t, f, remoteActor(t, f), false)
 		shareTrail(t, f, remote, f.actor, "edit")
-		requireMessage(t, post(f.user, body("trails", remote, "dem")), http.StatusUnprocessableEntity, "remote_record")
-		requireMessage(t, post(f.user, body("trails", remote, "file")), http.StatusUnprocessableEntity, "remote_record")
+		requireMessage(t, post(f.user, remote, "dem"), http.StatusUnprocessableEntity, "remote_record")
+		requireMessage(t, post(f.user, remote, "file"), http.StatusUnprocessableEntity, "remote_record")
 	})
-	t.Run("invalid requests", func(t *testing.T) {
-		requireMessage(t, post(f.user, body("trails", trailID[:14], "dem")), http.StatusBadRequest, "invalid_request")
-		requireMessage(t, post(f.user, body("lists", trailID, "dem")), http.StatusBadRequest, "invalid_request")
-		requireMessage(t, post(f.user, body("trails", trailID, "auto")), http.StatusBadRequest, "invalid_request")
+	t.Run("invalid direction", func(t *testing.T) {
+		requireMessage(t, post(f.user, trailID, "auto"), http.StatusBadRequest, "invalid_request")
 		requireUnchanged(t, f, "trails", trailID, before)
 	})
 	t.Run("trail without gpx", func(t *testing.T) {
-		requireMessage(t, post(f.user, body("trails", newOwnedTrail(t, f), "dem")), http.StatusUnprocessableEntity, "no_gpx")
+		requireMessage(t, post(f.user, newOwnedTrail(t, f), "dem"), http.StatusUnprocessableEntity, "no_gpx")
 	})
 }
 
@@ -184,8 +181,7 @@ func TestElevationCorrectSummitLogAccess(t *testing.T) {
 	trailID := newOwnedTrail(t, f)
 	logID := summitLogOf(t, f, trailID, visitorActor)
 	post := func(auth *core.Record) *httptest.ResponseRecorder {
-		return elevationRequest(t, f.handler, auth, elevationCorrectPath,
-			map[string]string{"collection": "summit_logs", "id": logID, "direction": "dem"})
+		return correctAs(t, f, auth, "summit_logs", logID, "dem")
 	}
 
 	t.Run("third user", func(t *testing.T) {
@@ -406,7 +402,7 @@ type slowCorrection struct {
 
 func startCorrection(t *testing.T, f gpxSaveFixture, id string) *slowCorrection {
 	t.Helper()
-	raw, err := json.Marshal(map[string]string{"collection": "trails", "id": id, "direction": "dem"})
+	raw, err := json.Marshal(map[string]string{"elevation_source": "dem"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +411,7 @@ func startCorrection(t *testing.T, f gpxSaveFixture, id string) *slowCorrection 
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	request := httptest.NewRequest(http.MethodPost, elevationCorrectPath, bytes.NewReader(raw)).WithContext(ctx)
+	request := httptest.NewRequest(http.MethodPatch, trailsPath+"/"+id, bytes.NewReader(raw)).WithContext(ctx)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+token)
 	s := &slowCorrection{cancel: cancel, done: make(chan struct{}), rec: httptest.NewRecorder()}
@@ -454,7 +450,6 @@ func TestElevationCorrectBusyAndInFlight(t *testing.T) {
 	defer second.cancel()
 	waitForRequests(t, fake, 2)
 	requireMessage(t, correct(t, f, "trails", c, "dem"), http.StatusServiceUnavailable, "server_busy")
-	requireMessage(t, correct(t, f, "trails", c, "file"), http.StatusServiceUnavailable, "server_busy")
 
 	first.cancel()
 	second.cancel()
@@ -471,7 +466,9 @@ func TestElevationCorrectBusyAndInFlight(t *testing.T) {
 	requireUnchanged(t, f, "trails", a, beforeA)
 	requireUnchanged(t, f, "trails", b, beforeB)
 
-	if strings.Contains(correct(t, f, "trails", c, "file").Body.String(), "server_busy") {
-		t.Error("a slot stayed taken after both corrections ended")
+	release, err := elevation.Acquire("")
+	if err != nil {
+		t.Fatalf("a slot stayed taken after both corrections ended: %v", err)
 	}
+	release()
 }
