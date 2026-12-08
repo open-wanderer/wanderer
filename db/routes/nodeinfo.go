@@ -8,6 +8,8 @@ import (
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+
+	"pocketbase/services/dem"
 )
 
 // NodeInfo handles GET /.well-known/nodeinfo — returns the JRD discovery document.
@@ -48,7 +50,8 @@ func buildNodeInfoDiscovery(origin string) map[string]any {
 	}
 }
 
-// buildNodeInfo21 returns the NodeInfo 2.1 payload with live user and post counts.
+// buildNodeInfo21 returns the NodeInfo 2.1 payload with live user and post
+// counts and the optional features this server offers.
 // It queries the trails collection for local public trails and the users collection
 // for total user count. The version field is overwritten by the SvelteKit proxy at
 // /.well-known/nodeinfo/2.1, which injects the version from web/package.json.
@@ -92,7 +95,13 @@ func buildNodeInfo21(app core.App) (map[string]any, error) {
 			},
 			"localPosts": localPosts,
 		},
-		"metadata": map[string]any{},
+		// features tells wanderer's clients which optional server features
+		// are available.
+		"metadata": map[string]any{
+			"features": map[string]any{
+				"terrainElevation": dem.Configured(),
+			},
+		},
 	}
 
 	return payload, nil

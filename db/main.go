@@ -516,7 +516,9 @@ func initData(app core.App, client meilisearch.ServiceManager) error {
 			app.Logger().Error(fmt.Sprintf("Unable to repair rebuilt search indexes: %v", err))
 		}
 		// Last, so polylines and search come first. No reindex afterwards:
-		// search documents carry no track and no `updated`.
+		// search documents carry no track and no `updated`, the backfill keeps
+		// elevation_dem, and file_has_elevation matters to clients only on rows
+		// with elevation_dem, which a hooked save has already indexed.
 		backfillTracks(ctx, app)
 	}()
 	return nil
@@ -634,7 +636,7 @@ func searchIndexSettings() map[string]meilisearch.Settings {
 			FilterableAttributes: []string{
 				"id", "_geo", "author", "category_id", "subcategory_id",
 				"is_federated", "completed", "date", "difficulty", "distance",
-				"elevation_gain", "elevation_loss", "likes", "public", "shares",
+				"elevation_gain", "elevation_loss", "elevation_dem", "likes", "public", "shares",
 				"tags", "min_lat", "max_lat", "min_lon", "max_lon", "bounding_box_diagonal",
 			},
 			SortableAttributes: []string{

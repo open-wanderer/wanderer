@@ -35,7 +35,6 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 		has := func(name string) bool { return rec.Collection().Fields.GetByName(name) != nil }
 
 		// The server derives these from the gpx, so client values are discarded.
-		// PocketBase strips hidden fields only from non-superuser bodies.
 		for _, name := range []string{"track", "track_version", "elevation_dem", "file_has_elevation"} {
 			if has(name) {
 				rec.Set(name, rec.Original().GetRaw(name))

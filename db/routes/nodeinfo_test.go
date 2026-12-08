@@ -242,3 +242,28 @@ func TestNodeInfo21RequiredKeys(t *testing.T) {
 		t.Errorf("version = %q, want \"2.1\"", payload["version"])
 	}
 }
+
+func TestNodeInfo21TerrainElevationFeature(t *testing.T) {
+	app := newNodeInfoTestApp(t)
+	defer app.ResetBootstrapState()
+
+	terrainElevation := func() any {
+		t.Helper()
+		payload, err := buildNodeInfo21(app)
+		if err != nil {
+			t.Fatalf("buildNodeInfo21: %v", err)
+		}
+		metadata, _ := payload["metadata"].(map[string]any)
+		features, _ := metadata["features"].(map[string]any)
+		return features["terrainElevation"]
+	}
+
+	t.Setenv("VALHALLA_URL", "")
+	if got := terrainElevation(); got != false {
+		t.Errorf("terrainElevation without VALHALLA_URL = %v, want false", got)
+	}
+	t.Setenv("VALHALLA_URL", "http://valhalla.example")
+	if got := terrainElevation(); got != true {
+		t.Errorf("terrainElevation with VALHALLA_URL = %v, want true", got)
+	}
+}
