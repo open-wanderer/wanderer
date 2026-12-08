@@ -113,81 +113,8 @@ func ElevationPreview(e *core.RequestEvent) error {
 	})
 }
 
-// elevationStateBody is the JSON body of POST /elevation/state.
-type elevationStateBody struct {
-	Collection string   `json:"collection"`
-	IDs        []string `json:"ids"`
-}
-
-// maxStateIDs is the most ids per request; clients send larger selections in
-// chunks.
-const maxStateIDs = 100
-
-type elevationRecordState struct {
-	Correctable bool `json:"correctable"`
-	Terrain     bool `json:"terrain"`
-	FileHeights bool `json:"file_heights"`
-}
-
-// ElevationState handles POST /elevation/state. It exposes the hidden fields
-// elevation_dem and file_has_elevation and whether this server has Valhalla.
-// Records the caller may not view are left out like unknown ids, so the answer
-// never confirms that a record exists.
-func ElevationState(e *core.RequestEvent) error {
-	var body elevationStateBody
-	if err := e.BindBody(&body); err != nil ||
-		(body.Collection != "trails" && body.Collection != "summit_logs") ||
-		len(body.IDs) == 0 || len(body.IDs) > maxStateIDs {
-		return elevation.Coded(http.StatusBadRequest, "invalid_request")
-	}
-	for _, id := range body.IDs {
-		if !recordIDPattern.MatchString(id) {
-			return elevation.Coded(http.StatusBadRequest, "invalid_request")
-		}
-	}
-
-	collection, err := e.App.FindCachedCollectionByNameOrId(body.Collection)
-	if err != nil {
-		return e.NotFoundError("", nil)
-	}
-	info, err := e.RequestInfo()
-	if err != nil {
-		return e.InternalServerError("", err)
-	}
-
-	records := make(map[string]elevationRecordState, len(body.IDs))
-	for _, id := range body.IDs {
-		if _, seen := records[id]; seen {
-			continue
-		}
-		record, err := e.App.FindRecordById(collection, id)
-		if err != nil {
-			continue
-		}
-		if ok, err := e.App.CanAccessRecord(record, info, collection.ViewRule); err != nil || !ok {
-			continue
-		}
-		state := elevationRecordState{
-			Terrain:     record.GetBool("elevation_dem"),
-			FileHeights: record.GetBool("file_has_elevation"),
-		}
-		if record.GetString("gpx") != "" {
-			if ok, err := e.App.CanAccessRecord(record, info, collection.UpdateRule); err == nil && ok {
-				state.Correctable = elevation.LocalAuthor(e.App, record)
-			}
-		}
-		records[id] = state
-	}
-
-	return e.JSON(http.StatusOK, map[string]any{
-		"terrain_available": dem.Configured(),
-		"records":           records,
-	})
-}
-
 // RegisterElevation registers the elevation routes for logged-in users only:
-// they call Valhalla or read hidden fields.
+// they call Valhalla.
 func RegisterElevation(r *router.Router[*core.RequestEvent]) {
 	r.POST("/elevation/preview", ElevationPreview).Bind(apis.RequireAuth())
-	r.POST("/elevation/state", ElevationState).Bind(apis.RequireAuth())
 }

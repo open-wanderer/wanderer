@@ -7,8 +7,8 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// elevationFlags reads from the database because the record API hides these
-// fields.
+// elevationFlags reads from the database, so the checks do not depend on the
+// record API.
 func elevationFlags(t *testing.T, f gpxSaveFixture, collection, id string) (dem, fileHeights bool) {
 	t.Helper()
 	record, err := f.app.FindRecordById(collection, id)
@@ -26,7 +26,7 @@ func requireFlags(t *testing.T, f gpxSaveFixture, collection, id string, wantDem
 	}
 }
 
-func TestElevationStateFieldsExist(t *testing.T) {
+func TestElevationFlagFieldsExist(t *testing.T) {
 	app := newGpxSaveApp(t)
 	for _, name := range []string{"trails", "summit_logs"} {
 		collection, err := app.FindCollectionByNameOrId(name)
@@ -39,8 +39,8 @@ func TestElevationStateFieldsExist(t *testing.T) {
 				t.Errorf("%s.%s is not a bool field", name, field)
 				continue
 			}
-			if !got.Hidden {
-				t.Errorf("%s.%s is not hidden", name, field)
+			if got.Hidden {
+				t.Errorf("%s.%s is hidden, want visible", name, field)
 			}
 		}
 	}

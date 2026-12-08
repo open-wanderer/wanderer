@@ -6,10 +6,11 @@ import (
 )
 
 // elevation_dem: the stored track carries terrain heights. file_has_elevation:
-// the stored gpx has heights of its own. Both are hidden; POST /elevation/state
-// reads them. Existing rows need no backfill because false/false means "never
-// corrected". Fields are added only when missing, so the release and -app
-// images upgrade through the same migration.
+// the stored gpx has heights of its own. Both are visible so clients can pick
+// the elevation action from the record itself; the request hook discards
+// client-sent values. Existing rows need no backfill because false/false means
+// "never corrected". Fields are added only when missing, so the release and
+// -app images upgrade through the same migration.
 func init() {
 	m.Register(addElevationState1791900001, removeElevationState1791900001)
 }
@@ -22,11 +23,11 @@ func addElevationState1791900001(app core.App) error {
 		}
 		changed := false
 		if collection.Fields.GetByName("elevation_dem") == nil {
-			collection.Fields.Add(&core.BoolField{Name: "elevation_dem", Hidden: true})
+			collection.Fields.Add(&core.BoolField{Name: "elevation_dem"})
 			changed = true
 		}
 		if collection.Fields.GetByName("file_has_elevation") == nil {
-			collection.Fields.Add(&core.BoolField{Name: "file_has_elevation", Hidden: true})
+			collection.Fields.Add(&core.BoolField{Name: "file_has_elevation"})
 			changed = true
 		}
 		if !changed {
