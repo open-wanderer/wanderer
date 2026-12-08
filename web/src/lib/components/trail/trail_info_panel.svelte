@@ -814,7 +814,7 @@
             class="grid grid-cols-1 my-4 gap-8"
             class:xl:grid-cols-[1fr_18rem]={mode == "overview"}
         >
-            <div class="order-1 xl:-order-1">
+            <div class="order-1 xl:-order-1 min-w-0">
                 <div class="group flex items-center gap-2 my-4">
                     <h4 class="text-2xl font-semibold">
                         {$_("description")}
