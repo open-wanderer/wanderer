@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	_ "pocketbase/migrations"
+	"pocketbase/tests/testschema"
 	"pocketbase/util"
 
 	"github.com/pocketbase/dbx"
@@ -26,6 +27,9 @@ const (
 func newFeedMigrationTestApp(t *testing.T, stopBefore string) *core.BaseApp {
 	t.Helper()
 	t.Setenv("ORIGIN", "https://example.com")
+	if stopBefore == "" {
+		return testschema.NewApp(t)
+	}
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
@@ -44,8 +48,7 @@ func newFeedMigrationTestApp(t *testing.T, stopBefore string) *core.BaseApp {
 		if stopBefore != "" && migration.File >= stopBefore {
 			break
 		}
-		switch migration.File {
-		case "1742167033_init_meilisearch.go", "1744651602_add_polyline.go", "1749831369_update_sortable_attributes.go":
+		if testschema.Skipped(migration.File) {
 			continue
 		}
 		if err := app.RunInTransaction(migration.Up); err != nil {
