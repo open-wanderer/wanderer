@@ -1,10 +1,8 @@
 import type {
-  ElevationCollection,
   ElevationCorrectRequest,
   ElevationCorrection,
   ElevationPreview,
   ElevationPreviewRequest,
-  ElevationStateResponse,
 } from "#lib/models/elevation.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 
@@ -23,12 +21,17 @@ export async function sendElevationCorrection(
     .update<ElevationCorrection>(
       body.id,
       { elevation_source: body.direction },
-      { fields: "id,elevation_gain,elevation_loss", fetch: event.fetch },
+      {
+        fields: "id,elevation_gain,elevation_loss,elevation_dem,file_has_elevation",
+        fetch: event.fetch,
+      },
     );
   return {
     id: record.id,
     elevation_gain: record.elevation_gain,
     elevation_loss: record.elevation_loss,
+    elevation_dem: record.elevation_dem === true,
+    file_has_elevation: record.file_has_elevation === true,
   };
 }
 
@@ -40,19 +43,6 @@ export async function sendElevationPreview(
   return event.locals.pb.send<ElevationPreview>("/elevation/preview", {
     method: "POST",
     body,
-    fetch: event.fetch,
-  });
-}
-
-/** At most 100 ids per call. */
-export async function fetchElevationState(
-  event: RequestEvent,
-  collection: ElevationCollection,
-  ids: string[],
-): Promise<ElevationStateResponse> {
-  return event.locals.pb.send<ElevationStateResponse>("/elevation/state", {
-    method: "POST",
-    body: { collection, ids },
     fetch: event.fetch,
   });
 }

@@ -182,3 +182,53 @@ final class SelectedServerIncompatibleProvider
 
 String _$selectedServerIncompatibleHash() =>
     r'83f31f91a4d744e1954152fb65653003f0923e18';
+
+/// Whether the currently selected server can fetch terrain heights, from its
+/// NodeInfo. False while that is unknown, so the elevation items stay hidden.
+
+@ProviderFor(terrainElevationAvailable)
+final terrainElevationAvailableProvider = TerrainElevationAvailableProvider._();
+
+/// Whether the currently selected server can fetch terrain heights, from its
+/// NodeInfo. False while that is unknown, so the elevation items stay hidden.
+
+final class TerrainElevationAvailableProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  /// Whether the currently selected server can fetch terrain heights, from its
+  /// NodeInfo. False while that is unknown, so the elevation items stay hidden.
+  TerrainElevationAvailableProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'terrainElevationAvailableProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$terrainElevationAvailableHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return terrainElevationAvailable(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$terrainElevationAvailableHash() =>
+    r'67279aac4ae1a769ba62367ae40132c65fa65ef8';

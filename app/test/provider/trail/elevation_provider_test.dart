@@ -3,20 +3,11 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
-import 'package:wanderer/provider/api_provider.dart';
+import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/trail/elevation_provider.dart';
-
-class _StubApi extends Api {
-  _StubApi(this._dio);
-
-  final Dio _dio;
-
-  @override
-  Dio build() => _dio;
-}
 
 class _RecordingAdapter implements HttpClientAdapter {
   _RecordingAdapter(this.handler);
@@ -50,92 +41,151 @@ Dio _dioWith(_RecordingAdapter adapter) =>
     Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
       ..httpClientAdapter = adapter;
 
-ProviderContainer _containerWith(Dio dio) {
-  final container = ProviderContainer(
-    overrides: [apiProvider.overrideWith(() => _StubApi(dio))],
-  );
-  addTearDown(container.dispose);
-  return container;
-}
-
-ElevationState _state({
-  bool terrainAvailable = true,
+ElevationRecordState _record({
   bool correctable = true,
   bool terrain = false,
   bool fileHeights = true,
-}) => ElevationState(
-  terrainAvailable: terrainAvailable,
-  record: ElevationRecordState(
-    correctable: correctable,
-    terrain: terrain,
-    fileHeights: fileHeights,
-  ),
+}) => ElevationRecordState(
+  correctable: correctable,
+  terrain: terrain,
+  fileHeights: fileHeights,
+);
+
+ElevationDirection? _action(
+  ElevationRecordState record, {
+  bool terrainAvailable = true,
+}) => elevationActionFor(record, terrainAvailable: terrainAvailable);
+
+Trail _trail({
+  String? gpx = 'track.gpx',
+  String? domain,
+  Actor? author,
+  bool elevationDem = false,
+  bool fileHasElevation = true,
+}) => Trail.empty().copyWith(
+  id: 'abc123def456ghi',
+  gpx: gpx,
+  domain: domain,
+  elevationDem: elevationDem,
+  fileHasElevation: fileHasElevation,
+  expand: author == null ? null : TrailExpand(author: author),
+);
+
+Actor _actor({required bool isLocal}) => Actor(
+  id: 'actor-id',
+  collectionId: 'activitypub_actors',
+  collectionName: 'activitypub_actors',
+  created: DateTime(2024),
+  updated: DateTime(2024),
+  username: 'tester',
+  preferredUsername: 'tester',
+  iri: 'https://example.com/u/tester',
+  inbox: 'https://example.com/u/tester/inbox',
+  isLocal: isLocal,
+  publicKey: '',
+  lastFetched: '',
+  user: '',
 );
 
 void main() {
   group('elevationActionFor', () {
     test('offers the terrain numbers for a record that is not corrected', () {
+      expect(_action(_record(terrain: false)), ElevationDirection.dem);
       expect(
-        elevationActionFor(_state(terrain: false)),
-        ElevationDirection.dem,
-      );
-      expect(
-        elevationActionFor(_state(terrain: false, fileHeights: false)),
+        _action(_record(terrain: false, fileHeights: false)),
         ElevationDirection.dem,
       );
     });
 
     test('offers the file heights for a corrected record that has them', () {
       expect(
-        elevationActionFor(_state(terrain: true, fileHeights: true)),
+        _action(_record(terrain: true, fileHeights: true)),
         ElevationDirection.file,
       );
     });
 
     test('offers nothing for a corrected record without file heights', () {
-      expect(
-        elevationActionFor(_state(terrain: true, fileHeights: false)),
-        isNull,
-      );
+      expect(_action(_record(terrain: true, fileHeights: false)), isNull);
     });
 
     test('offers nothing for a record that cannot be corrected', () {
-      expect(elevationActionFor(_state(correctable: false)), isNull);
+      expect(_action(_record(correctable: false)), isNull);
     });
 
     test('offers nothing without terrain data on the server', () {
-      expect(elevationActionFor(_state(terrainAvailable: false)), isNull);
+      expect(_action(_record(), terrainAvailable: false), isNull);
+    });
+  });
+
+  group('trailElevationState', () {
+    test('reads the flags of an editable local trail', () {
+      final state = trailElevationState(
+        _trail(elevationDem: true, fileHasElevation: false),
+        editable: true,
+      );
+      expect(state.correctable, isTrue);
+      expect(state.terrain, isTrue);
+      expect(state.fileHeights, isFalse);
     });
 
-    test('offers nothing when the record was not reported', () {
+    test('is not correctable without edit rights or a gpx', () {
       expect(
-        elevationActionFor(const ElevationState(terrainAvailable: true)),
-        isNull,
+        trailElevationState(_trail(), editable: false).correctable,
+        isFalse,
+      );
+      expect(
+        trailElevationState(_trail(gpx: null), editable: true).correctable,
+        isFalse,
+      );
+      expect(
+        trailElevationState(_trail(gpx: ''), editable: true).correctable,
+        isFalse,
       );
     });
 
-    test('offers nothing for the unavailable state', () {
-      expect(elevationActionFor(ElevationState.unavailable), isNull);
+    test('is not correctable for a remote author', () {
+      expect(
+        trailElevationState(
+          _trail(domain: 'remote.example'),
+          editable: true,
+        ).correctable,
+        isFalse,
+      );
+      expect(
+        trailElevationState(
+          _trail(author: _actor(isLocal: false)),
+          editable: true,
+        ).correctable,
+        isFalse,
+      );
+    });
+
+    test('an expanded local author wins over the domain', () {
+      expect(
+        trailHasLocalAuthor(
+          _trail(domain: 'remote.example', author: _actor(isLocal: true)),
+        ),
+        isTrue,
+      );
     });
   });
 
   group('parsing', () {
-    test('ElevationRecordState reads the three flags', () {
-      final record = ElevationRecordState.fromJson({
-        'correctable': true,
-        'terrain': false,
-        'file_heights': true,
-      });
-      expect(record.correctable, isTrue);
-      expect(record.terrain, isFalse);
-      expect(record.fileHeights, isTrue);
-    });
+    test('Trail reads the elevation flags and defaults them to false', () {
+      final json = _trail().toJson()
+        ..remove('elevation_dem')
+        ..remove('file_has_elevation');
+      final plain = Trail.fromJson(json);
+      expect(plain.elevationDem, isFalse);
+      expect(plain.fileHasElevation, isFalse);
 
-    test('ElevationRecordState treats missing flags as false', () {
-      final record = ElevationRecordState.fromJson({});
-      expect(record.correctable, isFalse);
-      expect(record.terrain, isFalse);
-      expect(record.fileHeights, isFalse);
+      final corrected = Trail.fromJson({
+        ...json,
+        'elevation_dem': true,
+        'file_has_elevation': true,
+      });
+      expect(corrected.elevationDem, isTrue);
+      expect(corrected.fileHasElevation, isTrue);
     });
 
     test('ElevationCorrection accepts ints and doubles', () {
@@ -147,80 +197,6 @@ void main() {
       expect(correction.id, 'abc123def456ghi');
       expect(correction.elevationGain, 120.0);
       expect(correction.elevationLoss, 98.5);
-    });
-  });
-
-  group('elevationState', () {
-    test('parses a 200 answer and sends the id in a list', () async {
-      final adapter = _RecordingAdapter(
-        (_) => _json(200, {
-          'terrain_available': true,
-          'records': {
-            'abc123def456ghi': {
-              'correctable': true,
-              'terrain': true,
-              'file_heights': true,
-            },
-          },
-        }),
-      );
-      final container = _containerWith(_dioWith(adapter));
-
-      final state = await container.read(
-        elevationStateProvider('trails', 'abc123def456ghi').future,
-      );
-
-      expect(state.terrainAvailable, isTrue);
-      expect(state.record?.terrain, isTrue);
-      expect(elevationActionFor(state), ElevationDirection.file);
-      expect(adapter.requests.single.path, '/elevation/state');
-      expect(adapter.requests.single.data, {
-        'collection': 'trails',
-        'ids': ['abc123def456ghi'],
-      });
-    });
-
-    test('a record missing from the answer has no state', () async {
-      final adapter = _RecordingAdapter(
-        (_) => _json(200, {'terrain_available': true, 'records': {}}),
-      );
-      final container = _containerWith(_dioWith(adapter));
-
-      final state = await container.read(
-        elevationStateProvider('trails', 'abc123def456ghi').future,
-      );
-
-      expect(state.record, isNull);
-      expect(elevationActionFor(state), isNull);
-    });
-
-    test('a 404 from an older server reads as unavailable', () async {
-      final adapter = _RecordingAdapter((_) => _json(404, {'message': 'x'}));
-      final container = _containerWith(_dioWith(adapter));
-
-      final state = await container.read(
-        elevationStateProvider('trails', 'abc123def456ghi').future,
-      );
-
-      expect(state.terrainAvailable, isFalse);
-      expect(state.record, isNull);
-    });
-
-    test('a thrown error reads as unavailable', () async {
-      final adapter = _RecordingAdapter((options) {
-        throw DioException.connectionError(
-          requestOptions: options,
-          reason: 'simulated offline',
-        );
-      });
-      final container = _containerWith(_dioWith(adapter));
-
-      final state = await container.read(
-        elevationStateProvider('summit_logs', 'abc123def456ghi').future,
-      );
-
-      expect(state.terrainAvailable, isFalse);
-      expect(elevationActionFor(state), isNull);
     });
   });
 

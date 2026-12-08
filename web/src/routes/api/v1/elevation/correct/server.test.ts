@@ -8,6 +8,8 @@ const result = {
   id: "abcdefghijklmno",
   elevation_gain: 120,
   elevation_loss: 80,
+  elevation_dem: false,
+  file_has_elevation: true,
 };
 
 function makeEvent(body: unknown, user: unknown, update = vi.fn()) {
@@ -64,7 +66,7 @@ describe("POST /api/v1/elevation/correct", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("updates the record with only elevation_source, without any abort signal, and answers its gain and loss", async () => {
+  it("updates the record with only elevation_source, without any abort signal, and answers its gain, loss and elevation flags", async () => {
     const { event, send, collection, fetch } = makeEvent(
       { collection: "summit_logs", id: "abcdefghijklmno", direction: "file" },
       { id: "u" },
@@ -80,7 +82,10 @@ describe("POST /api/v1/elevation/correct", () => {
     const [id, data, options] = send.mock.calls[0];
     expect(id).toBe("abcdefghijklmno");
     expect(data).toEqual({ elevation_source: "file" });
-    expect(options).toEqual({ fields: "id,elevation_gain,elevation_loss", fetch });
+    expect(options).toEqual({
+      fields: "id,elevation_gain,elevation_loss,elevation_dem,file_has_elevation",
+      fetch,
+    });
     expect("signal" in options).toBe(false);
   });
 

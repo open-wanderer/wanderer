@@ -29,3 +29,13 @@ bool selectedServerIncompatible(Ref ref) {
   return ref.watch(serverCompatibilityProvider(url)).value?.isIncompatible ??
       false;
 }
+
+/// Whether the currently selected server can fetch terrain heights, from its
+/// NodeInfo. False while that is unknown, so the elevation items stay hidden.
+@riverpod
+bool terrainElevationAvailable(Ref ref) {
+  final url = ref.watch(serverSelectionProvider).value?.selectedServer?.url;
+  if (url == null) return false;
+  return ref.watch(serverCompatibilityProvider(url)).value?.terrainElevation ??
+      false;
+}

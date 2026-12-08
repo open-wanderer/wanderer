@@ -1,13 +1,12 @@
 import 'package:dio/dio.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
-import 'package:wanderer/provider/api_provider.dart';
-
-part 'elevation_provider.g.dart';
+import 'package:wanderer/models/summit_log.dart';
+import 'package:wanderer/models/trail.dart';
 
 /// The wire value is [name].
 enum ElevationDirection { dem, file }
 
+/// What the current user can do with the elevation of one stored record.
 class ElevationRecordState {
   final bool correctable;
 
@@ -20,32 +19,45 @@ class ElevationRecordState {
     required this.terrain,
     required this.fileHeights,
   });
-
-  factory ElevationRecordState.fromJson(Map<String, dynamic> json) =>
-      ElevationRecordState(
-        correctable: json['correctable'] == true,
-        terrain: json['terrain'] == true,
-        fileHeights: json['file_heights'] == true,
-      );
 }
 
-/// [record] is null when the server did not report the record.
-class ElevationState {
-  final bool terrainAvailable;
-  final ElevationRecordState? record;
-
-  const ElevationState({required this.terrainAvailable, this.record});
-
-  static const unavailable = ElevationState(terrainAvailable: false);
+/// Records with an expanded author know it; search hits mark a remote author
+/// with a domain.
+bool trailHasLocalAuthor(Trail trail) {
+  final author = trail.expand?.author;
+  if (author != null) return author.isLocal;
+  return trail.domain == null || trail.domain!.isEmpty;
 }
+
+/// [editable] is the caller's own edit check. A federated copy's metrics
+/// belong to its origin, so only a local author's trail is correctable.
+ElevationRecordState trailElevationState(
+  Trail trail, {
+  required bool editable,
+}) => ElevationRecordState(
+  correctable:
+      editable &&
+      trailHasLocalAuthor(trail) &&
+      (trail.gpx?.isNotEmpty ?? false),
+  terrain: trail.elevationDem,
+  fileHeights: trail.fileHasElevation,
+);
+
+/// The menu is offered only on the user's own logs, whose author is local.
+ElevationRecordState summitLogElevationState(SummitLog log) =>
+    ElevationRecordState(
+      correctable: log.gpx?.isNotEmpty ?? false,
+      terrain: log.elevationDem,
+      fileHeights: log.fileHasElevation,
+    );
 
 /// Null also for a terrain-corrected record without heights in its file, since
 /// Reset would have nothing to restore.
-ElevationDirection? elevationActionFor(ElevationState state) {
-  final record = state.record;
-  if (!state.terrainAvailable || record == null || !record.correctable) {
-    return null;
-  }
+ElevationDirection? elevationActionFor(
+  ElevationRecordState record, {
+  required bool terrainAvailable,
+}) {
+  if (!terrainAvailable || !record.correctable) return null;
   if (!record.terrain) return ElevationDirection.dem;
   if (record.fileHeights) return ElevationDirection.file;
   return null;
@@ -68,40 +80,6 @@ class ElevationCorrection {
         elevationGain: (json['elevation_gain'] as num).toDouble(),
         elevationLoss: (json['elevation_loss'] as num).toDouble(),
       );
-}
-
-/// Any failure, including the 404 of a server without the elevation routes,
-/// reads as [ElevationState.unavailable], so the items stay hidden there.
-/// hidden there and the minimum server version does not have to move.
-@riverpod
-Future<ElevationState> elevationState(
-  Ref ref,
-  String collection,
-  String id,
-) async {
-  try {
-    final response = await ref
-        .read(apiProvider)
-        .post(
-          '/elevation/state',
-          data: {
-            'collection': collection,
-            'ids': [id],
-          },
-        );
-    final data = response.data;
-    if (data is! Map<String, dynamic>) return ElevationState.unavailable;
-    final records = data['records'];
-    final record = records is Map<String, dynamic> ? records[id] : null;
-    return ElevationState(
-      terrainAvailable: data['terrain_available'] == true,
-      record: record is Map<String, dynamic>
-          ? ElevationRecordState.fromJson(record)
-          : null,
-    );
-  } catch (_) {
-    return ElevationState.unavailable;
-  }
 }
 
 Future<ElevationCorrection> requestElevationCorrection(

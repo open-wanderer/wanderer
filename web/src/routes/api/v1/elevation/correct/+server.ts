@@ -54,6 +54,10 @@ const ElevationCorrectSchema = z.object({
  *                   type: number
  *                 elevation_loss:
  *                   type: number
+ *                 elevation_dem:
+ *                   type: boolean
+ *                 file_has_elevation:
+ *                   type: boolean
  *       400:
  *         description: Bad Request - invalid_params, invalid_json or invalid_request
  *       401:

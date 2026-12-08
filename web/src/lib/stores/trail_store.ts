@@ -861,6 +861,8 @@ export async function searchResultToTrailList(hits: Hits<TrailSearchResult>): Pr
             distance: h.distance,
             duration: h.duration,
             moving_duration: h.moving_duration,
+            elevation_dem: h.elevation_dem,
+            file_has_elevation: h.file_has_elevation,
             elevation_gain: h.elevation_gain,
             elevation_loss: h.elevation_loss,
             id: h.id,

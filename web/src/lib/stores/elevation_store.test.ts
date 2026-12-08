@@ -9,9 +9,10 @@ import {
   elevation_correct,
   elevation_preview,
   elevation_preview_gpx,
-  elevation_state,
   elevationAction,
   elevationErrorKey,
+  elevationRecordState,
+  hasLocalAuthor,
   planElevationBulk,
   runElevationBulk,
 } from "./elevation_store";
@@ -19,13 +20,15 @@ import type {
   ElevationCorrection,
   ElevationDirection,
   ElevationRecordState,
-  ElevationStateResponse,
+  ElevationState,
 } from "#lib/models/elevation.ts";
 
 const correction = {
   id: "abcdefghijklmno",
   elevation_gain: 120,
   elevation_loss: 80,
+  elevation_dem: true,
+  file_has_elevation: true,
 };
 
 function jsonResponse(body: unknown, status = 200) {
@@ -211,13 +214,13 @@ describe("elevationErrorKey", () => {
   });
 });
 
-function idList(n: number): string[] {
-  return Array.from({ length: n }, (_, i) => `a${String(i).padStart(14, "0")}`);
-}
-
-describe("elevation_state", () => {
+describe("terrain_available", () => {
   const fetchMock = vi.fn();
-  const empty = { terrain_available: false, records: {} };
+
+  async function freshStore() {
+    vi.resetModules();
+    return import("./elevation_store");
+  }
 
   beforeEach(() => {
     fetchMock.mockReset();
@@ -228,81 +231,77 @@ describe("elevation_state", () => {
     vi.unstubAllGlobals();
   });
 
-  it("posts collection and ids to the state proxy and returns the body", async () => {
-    const answer = {
-      terrain_available: true,
-      records: {
-        abcdefghijklmno: { correctable: true, terrain: false, file_heights: true },
-      },
-    };
-    fetchMock.mockResolvedValue(jsonResponse(answer));
-
-    const result = await elevation_state("trails", ["abcdefghijklmno"]);
-
-    expect(result).toEqual(answer);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/elevation/state");
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toEqual({
-      collection: "trails",
-      ids: ["abcdefghijklmno"],
-    });
-  });
-
-  it("splits 250 ids into sequential chunks of 100, 100 and 50 and merges the records", async () => {
-    const all = idList(250);
-    let running = 0;
-    let maxRunning = 0;
-    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
-      running += 1;
-      maxRunning = Math.max(maxRunning, running);
-      await Promise.resolve();
-      running -= 1;
-      const chunk: string[] = JSON.parse(init.body as string).ids;
-      return jsonResponse({
-        terrain_available: true,
-        records: Object.fromEntries(
-          chunk.map((id) => [id, { correctable: true, terrain: false, file_heights: true }]),
-        ),
-      });
-    });
-
-    const result = await elevation_state("trails", all);
-
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    const sizes = fetchMock.mock.calls.map(
-      ([, init]) => JSON.parse(init.body).ids.length,
+  it("reads the terrainElevation feature from NodeInfo once", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ metadata: { features: { terrainElevation: true } } }),
     );
-    expect(sizes).toEqual([100, 100, 50]);
-    expect(maxRunning).toBe(1);
-    expect(result.terrain_available).toBe(true);
-    expect(Object.keys(result.records)).toHaveLength(250);
-  });
+    const { terrain_available } = await freshStore();
 
-  it("reports terrain available only when every chunk said so", async () => {
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse({ terrain_available: true, records: {} }))
-      .mockResolvedValueOnce(jsonResponse({ terrain_available: false, records: {} }));
-
-    const result = await elevation_state("trails", idList(150));
-
-    expect(result.terrain_available).toBe(false);
+    expect(await terrain_available()).toBe(true);
+    expect(await terrain_available()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("/.well-known/nodeinfo/2.1");
   });
 
   it.each([
-    ["a 404 answer", () => fetchMock.mockResolvedValue(jsonResponse({ message: "not found" }, 404))],
-    ["a 500 answer", () => fetchMock.mockResolvedValue(jsonResponse({ message: "x" }, 500))],
-    ["a rejected fetch", () => fetchMock.mockRejectedValue(new TypeError("Failed to fetch"))],
-  ])("returns terrain unavailable with no records on %s", async (_name, arrange) => {
-    arrange();
+    ["false", { metadata: { features: { terrainElevation: false } } }],
+    ["missing", { metadata: {} }],
+  ])("is false when the feature is %s", async (_name, body) => {
+    fetchMock.mockResolvedValue(jsonResponse(body));
+    const { terrain_available } = await freshStore();
 
-    expect(await elevation_state("trails", ["abcdefghijklmno"])).toEqual(empty);
+    expect(await terrain_available()).toBe(false);
   });
 
-  it("makes no request for an empty id list", async () => {
-    expect(await elevation_state("trails", [])).toEqual(empty);
-    expect(fetchMock).not.toHaveBeenCalled();
+  it.each([
+    ["a 500 answer", () => fetchMock.mockResolvedValueOnce(jsonResponse({ message: "x" }, 500))],
+    ["a rejected fetch", () => fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))],
+  ])("is false on %s and asks again on the next call", async (_name, arrange) => {
+    arrange();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ metadata: { features: { terrainElevation: true } } }),
+    );
+    const { terrain_available } = await freshStore();
+
+    expect(await terrain_available()).toBe(false);
+    expect(await terrain_available()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("elevationRecordState", () => {
+  it("reads the record's flags", () => {
+    expect(
+      elevationRecordState(
+        { gpx: "a.gpx", elevation_dem: true, file_has_elevation: false },
+        true,
+      ),
+    ).toEqual({ correctable: true, terrain: true, file_heights: false });
+  });
+
+  it("is not correctable without a gpx or without edit rights", () => {
+    expect(elevationRecordState({ elevation_dem: false }, true).correctable).toBe(false);
+    expect(elevationRecordState({ gpx: "a.gpx" }, false).correctable).toBe(false);
+  });
+
+  it("reads missing flags as false", () => {
+    expect(elevationRecordState({ gpx: "a.gpx" }, true)).toEqual({
+      correctable: true,
+      terrain: false,
+      file_heights: false,
+    });
+  });
+});
+
+describe("hasLocalAuthor", () => {
+  it("follows an expanded author", () => {
+    expect(hasLocalAuthor({ expand: { author: { is_local: true } } })).toBe(true);
+    expect(hasLocalAuthor({ expand: { author: { is_local: false } }, domain: "" })).toBe(false);
+  });
+
+  it("falls back to the domain without an expanded author", () => {
+    expect(hasLocalAuthor({})).toBe(true);
+    expect(hasLocalAuthor({ domain: "remote.example" })).toBe(false);
   });
 });
 
@@ -339,7 +338,7 @@ describe("elevationAction", () => {
 function response(
   records: Record<string, ElevationRecordState>,
   terrainAvailable = true,
-): ElevationStateResponse {
+): ElevationState {
   return { terrain_available: terrainAvailable, records };
 }
 
@@ -413,7 +412,7 @@ describe("planElevationBulk", () => {
 });
 
 function correctionFor(id: string): ElevationCorrection {
-  return { id, elevation_gain: 1, elevation_loss: 2 };
+  return { id, elevation_gain: 1, elevation_loss: 2, elevation_dem: true, file_has_elevation: true };
 }
 
 function planOf(apply: string[], skipped: string[] = []): ElevationBulkPlan {

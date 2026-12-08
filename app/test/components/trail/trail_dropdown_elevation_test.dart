@@ -20,6 +20,7 @@ import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/local_trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_state_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
+import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 
 class _StubAuth extends Auth {
   @override
@@ -60,11 +61,6 @@ class _StubApi extends Api {
 
 class _ElevationAdapter implements HttpClientAdapter {
   _ElevationAdapter({
-    this.stateStatus = 200,
-    this.terrainAvailable = true,
-    this.correctable = true,
-    this.terrain = false,
-    this.fileHeights = true,
     this.correctStatus = 200,
     this.correctBody = const {
       'id': 'abc123def456ghi',
@@ -73,17 +69,10 @@ class _ElevationAdapter implements HttpClientAdapter {
     },
   });
 
-  final int stateStatus;
-  final bool terrainAvailable;
-  final bool correctable;
-  final bool terrain;
-  final bool fileHeights;
   final int correctStatus;
   final Map<String, Object?> correctBody;
   final List<RequestOptions> requests = [];
 
-  List<RequestOptions> get stateRequests =>
-      requests.where((r) => r.path == '/elevation/state').toList();
   List<RequestOptions> get correctRequests =>
       requests.where((r) => r.path == '/elevation/correct').toList();
 
@@ -102,21 +91,6 @@ class _ElevationAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
-    if (options.path == '/elevation/state') {
-      if (stateStatus != 200) return _json(stateStatus, {'message': 'x'});
-      final ids = (options.data as Map)['ids'] as List;
-      return _json(200, {
-        'terrain_available': terrainAvailable,
-        'records': {
-          for (final id in ids)
-            id: {
-              'correctable': correctable,
-              'terrain': terrain,
-              'file_heights': fileHeights,
-            },
-        },
-      });
-    }
     if (options.path == '/elevation/correct') {
       return _json(correctStatus, correctBody);
     }
@@ -131,9 +105,14 @@ Dio _dioWith(_ElevationAdapter adapter) =>
     Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
       ..httpClientAdapter = adapter;
 
-Widget _harness(Trail trail, _ElevationAdapter adapter) {
+Widget _harness(
+  Trail trail,
+  _ElevationAdapter adapter, {
+  bool terrainAvailable = true,
+}) {
   return ProviderScope(
     overrides: [
+      terrainElevationAvailableProvider.overrideWithValue(terrainAvailable),
       authProvider.overrideWith(_StubAuth.new),
       trailSyncProvider.overrideWith(_StubTrailSync.new),
       downloadingTrailIdsProvider.overrideWith(_StubDownloadingTrailIds.new),
@@ -164,11 +143,7 @@ Widget _harness(Trail trail, _ElevationAdapter adapter) {
 }
 
 Future<void> _openMenu(WidgetTester tester) async {
-  // Dio hands the stub response over through stream and timer hops, which
-  // only advance as the fake clock does.
-  for (var i = 0; i < 5; i++) {
-    await tester.pump(const Duration(milliseconds: 50));
-  }
+  await tester.pump();
   await tester.tap(find.byType(PopupMenuButton<TrailAction>));
   await tester.pumpAndSettle();
 }
@@ -188,6 +163,7 @@ void main() {
     id: 'abc123def456ghi',
     author: 'actor-id',
     name: 'Own Trail',
+    gpx: 'track.gpx',
     syncState: TrailSyncState.synced,
     lat: 1,
     lon: 1,
@@ -196,9 +172,14 @@ void main() {
     id: 'zzz123def456ghi',
     author: 'someone-elses-actor-id',
   );
+  final corrected = own.copyWith(elevationDem: true, fileHasElevation: true);
+  final correctedWithoutFileHeights = own.copyWith(
+    elevationDem: true,
+    fileHasElevation: false,
+  );
 
   testWidgets('offers the terrain numbers directly below Edit', (tester) async {
-    final adapter = _ElevationAdapter(terrain: false);
+    final adapter = _ElevationAdapter();
     await tester.pumpWidget(_harness(own, adapter));
     await _openMenu(tester);
 
@@ -208,19 +189,12 @@ void main() {
     final edit = values.indexOf(TrailAction.edit);
     expect(edit, isNot(-1));
     expect(values.indexOf(TrailAction.elevation), edit + 1);
-    expect(adapter.stateRequests, hasLength(1));
-    expect(adapter.stateRequests.single.data, {
-      'collection': 'trails',
-      'ids': ['abc123def456ghi'],
-    });
   });
 
   testWidgets('a corrected trail with file heights offers the file heights', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      _harness(own, _ElevationAdapter(terrain: true, fileHeights: true)),
-    );
+    await tester.pumpWidget(_harness(corrected, _ElevationAdapter()));
     await _openMenu(tester);
 
     expect(find.text(resetText), findsOneWidget);
@@ -231,7 +205,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _harness(own, _ElevationAdapter(terrain: true, fileHeights: false)),
+      _harness(correctedWithoutFileHeights, _ElevationAdapter()),
     );
     await _openMenu(tester);
 
@@ -240,9 +214,9 @@ void main() {
     expect(find.text(resetText), findsNothing);
   });
 
-  testWidgets('a non-correctable trail offers neither', (tester) async {
+  testWidgets('a trail without a gpx offers neither', (tester) async {
     await tester.pumpWidget(
-      _harness(own, _ElevationAdapter(correctable: false)),
+      _harness(own.copyWith(gpx: null), _ElevationAdapter()),
     );
     await _openMenu(tester);
 
@@ -254,7 +228,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _harness(own, _ElevationAdapter(terrainAvailable: false)),
+      _harness(own, _ElevationAdapter(), terrainAvailable: false),
     );
     await _openMenu(tester);
 
@@ -263,8 +237,10 @@ void main() {
     expect(find.text(resetText), findsNothing);
   });
 
-  testWidgets('a 404 from an older server offers neither', (tester) async {
-    await tester.pumpWidget(_harness(own, _ElevationAdapter(stateStatus: 404)));
+  testWidgets('a trail read from the device offers neither', (tester) async {
+    await tester.pumpWidget(
+      _harness(own.copyWith(isLocal: true), _ElevationAdapter()),
+    );
     await _openMenu(tester);
 
     expect(find.text('Edit'), findsOneWidget);
@@ -272,9 +248,18 @@ void main() {
     expect(find.text(resetText), findsNothing);
   });
 
-  testWidgets("another author's trail offers neither and asks nothing", (
-    tester,
-  ) async {
+  testWidgets('a federated copy offers neither', (tester) async {
+    await tester.pumpWidget(
+      _harness(own.copyWith(domain: 'remote.example'), _ElevationAdapter()),
+    );
+    await _openMenu(tester);
+
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text(updateText), findsNothing);
+    expect(find.text(resetText), findsNothing);
+  });
+
+  testWidgets("another author's trail offers neither", (tester) async {
     final adapter = _ElevationAdapter();
     await tester.pumpWidget(_harness(otherAuthor, adapter));
     await _openMenu(tester);
@@ -282,13 +267,13 @@ void main() {
     expect(find.text('Edit'), findsNothing);
     expect(find.text(updateText), findsNothing);
     expect(find.text(resetText), findsNothing);
-    expect(adapter.stateRequests, isEmpty);
+    expect(adapter.requests, isEmpty);
   });
 
   testWidgets('tapping the item corrects the trail and shows the toast', (
     tester,
   ) async {
-    final adapter = _ElevationAdapter(terrain: false);
+    final adapter = _ElevationAdapter();
     await tester.pumpWidget(_harness(own, adapter));
     await _openMenu(tester);
 
@@ -314,8 +299,8 @@ void main() {
   });
 
   testWidgets('a corrected trail posts the file direction', (tester) async {
-    final adapter = _ElevationAdapter(terrain: true, fileHeights: true);
-    await tester.pumpWidget(_harness(own, adapter));
+    final adapter = _ElevationAdapter();
+    await tester.pumpWidget(_harness(corrected, adapter));
     await _openMenu(tester);
 
     await tester.tap(find.text(resetText));
@@ -329,7 +314,6 @@ void main() {
     tester,
   ) async {
     final adapter = _ElevationAdapter(
-      terrain: false,
       correctStatus: 422,
       correctBody: const {'message': 'no_terrain_data'},
     );
@@ -354,7 +338,6 @@ void main() {
 
   testWidgets('any other failure shows the generic text', (tester) async {
     final adapter = _ElevationAdapter(
-      terrain: false,
       correctStatus: 502,
       correctBody: const {'message': 'terrain_failed'},
     );
