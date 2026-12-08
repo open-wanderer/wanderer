@@ -1,5 +1,6 @@
 # Settings live in .env (copy .env.example). db and web receive all of it;
-# the values here only connect the services.
+# the values here connect the services and default VALHALLA_URL for db, the
+# only service that reads it.
 
 x-env: &env
   MEILI_URL: http://search:7700
@@ -37,6 +38,7 @@ services:
     env_file: .env
     environment:
       <<: *env
+      VALHALLA_URL: ${VALHALLA_URL-https://valhalla1.openstreetmap.de}
     ports:
       - "127.0.0.1:8090:8090"
     networks:

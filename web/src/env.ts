@@ -9,7 +9,6 @@ export const variables = defineEnvVars({
 	MEILI_URL: { schema: optional },
 	BODY_SIZE_LIMIT: { schema: optional },
 	POCKETBASE_PROXY_SECRET: { schema: optional },
-	VALHALLA_URL: { schema: optional },
 	OVERPASS_API_URL: { schema: optional },
 	// Legacy migration signals only. Neither is public, despite the old prefix.
 	NOMINATIM_URL: { schema: optional },
@@ -17,7 +16,6 @@ export const variables = defineEnvVars({
 	TILE_SERVER_URL: { schema: optional },
 	PROTOMAPS_API_KEY: { schema: optional },
 	MAP_ASSETS_URL: { schema: optional },
-	PUBLIC_VALHALLA_URL: { public: true, schema: optional },
 	PUBLIC_OVERPASS_API_URL: { public: true, schema: optional },
 	PUBLIC_POCKETBASE_URL: { public: true, schema: optional },
 	PUBLIC_DISABLE_SIGNUP: { public: true, schema: optional },

@@ -210,7 +210,6 @@ func TestMeasureAppliesDemOnlyWhenAsked(t *testing.T) {
 			return &h
 		})
 		t.Setenv("VALHALLA_URL", fake.URL())
-		t.Setenv("PUBLIC_VALHALLA_URL", "")
 		return fake
 	}
 

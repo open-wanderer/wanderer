@@ -154,6 +154,7 @@
         editorSnapshot,
         editorUnchanged,
         initialTrailFormValues,
+        routeCalculationErrorText,
     } from "#lib/util/trail_editor_util.ts";
     import * as M from "maplibre-gl";
     import { onDestroy, onMount, untrack } from "svelte";
@@ -232,12 +233,6 @@
         Boolean(data.duplicateOptions) || (!isNewTrail && !data.trail.completed),
     );
 
-    function routeCalculationErrorText(error: unknown) {
-        if (error instanceof Error && error.message) {
-            return error.message;
-        }
-        return "Error calculating route";
-    }
     let overwriteGPX = $state(false);
     let metricFacts: GpxMetricFacts = $state({
         hasFile: false,
