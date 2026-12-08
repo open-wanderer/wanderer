@@ -42,6 +42,7 @@
     } from "#lib/stores/elevation_store.ts";
     import {
         editorElevationButton,
+        elevationFieldsLocked,
         elevationPreviewAnswered,
         elevationPreviewStarted,
         elevationRouteChanged,
@@ -53,6 +54,7 @@
         pendingUploadGpx,
         previewTarget,
         recoverFromRefusedSave,
+        type EditorElevationInput,
     } from "#lib/util/editor_elevation.ts";
     import { summitLog } from "#lib/stores/summit_log_store.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
@@ -1767,15 +1769,15 @@
             : null,
     );
 
-    let elevationButton = $derived(
-        editorElevationButton({
-            terrainAvailable,
-            stored: storedElevation,
-            storedHoldsRoute,
-            hasRoute: routeHasTrackPoints(),
-            stage: elevationStage,
-        }),
-    );
+    let elevationInput: EditorElevationInput = $derived({
+        terrainAvailable,
+        stored: storedElevation,
+        storedHoldsRoute,
+        hasRoute: routeHasTrackPoints(),
+        stage: elevationStage,
+    });
+    let elevationButton = $derived(editorElevationButton(elevationInput));
+    let elevationLocked = $derived(elevationFieldsLocked(elevationInput));
 
     // Shared by onSubmit and the elevation preview so the preview measures what the save stores.
     function pendingUploadBlob(): File | Blob | null {
@@ -2732,7 +2734,7 @@
                 <p>{label}</p>
                 <span class="font-medium">{formatted}</span>
                 <input type="hidden" {name} {value} />
-                {#if editingBasicInfo && lockedMetrics[name]}
+                {#if editingBasicInfo && lockedMetrics[name] && !(elevationLocked && (name === "elevation_gain" || name === "elevation_loss"))}
                     <p class="text-sm text-gray-500">
                         {$_("measured-from-gpx-file")}
                     </p>
@@ -2772,7 +2774,7 @@
                     $formData.duration,
                 )}
             {/if}
-            {#if editingBasicInfo && !lockedMetrics.elevation_gain}
+            {#if editingBasicInfo && !lockedMetrics.elevation_gain && !elevationLocked}
                 <TextField
                     bind:value={$formData.elevation_gain}
                     name="elevation_gain"
@@ -2786,7 +2788,7 @@
                     $formData.elevation_gain,
                 )}
             {/if}
-            {#if editingBasicInfo && !lockedMetrics.elevation_loss}
+            {#if editingBasicInfo && !lockedMetrics.elevation_loss && !elevationLocked}
                 <TextField
                     bind:value={$formData.elevation_loss}
                     name="elevation_loss"
@@ -2799,6 +2801,15 @@
                     formatElevation($formData.elevation_loss),
                     $formData.elevation_loss,
                 )}
+            {/if}
+            {#if editingBasicInfo && elevationLocked}
+                <p class="col-span-2 text-sm text-gray-500">
+                    {elevationStage
+                        ? $_("elevation-staged-fields-hint")
+                        : elevationButton.kind === "reset"
+                          ? $_("elevation-terrain-fields-reset-hint")
+                          : $_("elevation-terrain-fields-hint")}
+                </p>
             {/if}
         </fieldset>
         <TextField name="name" label={$_("name")} error={$errors.name}
