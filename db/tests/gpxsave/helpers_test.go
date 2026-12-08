@@ -101,7 +101,6 @@ func newGpxSaveFixture(t *testing.T) gpxSaveFixture {
 		t.Fatal(err)
 	}
 	routes.RegisterGpxMeasure(router)
-	routes.RegisterElevation(router)
 	mux, err := router.BuildMux()
 	if err != nil {
 		t.Fatal(err)
@@ -304,11 +303,6 @@ func measureRequest(t *testing.T, handler http.Handler, auth *core.Record, query
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	return response
-}
-
-func elevationRequest(t *testing.T, handler http.Handler, auth *core.Record, path string, body any) *httptest.ResponseRecorder {
-	t.Helper()
-	return jsonRequestAs(t, handler, auth, http.MethodPost, path, body)
 }
 
 func jsonRequestAs(t *testing.T, handler http.Handler, auth *core.Record, method, path string, body any) *httptest.ResponseRecorder {
