@@ -38,6 +38,16 @@ func CreateFollowHandler() func(e *core.RecordRequestEvent) error {
 			}
 			return e.Next()
 		}
+		follower, followee := e.Record.GetString("follower"), e.Record.GetString("followee")
+		if util.BlocksActor(e.App, follower, followee) {
+			return e.BadRequestError("You cannot follow a user you blocked.", nil)
+		}
+		// The request stays pending and is never delivered, so the blocked
+		// user sees an ordinary follow request that nobody answers.
+		if util.BlocksActor(e.App, followee, follower) {
+			e.Record.Set("status", "pending")
+			return e.Next()
+		}
 		// Don't deliver when the save failed.
 		if err := e.Next(); err != nil {
 			return err
@@ -54,6 +64,12 @@ func UpdateFollowRequestHandler() func(e *core.RecordRequestEvent) error {
 	return func(e *core.RecordRequestEvent) error {
 		if err := guardInstanceFollowRequest(e); err != nil {
 			return err
+		}
+		// A held request must not be promoted by the follower.
+		if util.EitherBlocks(e.App, e.Record.GetString("follower"), e.Record.GetString("followee")) {
+			if original := e.Record.Original(); original != nil {
+				e.Record.Set("status", original.GetString("status"))
+			}
 		}
 		return e.Next()
 	}

@@ -68,6 +68,11 @@ func SendNotification(app core.App, notification Notification, recipient *core.R
 	if !recipient.GetBool("is_local") {
 		return nil
 	}
+	// Nothing a blocked account does may reach the blocker, and the blocker's
+	// own mentions must not tell the blocked account anything either.
+	if EitherBlocks(app, recipient.Id, notification.Author) {
+		return nil
+	}
 	permissions, err := getNotificationPermissions(app, recipient.GetString("user"), notification.Type)
 	if err != nil {
 		return err
