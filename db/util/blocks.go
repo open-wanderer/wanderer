@@ -75,3 +75,62 @@ func RebuildBlockedActors(app core.App, blockerActorID string) error {
 	}).Execute()
 	return err
 }
+
+// ApplyBlockSideEffects removes what the blocker's block has to sever between
+// the two actors: follows in both directions, trail and list shares in both
+// directions, the notifications the blocker received from the blocked actor
+// and the blocker's feed rows for the blocked actor's items. The blocked
+// actor's own content stays untouched. Everything runs on the passed app, so a
+// caller inside a transaction commits or rolls back the cleanup with its own
+// writes.
+func ApplyBlockSideEffects(app core.App, blocker, blocked string) error {
+	pair := dbx.Params{"a": blocker, "b": blocked}
+
+	// No Undo is sent: a block is not announced to the blocked actor.
+	if _, err := app.DB().NewQuery(`
+		DELETE FROM follows
+		WHERE (follower = {:a} AND followee = {:b}) OR (follower = {:b} AND followee = {:a})
+	`).Bind(pair).Execute(); err != nil {
+		return err
+	}
+
+	// Shares go through Delete so the hooks that refresh the search index's
+	// shares attribute run.
+	for _, share := range []struct{ collection, object string }{
+		{"trail_share", "trail"},
+		{"list_share", "list"},
+	} {
+		filter := "(" + share.object + ".author = {:a} && actor = {:b}) || (" + share.object + ".author = {:b} && actor = {:a})"
+		records, err := app.FindRecordsByFilter(share.collection, filter, "", -1, 0, pair)
+		if err != nil {
+			return err
+		}
+		for _, record := range records {
+			if err := app.Delete(record); err != nil {
+				return err
+			}
+		}
+	}
+
+	if _, err := app.DB().NewQuery(`DELETE FROM notifications WHERE recipient = {:a} AND author = {:b}`).
+		Bind(pair).Execute(); err != nil {
+		return err
+	}
+
+	// Feed rows have no author column, so the item tables say whose they are.
+	// Some rows store type and item with JSON quotes.
+	if _, err := app.DB().NewQuery(`
+		DELETE FROM feed WHERE actor = {:a} AND (
+			(TRIM(type, '"') = {:trail} AND TRIM(item, '"') IN (SELECT id FROM trails WHERE author = {:b}))
+			OR (TRIM(type, '"') = {:list} AND TRIM(item, '"') IN (SELECT id FROM lists WHERE author = {:b}))
+			OR (TRIM(type, '"') = {:log} AND TRIM(item, '"') IN (SELECT id FROM summit_logs WHERE author = {:b}))
+		)
+	`).Bind(dbx.Params{
+		"a": blocker, "b": blocked,
+		"trail": string(TrailFeed), "list": string(ListFeed), "log": string(SummitLogFeed),
+	}).Execute(); err != nil {
+		return err
+	}
+
+	return RebuildBlockedActors(app, blocker)
+}

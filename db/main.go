@@ -279,6 +279,7 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordAfterUpdateSuccess("follows").BindFunc(hooks.InstanceFollowUpdateHandler())
 	app.OnRecordAfterDeleteSuccess("follows").BindFunc(hooks.InstanceFollowDeleteHandler())
 
+	app.OnRecordCreateRequest("blocks").BindFunc(hooks.CreateBlockHandler())
 	app.OnRecordAfterCreateSuccess("blocks").BindFunc(hooks.BlocksBlobHandler())
 	app.OnRecordAfterDeleteSuccess("blocks").BindFunc(hooks.BlocksBlobHandler())
 

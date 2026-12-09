@@ -103,8 +103,8 @@ func TestBlockSideEffects(t *testing.T) {
 	lb := f.save("lists", map[string]any{"name": "lb", "author": b.Id, "public": true})
 	lc := f.save("lists", map[string]any{"name": "lc", "author": c.Id, "public": true})
 	sb := f.save("summit_logs", map[string]any{"trail": ta.Id, "author": b.Id, "text": "by b"})
-	cb := f.save("comments", map[string]any{"trail": ta.Id, "author": b.Id, "text": "by b"})
-	lk := f.save("trail_like", map[string]any{"trail": ta.Id, "actor": b.Id})
+	f.save("comments", map[string]any{"trail": ta.Id, "author": b.Id, "text": "by b"})
+	f.save("trail_like", map[string]any{"trail": ta.Id, "actor": b.Id})
 
 	f.save("trail_share", map[string]any{"trail": ta.Id, "actor": b.Id, "permission": "view"})
 	f.save("trail_share", map[string]any{"trail": tb.Id, "actor": a.Id, "permission": "view"})
@@ -192,8 +192,6 @@ func TestBlockSideEffects(t *testing.T) {
 			t.Errorf("%s = %d, want %d", check.name, n, check.want)
 		}
 	}
-	_ = cb
-	_ = lk
 	list, err := f.app.FindRecordById("lists", la.Id)
 	if err != nil {
 		t.Fatal(err)
