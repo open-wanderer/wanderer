@@ -446,7 +446,7 @@ final _entities = <obx_int.ModelEntity>[
   obx_int.ModelEntity(
     id: const obx_int.IdUid(6, 5034082009762803572),
     name: 'TrailEntity',
-    lastPropertyId: const obx_int.IdUid(43, 6714850291729218023),
+    lastPropertyId: const obx_int.IdUid(44, 7384903061721755442),
     flags: 0,
     properties: <obx_int.ModelProperty>[
       obx_int.ModelProperty(
@@ -701,6 +701,12 @@ final _entities = <obx_int.ModelEntity>[
         id: const obx_int.IdUid(43, 6714850291729218023),
         name: 'trackHeightsRecalculated',
         type: 1,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(44, 7384903061721755442),
+        name: 'syncErrorCode',
+        type: 9,
         flags: 0,
       ),
     ],
@@ -1846,7 +1852,10 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final originalGpxDataOffset = object.originalGpxData == null
             ? null
             : fbb.writeString(object.originalGpxData!);
-        fbb.startTable(44);
+        final syncErrorCodeOffset = object.syncErrorCode == null
+            ? null
+            : fbb.writeString(object.syncErrorCode!);
+        fbb.startTable(45);
         fbb.addInt64(0, object.obxId);
         fbb.addOffset(1, idOffset);
         fbb.addOffset(2, nameOffset);
@@ -1888,6 +1897,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
         fbb.addOffset(40, originalGpxDataOffset);
         fbb.addBool(41, object.trackFollowsRoads);
         fbb.addBool(42, object.trackHeightsRecalculated);
+        fbb.addOffset(43, syncErrorCodeOffset);
         fbb.finish(fbb.endTable());
         return object.obxId;
       },
@@ -2095,7 +2105,9 @@ obx_int.ModelDefinition getObjectBoxModel() {
                 rootOffset,
                 88,
                 false,
-              );
+              )
+              ..syncErrorCode = const fb.StringReader(asciiOptimization: true)
+                  .vTableGetNullable(buffer, rootOffset, 90);
         object.author.targetId = const fb.Int64Reader().vTableGet(
           buffer,
           rootOffset,
@@ -3297,6 +3309,11 @@ class TrailEntity_ {
   /// See [TrailEntity.trackHeightsRecalculated].
   static final trackHeightsRecalculated = obx.QueryBooleanProperty<TrailEntity>(
     _entities[4].properties[40],
+  );
+
+  /// See [TrailEntity.syncErrorCode].
+  static final syncErrorCode = obx.QueryStringProperty<TrailEntity>(
+    _entities[4].properties[41],
   );
 
   /// see [TrailEntity.waypoints]

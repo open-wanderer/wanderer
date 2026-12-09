@@ -54,7 +54,7 @@ import 'package:wanderer/util/category/preference_sort.dart';
 import 'package:wanderer/store/current_account.dart';
 import 'package:wanderer/util/exif.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
-import 'package:wanderer/util/gpx/server_measure.dart';
+import 'package:wanderer/util/gpx/gpx_error.dart';
 import 'package:wanderer/util/local/id.dart';
 import 'package:wanderer/store/local_photo_store.dart';
 import 'package:wanderer/store/local_trail_store.dart';

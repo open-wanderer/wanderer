@@ -15,7 +15,7 @@ import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/util/gpx/conversion.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
-import 'package:wanderer/util/gpx/server_measure.dart';
+import 'package:wanderer/util/gpx/gpx_error.dart';
 import 'package:wanderer/util/geo/reverse_geocode.dart';
 
 /// Supported trail file extensions for both the in-app picker and inbound
@@ -115,24 +115,14 @@ Future<void> importTrailFile({
       return;
     }
 
-    var built = await buildLocalTrail(
+    // The device's numbers are shown only until the save: the server measures
+    // the file again then, and its numbers are the ones stored.
+    final built = await buildLocalTrail(
       ref,
       gpx,
       fallbackName: name,
       gpxData: gpxXml,
     );
-    if (!isOffline) {
-      final measurement = await measureGpxOnServerBestEffort(
-        ref.read(apiProvider),
-        gpxXml,
-        filename: name,
-      );
-      // Null: the server has no such route or the preview failed, so keep the
-      // device's numbers.
-      if (measurement != null) {
-        built = applyServerMeasurement(built, measurement);
-      }
-    }
     // The file text doubles as the original track, so the editor can apply
     // "Follow roads" / "Recalculate heights" and undo them until the trail is
     // saved.
