@@ -2,6 +2,8 @@ package gpxsave_test
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -13,12 +15,12 @@ import (
 	"pocketbase/util"
 )
 
-func TestTracerCreateMeasuresGpx(t *testing.T) {
+func TestCreateMeasuresGpx(t *testing.T) {
 	f := newGpxSaveFixture(t)
 	input := corpusInput(t, "01-two-point-segment")
 
 	rec := gpxRequest(t, f.handler, f.user, http.MethodPost, "/api/collections/trails/records",
-		map[string]string{"name": "Tracer", "author": f.actor.Id}, "Two Point.gpx", input)
+		map[string]string{"name": "Two Point", "author": f.actor.Id}, "Two Point.gpx", input)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
 	}
@@ -191,7 +193,7 @@ func TestUnmeasuredFieldsOnUpdate(t *testing.T) {
 	})
 }
 
-func TestTracerRejectsTruncatedGpx(t *testing.T) {
+func TestCreateRejectsTruncatedGpx(t *testing.T) {
 	f := newGpxSaveFixture(t)
 	input := corpusInput(t, "01-two-point-segment")
 	before, err := f.app.CountRecords("trails")
@@ -265,13 +267,35 @@ func TestCorpusTrailCreate(t *testing.T) {
 	for _, fx := range loadCorpusFixtures(t) {
 		t.Run(fx.dir, func(t *testing.T) {
 			res, err := gpx.Parse(bytes.NewReader(fx.input), 25<<20, "")
-			if err != nil {
+			noTrack := errors.Is(err, gpx.ErrNoTrack)
+			if err != nil && !noTrack {
 				t.Fatal(err)
 			}
-			body := createTrail(t, f, map[string]string{
+			fields := map[string]string{
 				"elevation_gain": "111.5",
 				"elevation_loss": "222.5",
-			}, "blob", fx.input)
+			}
+			if noTrack {
+				// Without a Result there is no name to fall back on, so the
+				// client has to send one.
+				fields["name"] = "No track"
+			}
+			body := createTrail(t, f, fields, "blob", fx.input)
+
+			// A file without a measured point has no Result, so the server has
+			// no name or start point to read and saves every measured field
+			// as zero.
+			if noTrack {
+				for _, key := range []string{"distance", "duration", "elevation_gain", "elevation_loss"} {
+					if got := num(t, body, key); got != 0 {
+						t.Errorf("%s = %v, want 0", key, got)
+					}
+				}
+				if got := body["polyline"]; got != "" {
+					t.Errorf("polyline = %q, want none", got)
+				}
+				return
+			}
 
 			want := fx.trail
 			if want.Name == nil {
@@ -422,6 +446,68 @@ func TestNoElevationKeepsClientGainLoss(t *testing.T) {
 	}
 	if num(t, body, "distance") <= 0 {
 		t.Error("distance must still be measured from the file")
+	}
+}
+
+func TestMeasuredFileReplacesSentDistance(t *testing.T) {
+	f := newGpxSaveFixture(t)
+	input := corpusInput(t, "10-realistic-track")
+	res, err := gpx.Parse(bytes.NewReader(input), 25<<20, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body := createTrail(t, f, map[string]string{"distance": "1"}, "blob", input)
+
+	if got := num(t, body, "distance"); !closeTo(got, res.Distance, 1e-6) || closeTo(got, 1, 1e-6) {
+		t.Errorf("distance = %v, want the measured %v", got, res.Distance)
+	}
+	stored, err := f.app.FindRecordById("trails", body["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stored.GetFloat("distance"); !closeTo(got, res.Distance, 1e-6) {
+		t.Errorf("stored distance = %v, want the measured %v", got, res.Distance)
+	}
+}
+
+// Heights that exist but do not count as elevation leave the sent gain and
+// loss alone, so the rule is the elevation rule and not the presence of <ele>.
+func TestUnusableElevationKeepsClientGainLoss(t *testing.T) {
+	const point = `<trkpt lat="%s" lon="8.000000">%s</trkpt>`
+	build := func(heights ...string) []byte {
+		lats := []string{"47.000000", "47.001000", "47.002000"}
+		out := `<?xml version="1.0"?><gpx version="1.1" creator="t"><trk><name>Unusable heights</name><trkseg>`
+		for i, h := range heights {
+			out += fmt.Sprintf(point, lats[i], h)
+		}
+		return []byte(out + `</trkseg></trk></gpx>`)
+	}
+	ele := "<ele>500</ele>"
+
+	for name, input := range map[string][]byte{
+		"equal heights":                         build(ele, ele, ele),
+		"heights on fewer than half the points": build(ele, "", ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := gpx.Parse(bytes.NewReader(input), 25<<20, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.HasElevation {
+				t.Fatal("setup: the file must not count as having elevation")
+			}
+
+			f := newGpxSaveFixture(t)
+			body := createTrail(t, f, map[string]string{"elevation_gain": "111.5", "elevation_loss": "222.5"}, "blob", input)
+
+			if num(t, body, "elevation_gain") != 111.5 || num(t, body, "elevation_loss") != 222.5 {
+				t.Errorf("gain/loss = %v/%v, want the client's 111.5/222.5", body["elevation_gain"], body["elevation_loss"])
+			}
+			if num(t, body, "distance") <= 0 {
+				t.Error("distance must still be measured from the file")
+			}
+		})
 	}
 }
 

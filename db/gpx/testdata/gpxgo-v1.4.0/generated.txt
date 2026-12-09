@@ -1,6 +1,6 @@
 # Polylines written by gpxgo v1.4.0: SimplifyTracks(50), [lat, lon] over tracks and segments, Google polyline encoding.
-# Generated once with go1.26.1 on darwin/amd64. arm64 identity is unverified until PARSE-F01.
-# Do not edit by hand. Regenerating needs gpxgo v1.4.0 re-added temporarily (48-CONTEXT D-09).
+# Generated with go1.26.1 on darwin/amd64; byte identity on arm64 has not been checked. Do not edit by hand.
+# To regenerate, add github.com/tkrajina/gpxgo v1.4.0 back to db/go.mod for the run, encode each input (the genDoc documents of golden_test.go) with gpxgo.ParseBytes, SimplifyTracks(50), [lat, lon] over every track and segment and go-polyline EncodeCoords, write the lines in the format below, then remove gpxgo again.
 # Format: one polyline per line. Data line N+1 is case N: seed = N*2654435761 + 12345, shape = N % 7, genDoc.
 jmtnArnihJa~O}aEfiQpfM}rGtzQ}kAqjBiwJwbEijEme@htNkgK|vF}~ObgQseMytQluLd`EsuJsmDekOubBvvDreRqQxkKyMs{KrvEnwFdWo}M{_Pq{DvnLspNxwJ~zDxqApvDmcGhy@igJ_`N_jJ}jH_gI|p@jnRwJdfKfgGvkLy|PimAk`Gg}HvrD||Dw|N_iMqq@tiAv`DtgBw_Iwu@cmAgtKkxAxcLaiK|uP~rInJ_uFphKqyPpuNxpCjiGncMidMpbNmfCkaIgwKcfMszB}uQaiQr~QjgK`tCmvMftFunO~fEmiMwePadCh\keMk~PszDsfRu~OlrNitQ`_KzfL|zI|bM_yJ{fAnnAw_HbbJycGdaQfnK~hBm`HstHrtEjrC`xD}rElvFzxOu|IbNwzFduCixM|dP_{DzoM~gN_@lmOd_J|nFziHfjJm]un@uaGuhMigKx}Jr{Io_J{gIt~QewH`mFmB|pIqVcpQ`fIlpKvhIrHt_LsjBi{Nh|Ke[}gFrHayIwn@rJoxFysGisMheF`rP~hQnkFjvDvmR{r@~xF`xAsuDmxMnvKrvJ}nL_hJv_AgwOjeIxdQaiLrgImtK~wAaaKlsBfwIpaR|}I``Gh|H`iRbfKqlKk|NtxIwkIljActGi`PwfB{sMhsC{tI~tHf}MlqAczK~wApaNm`JdhO_gJdqA{`MhiQn|Cn_DyfNe{IllHmwPjsHhk@beM~vLzsP}iQx|GkxN}dFm}P|`EvqDr{Ceq@h~IqgCauCquHabOhgOwfRntJoaLunNl}FiwEreMsuEstJ}aCx`G}vHgqM`k@b}M_lPyyHrkJbuJzbM_zCbtQsyGeoHh~GxiL
 osn}Etf|_L?A?@?????@

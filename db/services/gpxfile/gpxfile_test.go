@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/pocketbase/pocketbase/core"
 	pbtests "github.com/pocketbase/pocketbase/tests"
@@ -243,5 +244,42 @@ func TestMarkDerived(t *testing.T) {
 	}
 	if IsDerived(core.NewRecord(trails)) {
 		t.Error("a second record shares the marker")
+	}
+}
+
+func TestTruncateRunes(t *testing.T) {
+	long := strings.Repeat("ä", 6000)
+	got := TruncateRunes(long, 5000)
+	if n := utf8.RuneCountInString(got); n != 5000 {
+		t.Errorf("rune count = %d, want 5000", n)
+	}
+	if !utf8.ValidString(got) {
+		t.Error("truncated string is not valid UTF-8")
+	}
+	if short := "short"; TruncateRunes(short, 5000) != short {
+		t.Error("a string under the limit must be unchanged")
+	}
+	if TruncateRunes("abc", 3) != "abc" {
+		t.Error("a string at the limit must be unchanged")
+	}
+	if TruncateRunes("abc", -1) != "abc" {
+		t.Error("a negative limit must leave the string unchanged")
+	}
+}
+
+func TestNameMax(t *testing.T) {
+	collectionWith := func(max int) *core.Collection {
+		c := core.NewBaseCollection("trails")
+		c.Fields.Add(&core.TextField{Name: "name", Max: max})
+		return c
+	}
+	if got := NameMax(collectionWith(0)); got != 5000 {
+		t.Fatalf("Max 0 gives %d, want 5000", got)
+	}
+	if got := NameMax(collectionWith(80)); got != 80 {
+		t.Fatalf("Max 80 gives %d, want 80", got)
+	}
+	if got := NameMax(core.NewBaseCollection("trails")); got != 5000 {
+		t.Fatalf("a collection without a name field gives %d, want 5000", got)
 	}
 }

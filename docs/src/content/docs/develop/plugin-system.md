@@ -583,17 +583,26 @@ get a start, a distance, and waypoint positions.
 
 **Unusable track content.** The host skips only the affected item when the track
 content is unusable: an unsupported format, missing or invalid content, a
-malformed or truncated GPX, a file over the size limit, or a file without any
-usable point. The sync continues, nothing is saved for that item, and it is
-retried on the next sync. The reason is written to the server log.
+malformed or truncated GPX, or a file over the size limit. The sync continues,
+nothing is saved for that item, and it is retried on the next sync. The reason
+is written to the server log.
+
+**Files without a track point.** A GPX without any usable track or route point
+(for example one with only `<wpt>` elements) is still imported, with distance,
+duration, and elevation 0 unless `metadata` has a positive value, and without a
+polyline. With no track to start from, the trail starts at `providerStart` from
+`metadata` (accepted without a proximity check, as long as it is a valid
+coordinate pair) or else at the first plugin waypoint with valid coordinates. If
+the item has neither, it is treated like unusable track content: skipped and
+retried on the next sync, never saved at 0, 0.
 
 **Fallbacks.** A value the plugin sends always wins.
 
 - `name` falls back to the GPX name (metadata first, then the first track, then
   the first route), then to "Imported trail". A GPX name is cut to the trail
   name length limit.
-- The trail date falls back to the GPX start date when `startedAt` is absent,
-  then to the import time. The GPX date has day precision (midnight UTC).
+- The trail date falls back to the GPX start time when `startedAt` is absent,
+  then to the import time.
 
 **Measured values.** When `metadata` has no value for them, the host measures:
 

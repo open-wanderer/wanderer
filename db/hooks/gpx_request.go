@@ -5,7 +5,6 @@ import (
 	"math"
 	"path"
 	"strings"
-	"unicode/utf8"
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/pocketbase/pocketbase/apis"
@@ -48,8 +47,8 @@ func gpxFieldError(err error) error {
 // gpxFallbackName derives the name a file would get when the gpx names itself
 // nowhere: the upload's file name without directories and extension. An empty
 // result or "blob" (what a browser Blob upload arrives as) means no name, so the
-// server never invents one and the required name fails exactly as it does for a
-// bare upload today.
+// server never invents one and the required name fails as it does for an upload
+// without a name.
 func gpxFallbackName(originalName string) string {
 	name := originalName
 	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
@@ -60,27 +59,6 @@ func gpxFallbackName(originalName string) string {
 		return ""
 	}
 	return name
-}
-
-// defaultNameMax is PocketBase's text field limit when TextField.Max is 0.
-const defaultNameMax = 5000
-
-// nameMax returns the record's name field limit in code points.
-func nameMax(rec *core.Record) int {
-	if field, ok := rec.Collection().Fields.GetByName("name").(*core.TextField); ok && field.Max > 0 {
-		return field.Max
-	}
-	return defaultNameMax
-}
-
-// truncateRunes cuts s to at most max code points. PocketBase measures text
-// length in code points, so cutting by bytes would split a character or still
-// fail validation.
-func truncateRunes(s string, max int) string {
-	if max < 0 || utf8.RuneCountInString(s) <= max {
-		return s
-	}
-	return string([]rune(s)[:max])
 }
 
 // ValidateGpxHandler runs on API create and update requests of the collections
@@ -99,7 +77,7 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 		uploads := rec.GetUnsavedFiles("gpx")
 		if len(uploads) == 0 {
 			// Removing the file resets the geometry. The metrics stay, as
-			// nothing measured them away (RESEARCH Open Question 4). A request
+			// nothing measured them away. A request
 			// that leaves gpx alone derives nothing.
 			if !rec.IsNew() && rec.GetString("gpx") != rec.Original().GetString("gpx") && has("polyline") {
 				resetGeometry(rec)
@@ -171,7 +149,7 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 
 		// Missing values only: a client-sent name, date or start always wins.
 		if has("name") && rec.GetString("name") == "" && res.Name != "" {
-			rec.Set("name", truncateRunes(res.Name, nameMax(rec)))
+			rec.Set("name", gpxfile.TruncateRunes(res.Name, gpxfile.NameMax(rec.Collection())))
 		}
 		if rec.Collection().Name == "trails" && has("date") && rec.GetDateTime("date").IsZero() && res.StartDate != "" {
 			rec.Set("date", res.StartDate)

@@ -381,8 +381,8 @@ func TestPlaceholderSkipsStashedNoTrack(t *testing.T) {
 	}
 }
 
-// An empty <trk> beside a populated <rte> is "no track" for db/gpx. The
-// placeholder used to fall back to the route here.
+// An empty <trk> beside a populated <rte> is "no track" for db/gpx, so no
+// placeholder is drawn, not even from the route.
 func TestNoPlaceholderForEmptyTrackBesideRoute(t *testing.T) {
 	const emptyTrackBesideRoute = `<?xml version="1.0"?>
 <gpx version="1.1" creator="test"><trk><trkseg></trkseg></trk><rte>

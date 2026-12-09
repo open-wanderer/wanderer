@@ -95,17 +95,32 @@ func ImportTrail(ctx context.Context, app core.App, item pluginsystem.TrailImpor
 		return nil, err
 	}
 
+	metrics := metricsFromResult(res)
+	trackIndex := trackDistanceIndex{}
+	gpxName := ""
+	if res != nil {
+		gpxName = res.Name
+		trackIndex = trackDistanceIndexFromSegments(res.Segments())
+	} else {
+		// Without a track there is no start to take from the file, so the trail
+		// is placed by the provider or by its first waypoint, never at 0, 0.
+		start, ok := tracklessStart(item)
+		if !ok {
+			return nil, fmt.Errorf("%w: parse GPX: %w", ErrUnusableTrack, gpx.ErrNoTrack)
+		}
+		metrics.StartLat = start.Lat
+		metrics.StartLon = start.Lon
+	}
+
 	// The plugin's name wins, then the GPX's own, so an import without a name
 	// still gets a real one.
-	name := resolveName(item.Name, res.Name, nameMaxFor(collection))
+	name := resolveName(item.Name, gpxName, gpxfile.NameMax(collection))
 	gpxFile, err := filesystem.NewFileFromBytes(gpxBytes, safeGPXFileName(name))
 	if err != nil {
 		return nil, err
 	}
 
 	record := core.NewRecord(collection)
-	metrics := metricsFromResult(res)
-	trackIndex := trackDistanceIndexFromSegments(res.Segments())
 	applyProviderStart(&metrics, trackIndex, item.Metadata)
 	applyProviderMetrics(&metrics, item.Metadata)
 	public := publicFromPrivacy(item.Privacy, opts.DefaultPublic)
@@ -198,6 +213,9 @@ type trailMetrics struct {
 	StartLat      float64
 	StartLon      float64
 	StartTime     time.Time
+	// HasStartTime tells a GPX start instant from the zero value, since the
+	// instant 0001-01-01T00:00:00Z is the zero time.
+	HasStartTime bool
 }
 
 type geoPoint struct {
@@ -233,8 +251,11 @@ var ErrUnusableTrack = errors.New("unusable plugin track")
 // decodeAndParseGPX decodes the plugin's base64 GPX and measures it with
 // db/gpx under maxBytes, the byte cap of the trails collection's gpx field.
 // Plugins must return GPX so the host can compute canonical trail metrics
-// itself. Every failure wraps ErrUnusableTrack: all of them are properties of
-// the plugin's track content, since a bytes.Reader cannot fail.
+// itself. A file without a usable track or route point returns its content with
+// a nil Result: ImportTrail then measures nothing and stores no geometry, as an
+// API upload of the same file does. Every other failure wraps ErrUnusableTrack:
+// all of them are properties of the plugin's track content, since a
+// bytes.Reader cannot fail.
 func decodeAndParseGPX(track pluginsystem.Track, maxBytes int64) ([]byte, *gpx.Result, error) {
 	if track.Format != "gpx" {
 		return nil, nil, fmt.Errorf("%w: unsupported track format %q", ErrUnusableTrack, track.Format)
@@ -256,6 +277,9 @@ func decodeAndParseGPX(track pluginsystem.Track, maxBytes int64) ([]byte, *gpx.R
 
 	// The empty fallback name lets res.Name == "" mean "the GPX names nothing".
 	res, err := gpx.Parse(bytes.NewReader(content), maxBytes, "")
+	if errors.Is(err, gpx.ErrNoTrack) {
+		return content, nil, nil
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: parse GPX: %w", ErrUnusableTrack, err)
 	}
@@ -266,8 +290,11 @@ func decodeAndParseGPX(track pluginsystem.Track, maxBytes int64) ([]byte, *gpx.R
 // metricsFromResult derives fallback trail fields from the parsed GPX. An
 // import without provider metrics stores what an API upload of the same file
 // stores. Provider metadata may override summary metrics and, when plausible,
-// the displayed start point.
+// the displayed start point. A nil res gives zero metrics.
 func metricsFromResult(res *gpx.Result) trailMetrics {
+	if res == nil {
+		return trailMetrics{}
+	}
 	metrics := trailMetrics{
 		Distance: res.Distance,
 		Duration: float64(res.DurationMs) / 1000,
@@ -279,13 +306,32 @@ func metricsFromResult(res *gpx.Result) trailMetrics {
 		metrics.ElevationGain = res.ElevationGain
 		metrics.ElevationLoss = res.ElevationLoss
 	}
-	// StartDate is a UTC date without a time of day, so StartTime is midnight.
+	// StartTime is only meaningful where StartDate is set.
 	if res.StartDate != "" {
-		if start, err := time.Parse("2006-01-02", res.StartDate); err == nil {
-			metrics.StartTime = start
-		}
+		metrics.StartTime = res.StartTime
+		metrics.HasStartTime = true
 	}
 	return metrics
+}
+
+// tracklessStart picks the start of an item whose GPX has no track point: the
+// provider's start from the metadata, then the first waypoint with usable
+// coordinates. A coordinate pair of exactly 0, 0 counts as missing.
+func tracklessStart(item pluginsystem.TrailImport) (geoPoint, bool) {
+	if start, ok := providerStartFromMetadata(item.Metadata); ok && !isOrigin(start) {
+		return start, true
+	}
+	for _, waypoint := range item.Waypoints {
+		start := geoPoint{Lat: waypoint.Lat, Lon: waypoint.Lon}
+		if math.Abs(start.Lat) <= 90 && math.Abs(start.Lon) <= 180 && !isOrigin(start) {
+			return start, true
+		}
+	}
+	return geoPoint{}, false
+}
+
+func isOrigin(point geoPoint) bool {
+	return point.Lat == 0 && point.Lon == 0
 }
 
 // applyProviderStart lets providers correct the displayed trail start when the
@@ -431,7 +477,8 @@ func pointToSegmentProjectionMeters(point geoPoint, start geoPoint, end geoPoint
 // applyProviderMetrics lets plugins preserve provider-provided summary metrics
 // where those values are more authoritative than values recalculated from a
 // simplified/import GPX. GPX parsing remains mandatory and provides fallback
-// metrics plus the start coordinate.
+// metrics plus the start coordinate; a file without a usable point contributes
+// zero metrics.
 func applyProviderMetrics(metrics *trailMetrics, metadata map[string]any) {
 	if metrics == nil || len(metadata) == 0 {
 		return
@@ -489,13 +536,12 @@ func publicFromPrivacy(privacy *string, defaultPublic bool) bool {
 }
 
 // dateFromImport chooses the best available trail date: provider start time,
-// GPX start date, then the import time. The GPX date has day precision: db/gpx
-// reports a UTC date, so it is stored as UTC midnight.
+// the GPX start instant, then the import time.
 func dateFromImport(item pluginsystem.TrailImport, metrics trailMetrics) time.Time {
 	if item.StartedAt != nil {
 		return *item.StartedAt
 	}
-	if !metrics.StartTime.IsZero() {
+	if metrics.HasStartTime {
 		return metrics.StartTime
 	}
 	return time.Now()
@@ -1098,36 +1144,15 @@ func resolveCategoryMappingTarget(app core.App, target CategoryMappingValue) (Ca
 	return CategoryMappingTarget{}, false
 }
 
-// defaultNameMax is PocketBase's text field limit when TextField.Max is 0.
-const defaultNameMax = 5000
-
-// nameMaxFor returns the trails name limit in code points.
-func nameMaxFor(collection *core.Collection) int {
-	if field, ok := collection.Fields.GetByName("name").(*core.TextField); ok && field.Max > 0 {
-		return field.Max
-	}
-	return defaultNameMax
-}
-
-// truncateRunes cuts s to at most max code points. It mirrors
-// hooks/gpx_request.go: PocketBase measures text length in code points, so
-// cutting by bytes would split a character or still fail validation.
-func truncateRunes(s string, max int) string {
-	if max < 0 || utf8.RuneCountInString(s) <= max {
-		return s
-	}
-	return string([]rune(s)[:max])
-}
-
-// resolveName picks the trail name: the plugin's own name, unchanged as it
-// always was, else the GPX's name cut to the trails limit so a hostile <name>
+// resolveName picks the trail name: the plugin's own name, passed through
+// unchanged, else the GPX's name cut to the trails limit so a hostile <name>
 // cannot fail the save and abort the sync, else the generic fallback.
 func resolveName(itemName, gpxName string, max int) string {
 	if strings.TrimSpace(itemName) != "" {
 		return itemName
 	}
 	if gpxName != "" {
-		return truncateRunes(gpxName, max)
+		return gpxfile.TruncateRunes(gpxName, max)
 	}
 	return fallbackName("")
 }

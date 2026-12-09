@@ -3,8 +3,8 @@ package gpx
 import "testing"
 
 // deref maps the corpus's JSON null onto the empty string, which is how Go
-// spells "no description", "no icon" and "no date". Go has no "today" default
-// for the date, so a null expected date requires an empty StartDate.
+// spells "no description", "no icon" and "no date". Go has no default date
+// for a file without one, so a null expected date requires an empty StartDate.
 func deref(s *string) string {
 	if s == nil {
 		return ""

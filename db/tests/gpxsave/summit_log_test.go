@@ -2,6 +2,7 @@ package gpxsave_test
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -28,7 +29,8 @@ func TestCorpusSummitLogCreate(t *testing.T) {
 	for _, fx := range loadCorpusFixtures(t) {
 		t.Run(fx.dir, func(t *testing.T) {
 			res, err := gpx.Parse(bytes.NewReader(fx.input), 25<<20, "")
-			if err != nil {
+			noTrack := errors.Is(err, gpx.ErrNoTrack)
+			if err != nil && !noTrack {
 				t.Fatal(err)
 			}
 			rec := gpxRequest(t, f.handler, f.user, http.MethodPost, summitLogsPath, map[string]string{
@@ -46,8 +48,12 @@ func TestCorpusSummitLogCreate(t *testing.T) {
 			if got := num(t, body, "duration"); got != fx.trail.Duration {
 				t.Errorf("duration = %v, want %v", got, fx.trail.Duration)
 			}
+			// A file without a measured point resets gain and loss like every
+			// other measured field.
 			wantGain, wantLoss := 111.5, 222.5
-			if res.HasElevation {
+			if noTrack {
+				wantGain, wantLoss = 0, 0
+			} else if res.HasElevation {
 				wantGain, wantLoss = fx.trail.ElevationGain, fx.trail.ElevationLoss
 			}
 			if got := num(t, body, "elevation_gain"); !closeTo(got, wantGain, 1e-6) {

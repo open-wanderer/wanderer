@@ -62,7 +62,7 @@ While drawing or editing a route, the anchor list shows the route's start, inter
 - **Location** – Autofilled if available in the uploaded file.
 - **Date** – Defaults to today.
 - **Description** – Use the editor to describe your trail in as much detail as you want.
-- **Distance / Duration / Elevation** – These are automatically calculated but can be manually adjusted if needed.
+- **Distance / Duration / Elevation** – When the trail has a route, these values are measured from its GPX file and are read-only in the editor, which marks them "Measured from the GPX file". The distance always comes from the file, elevation gain and loss when the file has heights, and the duration when the file has times; a route without any points stores all four as 0. Values the file cannot provide, and all four for a trail without a route, can be entered by hand.
 - **Tags** – Add descriptive tags to help categorize and search for your trail (e.g. forest, sunset, dog-friendly). Start typing to add a tag and press Enter to confirm.
 - **Difficulty** – Select the trail's difficulty (e.g. Easy, Moderate, Hard)
 - **[Category](/use/categories/)** – Choose the activity type. You can select a broad category such as Hiking, or a more specific subcategory such as Biking / Gravel.

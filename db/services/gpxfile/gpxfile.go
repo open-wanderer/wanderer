@@ -3,7 +3,8 @@
 //
 // It is a leaf package. It imports only PocketBase and pocketbase/gpx, because
 // util imports services/routeimage: a helper living in util could not be used
-// by routeimage without an import cycle.
+// by routeimage without an import cycle. It also holds the name limit applied
+// when a GPX name fills a record.
 package gpxfile
 
 import (
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"unicode/utf8"
 
 	"github.com/pocketbase/pocketbase/core"
 	"pocketbase/gpx"
@@ -135,4 +137,25 @@ func MarkDerived(r *core.Record) {
 func IsDerived(r *core.Record) bool {
 	v, _ := r.GetRaw(derivedKey).(bool)
 	return v
+}
+
+// defaultNameMax is PocketBase's text field limit when TextField.Max is 0.
+const defaultNameMax = 5000
+
+// NameMax returns the name field limit of the collection in code points.
+func NameMax(c *core.Collection) int {
+	if field, ok := c.Fields.GetByName("name").(*core.TextField); ok && field.Max > 0 {
+		return field.Max
+	}
+	return defaultNameMax
+}
+
+// TruncateRunes cuts s to at most max code points. PocketBase measures text
+// length in code points, so cutting by bytes would split a character or still
+// fail validation.
+func TruncateRunes(s string, max int) string {
+	if max < 0 || utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	return string([]rune(s)[:max])
 }

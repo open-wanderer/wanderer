@@ -10,7 +10,10 @@ import (
 func TestSegmentsMatchMeasuredSource(t *testing.T) {
 	for _, f := range loadCorpus(t) {
 		t.Run(f.dir, func(t *testing.T) {
-			res, _ := fixtureResult(t, f.dir)
+			res := parseCorpus(t, f)
+			if res == nil {
+				return
+			}
 			segs := res.Segments()
 			total := 0
 			for _, seg := range segs {
