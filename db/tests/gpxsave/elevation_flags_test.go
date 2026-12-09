@@ -26,48 +26,58 @@ func requireFlags(t *testing.T, f gpxSaveFixture, collection, id string, wantDem
 	}
 }
 
-func TestElevationFlagFieldsExist(t *testing.T) {
-	app := newGpxSaveApp(t)
-	for _, name := range []string{"trails", "summit_logs"} {
-		collection, err := app.FindCollectionByNameOrId(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, field := range []string{"elevation_dem", "file_has_elevation"} {
-			got, ok := collection.Fields.GetByName(field).(*core.BoolField)
-			if !ok {
-				t.Errorf("%s.%s is not a bool field", name, field)
-				continue
-			}
-			if got.Hidden {
-				t.Errorf("%s.%s is hidden, want visible", name, field)
-			}
-		}
+func viewFlags(t *testing.T, f gpxSaveFixture, auth *core.Record, collection, id string) (dem, fileHeights any) {
+	t.Helper()
+	rec := jsonRequestAs(t, f.handler, auth, http.MethodGet, "/api/collections/"+collection+"/records/"+id, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("view %s/%s: status %d, body %s", collection, id, rec.Code, rec.Body.String())
 	}
+	body := decodeBody(t, rec)
+	return body["elevation_dem"], body["file_has_elevation"]
 }
 
-func TestElevationFlagsOnSave(t *testing.T) {
-	t.Run("create with file heights", func(t *testing.T) {
-		f := newGpxSaveFixture(t)
-		body := createTrail(t, f, map[string]string{}, "blob", minimalGpx("Walk", true))
-		requireFlags(t, f, "trails", body["id"].(string), false, true)
+// TestElevationFlags checks the server-derived elevation flags, their schema
+// and their visibility in the record API.
+func TestElevationFlags(t *testing.T) {
+	f := newGpxSaveFixture(t)
+
+	t.Run("both fields are visible bools on trails and summit logs", func(t *testing.T) {
+		for _, name := range []string{"trails", "summit_logs"} {
+			collection, err := f.app.FindCollectionByNameOrId(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, field := range []string{"elevation_dem", "file_has_elevation"} {
+				got, ok := collection.Fields.GetByName(field).(*core.BoolField)
+				if !ok {
+					t.Errorf("%s.%s is not a bool field", name, field)
+					continue
+				}
+				if got.Hidden {
+					t.Errorf("%s.%s is hidden, want visible", name, field)
+				}
+			}
+		}
 	})
 
-	t.Run("create without heights uses terrain at save", func(t *testing.T) {
-		f := newGpxSaveFixture(t)
-		newMinimalFake(t)
-		body := createTrail(t, f, map[string]string{}, "blob", minimalGpx("Flat", false))
-		requireFlags(t, f, "trails", body["id"].(string), true, false)
-	})
-
-	t.Run("create without heights and without terrain", func(t *testing.T) {
-		f := newGpxSaveFixture(t)
-		body := createTrail(t, f, map[string]string{}, "blob", minimalGpx("Flat", false))
+	t.Run("a create without heights and without terrain ignores client flags", func(t *testing.T) {
+		fields := map[string]string{"elevation_dem": "true", "file_has_elevation": "true"}
+		body := createTrail(t, f, fields, "blob", minimalGpx("Flat", false))
 		requireFlags(t, f, "trails", body["id"].(string), false, false)
 	})
 
+	t.Run("an update ignores client flags", func(t *testing.T) {
+		body := createTrail(t, f, map[string]string{}, "blob", minimalGpx("Flat", false))
+		id := body["id"].(string)
+
+		rec := patchTrail(t, f, id, map[string]string{"elevation_dem": "true", "file_has_elevation": "true"}, "", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+		}
+		requireFlags(t, f, "trails", id, false, false)
+	})
+
 	t.Run("removing the gpx resets both", func(t *testing.T) {
-		f := newGpxSaveFixture(t)
 		body := createTrail(t, f, map[string]string{}, "blob", minimalGpx("Walk", true))
 		id := body["id"].(string)
 		requireFlags(t, f, "trails", id, false, true)
@@ -79,8 +89,7 @@ func TestElevationFlagsOnSave(t *testing.T) {
 		requireFlags(t, f, "trails", id, false, false)
 	})
 
-	t.Run("batch create with file heights", func(t *testing.T) {
-		f := newGpxSaveFixture(t)
+	t.Run("a batch create with file heights", func(t *testing.T) {
 		f.app.Settings().Batch.Enabled = true
 		f.app.Settings().Batch.MaxRequests = 10
 		f.app.Settings().Batch.Timeout = 10
@@ -90,61 +99,41 @@ func TestElevationFlagsOnSave(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
 		}
-		trails, err := f.app.FindAllRecords("trails")
-		if err != nil || len(trails) != 1 {
-			t.Fatalf("trails = %d, err %v, want 1", len(trails), err)
+		trail, err := f.app.FindFirstRecordByData("trails", "name", "Batch")
+		if err != nil {
+			t.Fatal(err)
 		}
-		requireFlags(t, f, "trails", trails[0].Id, false, true)
+		requireFlags(t, f, "trails", trail.Id, false, true)
 		if got := fake.Requests(); got != 0 {
 			t.Errorf("valhalla requests = %d, want 0", got)
 		}
 	})
 
-	t.Run("summit log create with file heights", func(t *testing.T) {
-		f := newGpxSaveFixture(t)
-		trailID := newOwnedTrail(t, f)
-		rec := gpxRequest(t, f.handler, f.user, http.MethodPost, summitLogsPath, map[string]string{
-			"trail": trailID, "author": f.actor.Id, "date": "2024-01-01",
-		}, "Log.gpx", minimalGpx("Log", true))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+	t.Run("the record API shows both", func(t *testing.T) {
+		other, _ := secondUser(t, f, "other")
+		id := newCorrectableTrail(t, f, map[string]string{"public": "true"})
+		requireFlags(t, f, "trails", id, false, true)
+
+		if dem, file := viewFlags(t, f, f.user, "trails", id); dem != false || file != true {
+			t.Errorf("owner: elevation_dem/file_has_elevation = %v/%v, want false/true", dem, file)
 		}
-		requireFlags(t, f, "summit_logs", decodeBody(t, rec)["id"].(string), false, true)
-	})
-}
-
-func TestElevationFlagsIgnoreClientValues(t *testing.T) {
-	f := newGpxSaveFixture(t)
-	flags := map[string]string{"elevation_dem": "true", "file_has_elevation": "true"}
-
-	t.Run("create", func(t *testing.T) {
-		fields := map[string]string{"elevation_dem": "true", "file_has_elevation": "true"}
-		body := createTrail(t, f, fields, "blob", minimalGpx("Flat", false))
-		requireFlags(t, f, "trails", body["id"].(string), false, false)
-	})
-
-	t.Run("update", func(t *testing.T) {
-		body := createTrail(t, f, map[string]string{}, "blob", minimalGpx("Flat", false))
-		id := body["id"].(string)
-
-		rec := patchTrail(t, f, id, flags, "", nil)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+		if dem, file := viewFlags(t, f, other, "trails", id); dem != false || file != true {
+			t.Errorf("viewer of a public trail: elevation_dem/file_has_elevation = %v/%v, want false/true", dem, file)
 		}
-		requireFlags(t, f, "trails", id, false, false)
+
+		logID := summitLogOf(t, f, id, f.actor)
+		if dem, file := viewFlags(t, f, f.user, "summit_logs", logID); dem != false || file != true {
+			t.Errorf("summit log: elevation_dem/file_has_elevation = %v/%v, want false/true", dem, file)
+		}
+
+		newMinimalFake(t)
+		rec := jsonRequestAs(t, f.handler, f.user, http.MethodPatch, trailsPath+"/"+id, map[string]string{"elevation_source": "dem"})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("dem: status %d, body %s", rec.Code, rec.Body.String())
+		}
+		requireFlags(t, f, "trails", id, true, true)
+		if dem, file := viewFlags(t, f, f.user, "trails", id); dem != true || file != true {
+			t.Errorf("after the correction: elevation_dem/file_has_elevation = %v/%v, want true/true", dem, file)
+		}
 	})
-}
-
-func TestElevationFlagsAfterCorrection(t *testing.T) {
-	f := newGpxSaveFixture(t)
-	body := createTrail(t, f, map[string]string{}, "blob", minimalGpx("Walk", true))
-	id := body["id"].(string)
-	requireFlags(t, f, "trails", id, false, true)
-
-	newMinimalFake(t)
-	rec := correct(t, f, "trails", id, "dem")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
-	}
-	requireFlags(t, f, "trails", id, true, true)
 }

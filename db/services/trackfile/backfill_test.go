@@ -4,7 +4,9 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -21,6 +23,8 @@ import (
 	"pocketbase/gpx"
 	_ "pocketbase/migrations"
 	"pocketbase/routes"
+	"pocketbase/services/dem"
+	"pocketbase/services/dem/demtest"
 	"pocketbase/services/gpxfile"
 	"pocketbase/services/trackfile"
 )
@@ -409,7 +413,7 @@ func TestWriteLosesRaceWithoutOrphan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	outcome, err := trackfile.Write(app, stale)
+	outcome, err := trackfile.Write(context.Background(), app, stale)
 
 	if err != nil || outcome != trackfile.Skipped {
 		t.Fatalf("Write = %v, %v, want Skipped and no error", outcome, err)
@@ -600,7 +604,7 @@ func TestWriteFailsOnMissingGpxObject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	outcome, err := trackfile.Write(app, record)
+	outcome, err := trackfile.Write(context.Background(), app, record)
 
 	if outcome != trackfile.Failed || err == nil {
 		t.Fatalf("Write = %v, %v, want Failed and an error", outcome, err)
@@ -657,7 +661,7 @@ func TestWriteSetsElevationState(t *testing.T) {
 				"name": tc.name, "author": actor.Id, "public": true,
 				"elevation_gain": 812, "elevation_loss": 790,
 			}, minimalGpx(tc.withEle))
-			outcome, err := trackfile.Write(app, record)
+			outcome, err := trackfile.Write(context.Background(), app, record)
 			if err != nil || outcome != trackfile.Written {
 				t.Fatalf("Write = %v, %v, want Written", outcome, err)
 			}
@@ -683,7 +687,7 @@ func TestWriteKeepsTerrainState(t *testing.T) {
 		wantMarker string
 	}{
 		{"with heights", true, "file"},
-		{"without heights", false, "none"},
+		{"without heights", false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := newBackfillApp(t)
@@ -693,8 +697,33 @@ func TestWriteKeepsTerrainState(t *testing.T) {
 				"elevation_dem": true, "elevation_gain": 812, "elevation_loss": 790,
 				"file_has_elevation": !tc.withEle,
 			}, minimalGpx(tc.withEle))
+			if tc.withEle {
+				// A stored file_has_elevation of false makes Write ask for
+				// terrain heights only after reading the file, so Valhalla must
+				// be usable; the file's own heights then win without a request.
+				fake := useTerrainFake(t, terrainHeights)
+				defer func() {
+					if got := fake.Requests(); got != 0 {
+						t.Errorf("valhalla requests = %d, want 0", got)
+					}
+				}()
+			}
 
-			outcome, err := trackfile.Write(app, record)
+			outcome, err := trackfile.Write(context.Background(), app, record)
+			if !tc.withEle {
+				// Without Valhalla the terrain heights cannot be restored, so
+				// the row waits for the next start untouched.
+				if outcome != trackfile.Deferred || !errors.Is(err, dem.ErrNotConfigured) {
+					t.Fatalf("Write = %v, %v, want Deferred and dem.ErrNotConfigured", outcome, err)
+				}
+				if name, version, _ := storedTrack(t, app, "trails", record.Id); name != "" || version != 0 {
+					t.Errorf("track %q version %d, want empty and 0", name, version)
+				}
+				if keys := trackObjects(t, app, "trails", record.Id); len(keys) != 0 {
+					t.Errorf("track objects = %v, want none", keys)
+				}
+				return
+			}
 			if err != nil || outcome != trackfile.Written {
 				t.Fatalf("Write = %v, %v, want Written", outcome, err)
 			}
@@ -729,7 +758,7 @@ func TestWriteSkipsWhenTerrainStateChangesMidPass(t *testing.T) {
 			actor := newActor(t, app)
 			trail := saveBacklogRecord(t, app, "trails", map[string]any{
 				"name": "racing", "author": actor.Id, "public": true,
-				"elevation_dem": tc.from, "elevation_gain": 812, "elevation_loss": 790,
+				"elevation_dem": tc.from, "file_has_elevation": true, "elevation_gain": 812, "elevation_loss": 790,
 			}, minimalGpx(true))
 			stale := mustFind(t, app, "trails", trail.Id)
 
@@ -738,7 +767,7 @@ func TestWriteSkipsWhenTerrainStateChangesMidPass(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			outcome, err := trackfile.Write(app, stale)
+			outcome, err := trackfile.Write(context.Background(), app, stale)
 
 			if err != nil || outcome != trackfile.Skipped {
 				t.Fatalf("Write = %v, %v, want Skipped and no error", outcome, err)
@@ -767,7 +796,7 @@ func TestBackfillKeepsTerrainCorrectionAfterRestoreRepair(t *testing.T) {
 		wantMarker string
 	}{
 		{"with heights", true, "file"},
-		{"without heights", false, "none"},
+		{"without heights", false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := newBackfillApp(t)
@@ -799,8 +828,12 @@ func TestBackfillKeepsTerrainCorrectionAfterRestoreRepair(t *testing.T) {
 			}
 
 			stats := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 50})
-			if stats != (trackfile.BackfillStats{Written: 2}) {
-				t.Fatalf("stats = %+v, want 2 written", stats)
+			want := trackfile.BackfillStats{Written: 2}
+			if !tc.withEle {
+				want = trackfile.BackfillStats{Written: 1, Deferred: 1}
+			}
+			if stats != want {
+				t.Fatalf("stats = %+v, want %+v", stats, want)
 			}
 
 			r := mustFind(t, app, "trails", corrected.Id)
@@ -811,6 +844,14 @@ func TestBackfillKeepsTerrainCorrectionAfterRestoreRepair(t *testing.T) {
 				t.Errorf("gain/loss = %v/%v, want 812/790", r.GetFloat("elevation_gain"), r.GetFloat("elevation_loss"))
 			}
 			name, version, doc := storedTrack(t, app, "trails", corrected.Id)
+			if !tc.withEle {
+				// Valhalla is not configured, so the row keeps its terrain
+				// track for the next start.
+				if name != oldName || version != 0 {
+					t.Errorf("track %q version %d, want the old %q and version 0", name, version, oldName)
+				}
+				return
+			}
 			if version != gpx.GeoJSONVersion || name == "" || name == oldName {
 				t.Errorf("track %q version %d, want a new name and version %d", name, version, gpx.GeoJSONVersion)
 			}
@@ -887,5 +928,255 @@ func TestApplyStoresFileHeightsFromTheOverride(t *testing.T) {
 				t.Errorf("file_has_elevation = %v, want %v", got, tc.wantFileHigh)
 			}
 		})
+	}
+}
+
+// trackHeights returns the third coordinate of every position of a decoded
+// track, or NaN for a position without one.
+func trackHeights(t *testing.T, doc map[string]any) []float64 {
+	t.Helper()
+	features, _ := doc["features"].([]any)
+	var out []float64
+	for _, feature := range features {
+		f, _ := feature.(map[string]any)
+		geometry, _ := f["geometry"].(map[string]any)
+		positions, _ := geometry["coordinates"].([]any)
+		for _, position := range positions {
+			p, _ := position.([]any)
+			if len(p) < 3 {
+				out = append(out, math.NaN())
+				continue
+			}
+			h, _ := p[2].(float64)
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// terrainHeights answers 100 for the first point and 160 for the second, so a
+// restored track is told apart from the file's 100 and 130.
+func terrainHeights(index int, _, _ float64) *float64 {
+	h := 100 + 60*float64(index)
+	return &h
+}
+
+// useTerrainFake starts a fake Valhalla and points VALHALLA_URL at it.
+func useTerrainFake(t *testing.T, heights demtest.HeightFunc) *demtest.Fake {
+	t.Helper()
+	fake := demtest.NewFake(t, heights)
+	t.Setenv("VALHALLA_URL", fake.URL())
+	return fake
+}
+
+// saveCorrectedTrail stores a terrain-corrected trail the way a correction
+// leaves it: elevation_dem set, a dem track built from heights 100 and 130,
+// gain and loss 812 and 790, and file_has_elevation from the file. Its
+// track_version is then reset to 0, as a restore repair or a format bump does.
+// It returns the record and the name of its previous track.
+func saveCorrectedTrail(t *testing.T, app core.App, actor *core.Record, name string, withEle bool) (*core.Record, string) {
+	t.Helper()
+	backlog := saveBacklogTrail(t, app, actor, name, withEle)
+	res, err := gpx.Parse(strings.NewReader(string(minimalGpx(true))), 25<<20, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.DEMElevation = true
+	corrected := mustFind(t, app, "trails", backlog.Id)
+	if outcome := trackfile.Replace(corrected, res, withEle); outcome != trackfile.Written {
+		t.Fatalf("Replace = %v, want Written", outcome)
+	}
+	corrected.Set("elevation_gain", 812)
+	corrected.Set("elevation_loss", 790)
+	if err := app.Save(corrected); err != nil {
+		t.Fatal(err)
+	}
+	oldName, _, doc := storedTrack(t, app, "trails", corrected.Id)
+	if elevationMarker(doc) != "dem" || !mustFind(t, app, "trails", corrected.Id).GetBool("elevation_dem") {
+		t.Fatalf("setup: marker %q, want a terrain-corrected record", elevationMarker(doc))
+	}
+	if _, err := app.NonconcurrentDB().NewQuery("UPDATE trails SET track_version = 0 WHERE id = {:id}").
+		Bind(map[string]any{"id": corrected.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	return mustFind(t, app, "trails", corrected.Id), oldName
+}
+
+func TestBackfillRestoresTerrainTrack(t *testing.T) {
+	app := newBackfillApp(t)
+	actor := newActor(t, app)
+	fake := useTerrainFake(t, terrainHeights)
+	corrected, oldName := saveCorrectedTrail(t, app, actor, "corrected", false)
+	plain := saveBacklogTrail(t, app, actor, "plain", true)
+
+	stats := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 50})
+
+	if stats != (trackfile.BackfillStats{Written: 2}) {
+		t.Fatalf("stats = %+v, want 2 written", stats)
+	}
+	r := mustFind(t, app, "trails", corrected.Id)
+	if !r.GetBool("elevation_dem") {
+		t.Error("elevation_dem = false, want true")
+	}
+	if r.GetBool("file_has_elevation") {
+		t.Error("file_has_elevation = true, want false")
+	}
+	if r.GetFloat("elevation_gain") != 812 || r.GetFloat("elevation_loss") != 790 {
+		t.Errorf("gain/loss = %v/%v, want 812/790", r.GetFloat("elevation_gain"), r.GetFloat("elevation_loss"))
+	}
+	name, version, doc := storedTrack(t, app, "trails", corrected.Id)
+	if name == "" || name == oldName || version != gpx.GeoJSONVersion {
+		t.Errorf("track %q version %d, want a new name and version %d", name, version, gpx.GeoJSONVersion)
+	}
+	if got := elevationMarker(doc); got != "dem" {
+		t.Errorf("marker = %q, want dem", got)
+	}
+	if got := trackHeights(t, doc); !slices.Equal(got, []float64{100, 160}) {
+		t.Errorf("track heights = %v, want [100 160]", got)
+	}
+	if keys := trackObjects(t, app, "trails", corrected.Id); len(keys) != 1 {
+		t.Errorf("track objects = %v, want exactly one", keys)
+	}
+	if got := fake.Requests(); got != 1 {
+		t.Errorf("valhalla requests = %d, want 1", got)
+	}
+	if _, _, doc := storedTrack(t, app, "trails", plain.Id); elevationMarker(doc) != "file" {
+		t.Errorf("plain row marker = %q, want file", elevationMarker(doc))
+	}
+}
+
+func TestWriteFileFlagForOverCapTrack(t *testing.T) {
+	app := newBackfillApp(t)
+	actor := newActor(t, app)
+	trackfile.StubNewTrackFile(t, func(*gpx.Result) (*filesystem.File, error) {
+		return nil, gpx.ErrGeoJSONTooLarge
+	})
+	record := saveBacklogTrail(t, app, actor, "huge", true)
+
+	outcome, err := trackfile.Write(context.Background(), app, record)
+
+	if err != nil || outcome != trackfile.Terminal {
+		t.Fatalf("Write = %v, %v, want Terminal and no error", outcome, err)
+	}
+	for _, r := range []*core.Record{record, mustFind(t, app, "trails", record.Id)} {
+		if r.GetString("track") != "" || r.GetInt("track_version") != gpx.GeoJSONVersion {
+			t.Errorf("track %q version %d, want empty and %d", r.GetString("track"), r.GetInt("track_version"), gpx.GeoJSONVersion)
+		}
+		if !r.GetBool("file_has_elevation") {
+			t.Error("file_has_elevation = false, want true")
+		}
+	}
+}
+
+func TestBackfillDefersTerrainRowsWhenValhallaFails(t *testing.T) {
+	app := newBackfillApp(t)
+	actor := newActor(t, app)
+	failing := useTerrainFake(t, terrainHeights).Status(http.StatusInternalServerError, "boom")
+	first, firstOld := saveCorrectedTrail(t, app, actor, "first", false)
+	second, secondOld := saveCorrectedTrail(t, app, actor, "second", false)
+	saveBacklogTrail(t, app, actor, "plain", true)
+	corrected := map[string]string{first.Id: firstOld, second.Id: secondOld}
+
+	stats := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 50})
+
+	if stats != (trackfile.BackfillStats{Written: 1, Deferred: 2}) {
+		t.Fatalf("stats = %+v, want 1 written and 2 deferred", stats)
+	}
+	if got := failing.Requests(); got != 1 {
+		t.Errorf("valhalla requests = %d, want 1: the pass stops asking after the first failure", got)
+	}
+	for id, oldName := range corrected {
+		if name, version, _ := storedTrack(t, app, "trails", id); name != oldName || version != 0 {
+			t.Errorf("%s: track %q version %d, want the old %q and version 0", id, name, version, oldName)
+		}
+		if keys := trackObjects(t, app, "trails", id); len(keys) != 1 || path.Base(keys[0]) != oldName {
+			t.Errorf("%s: track objects = %v, want only %q", id, keys, oldName)
+		}
+	}
+
+	useTerrainFake(t, terrainHeights)
+	again := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 50})
+
+	if again != (trackfile.BackfillStats{Written: 2}) {
+		t.Fatalf("second pass stats = %+v, want 2 written", again)
+	}
+	for id := range corrected {
+		r := mustFind(t, app, "trails", id)
+		if !r.GetBool("elevation_dem") {
+			t.Errorf("%s: elevation_dem = false, want true", id)
+		}
+		if r.GetFloat("elevation_gain") != 812 || r.GetFloat("elevation_loss") != 790 {
+			t.Errorf("%s: gain/loss = %v/%v, want 812/790", id, r.GetFloat("elevation_gain"), r.GetFloat("elevation_loss"))
+		}
+		if _, version, doc := storedTrack(t, app, "trails", id); version != gpx.GeoJSONVersion || elevationMarker(doc) != "dem" {
+			t.Errorf("%s: version %d marker %q, want %d and dem", id, version, elevationMarker(doc), gpx.GeoJSONVersion)
+		}
+	}
+}
+
+func TestBackfillDefersTerrainRowsWithoutValhalla(t *testing.T) {
+	app := newBackfillApp(t)
+	actor := newActor(t, app)
+	heightless, oldName := saveCorrectedTrail(t, app, actor, "heightless", false)
+	withHeights, _ := saveCorrectedTrail(t, app, actor, "with heights", true)
+
+	// A row that is read would fail on the missing object; a deferred one is
+	// never read.
+	fsys, err := app.NewFilesystem()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fsys.Close()
+	if err := fsys.Delete(heightless.BaseFilesPath() + "/" + heightless.GetString("gpx")); err != nil {
+		t.Fatal(err)
+	}
+
+	stats := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 50})
+
+	if stats != (trackfile.BackfillStats{Written: 1, Deferred: 1}) {
+		t.Fatalf("stats = %+v, want 1 written and 1 deferred", stats)
+	}
+	if name, version, _ := storedTrack(t, app, "trails", heightless.Id); name != oldName || version != 0 {
+		t.Errorf("track %q version %d, want the old %q and version 0", name, version, oldName)
+	}
+	r := mustFind(t, app, "trails", withHeights.Id)
+	if !r.GetBool("elevation_dem") {
+		t.Error("row with file heights: elevation_dem = false, want true")
+	}
+	if _, version, doc := storedTrack(t, app, "trails", withHeights.Id); version != gpx.GeoJSONVersion || elevationMarker(doc) != "file" {
+		t.Errorf("row with file heights: version %d marker %q, want %d and file", version, elevationMarker(doc), gpx.GeoJSONVersion)
+	}
+
+	if again := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 50}); again != (trackfile.BackfillStats{Deferred: 1}) {
+		t.Fatalf("second pass stats = %+v, want 1 deferred", again)
+	}
+}
+
+func TestBackfillWritesFileTrackWhenTerrainHasNoData(t *testing.T) {
+	app := newBackfillApp(t)
+	actor := newActor(t, app)
+	fake := useTerrainFake(t, func(int, float64, float64) *float64 { return nil })
+	corrected, _ := saveCorrectedTrail(t, app, actor, "corrected", false)
+
+	stats := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 50})
+
+	if stats != (trackfile.BackfillStats{Written: 1}) {
+		t.Fatalf("stats = %+v, want 1 written", stats)
+	}
+	if got := fake.Requests(); got != 1 {
+		t.Errorf("valhalla requests = %d, want 1", got)
+	}
+	r := mustFind(t, app, "trails", corrected.Id)
+	if !r.GetBool("elevation_dem") {
+		t.Error("elevation_dem = false, want true")
+	}
+	if r.GetFloat("elevation_gain") != 812 || r.GetFloat("elevation_loss") != 790 {
+		t.Errorf("gain/loss = %v/%v, want 812/790", r.GetFloat("elevation_gain"), r.GetFloat("elevation_loss"))
+	}
+	if _, version, doc := storedTrack(t, app, "trails", corrected.Id); version != gpx.GeoJSONVersion || elevationMarker(doc) != "none" {
+		t.Errorf("version %d marker %q, want %d and none", version, elevationMarker(doc), gpx.GeoJSONVersion)
+	}
+	if again := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 50}); again != (trackfile.BackfillStats{}) {
+		t.Fatalf("second pass stats = %+v, want all zero", again)
 	}
 }

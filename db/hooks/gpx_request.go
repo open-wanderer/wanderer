@@ -131,9 +131,14 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 		var m gpxmeasure.Measurement
 		switch {
 		case intent != "":
-			fileHeights, err := remeasureUpload(e, res, intent)
+			fileHeights, release, err := remeasureUpload(e, res, intent)
 			if err != nil {
 				return err
+			}
+			if release != nil {
+				// Held through the save so no stored correction of this record
+				// runs before the new file is written.
+				defer release()
 			}
 			p.FileHeights = &fileHeights
 			m = gpxmeasure.FromResult(res, rec.Collection())
@@ -265,28 +270,36 @@ func requireTerrain(direction string) error {
 
 // remeasureUpload measures the uploaded file in direction and reports whether
 // it has usable heights of its own.
-func remeasureUpload(e *core.RecordRequestEvent, res *gpx.Result, direction string) (bool, error) {
+//
+// For the terrain direction it returns the per-record guard's release, which
+// the caller holds until after the save. The shared slot only bounds Valhalla
+// work and is released right after the measurement.
+func remeasureUpload(e *core.RecordRequestEvent, res *gpx.Result, direction string) (fileHeights bool, release func(), err error) {
 	rec := e.Record
 	if err := requireTerrain(direction); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if direction == elevation.DirectionDEM {
 		key := ""
 		if !rec.IsNew() {
 			key = rec.Collection().Name + "/" + rec.Id
 		}
-		release, err := elevation.Acquire(key)
+		releaseSlot, releaseGuard, err := elevation.AcquireSplit(key)
 		if err != nil {
-			return false, elevation.APIError(err)
+			return false, nil, elevation.APIError(err)
 		}
-		defer release()
+		defer releaseSlot()
+		release = releaseGuard
 	}
-	fileHeights, err := elevation.Remeasure(e.Request.Context(), res, direction)
+	fileHeights, err = elevation.Remeasure(e.Request.Context(), res, direction)
 	if err != nil {
+		if release != nil {
+			release()
+		}
 		logRemeasureFailure(e, rec, direction, err)
-		return false, elevation.APIError(err)
+		return false, nil, elevation.APIError(err)
 	}
-	return fileHeights, nil
+	return fileHeights, release, nil
 }
 
 // stageStoredElevation measures the stored gpx of a save that uploads none and

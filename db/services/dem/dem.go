@@ -172,14 +172,22 @@ var (
 	ErrNoUsableHeights = errors.New("dem: valhalla heights give no usable elevation")
 )
 
-// Configured reports whether a usable Valhalla URL is set.
-func Configured() bool {
+// ConfigError returns nil when a usable Valhalla URL is set, ErrNotConfigured
+// when none is set and ErrUnusableURL when the set one has no host.
+func ConfigError() error {
 	base := baseURL()
 	if base == "" {
-		return false
+		return ErrNotConfigured
 	}
-	u, err := url.Parse(base)
-	return err == nil && u.Host != ""
+	if u, err := url.Parse(base); err != nil || u.Host == "" {
+		return ErrUnusableURL
+	}
+	return nil
+}
+
+// Configured reports whether a usable Valhalla URL is set.
+func Configured() bool {
+	return ConfigError() == nil
 }
 
 // Apply replaces every height of res with Valhalla's, even when res has its
@@ -188,13 +196,10 @@ func Apply(ctx context.Context, res *gpx.Result) error {
 	if res == nil || res.PointCount == 0 {
 		return ErrNoPoints
 	}
+	if err := ConfigError(); err != nil {
+		return err
+	}
 	base := baseURL()
-	if base == "" {
-		return ErrNotConfigured
-	}
-	if u, err := url.Parse(base); err != nil || u.Host == "" {
-		return ErrUnusableURL
-	}
 
 	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
 	defer cancel()
@@ -228,19 +233,7 @@ func Correct(ctx context.Context, logger *slog.Logger, res *gpx.Result) bool {
 		logger = slog.Default()
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
-	defer cancel()
-
-	// An unconfigured URL fails in Apply at once, so only a real request waits.
-	if Configured() {
-		release, err := slot.Acquire(ctx, correctSlots, slotWait)
-		if err != nil {
-			logger.Warn("dem correction skipped", "error", err, "points", res.PointCount)
-			return false
-		}
-		defer release()
-	}
-	err := Apply(ctx, res)
+	err := ApplyBounded(ctx, res)
 	switch {
 	case err == nil:
 		return true
@@ -254,4 +247,23 @@ func Correct(ctx context.Context, logger *slog.Logger, res *gpx.Result) bool {
 		logger.Warn("dem correction skipped", "error", err, "points", res.PointCount)
 	}
 	return false
+}
+
+// ApplyBounded is Apply limited by the same slots and deadline as Correct, for
+// callers that need the error kind. At most cap(correctSlots) calls wait on
+// Valhalla at once; a call that finds no free slot within slotWait returns
+// slot.ErrNoSlot, and the wait counts against the totalTimeout deadline.
+func ApplyBounded(ctx context.Context, res *gpx.Result) error {
+	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
+	defer cancel()
+
+	// An unconfigured URL fails in Apply at once, so only a real request waits.
+	if Configured() {
+		release, err := slot.Acquire(ctx, correctSlots, slotWait)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	return Apply(ctx, res)
 }

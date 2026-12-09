@@ -72,4 +72,6 @@ If a database is restored without its matching file storage, a trail whose track
 The first request for it logs `track file missing from storage` and marks it, and the next start rebuilds it. No manual step is needed.
 
 Trails and summit logs whose elevation was corrected with terrain data stay corrected after the rebuild: they keep their elevation gain and loss.
-Their elevation profile shows the heights from the GPX file (or none, if the file has no heights) until the terrain correction is reset and applied again.
+When the GPX file has no heights of its own and Valhalla is configured, the rebuild fetches the terrain heights again, so the elevation profile comes back by itself.
+While Valhalla is not configured or cannot be reached, the next start tries again.
+When the GPX file has heights of its own, the elevation profile shows them until the terrain correction is reset and applied again.

@@ -516,8 +516,9 @@ func initData(app core.App, client meilisearch.ServiceManager) error {
 		}
 		// Last, so polylines and search come first. No reindex afterwards:
 		// search documents carry no track and no `updated`, the backfill keeps
-		// elevation_dem, and file_has_elevation matters to clients only on rows
-		// with elevation_dem, which a hooked save has already indexed.
+		// elevation_dem and the terrain gain and loss, and file_has_elevation
+		// matters to clients only on rows with elevation_dem, which a hooked
+		// save has already indexed.
 		backfillTracks(ctx, app)
 	}()
 	return nil
@@ -528,8 +529,8 @@ func initData(app core.App, client meilisearch.ServiceManager) error {
 func backfillTracks(ctx context.Context, app core.App) {
 	log.Printf("backfill track started")
 	stats := trackfile.Backfill(ctx, app, trackfile.DefaultBackfillOptions())
-	log.Printf("backfill track completed: written=%d terminal=%d skipped=%d failed=%d",
-		stats.Written, stats.Terminal, stats.Skipped, stats.Failed)
+	log.Printf("backfill track completed: written=%d terminal=%d skipped=%d failed=%d deferred=%d",
+		stats.Written, stats.Terminal, stats.Skipped, stats.Failed, stats.Deferred)
 }
 
 func initPlugins(app core.App) {
@@ -632,6 +633,8 @@ func searchIndexSettings() map[string]meilisearch.Settings {
 		"trails": {
 			Pagination:           &meilisearch.Pagination{MaxTotalHits: 1_000},
 			SearchableAttributes: []string{"author_name", "name", "description", "location", "tags"},
+			// Documents indexed before elevation_dem existed lack the key, so
+			// only `elevation_dem = true` selects reliably.
 			FilterableAttributes: []string{
 				"id", "_geo", "author", "category_id", "subcategory_id",
 				"is_federated", "completed", "date", "difficulty", "distance",
