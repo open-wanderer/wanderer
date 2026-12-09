@@ -13,13 +13,13 @@ import (
 	"math"
 	"path"
 	"strings"
-	"unicode/utf8"
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"pocketbase/gpx"
 	"pocketbase/services/dem"
+	"pocketbase/services/gpxfile"
 	"pocketbase/util"
 )
 
@@ -29,9 +29,6 @@ const (
 	SourceDEM  = "dem"
 	SourceNone = "none"
 )
-
-// defaultNameMax is PocketBase's text field limit when TextField.Max is 0.
-const defaultNameMax = 5000
 
 // Waypoint is one usable <wpt> of the file.
 type Waypoint struct {
@@ -116,24 +113,6 @@ func FallbackName(originalName string) string {
 	return name
 }
 
-// NameMax returns the collection's name field limit in code points.
-func NameMax(c *core.Collection) int {
-	if field, ok := c.Fields.GetByName("name").(*core.TextField); ok && field.Max > 0 {
-		return field.Max
-	}
-	return defaultNameMax
-}
-
-// TruncateRunes cuts s to at most max code points. PocketBase measures text
-// length in code points, so cutting by bytes would split a character or still
-// fail validation.
-func TruncateRunes(s string, max int) string {
-	if max < 0 || utf8.RuneCountInString(s) <= max {
-		return s
-	}
-	return string([]rune(s)[:max])
-}
-
 // FiniteOrZero keeps NaN and Inf out of number fields, which reject them.
 func FiniteOrZero(v float64) float64 {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
@@ -165,7 +144,7 @@ func FromResult(res *gpx.Result, c *core.Collection) Measurement {
 			m.ElevationSource = SourceDEM
 		}
 	}
-	m.Name = TruncateRunes(res.Name, NameMax(c))
+	m.Name = gpxfile.TruncateRunes(res.Name, gpxfile.NameMax(c))
 	m.Description = res.Description
 	m.Date = res.StartDate
 	m.Lat = FiniteOrZero(res.Start.Lat)

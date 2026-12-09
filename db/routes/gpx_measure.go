@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
@@ -12,15 +13,23 @@ import (
 	"pocketbase/gpx"
 	"pocketbase/services/gpxfile"
 	"pocketbase/services/gpxmeasure"
+	"pocketbase/services/slot"
 )
 
 // maxMeasureFilename bounds the filename query parameter, which only seeds the
 // fallback name.
 const maxMeasureFilename = 1024
 
-// measureSlots bounds the previews that parse at once. A full set answers
-// with an immediate 503 instead of queueing.
-var measureSlots = make(chan struct{}, 4)
+var (
+	// measureSlots bounds the previews that parse at once: at most
+	// cap(measureSlots) run together. A request waits up to measureSlotWait for
+	// a free slot and answers 503 server_busy when none frees in time or when
+	// its request ends while it waits. The wait comes before the body is read, so
+	// a waiting request holds no file in memory.
+	measureSlots = make(chan struct{}, 4)
+	// measureSlotWait is the longest a preview waits for a free slot.
+	measureSlotWait = 5 * time.Second
+)
 
 // GpxMeasure handles POST /gpx/measure?collection=trails|summit_logs&filename=.
 // The body is a raw GPX file. The answer is what a save of the same bytes would
@@ -30,14 +39,13 @@ var measureSlots = make(chan struct{}, 4)
 // The only size cap is the collection's gpx field size, because
 // RegisterGpxMeasure removes the router-wide body limit.
 func GpxMeasure(e *core.RequestEvent) error {
-	select {
-	case measureSlots <- struct{}{}:
-		defer func() { <-measureSlots }()
-	default:
+	release, err := slot.Acquire(e.Request.Context(), measureSlots, measureSlotWait)
+	if err != nil {
 		// Built directly: e.Error would sentenize the code into "Server_busy.",
 		// and clients match the exact string.
 		return &router.ApiError{Status: http.StatusServiceUnavailable, Message: "server_busy", Data: map[string]any{}}
 	}
+	defer release()
 
 	query := e.Request.URL.Query()
 	collection := query.Get("collection")

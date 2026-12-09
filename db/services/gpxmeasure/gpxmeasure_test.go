@@ -101,23 +101,6 @@ func TestGpxFallbackName(t *testing.T) {
 	}
 }
 
-func TestTruncateRunes(t *testing.T) {
-	long := strings.Repeat("ä", 6000)
-	got := TruncateRunes(long, 5000)
-	if n := utf8.RuneCountInString(got); n != 5000 {
-		t.Errorf("rune count = %d, want 5000", n)
-	}
-	if !utf8.ValidString(got) {
-		t.Error("truncated string is not valid UTF-8")
-	}
-	if short := "short"; TruncateRunes(short, 5000) != short {
-		t.Error("a string under the limit must be unchanged")
-	}
-	if TruncateRunes("abc", 3) != "abc" {
-		t.Error("a string at the limit must be unchanged")
-	}
-}
-
 const timedGpx = `<?xml version="1.0"?><gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1">` +
 	`<metadata><name>%s</name><desc>About</desc></metadata><wpt lat="47.0005" lon="11.0005"><name>Hut</name></wpt>` +
 	`<trk><trkseg>` +
@@ -263,16 +246,4 @@ func TestMeasureAppliesDemOnlyWhenAsked(t *testing.T) {
 			t.Errorf("valhalla requests = %d, want 0", got)
 		}
 	})
-}
-
-func TestNameMax(t *testing.T) {
-	if got := NameMax(nameCollection(30)); got != 30 {
-		t.Errorf("NameMax = %d, want 30", got)
-	}
-	if got := NameMax(nameCollection(0)); got != defaultNameMax {
-		t.Errorf("NameMax = %d, want the default", got)
-	}
-	if got := NameMax(core.NewBaseCollection("x")); got != defaultNameMax {
-		t.Errorf("NameMax without a name field = %d, want the default", got)
-	}
 }

@@ -15,7 +15,6 @@ import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/util/gpx/conversion.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
-import 'package:wanderer/util/gpx/gpx_error.dart';
 import 'package:wanderer/util/geo/reverse_geocode.dart';
 
 /// Supported trail file extensions for both the in-app picker and inbound
@@ -28,26 +27,25 @@ const trailImportExtensions = ['gpx', 'kml', 'kmz', 'tcx', 'fit'];
 /// `/trail/create/edit`'s route builder falls back to this instead.
 Trail? pendingImportedTrail;
 
-/// Uploads a local trail file for conversion, parses the returned GPX, and
-/// navigates to the trail create/edit screen with the resulting [Trail].
-/// Shared by the Import picker and the OS share-sheet handler.
+/// Turns a local trail file into an unsaved [Trail] and navigates to the trail
+/// create/edit screen with it. Shared by the Import picker and the OS
+/// share-sheet handler.
 ///
 /// A `.gpx` file is read on-device. Every other supported extension
-/// is transcoded server-side via [transcodeToGpx]. The GPX is then measured
-/// on the device ([buildLocalTrail]) and, when online, the numbers are taken
-/// from the server's `POST /gpx/measure` preview instead. For a file without
-/// elevation the preview has no DEM step, so gain and loss show 0 until the
-/// save. Offline, against a server without the route, and whenever the preview
-/// fails for any reason other than a validation refusal, the device's numbers
-/// are kept; the upload drain adopts the stored values after the save.
+/// is converted to GPX by the server via [transcodeToGpx], which needs a
+/// connection.
+///
+/// The GPX is measured on the device ([buildLocalTrail]), and the editor shows
+/// those numbers until the save. The save measures the file again on the
+/// server, and the upload drain adopts the server's numbers.
 ///
 /// The parsed track is also kept as the trail's original
 /// track; "Follow roads" and "Recalculate heights" are offered in the editor
 /// (see `track_transforms.dart`).
 ///
 /// Shows an error toast (and does not navigate) on an unsupported extension,
-/// a genuine conversion or parse failure, or a GPX the server refuses with a
-/// `validation_gpx_*` code, which gets the translated message for that code.
+/// a non-GPX file while offline, a file without a usable point, or a failed
+/// conversion or parse.
 Future<void> importTrailFile({
   required WidgetRef ref,
   required String path,
@@ -135,7 +133,7 @@ Future<void> importTrailFile({
     // diagnosable in the field at all; it was previously bound and
     // dropped on the floor.
     debugPrint('importTrailFile failed for "$name": $e\n$st');
-    showError(gpxErrorMessage(l10n, e) ?? l10n.trail_source_import_error);
+    showError(l10n.trail_source_import_error);
     return;
   }
 

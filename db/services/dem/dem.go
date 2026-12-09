@@ -14,7 +14,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -28,6 +27,7 @@ import (
 
 	"github.com/twpayne/go-polyline"
 	"pocketbase/gpx"
+	"pocketbase/services/slot"
 )
 
 // Limits. They are variables so tests can lower them.
@@ -47,9 +47,6 @@ var (
 	// correction.
 	slotWait = 5 * time.Second
 )
-
-// errNoSlot means no correction slot came free in time.
-var errNoSlot = errors.New("no correction slot came free in time")
 
 // httpClient never follows a redirect. It has no Timeout of its own; every
 // request carries a context deadline of requestTimeout.
@@ -197,7 +194,7 @@ func Correct(ctx context.Context, logger *slog.Logger, res *gpx.Result) bool {
 	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
 	defer cancel()
 
-	release, err := acquireSlot(ctx)
+	release, err := slot.Acquire(ctx, correctSlots, slotWait)
 	if err != nil {
 		logger.Warn("dem correction skipped", "error", err, "points", res.PointCount)
 		return false
@@ -217,25 +214,4 @@ func Correct(ctx context.Context, logger *slog.Logger, res *gpx.Result) bool {
 		return false
 	}
 	return true
-}
-
-// acquireSlot waits for a free correction slot, for at most slotWait and not
-// past the end of ctx. The returned release frees the slot and must be called
-// exactly once.
-func acquireSlot(ctx context.Context) (release func(), err error) {
-	// A test may swap correctSlots, so take and release on the same channel.
-	slots := correctSlots
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	timer := time.NewTimer(slotWait)
-	defer timer.Stop()
-	select {
-	case slots <- struct{}{}:
-		return func() { <-slots }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-timer.C:
-		return nil, errNoSlot
-	}
 }

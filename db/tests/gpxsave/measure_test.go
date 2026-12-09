@@ -90,12 +90,19 @@ func TestGpxMeasureMatchesSaveForCorpus(t *testing.T) {
 				t.Fatalf("preview: status %d, body %s", rec.Code, rec.Body.String())
 			}
 			preview := decodeBody(t, rec)
-			stored := createTrail(t, f, map[string]string{}, filename, fx.input)
+			fields := map[string]string{}
+			// A file without a measured point gives no name, so the save needs
+			// one from the client.
+			unnamed := preview["name"] == ""
+			if unnamed {
+				fields["name"] = "No track"
+			}
+			stored := createTrail(t, f, fields, filename, fx.input)
 
 			requireMeasured(t, preview, stored,
 				"distance", "duration", "elevation_gain", "elevation_loss", "lat", "lon",
 				"min_lat", "max_lat", "min_lon", "max_lon", "bounding_box_diagonal")
-			if preview["name"] != stored["name"] {
+			if !unnamed && preview["name"] != stored["name"] {
 				t.Errorf("name preview %q, stored %q", preview["name"], stored["name"])
 			}
 			if got, _ := preview["date"].(string); got != datePrefix(stored) {

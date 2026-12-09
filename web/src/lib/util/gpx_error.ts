@@ -1,10 +1,20 @@
 import { APIError } from "#lib/util/api_util.ts";
 
 /**
- * Maps the server's validation_gpx_* codes (db/services/gpxmeasure
- * FieldError) to an i18n key. Anything else keeps the caller's fallback key.
+ * Maps the server's GPX refusal codes (validation_gpx_*, from
+ * db/services/gpxmeasure FieldError) and its busy refusal (server_busy, from
+ * the Go preview and from the SvelteKit parse slot) to an i18n key. Anything
+ * else keeps the caller's fallback key.
  */
 export function gpxErrorMessage(error: unknown, fallback: string): string {
+  if (
+    error instanceof APIError &&
+    error.status === 503 &&
+    error.message === "server_busy"
+  ) {
+    return "error-server-busy";
+  }
+
   if (error instanceof APIError && error.status === 400) {
     const data = record(record(error.detail)?.data);
     const gpx = record(data?.gpx);

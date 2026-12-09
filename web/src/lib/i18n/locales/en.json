@@ -225,6 +225,7 @@
   "error-saving-list": "Error saving list",
   "error-saving-settings": "Error saving settings",
   "error-saving-trail": "Error saving trail",
+  "error-server-busy": "The server is busy. Please try again in a moment.",
   "error-setting-up-plugin": "Error setting up {provider} plugin",
   "error-starting-oauth": "Error starting OAuth connection",
   "error-updating-avatar": "The avatar could not be updated. Please try again.",
