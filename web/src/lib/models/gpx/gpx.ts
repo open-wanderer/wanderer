@@ -93,17 +93,19 @@ export default class GPX {
       }
       this.wpt = object.wpt.filter(trk => typeof trk === 'object').map(wpt => new Waypoint(wpt))
     }
-    if (object.rte) {
+    // A childless <rte> or <trk> parses to a string and is kept as an empty route or track,
+    // so an empty <trk> still blocks route promotion.
+    if (object.rte != null) {
       if (!Array.isArray(object.rte)) {
         object.rte = [object.rte];
       }
-      this.rte = object.rte.filter(trk => typeof trk === 'object').map(rte => new Route(rte))
+      this.rte = object.rte.map(rte => new Route(rte && typeof rte === 'object' ? rte : {} as Route))
     }
-    if (object.trk) {
+    if (object.trk != null) {
       if (!Array.isArray(object.trk)) {
         object.trk = [object.trk];
       }
-      this.trk = object.trk.filter(trk => typeof trk === 'object').map(trk => new Track(trk))
+      this.trk = object.trk.map(trk => new Track(trk && typeof trk === 'object' ? trk : {} as Track))
     }
 
     removeEmpty(this);
