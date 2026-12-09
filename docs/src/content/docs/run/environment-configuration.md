@@ -175,6 +175,7 @@ remove the obsolete Nominatim settings from `web`.
 :::
 
 Use the final URL reachable from `db`; a URL without a scheme uses HTTPS.
+Any server that answers the Nominatim `/search` and `/reverse` endpoints with `format=geojson` works here, for example a self-hosted Nominatim or [GridPin](https://gridpin.dev/wanderer-geocoding), which runs from one data file per country and finds nothing outside the countries it has a file for.
 An explicitly empty or invalid Nominatim setting on `db` disables geocoding
 without falling back to the public service.
 
