@@ -79,14 +79,29 @@ List<_CorpusFixture> _loadFixtures() {
 }
 
 /// Asserts `(actual - expected).abs() <= tol`, naming the failing field via
-/// [label] so a failure identifies which value diverged.
-void _expectClose(double actual, num expected, double tol, String label) {
+/// [label] so a failure identifies which value diverged. An expected null
+/// asserts the measured value is not finite: JSON cannot carry the infinite
+/// and NaN sentinels a measurer reports for a source with no points.
+void _expectClose(double actual, num? expected, double tol, String label) {
+  if (expected == null) {
+    expect(actual.isFinite, isFalse, reason: '$label: $actual is finite, expected no value');
+    return;
+  }
   expect(
     (actual - expected.toDouble()).abs(),
     lessThanOrEqualTo(tol),
     reason:
         '$label: $actual not within $tol of $expected (diff ${(actual - expected.toDouble()).abs()})',
   );
+}
+
+/// Exact comparison with the same null rule as [_expectClose].
+void _expectExact(double actual, num? expected, String label) {
+  if (expected == null) {
+    expect(actual.isFinite, isFalse, reason: '$label: $actual is finite, expected no value');
+    return;
+  }
+  expect(actual, expected, reason: label);
 }
 
 void main() {
@@ -130,36 +145,36 @@ void main() {
 
         _expectClose(
           metrics.centroidLat,
-          fixture.centroid['lat'] as num,
+          fixture.centroid['lat'] as num?,
           kDegreeTolerance,
           '${fixture.dir}: metrics.centroid.lat',
         );
         _expectClose(
           metrics.centroidLon,
-          fixture.centroid['lon'] as num,
+          fixture.centroid['lon'] as num?,
           kDegreeTolerance,
           '${fixture.dir}: metrics.centroid.lon',
         );
 
-        expect(
+        _expectExact(
           metrics.minLat,
-          fixture.boundingBox['minLat'],
-          reason: '${fixture.dir}: metrics.minLat',
+          fixture.boundingBox['minLat'] as num?,
+          '${fixture.dir}: metrics.minLat',
         );
-        expect(
+        _expectExact(
           metrics.maxLat,
-          fixture.boundingBox['maxLat'],
-          reason: '${fixture.dir}: metrics.maxLat',
+          fixture.boundingBox['maxLat'] as num?,
+          '${fixture.dir}: metrics.maxLat',
         );
-        expect(
+        _expectExact(
           metrics.minLon,
-          fixture.boundingBox['minLon'],
-          reason: '${fixture.dir}: metrics.minLon',
+          fixture.boundingBox['minLon'] as num?,
+          '${fixture.dir}: metrics.minLon',
         );
-        expect(
+        _expectExact(
           metrics.maxLon,
-          fixture.boundingBox['maxLon'],
-          reason: '${fixture.dir}: metrics.maxLon',
+          fixture.boundingBox['maxLon'] as num?,
+          '${fixture.dir}: metrics.maxLon',
         );
         expect(
           metrics.durationMs,
@@ -263,24 +278,27 @@ void main() {
           reason: '${fixture.dir}: trail.duration',
         );
 
+        // The Dart Trail keeps its non-nullable 0 default when the bounds are
+        // not finite, so an expected null maps to 0.0, just as a null
+        // description maps to the empty string.
         expect(
           trail.minLat,
-          fixture.trail['minLat'],
+          fixture.trail['minLat'] ?? 0.0,
           reason: '${fixture.dir}: trail.minLat',
         );
         expect(
           trail.maxLat,
-          fixture.trail['maxLat'],
+          fixture.trail['maxLat'] ?? 0.0,
           reason: '${fixture.dir}: trail.maxLat',
         );
         expect(
           trail.minLon,
-          fixture.trail['minLon'],
+          fixture.trail['minLon'] ?? 0.0,
           reason: '${fixture.dir}: trail.minLon',
         );
         expect(
           trail.maxLon,
-          fixture.trail['maxLon'],
+          fixture.trail['maxLon'] ?? 0.0,
           reason: '${fixture.dir}: trail.maxLon',
         );
 

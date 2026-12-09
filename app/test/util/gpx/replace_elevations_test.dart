@@ -106,6 +106,39 @@ void main() {
       expect(replaceTrackElevations(_webRoute, [1, 2]), _webRoute);
     });
 
+    test('writes route-only heights into the usable rtepts in order', () {
+      const xml =
+          '<gpx><rte><name>A</name>'
+          '<rtept lat="46.499"><ele>1</ele></rtept>'
+          '<rtept lat="46.5" lon="10.5"/>'
+          '<rtept lat="46.501" lon="10.5"><ele>3</ele></rtept></rte>'
+          '<rte><rtept lat="46.502" lon="10.5"/></rte></gpx>';
+
+      final out = replaceTrackElevations(xml, [100, 200, 300]);
+
+      expect(_elevations(out), [100, 200, 300]);
+      expect(out, contains('<rtept lat="46.499"><ele>1</ele></rtept>'));
+      expect(out, contains('<rtept lat="46.5" lon="10.5"><ele>100</ele>'));
+    });
+
+    test('leaves the rtepts of a file with a track as they were', () {
+      const xml =
+          '<gpx><rte><rtept lat="9" lon="9"><ele>7</ele></rtept></rte>'
+          '<trk><trkseg><trkpt lat="1" lon="1"/><trkpt lat="2" lon="2"/>'
+          '</trkseg></trk></gpx>';
+
+      final out = replaceTrackElevations(xml, [10, 20]);
+
+      expect(_elevations(out), [10, 20]);
+      expect(out, contains('<rtept lat="9" lon="9"><ele>7</ele></rtept>'));
+    });
+
+    test('leaves a route-only file unchanged when the counts disagree', () {
+      const xml = '<gpx><rte><rtept lat="1" lon="1"/></rte></gpx>';
+
+      expect(replaceTrackElevations(xml, [1, 2]), xml);
+    });
+
     test('leaves unparseable input unchanged', () {
       expect(replaceTrackElevations('<gpx><trk>', [1]), '<gpx><trk>');
       expect(replaceTrackElevations('<kml/>', [1]), '<kml/>');

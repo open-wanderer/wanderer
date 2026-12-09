@@ -1,0 +1,42 @@
+{
+  "id": "20-empty-trk-route-fallback",
+  "covers": [
+    "empty-trk-blocks-promotion",
+    "route-name-start-fallback"
+  ],
+  "derivation": "hand",
+  "notes": "Two routes followed by an unnamed, childless <trk></trk> at the end of the file. The empty track still counts as a track, so the file is measured from its tracks only: no points, every metric 0, no finite bounding box or centroid. The name and the start point are not isolated from routes, so both fall back to the first route, skipping its positionless first point. The track comes after the routes, so a reader that decides promotion when it first sees a <rte> would get it wrong.",
+  "metrics": {
+    "distance": 0,
+    "elevationGain": 0,
+    "elevationLoss": 0,
+    "durationMs": 0,
+    "pointCount": 0,
+    "boundingBox": {
+      "minLat": null,
+      "maxLat": null,
+      "minLon": null,
+      "maxLon": null
+    },
+    "centroid": {
+      "lat": null,
+      "lon": null
+    }
+  },
+  "trail": {
+    "name": "Route Lends Its Name",
+    "description": null,
+    "lat": 46.5,
+    "lon": 10.5,
+    "date": null,
+    "distance": 0,
+    "elevationGain": 0,
+    "elevationLoss": 0,
+    "duration": 0,
+    "minLat": null,
+    "maxLat": null,
+    "minLon": null,
+    "maxLon": null,
+    "waypoints": []
+  }
+}

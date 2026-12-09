@@ -49,8 +49,9 @@ import 'package:wanderer/util/route/valhalla.dart';
 /// permanently discarded every imported waypoint, the GPX's own name, and
 /// its description the moment either post-capture toggle was enabled.
 /// `computeTrailMetrics` measures `rtes` only when the document has no `trks`
-/// at all (`measuredTracks`), and `GpxMappingUtils.allPoints` reads `trks`
-/// only, so copying `rtes` alongside new `trks` cannot double-count. A
+/// at all (`measuredTracks`), and `GpxMappingUtils.allPoints` reads the same
+/// measured tracks, which are the `trks` whenever the document has any, so
+/// copying `rtes` alongside new `trks` cannot double-count. A
 /// track-less result (empty [shape]) is measured from the copied `rtes`,
 /// which are the source's own route.
 ///

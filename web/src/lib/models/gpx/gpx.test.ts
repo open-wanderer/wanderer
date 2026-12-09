@@ -572,6 +572,32 @@ describe("GPX.parse", () => {
         expect(trackPointCount(gpx)).toBe(2);
     });
 
+    it("keeps a childless <trk> so it blocks route promotion", () => {
+        for (const empty of ["<trk></trk>", "<trk/>"]) {
+            const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}">${route(2)}${empty}</gpx>`);
+
+            expect(gpx.trk).toHaveLength(1);
+            expect(gpx.convertRoutesToTracks()).toBe(false);
+            expect(gpx.rte).toHaveLength(1);
+        }
+    });
+
+    it("keeps a childless <trk> among several tracks in document order", () => {
+        const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><trk></trk>${track("")}</gpx>`);
+
+        expect(gpx.trk).toHaveLength(2);
+        expect(gpx.trk?.[0].trkseg).toBeUndefined();
+        expect(gpx.trk?.[1].trkseg).toHaveLength(1);
+    });
+
+    it("keeps a childless <rte> among several routes in document order", () => {
+        const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><rte/>${route(2)}</gpx>`);
+
+        expect(gpx.rte).toHaveLength(2);
+        expect(gpx.rte?.[0].rtept).toBeUndefined();
+        expect(gpx.rte?.[1].rtept).toHaveLength(2);
+    });
+
 });
 
 describe("correctElevation", () => {
