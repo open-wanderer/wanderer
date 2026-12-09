@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Download, type Page, type Request } from '@playwright/test';
 import { detailTilePath, ink, openPrintTrail, startPrintTrailFixture } from './print-trail-fixture';
 import {
@@ -90,11 +91,15 @@ async function chooseCamera(page: Page, zoomIn = false) {
     return readMapRaster(page);
 }
 
-function expectSameLandmarks(image: Raster, reference: Raster) {
+function expectSameLandmarks(
+    image: Raster,
+    reference: Raster,
+    names: readonly (keyof typeof ink)[] = ['north', 'south', 'start', 'middle', 'end'],
+) {
     // Compare positions and extents in the reference frame's pixels, not
     // bitmap hashes: antialiasing and tile detail can change with DPR.
     const sx = reference.width / image.width, sy = reference.height / image.height;
-    for (const name of ['north', 'south', 'start', 'middle', 'end'] as const) {
+    for (const name of names) {
         const actual = findInk(image, ink[name]);
         const expected = findInk(reference, ink[name]);
         if (!actual || !expected) throw new Error(`Missing ${name} landmark in map comparison`);
@@ -110,9 +115,9 @@ function expectSameLandmarks(image: Raster, reference: Raster) {
 
 type PdfMap = Awaited<ReturnType<typeof readPdfMap>>;
 
-function expectPrintScale({ raster, mmPerPixel }: PdfMap, preview: Raster) {
+function expectPrintScale({ raster, mmPerPixel }: PdfMap, preview: Raster, ppi = 300) {
     const pixelsPerCssPixel = raster.width / preview.width;
-    expect(raster.width, 'PDF embeds the 300 ppi map').toBe(Math.round(raster.width * mmPerPixel.x * 300 / 25.4));
+    expect(raster.width, `PDF embeds the ${ppi} ppi map`).toBe(Math.round(raster.width * mmPerPixel.x * ppi / 25.4));
     expect(pixelsPerCssPixel, 'print encoding is wider than the preview').toBeGreaterThan(1);
     expect(mmPerPixel.x * pixelsPerCssPixel).toBeCloseTo(25.4 / 96, 3);
     expect(mmPerPixel.y * raster.height / preview.height).toBeCloseTo(25.4 / 96, 3);
@@ -379,7 +384,36 @@ async function expectProfileExportError(page: Page) {
     await expectPrintControlsRestored(page);
 }
 
-test('resizes the no-GPX print preview without moving the camera and preserves its export error', async ({ page }) => {
+async function expectPrintDownload(page: Page, path: string, {
+    preview, ppi, paper = a4, hasProfile = false,
+}: { preview: Raster; ppi: number; paper?: readonly [number, number]; hasProfile?: boolean }) {
+    const [download] = await Promise.all([
+        page.waitForEvent('download', { timeout: 12_000 }),
+        printButton(page).click(),
+    ]);
+    await download.saveAs(path);
+    const pdf = await readFile(path, 'latin1');
+    expect(pdf.trimEnd().endsWith('%%EOF')).toBe(true);
+    expect([...pdf.matchAll(/^<<\/Type \/Page$/gm)]).toHaveLength(1);
+    const [content] = pdf.split('\nendstream\n', 1);
+    const images = [...content.matchAll(/^([\d.]+) 0 0 ([\d.]+) [-\d.]+ [-\d.]+ cm\n\/I(\d+) Do$/gm)];
+    // The profile, if shown, is painted between the QR code and the logo.
+    expect(images.map(image => image[3])).toEqual(hasProfile ? ['0', '1', '2', '3'] : ['0', '1', '2']);
+    expect(Number(images[1][1]) * 25.4 / 72).toBeCloseTo(24);
+    expect(Number(images.at(-1)![1]) * 25.4 / 72).toBeCloseTo(32);
+    if (hasProfile) {
+        expect(Number(images[2][1]), 'painted profile width').toBeGreaterThan(0);
+        expect(Number(images[2][2]), 'painted profile height').toBeGreaterThan(0);
+    }
+
+    const map = await readPdfMap(download, paper, 'fast');
+    const pixelsPerCssPixel = expectPrintScale(map, preview, ppi);
+    await expectPrintControlsRestored(page);
+    await expect(page.getByText('Error printing map', { exact: true })).toBeHidden();
+    return { raster: map.raster, pixelsPerCssPixel };
+}
+
+test('resizes the no-GPX print preview without moving the camera and exports without a profile', async ({ page }, testInfo) => {
     const settledRaster = watchSettledMapRaster(page);
     await openPrintTrail(page, fixture.origin, false);
     await chooseCamera(page, true);
@@ -398,9 +432,8 @@ test('resizes the no-GPX print preview without moving the camera and preserves i
     expect(Math.abs(after.x - before.x), 'east/west position is maintained').toBeLessThan(8);
     expect(Math.abs(after.y - before.y), 'north/south position is maintained').toBeLessThan(8);
 
-    const profile = page.locator('#elevation-profile-chart');
-    await expect(profile).toBeAttached();
-    await expect(profile).toBeHidden();
+    const profile = page.locator('#elevation-profile');
+    await expect(profile).toHaveCSS('display', 'none');
     await expect(page.locator('#ruler text').first()).toBeAttached();
     await expect.poll(() => page.locator('#qrcode').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
     await page.evaluate(async () => {
@@ -408,13 +441,84 @@ test('resizes the no-GPX print preview without moving the camera and preserves i
         logo.src = '/imgs/logo_text_dark.png';
         await logo.decode();
     });
-    await expectProfileExportError(page);
-    await expect(profile).toBeHidden();
+    const downloads: Download[] = [];
+    page.on('download', download => downloads.push(download));
+    const { raster } = await expectPrintDownload(page, testInfo.outputPath('no-gpx.pdf'), {
+        preview: landscape, ppi: 300, paper: a4Landscape,
+    });
+    expect(downloads).toHaveLength(1);
+    expectSameLandmarks(raster, landscape, ['north', 'south']);
+    expect(findInk(raster, 'trail'), 'no trail in the metadata-only map').toBeUndefined();
+    await expect(profile).toHaveCSS('display', 'none');
     await expectPreviewSize(page, a4Landscape);
-    await expect.poll(async () => fingerprint(await readMapRaster(page)), { message: 'landscape raster after the export error' })
+    await expect.poll(async () => fingerprint(await readMapRaster(page)), { message: 'landscape raster after export' })
         .toBe(fingerprint(landscape));
 
     await orientation(page).selectOption('portrait');
     await expectPreviewSize(page, a4);
     await expect.poll(async () => fingerprint(await readMapRaster(page))).toBe(fingerprint(chosen));
+});
+
+test('omits a GPX profile only while hidden with the map control', async ({ page }, testInfo) => {
+    const settledRaster = watchSettledMapRaster(page);
+    await openPrintTrail(page, fixture.origin);
+    const profile = page.locator('#elevation-profile');
+    const chart = profile.locator('canvas');
+    const toggle = page.locator('#paper button:has(.fa-chart-line)');
+    // The canvas mounts before the GPX is loaded and the control shows its profile.
+    await expect(page.locator('#paper .maplibregl-marker .fa-flag-checkered')).toBeVisible();
+    await settledRaster('the fitted GPX map is painted before using the profile control');
+    await expect(chart).toBeVisible();
+    await toggle.click();
+    await expect(profile).toHaveCSS('display', 'none');
+    await printResolution(page).selectOption('compact');
+    await expectPreviewSize(page, a4);
+    const hiddenPreview = await settledRaster('the preview settles with the profile hidden');
+    const downloads: Download[] = [];
+    page.on('download', download => downloads.push(download));
+
+    const hidden = await expectPrintDownload(page, testInfo.outputPath('hidden-profile.pdf'), {
+        preview: hiddenPreview, ppi: 150,
+    });
+    expect(downloads).toHaveLength(1);
+    expectFullTrack(hidden.raster, hidden.pixelsPerCssPixel);
+    expectSameLandmarks(hidden.raster, hiddenPreview);
+    await expect(profile).toHaveCSS('display', 'none');
+    await expectPreviewSize(page, a4);
+    await expect.poll(async () => fingerprint(await readMapRaster(page))).toBe(fingerprint(hiddenPreview));
+
+    await toggle.click();
+    await expect(chart).toBeVisible();
+    await expectPreviewSize(page, a4);
+    const shownPreview = await settledRaster('the preview settles with the profile shown');
+    const shown = await expectPrintDownload(page, testInfo.outputPath('shown-profile.pdf'), {
+        preview: shownPreview, ppi: 150, hasProfile: true,
+    });
+    expect(downloads).toHaveLength(2);
+    expectFullTrack(shown.raster, shown.pixelsPerCssPixel);
+    expectSameLandmarks(shown.raster, shownPreview);
+    await expect(chart).toBeVisible();
+    await expectPreviewSize(page, a4);
+    await expect.poll(async () => fingerprint(await readMapRaster(page))).toBe(fingerprint(shownPreview));
+});
+
+test('fails export when the shown elevation profile has invalid dimensions', async ({ page }) => {
+    const settledRaster = watchSettledMapRaster(page);
+    await openPrintTrail(page, fixture.origin);
+    await pitchWithKeyboard(page);
+    const profile = page.locator('#elevation-profile');
+    const chart = profile.locator('canvas');
+    await expect(chart).toBeVisible();
+    // Invalidate the chart box without hiding the profile via the map control.
+    await chart.evaluate(canvas => { canvas.style.setProperty('width', '0px', 'important'); });
+    await expect.poll(() => chart.evaluate(canvas => canvas.getBoundingClientRect().width)).toBe(0);
+    await expect(profile).not.toHaveCSS('display', 'none');
+    await expectPreviewSize(page, a4);
+    const before = await settledRaster('the pitched preview settles before the failed export');
+
+    await expectProfileExportError(page);
+    await expectPreviewSize(page, a4);
+    await expect(profile).not.toHaveCSS('display', 'none');
+    await expect.poll(() => chart.evaluate(canvas => canvas.getBoundingClientRect().width)).toBe(0);
+    await expect.poll(async () => fingerprint(await readMapRaster(page))).toBe(fingerprint(before));
 });
