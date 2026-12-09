@@ -36,7 +36,10 @@ async function buildFixture() {
                 if (id.startsWith('fixture:') || id === '$app/state' || id === '$app/env') return `\0${id}`;
             },
             load(id) {
-                if (id === '\0$app/state') return 'export const page = { url: new URL(location.href), data: { settings: { unit: "metric" } } };';
+                if (id === '\0$app/state') return `
+                    const url = new URL(location.href);
+                    export const page = { url, data: { settings: { unit: url.searchParams.get("unit") ?? "metric" } } };
+                `;
                 if (id === '\0$app/env') return 'export const browser = true;';
                 if (id === '\0fixture:trail') return `
                     import { writable } from 'svelte/store';
@@ -214,7 +217,7 @@ type FixtureWindow = Window & {
 let assets: Awaited<ReturnType<typeof buildFixture>>;
 test.beforeAll(async () => { assets = await buildFixture(); });
 
-async function openFixture(page: Page, theme: Theme, print: boolean, fitProfile = false) {
+async function openFixture(page: Page, theme: Theme, print: boolean, query = '') {
     page.on('pageerror', error => { throw error; });
     await page.route('**/*', async route => {
         const url = new URL(route.request().url());
@@ -242,7 +245,7 @@ async function openFixture(page: Page, theme: Theme, print: boolean, fitProfile 
         }
         return route.fulfill({ status: 404 });
     });
-    await page.goto(`${origin}/map/trail/fixture/${trail.id}${print ? '/print' : ''}${fitProfile ? '?fit-profile' : ''}`);
+    await page.goto(`${origin}/map/trail/fixture/${trail.id}${print ? '/print' : ''}${query}`);
 }
 
 function expectGradientFill({ fill, stroke, plotWidth }: RenderedProfile) {
@@ -286,6 +289,55 @@ function pdfImagePlacement(pdf: string, image: string) {
     expect(placements, `Expected one jsPDF placement for ${image}`).toHaveLength(1);
     const [width, height, left, bottom] = placements[0].slice(1).map(pt => Number(pt) * 25.4 / 72);
     return { width, height, left, bottom };
+}
+
+function pdfRulerText(pdf: string) {
+    // Decode the embedded font's glyphs from jsPDF's uncompressed page stream.
+    const [, fontId, cmapId] = pdf.match(
+        /^(\d+) 0 obj\n<<\n\/Type \/Font\n\/Subtype \/Type0\n\/ToUnicode (\d+) 0 R\n\/BaseFont \/IBMPlexSans-Regular$/m,
+    ) ?? [];
+    const font = pdf.match(new RegExp(`^/(F\\d+) ${fontId} 0 R$`, 'm'))?.[1];
+    const cmap = pdf.match(new RegExp(`^${cmapId} 0 obj\\n[\\s\\S]*?\\nstream\\n([\\s\\S]*?)\\nendstream$`, 'm'))?.[1];
+    if (!font || !cmap) throw new Error('Missing PDF ruler font or Unicode mapping');
+    const unicode = new Map([...cmap.matchAll(/^<([\da-f]{4})><([\da-f]{4})>$/gm)]
+        .map(([, glyph, code]) => [glyph, String.fromCharCode(parseInt(code, 16))]));
+    const [content] = pdf.split('\nendstream\n', 1);
+    return [...content.matchAll(/^BT\n([\s\S]*?)\nET$/gm)]
+        .filter(([, block]) => block.startsWith(`/${font} `))
+        .map(([, block]) => {
+            const glyphs = block.match(/^<([\da-f]+)> Tj$/m)?.[1].match(/.{4}/g) ?? [];
+            return glyphs.map(glyph => unicode.get(glyph) ?? '\uFFFD').join('').replace(/\s+/g, ' ');
+        })
+        .filter(text => /^(?:\d+(?:\.\d+)?|MI|KM)$|^Scale:/.test(text));
+}
+
+for (const [unit, label] of [['imperial', 'MI'], ['metric', 'KM']] as const) {
+    test(`exports the ${unit} ruler unit, ticks and scale from the preview`, async ({ page }, testInfo) => {
+        await openFixture(page, 'light', true, `?unit=${unit}`);
+        await expect(page.locator('#paper #elevation-profile-chart')).toBeVisible();
+        await expect.poll(() => page.locator('#qrcode').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+        await page.evaluate(async () => {
+            const logo = new Image();
+            logo.src = '/imgs/logo_text_dark.png';
+            await logo.decode();
+        });
+
+        const [download] = await Promise.all([
+            page.waitForEvent('download'),
+            page.getByRole('button', { name: 'Print!', exact: true }).click(),
+        ]);
+        const path = testInfo.outputPath(`ruler-${unit}.pdf`);
+        await download.saveAs(path);
+
+        // Compare against the settled preview; the map may still be fitting at first render.
+        const ruler = page.locator('#ruler text');
+        await expect(ruler.last()).toHaveText(label);
+        const ticksAndUnit = await ruler.allTextContents();
+        expect(ticksAndUnit.length).toBeGreaterThanOrEqual(3);
+        const scale = (await page.locator('#ruler + span').innerText()).replace(/\s+/g, ' ').trim();
+        expect(scale).toMatch(/^Scale: 1 : \d+$/);
+        expect(pdfRulerText(await readFile(path, 'latin1'))).toEqual([...ticksAndUnit, scale]);
+    });
 }
 
 test('exports the full preview profile box when there is room in landscape', async ({ page }, testInfo) => {
@@ -341,7 +393,7 @@ for (const { dpr, paper, mm, targetPpi } of [
     test.describe(`browser DPR ${dpr}`, () => {
         test.use({ deviceScaleFactor: dpr });
         test(`downloads a native ${targetPpi} ppi profile after an immediate change to ${paper}`, async ({ page }, testInfo) => {
-            await openFixture(page, 'light', true, true);
+            await openFixture(page, 'light', true, '?fit-profile');
             await expect.poll(() => page.evaluate(() => (window as FixtureWindow).elevationFixture?.profile())).toBeDefined();
             await expect.poll(() => page.locator('#qrcode').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
             await page.evaluate(async () => {

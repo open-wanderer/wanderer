@@ -443,8 +443,9 @@
                         currentWidth - textWidth / 2,
                         currentHeight + 6,
                     );
-                    textWidth = doc.getTextWidth("KM");
-                    doc.text("KM", currentWidth - textWidth, currentHeight - 2);
+                    const unitLabel = rulerLabels[rulerLabels.length - 1].textContent ?? "";
+                    textWidth = doc.getTextWidth(unitLabel);
+                    doc.text(unitLabel, currentWidth - textWidth, currentHeight - 2);
                 }
             }
 
