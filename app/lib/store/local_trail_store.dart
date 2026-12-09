@@ -383,6 +383,7 @@ String saveNewLocalTrail(
     if (!asDraft) _dropTrackOriginal(entity);
     entity.syncAttempts = 0;
     entity.syncNextAttemptAt = null;
+    entity.syncErrorCode = null;
     entity.localPhotos = trailLocalPhotos;
 
     for (final waypointEntity in entity.waypoints) {
@@ -485,6 +486,7 @@ bool promoteDraftToPending(
     // pending row.
     entity.syncAttempts = 0;
     entity.syncNextAttemptAt = null;
+    entity.syncErrorCode = null;
     box.put(entity);
     return true;
   });
@@ -580,6 +582,7 @@ LocalUpdateOutcome updateLocalTrail(
     _dropTrackOriginal(entity);
     entity.syncAttempts = existing.syncAttempts;
     entity.syncNextAttemptAt = existing.syncNextAttemptAt;
+    entity.syncErrorCode = existing.syncErrorCode;
     entity.savedByUserIds = existing.savedByUserIds;
     // `TrailEntity.fromModel` always leaves `photos` at `[]` -- the model has
     // no place to put server-side photo FILENAMES on the way in. Without this
@@ -802,6 +805,7 @@ void applyServerTrailToLibraryRow(
     entity.syncState = existing.syncState;
     entity.syncAttempts = existing.syncAttempts;
     entity.syncNextAttemptAt = existing.syncNextAttemptAt;
+    entity.syncErrorCode = existing.syncErrorCode;
     entity.savedByUserIds = existing.savedByUserIds;
     entity.photos = existing.photos;
     entity.localPhotos = existing.localPhotos;
@@ -949,6 +953,7 @@ LocalRowDeleteOutcome deleteLocalTrailRow(
       entity.syncState = TrailSyncState.synced;
       entity.syncAttempts = 0;
       entity.syncNextAttemptAt = null;
+      entity.syncErrorCode = null;
       entity.localPhotos = [];
       trailBox.put(entity);
       return LocalRowDeleteOutcome.demotedStillHeld;
@@ -1044,6 +1049,7 @@ LocalRowDeleteOutcome deleteLocalTrailRow(
       entity.syncState = TrailSyncState.synced;
       entity.syncAttempts = 0;
       entity.syncNextAttemptAt = null;
+      entity.syncErrorCode = null;
       entity.localPhotos = [];
       trailBox.put(entity);
       return (serverId: serverId, rowRemoved: false);
@@ -1592,6 +1598,33 @@ void recordDrainFailure(
   });
 }
 
+/// Parks the local row [localId] as [TrailSyncState.failed] because the
+/// server refused its GPX file with the `validation_gpx_*` [code].
+///
+/// Unlike [recordDrainFailure] there is no backoff: the same file fails the
+/// same way on every attempt, so retrying it would only upload it again. The
+/// row keeps [code] so the detail screen can say why, until a manual retry
+/// ([resetDrainBackoff]) clears it.
+void recordDrainRefusal(
+  Store store, {
+  required String localId,
+  required String code,
+}) {
+  store.runInTransaction(TxMode.write, () {
+    final box = store.box<TrailEntity>();
+    final query = box.query(TrailEntity_.localId.equals(localId)).build();
+    final entity = query.findFirst();
+    query.close();
+    if (entity == null) return;
+
+    entity.syncState = TrailSyncState.failed;
+    entity.syncAttempts += 1;
+    entity.syncNextAttemptAt = null;
+    entity.syncErrorCode = code;
+    box.put(entity);
+  });
+}
+
 /// The manual-retry primitive: resets the local row for [localId],
 /// owned by [accountId], back to a fresh [TrailSyncState.pending] state
 /// with zero attempts and no scheduled backoff.
@@ -1625,6 +1658,7 @@ void resetDrainBackoff(
     entity.syncState = TrailSyncState.pending;
     entity.syncAttempts = 0;
     entity.syncNextAttemptAt = null;
+    entity.syncErrorCode = null;
     box.put(entity);
   });
 }

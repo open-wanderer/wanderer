@@ -26,6 +26,9 @@ class _FakeTrail with RecordFunctions implements TrailSummary {
   final String? localId;
 
   @override
+  String? get syncErrorCode => null;
+
+  @override
   String get id => localId ?? 'server-id';
 
   @override

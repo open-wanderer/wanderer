@@ -16,23 +16,11 @@ import 'package:wanderer/actions/import_trail_file.dart';
 /// step might issue. Mirrors the `_FakeApi` pattern in
 /// `test/util/route_planner_handoff_util_test.dart` /
 /// `test/provider/route_anchor_provider_test.dart`.
-///
-/// A [route] answers requests per `options.path` (returning null falls through
-/// to the single default [response] / [shouldFail] behaviour), so the
-/// reverse-geocode request and `/gpx/measure` can answer differently.
-class _Answer {
-  const _Answer(this.status, [this.data]);
-
-  final int status;
-  final dynamic data;
-}
-
 class _FakeApi extends Api {
-  _FakeApi({this.response, this.shouldFail = false, this.route});
+  _FakeApi({this.response, this.shouldFail = false});
 
   final dynamic response;
   final bool shouldFail;
-  final _Answer? Function(RequestOptions options)? route;
 
   int requestCount = 0;
   final List<String> paths = [];
@@ -45,26 +33,6 @@ class _FakeApi extends Api {
         onRequest: (options, handler) {
           requestCount++;
           paths.add(options.path);
-          final answer = route?.call(options);
-          if (answer != null) {
-            final routed = Response(
-              requestOptions: options,
-              statusCode: answer.status,
-              data: answer.data,
-            );
-            if (answer.status >= 400) {
-              handler.reject(
-                DioException(
-                  requestOptions: options,
-                  response: routed,
-                  type: DioExceptionType.badResponse,
-                ),
-              );
-            } else {
-              handler.resolve(routed);
-            }
-            return;
-          }
           if (shouldFail) {
             handler.reject(
               DioException(
@@ -348,19 +316,6 @@ void main() {
       return file.path;
     }
 
-    /// The same two points as [writeTempGpx], without `<ele>`.
-    String writeTempGpxWithoutElevation() {
-      final file = File('${tempDir.path}/flat.gpx');
-      file.writeAsStringSync('''
-<?xml version="1.0"?>
-<gpx><trk><trkseg>
-<trkpt lat="47.000" lon="9.000"></trkpt>
-<trkpt lat="47.001" lon="9.001"></trkpt>
-</trkseg></trk></gpx>
-''');
-      return file.path;
-    }
-
     /// Pumps a minimal `GoRouter` (rather than `_pumpRef`'s bare `Consumer`)
     /// so `importTrailFile`'s `navContext.push('/trail/create/edit', ...)`
     /// handoff has somewhere real to land.
@@ -376,12 +331,11 @@ void main() {
       WidgetTester tester, {
       required bool online,
       bool shouldFailAll = false,
-      _Answer? Function(RequestOptions options)? route,
     }) async {
       late WidgetRef capturedRef;
       late BuildContext capturedContext;
       final status = _FakeOnlineStatus(online);
-      final api = _FakeApi(shouldFail: shouldFailAll, route: route);
+      final api = _FakeApi(shouldFail: shouldFailAll);
       final router = GoRouter(
         initialLocation: '/',
         routes: [
@@ -594,238 +548,32 @@ void main() {
       },
     );
 
-    // An online import takes its numbers from the server preview.
-    const measureBody = <String, dynamic>{
-      'name': 'Server name',
-      'date': '',
-      'lat': 47.0,
-      'lon': 9.0,
-      'distance': 4321,
-      'duration': 600,
-      'elevation_gain': 210,
-      'elevation_loss': 190,
-      'min_lat': 47.0,
-      'max_lat': 47.001,
-      'min_lon': 9.0,
-      'max_lon': 9.001,
-      'point_count': 2,
-      'has_elevation': true,
-      'elevation_source': 'file',
-      'waypoints': <dynamic>[],
-    };
-
-    Future<void> runImport(
-      WidgetTester tester,
-      ({
-        WidgetRef ref,
-        BuildContext context,
-        _FakeOnlineStatus status,
-        _FakeApi api,
-      })
-      pumped,
-      String path,
-    ) async {
-      final l10n = AppLocalizations.of(pumped.context)!;
-      await tester.runAsync(
-        () => importTrailFile(
-          ref: pumped.ref,
-          path: path,
-          name: 'track.gpx',
-          navContext: pumped.context,
-          l10n: l10n,
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
-    _Answer? Function(RequestOptions) measureRoute(_Answer answer) =>
-        (options) => options.path == '/gpx/measure' ? answer : null;
-
-    testWidgets('online: a .gpx import takes distance and elevation from the '
-        'server preview', (tester) async {
-      final path = writeTempGpx();
-      final pumped = await pumpRouterRef(
-        tester,
-        online: true,
-        route: measureRoute(const _Answer(200, measureBody)),
-      );
-
-      await runImport(tester, pumped, path);
-
-      expect(pumped.ref.read(toastProvider), isEmpty);
-      expect(pendingImportedTrail, isNotNull);
-      expect(pendingImportedTrail!.distance, 4321.0);
-      expect(pendingImportedTrail!.elevationGain, 210.0);
-      expect(pendingImportedTrail!.elevationLoss, 190.0);
-      expect(pendingImportedTrail!.duration, 600.0);
-      // The Dart name (the file name) is kept; the server only fills a gap.
-      expect(pendingImportedTrail!.name, isNot('Server name'));
-      expect(pumped.api.paths, contains('/gpx/measure'));
-    });
-
-    // The preview has no DEM step, so a file without elevation reports 0 gain
-    // and loss.
-    testWidgets('online: a .gpx import without elevation keeps the preview\'s '
-        '0 gain and loss and asks no height service', (tester) async {
-      final path = writeTempGpxWithoutElevation();
-      final pumped = await pumpRouterRef(
-        tester,
-        online: true,
-        route: measureRoute(
-          _Answer(200, {
-            ...measureBody,
-            'elevation_gain': 0,
-            'elevation_loss': 0,
-            'has_elevation': false,
-            'elevation_source': 'none',
-          }),
-        ),
-      );
-
-      await runImport(tester, pumped, path);
-
-      expect(pumped.ref.read(toastProvider), isEmpty);
-      expect(pendingImportedTrail, isNotNull);
-      expect(pendingImportedTrail!.elevationGain, 0.0);
-      expect(pendingImportedTrail!.elevationLoss, 0.0);
-      expect(pendingImportedTrail!.distance, 4321.0);
-      expect(pumped.api.paths.where((p) => p == '/gpx/measure').length, 1);
-      expect(pumped.api.paths.where((p) => p.contains('height')), isEmpty);
-    });
-
-    testWidgets('online: a 404 from /gpx/measure keeps the device numbers '
-        'without a toast', (tester) async {
-      final path = writeTempGpx();
-      final pumped = await pumpRouterRef(
-        tester,
-        online: true,
-        route: measureRoute(const _Answer(404, {'message': 'not found'})),
-      );
-
-      await runImport(tester, pumped, path);
-
-      expect(pumped.ref.read(toastProvider), isEmpty);
-      expect(pendingImportedTrail, isNotNull);
-      expect(pendingImportedTrail!.distance, isNot(4321.0));
-      expect(pendingImportedTrail!.distance, greaterThan(0));
-    });
-
-    testWidgets('offline: a .gpx import makes no /gpx/measure request', (
-      tester,
-    ) async {
-      final path = writeTempGpx();
-      final pumped = await pumpRouterRef(
-        tester,
-        online: false,
-        route: measureRoute(const _Answer(200, measureBody)),
-      );
-
-      await runImport(tester, pumped, path);
-
-      expect(pumped.api.paths, isNot(contains('/gpx/measure')));
-      expect(pendingImportedTrail, isNotNull);
-      expect(pendingImportedTrail!.distance, isNot(4321.0));
-    });
-
-    void expectDeviceNumbers(
-      ({
-        WidgetRef ref,
-        BuildContext context,
-        _FakeOnlineStatus status,
-        _FakeApi api,
-      })
-      pumped,
-    ) {
-      expect(pumped.ref.read(toastProvider), isEmpty);
-      expect(pendingImportedTrail, isNotNull);
-      expect(pendingImportedTrail!.distance, isNot(4321.0));
-      expect(pendingImportedTrail!.distance, greaterThan(0));
-      expect(pumped.api.paths, contains('/gpx/measure'));
-    }
-
-    for (final status in [500, 503]) {
-      testWidgets('online: a $status from /gpx/measure keeps the device '
-          'numbers without a toast', (tester) async {
+    // The device's numbers stand until the save; the server measures the file
+    // again then.
+    for (final online in [true, false]) {
+      testWidgets('${online ? 'online' : 'offline'}: a .gpx import keeps the '
+          'device numbers and sends no /gpx/measure request', (tester) async {
         final path = writeTempGpx();
-        final pumped = await pumpRouterRef(
-          tester,
-          online: true,
-          route: measureRoute(_Answer(status, {'message': 'server_busy'})),
+        final pumped = await pumpRouterRef(tester, online: online);
+        final l10n = AppLocalizations.of(pumped.context)!;
+
+        await tester.runAsync(
+          () => importTrailFile(
+            ref: pumped.ref,
+            path: path,
+            name: 'track.gpx',
+            navContext: pumped.context,
+            l10n: l10n,
+          ),
         );
+        await tester.pumpAndSettle();
 
-        await runImport(tester, pumped, path);
-
-        expectDeviceNumbers(pumped);
+        expect(pumped.ref.read(toastProvider), isEmpty);
+        expect(pendingImportedTrail, isNotNull);
+        expect(pendingImportedTrail!.distance, greaterThan(0));
+        expect(pumped.api.paths, isNot(contains('/gpx/measure')));
       });
     }
-
-    testWidgets('online: a connection error from /gpx/measure keeps the '
-        'device numbers without a toast', (tester) async {
-      final path = writeTempGpx();
-      final pumped = await pumpRouterRef(
-        tester,
-        online: true,
-        shouldFailAll: true,
-      );
-
-      await runImport(tester, pumped, path);
-
-      expectDeviceNumbers(pumped);
-    });
-
-    testWidgets('online: a 400 without a validation code keeps the device '
-        'numbers without a toast', (tester) async {
-      final path = writeTempGpx();
-      final pumped = await pumpRouterRef(
-        tester,
-        online: true,
-        route: measureRoute(const _Answer(400, {'message': 'bad'})),
-      );
-
-      await runImport(tester, pumped, path);
-
-      expectDeviceNumbers(pumped);
-    });
-
-    testWidgets('online: a 400 validation_gpx_malformed shows its translated '
-        'message and does not navigate', (tester) async {
-      final path = writeTempGpx();
-      final pumped = await pumpRouterRef(
-        tester,
-        online: true,
-        route: measureRoute(
-          const _Answer(400, {
-            'status': 400,
-            'data': {
-              'gpx': {'code': 'validation_gpx_malformed', 'message': 'x'},
-            },
-          }),
-        ),
-      );
-      final l10n = AppLocalizations.of(pumped.context)!;
-
-      await runImport(tester, pumped, path);
-
-      expect(
-        pumped.ref.read(toastProvider).single.text,
-        l10n.gpx_error_malformed,
-      );
-      expect(pendingImportedTrail, isNull);
-    });
-
-    testWidgets('online: a 200 whose body is not a JSON object keeps the '
-        'device numbers without a toast', (tester) async {
-      final path = writeTempGpx();
-      final pumped = await pumpRouterRef(
-        tester,
-        online: true,
-        route: measureRoute(const _Answer(200, '<html></html>')),
-      );
-
-      await runImport(tester, pumped, path);
-
-      expectDeviceNumbers(pumped);
-    });
   });
 
   group('convert-endpoint call-site gate', () {

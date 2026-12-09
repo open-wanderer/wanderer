@@ -99,6 +99,9 @@ abstract class TrailSearchResult
   @override
   String? get localId => null;
 
+  @override
+  String? get syncErrorCode => null;
+
   factory TrailSearchResult.fromJson(Map<String, dynamic> json) =>
       _$TrailSearchResultFromJson(json);
 
