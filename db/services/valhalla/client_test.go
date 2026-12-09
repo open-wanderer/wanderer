@@ -1,9 +1,11 @@
 package valhalla
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -94,6 +96,48 @@ func TestResolve(t *testing.T) {
 			}
 			if configured := Configured(); configured != (c.wantErr == nil) {
 				t.Errorf("Configured() = %v, want %v", configured, c.wantErr == nil)
+			}
+		})
+	}
+}
+
+func TestResolveWarnsAboutTheLegacyVariable(t *testing.T) {
+	cases := []struct {
+		name      string
+		valhalla  *string
+		legacy    *string
+		want      string
+		wantErr   error
+		wantWarns int
+	}{
+		{"legacy only", nil, ptr("http://valhalla:8002"), "", ErrNotConfigured, 1},
+		{"legacy differs", ptr("https://valhalla1.openstreetmap.de"), ptr("http://valhalla:8002"), "https://valhalla1.openstreetmap.de", nil, 1},
+		{"legacy matches", ptr("http://valhalla:8002"), ptr("http://valhalla:8002/"), "http://valhalla:8002", nil, 0},
+		{"legacy empty", ptr("http://valhalla:8002"), ptr(""), "http://valhalla:8002", nil, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			unset(t, "VALHALLA_URL")
+			unset(t, "PUBLIC_VALHALLA_URL")
+			if c.valhalla != nil {
+				t.Setenv("VALHALLA_URL", *c.valhalla)
+			}
+			if c.legacy != nil {
+				t.Setenv("PUBLIC_VALHALLA_URL", *c.legacy)
+			}
+			var buf bytes.Buffer
+			lower(t, &logger, func() *slog.Logger { return slog.New(slog.NewTextHandler(&buf, nil)) })
+			legacyWarned.Store(false)
+			t.Cleanup(func() { legacyWarned.Store(false) })
+
+			for range 2 {
+				got, err := Resolve()
+				if got != c.want || !errors.Is(err, c.wantErr) {
+					t.Fatalf("Resolve() = %q, %v, want %q, %v", got, err, c.want, c.wantErr)
+				}
+			}
+			if warns := strings.Count(buf.String(), "PUBLIC_VALHALLA_URL is not read"); warns != c.wantWarns {
+				t.Errorf("warnings = %d, want %d: %s", warns, c.wantWarns, buf.String())
 			}
 		})
 	}
