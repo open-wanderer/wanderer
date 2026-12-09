@@ -21,52 +21,158 @@ func init() {
 
 const blockedActors1792000000 = "@request.auth.user_blocked_actors_via_user.actors"
 
-// listClause hides rows whose FIELD actor the viewer blocks. The leading terms
-// let anonymous viewers, viewers without blocks and requests that ask to see
-// blocked content skip the comparison; without the anonymous term an empty
-// auth id would match an empty value.
+// The viewer's blocked actors do not contain the actor in FIELD. The leading
+// terms let anonymous viewers and viewers without blocks skip the comparison;
+// without the anonymous term an empty auth id would match an empty value.
+func notBlocked1792000000(field string) string {
+	return `@request.auth.id = "" || ` + blockedActors1792000000 + ` = "" || ` + blockedActors1792000000 + ` !~ ` + field
+}
+
+// listClause also lets a request opt out with show_blocked=1, which reveals the
+// viewer's own blocked content for that request.
 func listClause1792000000(field string) string {
-	return `(@request.query.show_blocked = "1" || @request.auth.id = "" || ` +
-		blockedActors1792000000 + ` = "" || ` + blockedActors1792000000 + ` !~ ` + field + `)`
+	return `(@request.query.show_blocked = "1" || ` + notBlocked1792000000(field) + `)`
 }
 
-type ruleWrap1792000000 struct {
+// viewClause only filters records reached through an expand, because a direct
+// link to blocked content stays open. It honours show_blocked like listClause.
+func viewClause1792000000(field string) string {
+	return `(@request.context != "expand" || @request.query.show_blocked = "1" || ` + notBlocked1792000000(field) + `)`
+}
+
+// plainClause has no bypass: share rows are never revealed.
+func plainClause1792000000(field string) string {
+	return `(` + notBlocked1792000000(field) + `)`
+}
+
+// shareExpr is the rule term that grants access to the recipient of a share.
+func shareExpr1792000000(share string) string {
+	return share + ".actor.user ?= @request.auth.id"
+}
+
+// guardedShareExpr makes a share from a blocked author grant nothing: the
+// recipient must also not block the author of the shared object. It carries no
+// show_blocked bypass.
+func guardedShareExpr1792000000(share, author string) string {
+	return "(" + shareExpr1792000000(share) + " && (" + blockedActors1792000000 + ` = "" || ` + blockedActors1792000000 + " !~ " + author + "))"
+}
+
+// ruleEdit describes the change to one rule: the share term to guard (empty
+// for none), the field holding the shared object's author, and the clause to
+// append (empty for none).
+type ruleEdit1792000000 struct {
+	share, author string
+	clause        string
+}
+
+type collectionEdit1792000000 struct {
 	collection string
-	list       string
+	list, view *ruleEdit1792000000
 }
 
-// Collections whose rules receive a block clause, with the clause per rule.
-func ruleWraps1792000000() []ruleWrap1792000000 {
-	return []ruleWrap1792000000{
-		{collection: "trails", list: listClause1792000000("author")},
+func collectionEdits1792000000() []collectionEdit1792000000 {
+	// guarded edits the share term and filters on clauseField.
+	guarded := func(share, shareAuthor, clauseField string, clause func(string) string) *ruleEdit1792000000 {
+		return &ruleEdit1792000000{share: share, author: shareAuthor, clause: clause(clauseField)}
+	}
+	return []collectionEdit1792000000{
+		{
+			collection: "trails",
+			list:       guarded("trail_share_via_trail", "author", "author", listClause1792000000),
+			view:       guarded("trail_share_via_trail", "author", "author", viewClause1792000000),
+		},
+		{
+			collection: "lists",
+			list:       guarded("list_share_via_list", "author", "author", listClause1792000000),
+			view:       guarded("list_share_via_list", "author", "author", viewClause1792000000),
+		},
+		{
+			collection: "summit_logs",
+			list:       guarded("trail.trail_share_via_trail", "trail.author", "author", listClause1792000000),
+			view:       guarded("trail.trail_share_via_trail", "trail.author", "author", viewClause1792000000),
+		},
+		{
+			collection: "comments",
+			list:       guarded("trail.trail_share_via_trail", "trail.author", "author", listClause1792000000),
+			view:       guarded("trail.trail_share_via_trail", "trail.author", "author", viewClause1792000000),
+		},
+		// A like is only viewable by the liker, so the view rule needs no change.
+		{
+			collection: "trail_like",
+			list:       guarded("trail.trail_share_via_trail", "trail.author", "actor", listClause1792000000),
+		},
+		// Waypoints have no author actor; only the share path needs the guard.
+		{
+			collection: "waypoints",
+			list:       &ruleEdit1792000000{share: "trail.trail_share_via_trail", author: "trail.author"},
+			view:       &ruleEdit1792000000{share: "trail.trail_share_via_trail", author: "trail.author"},
+		},
+		// The feed view has no view rule and its actor column is the item author.
+		{
+			collection: "profile_feed",
+			list:       &ruleEdit1792000000{clause: listClause1792000000("actor")},
+		},
+		{
+			collection: "trail_share",
+			list:       &ruleEdit1792000000{clause: plainClause1792000000("trail.author")},
+			view:       &ruleEdit1792000000{clause: plainClause1792000000("trail.author")},
+		},
+		{
+			collection: "list_share",
+			list:       &ruleEdit1792000000{clause: plainClause1792000000("list.author")},
+			view:       &ruleEdit1792000000{clause: plainClause1792000000("list.author")},
+		},
 	}
 }
 
-// wrapRule composes the clause onto whatever the live rule says, so the
+// applyRule composes the edit onto whatever the live rule says, so the
 // migration does not depend on the exact text earlier migrations left behind.
-// A nil rule stays superuser-only and an already wrapped rule is left alone.
-func wrapRule1792000000(rule *string, clause string) *string {
-	if rule == nil || strings.Contains(*rule, "user_blocked_actors") {
+// A nil rule stays superuser-only and an already edited rule is left alone.
+func applyRule1792000000(app core.App, collection string, rule *string, edit *ruleEdit1792000000) *string {
+	if rule == nil || edit == nil || strings.Contains(*rule, "user_blocked_actors") {
 		return rule
 	}
-	if *rule == "" {
-		return types.Pointer(clause)
+	text := *rule
+	if edit.share != "" {
+		plain := shareExpr1792000000(edit.share)
+		if strings.Contains(text, plain) {
+			text = strings.ReplaceAll(text, plain, guardedShareExpr1792000000(edit.share, edit.author))
+		} else {
+			app.Logger().Warn("block migration: share term not found in rule", "collection", collection)
+		}
 	}
-	return types.Pointer("(" + *rule + ") && " + clause)
+	switch {
+	case edit.clause == "":
+	case text == "":
+		text = edit.clause
+	default:
+		text = "(" + text + ") && " + edit.clause
+	}
+	return types.Pointer(text)
 }
 
-func unwrapRule1792000000(rule *string, clause string) *string {
-	if rule == nil {
-		return nil
-	}
-	if *rule == clause {
-		return types.Pointer("")
-	}
-	suffix := ") && " + clause
-	if !strings.HasPrefix(*rule, "(") || !strings.HasSuffix(*rule, suffix) {
+// revertRule undoes applyRule. A rule that no longer has the shape applyRule
+// produces is left as it is.
+func revertRule1792000000(rule *string, edit *ruleEdit1792000000) *string {
+	if rule == nil || edit == nil {
 		return rule
 	}
-	return types.Pointer(strings.TrimPrefix(strings.TrimSuffix(*rule, suffix), "("))
+	text := *rule
+	if edit.clause != "" {
+		suffix := ") && " + edit.clause
+		switch {
+		case text == edit.clause:
+			text = ""
+		case strings.HasPrefix(text, "(") && strings.HasSuffix(text, suffix):
+			text = strings.TrimPrefix(strings.TrimSuffix(text, suffix), "(")
+		default:
+			return rule
+		}
+	}
+	if edit.share != "" {
+		text = strings.ReplaceAll(text, guardedShareExpr1792000000(edit.share, edit.author), shareExpr1792000000(edit.share))
+	}
+	return types.Pointer(text)
 }
 
 func upUserBlocking1792000000(app core.App) error {
@@ -76,12 +182,13 @@ func upUserBlocking1792000000(app core.App) error {
 	if err := createUserBlockedActors1792000000(app); err != nil {
 		return err
 	}
-	for _, wrap := range ruleWraps1792000000() {
-		collection, err := app.FindCollectionByNameOrId(wrap.collection)
+	for _, edit := range collectionEdits1792000000() {
+		collection, err := app.FindCollectionByNameOrId(edit.collection)
 		if err != nil {
 			return err
 		}
-		collection.ListRule = wrapRule1792000000(collection.ListRule, wrap.list)
+		collection.ListRule = applyRule1792000000(app, edit.collection, collection.ListRule, edit.list)
+		collection.ViewRule = applyRule1792000000(app, edit.collection, collection.ViewRule, edit.view)
 		if err := app.Save(collection); err != nil {
 			return err
 		}
@@ -134,12 +241,13 @@ func createUserBlockedActors1792000000(app core.App) error {
 }
 
 func downUserBlocking1792000000(app core.App) error {
-	for _, wrap := range ruleWraps1792000000() {
-		collection, err := app.FindCollectionByNameOrId(wrap.collection)
+	for _, edit := range collectionEdits1792000000() {
+		collection, err := app.FindCollectionByNameOrId(edit.collection)
 		if err != nil {
 			continue
 		}
-		collection.ListRule = unwrapRule1792000000(collection.ListRule, wrap.list)
+		collection.ListRule = revertRule1792000000(collection.ListRule, edit.list)
+		collection.ViewRule = revertRule1792000000(collection.ViewRule, edit.view)
 		if err := app.Save(collection); err != nil {
 			return err
 		}
