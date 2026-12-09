@@ -43,7 +43,7 @@ type segmentTimes struct{ start, end int64 }
 
 // textSet holds the text children of one owner element: <metadata>, a <trk>,
 // a <rte> or a <wpt>. The first value of each child wins, and every value is
-// whitespace-trimmed (A7). An owner only ever receives the children that are
+// whitespace-trimmed. An owner only ever receives the children that are
 // meaningful for it, so the rest stay empty.
 type textSet struct {
 	name, desc, sym, typ, number string

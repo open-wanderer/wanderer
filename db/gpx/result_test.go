@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // gpxDoc builds a GPX document around the given body. These tests feed their
@@ -181,6 +182,71 @@ func TestStartDate(t *testing.T) {
 			res := mustParse(t, tt.doc, "")
 			if res.StartDate != tt.want {
 				t.Fatalf("StartDate = %q, want %q (input %.80q)", res.StartDate, tt.want, tt.doc)
+			}
+			if tt.want == "" {
+				if !res.StartTime.IsZero() {
+					t.Fatalf("StartTime = %v, want the zero time when StartDate is empty", res.StartTime)
+				}
+				return
+			}
+			if res.StartTime.Location() != time.UTC {
+				t.Fatalf("StartTime location = %v, want UTC", res.StartTime.Location())
+			}
+			if got := res.StartTime.Format("2006-01-02"); got != res.StartDate {
+				t.Fatalf("StartTime date = %q, want StartDate %q", got, res.StartDate)
+			}
+		})
+	}
+}
+
+func TestStartTime(t *testing.T) {
+	at := func(first, last string) string {
+		return gpxDoc("", trk("t", trkpts(3, nil, func(i int) string {
+			switch i {
+			case 0:
+				return first
+			case 2:
+				return last
+			}
+			return ""
+		})))
+	}
+	pt := func(lat, tm string) string {
+		return `<trkpt lat="` + lat + `" lon="11.0"><time>` + tm + `</time></trkpt>`
+	}
+	var zero time.Time
+	for _, tt := range []struct {
+		name, doc string
+		want      time.Time
+	}{
+		{"keeps time of day and milliseconds", at("2024-05-01T10:15:30.123Z", "2024-05-01T11:00:00Z"),
+			time.Date(2024, 5, 1, 10, 15, 30, 123000000, time.UTC)},
+		{"offset keeps its instant", at("2024-05-02T01:30:00+02:00", "2024-05-02T04:00:00+02:00"),
+			time.Date(2024, 5, 1, 23, 30, 0, 0, time.UTC)},
+		{"start without end", at("2024-05-01T10:00:00Z", ""), zero},
+		{"end without start", at("", "2024-05-01T11:00:00Z"), zero},
+		{"six-digit year", at("+012345-01-01T00:00:00Z", "+012345-01-01T01:00:00Z"), zero},
+		{"only the first segment counts", gpxDoc("", `<trk><trkseg>`+
+			`<trkpt lat="47.0" lon="11.0"/><trkpt lat="47.001" lon="11.0"/></trkseg>`+
+			`<trkseg>`+pt("47.002", "2024-05-01T10:00:00Z")+pt("47.003", "2024-05-01T11:00:00Z")+`</trkseg></trk>`), zero},
+		{"route-only file uses the first route point", gpxDoc("", `<rte>`+
+			`<rtept lat="47.0" lon="11.0"><time>2024-05-01T08:00:00Z</time></rtept>`+
+			`<rtept lat="47.001" lon="11.0"><time>2024-05-01T09:00:00Z</time></rtept></rte>`),
+			time.Date(2024, 5, 1, 8, 0, 0, 0, time.UTC)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res := mustParse(t, tt.doc, "")
+			if tt.want.IsZero() {
+				if !res.StartTime.IsZero() {
+					t.Fatalf("StartTime = %v, want the zero time", res.StartTime)
+				}
+				return
+			}
+			if !res.StartTime.Equal(tt.want) {
+				t.Fatalf("StartTime = %v, want %v", res.StartTime, tt.want)
+			}
+			if res.StartTime.Location() != time.UTC {
+				t.Fatalf("StartTime location = %v, want UTC", res.StartTime.Location())
 			}
 		})
 	}

@@ -24,6 +24,7 @@ package gpx
 import (
 	"errors"
 	"io"
+	"time"
 )
 
 var (
@@ -37,13 +38,15 @@ var (
 	// ErrTooLarge reports input that runs past the byte limit before its root
 	// element closes, or over a structural cap: text length, or the counts of
 	// tracks and routes, segments, points and waypoints. Nesting deeper than
-	// maxDepth and a single run of more than maxRun bytes without markup are
+	// maxDepth and a run of more than maxRun bytes without a '<' are
 	// ErrMalformed, not ErrTooLarge.
 	ErrTooLarge = errors.New("gpx: input exceeds size limit")
 	// ErrMalformed reports a document the decoder refuses for any other reason,
-	// including nesting deeper than maxDepth, a single run of more than maxRun
-	// bytes without markup, and a measurement out of range: a non-finite
-	// distance, elevation total or centroid, or a summed duration that overflows.
+	// including nesting deeper than maxDepth, a run of more than maxRun bytes
+	// without a '<', and a measurement out of range: a non-finite distance,
+	// elevation total or centroid, or a summed duration that overflows. The run
+	// limit covers character data and tags; comments, CDATA sections and
+	// processing instructions are bounded by the byte limit alone.
 	ErrMalformed = errors.New("gpx: malformed document")
 	// ErrTooComplex reports a track whose simplification exceeds its work budget.
 	ErrTooComplex = errors.New("gpx: track too complex to simplify")
@@ -75,6 +78,11 @@ type Result struct {
 	// its start falls outside the years 0000-9999 (unlike TS, whose substring of
 	// an expanded-year ISO string is not a date).
 	StartDate string
+	// StartTime is the instant behind StartDate: the time of the first
+	// segment's first point, in UTC, at the millisecond precision the parser
+	// keeps. It is set under the same conditions as StartDate and is the zero
+	// time when StartDate is empty.
+	StartTime time.Time
 	// Distance is the raw haversine sum in metres.
 	Distance float64
 	// ElevationGain and ElevationLoss are the final, filtered totals in metres.

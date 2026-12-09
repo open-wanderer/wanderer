@@ -88,8 +88,9 @@ var encodingDecl = regexp.MustCompile(`^<\?xml[^>]*?encoding\s*=\s*["']([^"']+)[
 //  2. a BOM and UTF-16 sniff;
 //  3. the declared charset;
 //  4. the sanitizer, which repairs invalid UTF-8 and XML-illegal characters;
-//  5. the run guard, which bounds the longest run without a '<' (the decoder
-//     buffers a whole run before it returns it).
+//  5. the run guard, which bounds the longest run without a '<' and with it
+//     the decoder's buffer for character data and tags; comments, CDATA
+//     sections and processing instructions are bounded by the byte cap alone.
 //
 // The order matters: repairing UTF-8 before the charset decode would destroy
 // Latin-1 text. The decoder's own CharsetReader stays the identity, because by
@@ -124,7 +125,7 @@ func newPipeline(r io.Reader, maxBytes int64) io.Reader {
 			// Already UTF-8, or already decoded by stage 2.
 		default:
 			// An unknown label, and the WHATWG "replacement" encodings that
-			// decode everything to U+FFFD, keep the bytes as UTF-8 (A6).
+			// decode everything to U+FFFD, keep the bytes as UTF-8.
 			if _, name := charset.Lookup(label); name != "" && name != "replacement" {
 				if dec, err := charset.NewReaderLabel(label, in); err == nil {
 					in = dec
@@ -219,8 +220,9 @@ func (s *sanitizer) process(final bool) {
 
 // runGuard fails with ErrMalformed once a run of bytes without '<' is longer
 // than max. The run is the bytes since the last '<' and is carried across
-// Read calls. The decoder buffers names, attribute values and text whole, so
-// without this guard one such run could grow without bound inside the cap.
+// Read calls. The decoder buffers names, attribute values and character data
+// whole, and the guard bounds that buffer. A comment, CDATA section or
+// processing instruction may contain a '<' and is bounded by the byte cap alone.
 type runGuard struct {
 	r   io.Reader
 	max int
@@ -235,7 +237,7 @@ func (g *runGuard) Read(p []byte) (int, error) {
 			continue
 		}
 		if g.run++; g.run > g.max {
-			return i, fmt.Errorf("%w: text run too long", ErrMalformed)
+			return i, fmt.Errorf("%w: run without a '<' too long", ErrMalformed)
 		}
 	}
 	return n, err

@@ -1,9 +1,11 @@
 package gpx
 
 // maxRun is the longest run of bytes without a '<' the reader lets through.
-// encoding/xml buffers a whole name, attribute or text run before it returns
-// it, so this bounds that buffer. 1 MiB is far beyond any real description and
-// keeps one hostile run small next to the byte cap.
+// Character data, names and attribute values cannot contain a '<', so maxRun
+// bounds the buffer encoding/xml builds for one of them. A comment, CDATA
+// section or processing instruction may contain a '<' and the decoder buffers
+// one whole, so those are bounded by the byte cap alone, which keeps memory
+// linear in the cap. 1 MiB is far beyond any real description.
 const maxRun = 1 << 20
 
 // Structural limits. Each bounds one way a hostile document could make the

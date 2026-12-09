@@ -68,18 +68,21 @@ func (b *builder) deriveTrail(r *Result, fallbackName string) {
 	r.Description = b.metaText.desc
 	r.HasElevation = hasElevation(r.tracks)
 
-	// A4: the first stored point of the measured source, in file order.
+	// Start is the first stored point of the measured source, in file order.
 	r.Start, _ = firstPoint(r.tracks)
 
-	// The date needs the first segment's first and last time. firstTimes was
-	// recorded for the first <trkseg> of the first <trk>, or for the first <rte>.
+	// The date and the start instant need the first segment's first and last
+	// time. firstTimes was recorded for the first <trkseg> of the first <trk>,
+	// or for the first <rte>.
 	//
-	// StartDate is a four-digit-year date or nothing: the corpus and the stored
+	// StartDate and StartTime are both set or both left empty. StartDate is a
+	// four-digit-year date or nothing: the corpus and the stored
 	// date field take YYYY-MM-DD or null, and TS's toISOString().substring(0, 10)
 	// of an expanded-year string such as "+012345-01-01" is not a date.
 	if r.firstTimes.start != noTime && r.firstTimes.end != noTime {
 		if t := time.UnixMilli(r.firstTimes.start).UTC(); t.Year() >= 0 && t.Year() <= 9999 {
 			r.StartDate = t.Format("2006-01-02")
+			r.StartTime = t
 		}
 	}
 

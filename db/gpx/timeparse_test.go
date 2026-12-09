@@ -5,7 +5,7 @@ import "testing"
 // Expected values come from the TypeScript parser (parseGpxTime in
 // web/src/lib/models/gpx/waypoint.ts) run once under node with TZ=UTC; the
 // zone-less rows differ from TS only in that Go reads them as UTC, not local
-// time (A3).
+// time.
 func TestParseTime(t *testing.T) {
 	const noMatch = 0
 	tests := []struct {
