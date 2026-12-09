@@ -103,22 +103,20 @@
     }
 
     function bulkElevationPlan(): ElevationBulkPlan | null {
-        if (!isMultiselectMode() || !allowBulkEdit() || !terrainAvailable) {
+        if (!isMultiselectMode() || !allowBulkEdit()) {
             return null;
         }
 
         const selected = [...(trails ?? [])].filter((candidate) => candidate.id);
         return planElevationBulk(
             selected.map((candidate) => candidate.id!),
-            {
-                terrain_available: true,
-                records: Object.fromEntries(
-                    selected.map((candidate) => [
-                        candidate.id!,
-                        trailElevationState(candidate),
-                    ]),
-                ),
-            },
+            Object.fromEntries(
+                selected.map((candidate) => [
+                    candidate.id!,
+                    trailElevationState(candidate),
+                ]),
+            ),
+            terrainAvailable,
         );
     }
 

@@ -146,6 +146,8 @@
   "elevation-save-failed": "Die Route wurde nicht gespeichert, weil die Höhe nicht mit Geländedaten aktualisiert werden konnte. Speichere erneut oder wähle „Höhendaten zurücksetzen“.",
   "elevation-save-reload-required": "Die Route wurde nicht gespeichert, weil die Höhe nicht mit Geländedaten aktualisiert werden konnte, und ihre Wegpunkte und Gipfelbuch-Einträge nicht neu geladen werden konnten. Speichere erneut, um sie noch einmal zu laden, oder lade die Seite neu, wenn das weiter fehlschlägt (ungespeicherte Änderungen gehen dann verloren).",
   "elevation-save-reloaded": "Die Wegpunkte und Gipfelbuch-Einträge wurden neu geladen. Prüfe deine Änderungen und speichere dann erneut.",
+  "elevation-reset-save-failed": "Die Route wurde nicht gespeichert, weil die Höhe nicht auf die Höhen der GPX-Datei zurückgesetzt werden konnte. Speichere erneut oder wähle „Höhendaten neu berechnen“, um die Geländedaten zu behalten.",
+  "elevation-reset-save-reload-required": "Die Route wurde nicht gespeichert, weil die Höhe nicht auf die Höhen der GPX-Datei zurückgesetzt werden konnte, und ihre Wegpunkte und Gipfelbuch-Einträge nicht neu geladen werden konnten. Speichere erneut, um sie noch einmal zu laden, oder lade die Seite neu, wenn das weiter fehlschlägt (ungespeicherte Änderungen gehen dann verloren).",
   "elevation-terrain-fields-hint": "Die Höhenunterschiede stammen aus Geländedaten.",
   "elevation-terrain-fields-reset-hint": "Die Höhenunterschiede stammen aus Geländedaten. Um sie zu bearbeiten, wähle unter „Route bearbeiten“ die Option „Höhendaten zurücksetzen“ und speichere den Trail.",
   "elevation-staged-fields-hint": "Die Höhenunterschiede werden beim Speichern des Trails festgelegt.",

@@ -19,7 +19,6 @@ import type {
   ElevationCorrection,
   ElevationDirection,
   ElevationRecordState,
-  ElevationState,
 } from "#lib/models/elevation.ts";
 
 const correction = {
@@ -290,24 +289,23 @@ describe("elevationAction", () => {
     expect(elevationAction(undefined, true)).toBeNull();
   });
 
-  it("offers nothing when terrain is unavailable", () => {
+  it("offers Reset without terrain data", () => {
+    expect(elevationAction(st(true, true), false)).toBe("file");
+  });
+
+  it("offers no terrain correction without terrain data", () => {
     expect(elevationAction(st(false, true), false)).toBeNull();
-    expect(elevationAction(st(true, true), false)).toBeNull();
+    expect(elevationAction(st(false, false), false)).toBeNull();
+    expect(elevationAction(st(true, false), false)).toBeNull();
   });
 });
-
-function response(
-  records: Record<string, ElevationRecordState>,
-  terrainAvailable = true,
-): ElevationState {
-  return { terrain_available: terrainAvailable, records };
-}
 
 describe("planElevationBulk", () => {
   it("corrects with dem when most correctable records are uncorrected", () => {
     const plan = planElevationBulk(
       ["a", "b", "c", "d"],
-      response({ a: st(false, true), b: st(false, true), c: st(false, false), d: st(true, true) }),
+      { a: st(false, true), b: st(false, true), c: st(false, false), d: st(true, true) },
+      true,
     );
 
     expect(plan).toEqual({ direction: "dem", apply: ["a", "b", "c"], skipped: ["d"] });
@@ -316,7 +314,8 @@ describe("planElevationBulk", () => {
   it("restores with file when more than half are terrain-corrected", () => {
     const plan = planElevationBulk(
       ["a", "b", "c", "d"],
-      response({ a: st(false, true), b: st(true, true), c: st(true, true), d: st(true, true) }),
+      { a: st(false, true), b: st(true, true), c: st(true, true), d: st(true, true) },
+      true,
     );
 
     expect(plan).toEqual({ direction: "file", apply: ["b", "c", "d"], skipped: ["a"] });
@@ -325,7 +324,8 @@ describe("planElevationBulk", () => {
   it("corrects on a tie", () => {
     const plan = planElevationBulk(
       ["a", "b", "c", "d"],
-      response({ a: st(false, true), b: st(false, true), c: st(true, true), d: st(true, true) }),
+      { a: st(false, true), b: st(false, true), c: st(true, true), d: st(true, true) },
+      true,
     );
 
     expect(plan).toEqual({ direction: "dem", apply: ["a", "b"], skipped: ["c", "d"] });
@@ -334,7 +334,8 @@ describe("planElevationBulk", () => {
   it("skips corrected records without file heights under file", () => {
     const plan = planElevationBulk(
       ["a", "b", "c"],
-      response({ a: st(true, true), b: st(true, false), c: st(true, true) }),
+      { a: st(true, true), b: st(true, false), c: st(true, true) },
+      true,
     );
 
     expect(plan).toEqual({ direction: "file", apply: ["a", "c"], skipped: ["b"] });
@@ -343,12 +344,13 @@ describe("planElevationBulk", () => {
   it("skips non-correctable and missing ids and leaves them out of the majority", () => {
     const plan = planElevationBulk(
       ["a", "b", "c", "d", "e"],
-      response({
+      {
         a: st(false, true),
         b: st(true, true, false),
         c: st(true, true, false),
         d: st(true, true, false),
-      }),
+      },
+      true,
     );
 
     expect(plan).toEqual({
@@ -360,15 +362,42 @@ describe("planElevationBulk", () => {
 
   it("returns null when every record is already in the target state", () => {
     expect(
-      planElevationBulk(["a", "b"], response({ a: st(true, false), b: st(true, false) })),
+      planElevationBulk(["a", "b"], { a: st(true, false), b: st(true, false) }, true),
     ).toBeNull();
-    expect(planElevationBulk(["a"], response({}))).toBeNull();
+    expect(planElevationBulk(["a"], {}, true)).toBeNull();
   });
 
-  it("returns null when terrain is unavailable", () => {
+  it("restores with file without terrain data", () => {
     expect(
-      planElevationBulk(["a"], response({ a: st(false, true) }, false)),
+      planElevationBulk(
+        ["a", "b", "c"],
+        { a: st(false, true), b: st(true, true), c: st(true, true) },
+        false,
+      ),
+    ).toEqual({ direction: "file", apply: ["b", "c"], skipped: ["a"] });
+    expect(
+      planElevationBulk(
+        ["a", "b", "c", "d", "e"],
+        {
+          a: st(false, true),
+          b: st(true, true),
+          c: st(true, true),
+          d: st(false, true),
+          e: st(false, false),
+        },
+        false,
+      ),
+    ).toEqual({ direction: "file", apply: ["b", "c"], skipped: ["a", "d", "e"] });
+  });
+
+  it("returns null without terrain data when nothing can be reset", () => {
+    expect(
+      planElevationBulk(["a", "b"], { a: st(false, true), b: st(false, false) }, false),
     ).toBeNull();
+    expect(
+      planElevationBulk(["a", "b"], { a: st(true, false), b: st(false, true) }, false),
+    ).toBeNull();
+    expect(planElevationBulk(["a"], { a: st(true, true, false) }, false)).toBeNull();
   });
 });
 

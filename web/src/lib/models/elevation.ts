@@ -17,12 +17,6 @@ export interface ElevationRecordState {
   file_heights: boolean;
 }
 
-export interface ElevationState {
-  terrain_available: boolean;
-  /** Records the user cannot correct may be missing. */
-  records: Record<string, ElevationRecordState>;
-}
-
 export interface ElevationCorrection {
   id: string;
   elevation_gain: number;

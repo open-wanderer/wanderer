@@ -1,18 +1,24 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/trail/elevation_provider.dart';
 
 class _RecordingAdapter implements HttpClientAdapter {
-  _RecordingAdapter(this.handler);
+  _RecordingAdapter(this.handler, {this.hold});
 
   final ResponseBody Function(RequestOptions options) handler;
+
+  /// Holds every answer until it completes.
+  final Completer<void>? hold;
   final List<RequestOptions> requests = [];
 
   @override
@@ -22,6 +28,7 @@ class _RecordingAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    await hold?.future;
     return handler(options);
   }
 
@@ -40,6 +47,23 @@ ResponseBody _json(int status, Object body) => ResponseBody.fromString(
 Dio _dioWith(_RecordingAdapter adapter) =>
     Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
       ..httpClientAdapter = adapter;
+
+class _StubApi extends Api {
+  _StubApi(this._dio);
+
+  final Dio _dio;
+
+  @override
+  Dio build() => _dio;
+}
+
+ProviderContainer _containerWith(_RecordingAdapter adapter) {
+  final container = ProviderContainer(
+    overrides: [apiProvider.overrideWith(() => _StubApi(_dioWith(adapter)))],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
 
 ElevationRecordState _record({
   bool correctable = true,
@@ -112,8 +136,104 @@ void main() {
       expect(_action(_record(correctable: false)), isNull);
     });
 
-    test('offers nothing without terrain data on the server', () {
+    test('offers the file heights without terrain data on the server', () {
+      expect(
+        _action(
+          _record(terrain: true, fileHeights: true),
+          terrainAvailable: false,
+        ),
+        ElevationDirection.file,
+      );
+    });
+
+    test('offers no terrain numbers without terrain data on the server', () {
       expect(_action(_record(), terrainAvailable: false), isNull);
+      expect(
+        _action(_record(fileHeights: false), terrainAvailable: false),
+        isNull,
+      );
+      expect(
+        _action(
+          _record(terrain: true, fileHeights: false),
+          terrainAvailable: false,
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('ElevationCorrectionsInFlight', () {
+    ResponseBody answer(RequestOptions options) => _json(200, {
+      'id': (options.data as Map)['id'],
+      'elevation_gain': 10,
+      'elevation_loss': 20,
+    });
+
+    test('a second correction of the same record sends nothing', () async {
+      final hold = Completer<void>();
+      final adapter = _RecordingAdapter(answer, hold: hold);
+      final container = _containerWith(adapter);
+      final inFlight = container.read(
+        elevationCorrectionsInFlightProvider.notifier,
+      );
+
+      final first = inFlight.correct(
+        collection: 'trails',
+        id: 'x',
+        direction: ElevationDirection.dem,
+      );
+      expect(container.read(elevationCorrectionsInFlightProvider), {
+        'trails/x',
+      });
+
+      final second = await inFlight.correct(
+        collection: 'trails',
+        id: 'x',
+        direction: ElevationDirection.dem,
+      );
+      expect(second, isNull);
+
+      final summitLog = inFlight.correct(
+        collection: 'summit_logs',
+        id: 'x',
+        direction: ElevationDirection.file,
+      );
+      expect(container.read(elevationCorrectionsInFlightProvider), {
+        'trails/x',
+        'summit_logs/x',
+      });
+
+      await pumpEventQueue();
+      final collections = adapter.requests
+          .map((r) => (r.data as Map)['collection'])
+          .toList();
+      expect(collections.where((c) => c == 'trails'), hasLength(1));
+      expect(collections.where((c) => c == 'summit_logs'), hasLength(1));
+
+      hold.complete();
+      expect((await first)?.id, 'x');
+      expect((await summitLog)?.id, 'x');
+      expect(container.read(elevationCorrectionsInFlightProvider), isEmpty);
+      expect(adapter.requests, hasLength(2));
+    });
+
+    test('clears the record after a failure', () async {
+      final adapter = _RecordingAdapter(
+        (_) => _json(409, {'message': 'correction_in_progress'}),
+      );
+      final container = _containerWith(adapter);
+
+      await expectLater(
+        container
+            .read(elevationCorrectionsInFlightProvider.notifier)
+            .correct(
+              collection: 'trails',
+              id: 'x',
+              direction: ElevationDirection.dem,
+            ),
+        throwsA(isA<DioException>()),
+      );
+      expect(container.read(elevationCorrectionsInFlightProvider), isEmpty);
     });
   });
 

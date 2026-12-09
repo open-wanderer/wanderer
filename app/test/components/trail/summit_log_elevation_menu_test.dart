@@ -1,6 +1,7 @@
 // Stub shapes are duplicated from `trail_dropdown_elevation_test.dart` because
 // test files do not import each other.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -9,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:wanderer/components/trail/summit_log_elevation_menu.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/summit_log.dart';
@@ -34,10 +36,14 @@ class _ElevationAdapter implements HttpClientAdapter {
       'elevation_gain': 100,
       'elevation_loss': 90,
     },
+    this.hold,
   });
 
   final int correctStatus;
   final Map<String, Object?> correctBody;
+
+  /// Holds the correction's answer until it completes.
+  final Completer<void>? hold;
   final List<RequestOptions> requests = [];
 
   List<RequestOptions> get correctRequests =>
@@ -59,6 +65,7 @@ class _ElevationAdapter implements HttpClientAdapter {
   ) async {
     requests.add(options);
     if (options.path == '/elevation/correct') {
+      await hold?.future;
       return _json(correctStatus, correctBody);
     }
     return _json(404, {'message': 'not found'});
@@ -121,6 +128,22 @@ Future<void> _openMenu(WidgetTester tester) async {
   await tester.tap(find.byType(PopupMenuButton<ElevationDirection>));
   await tester.pumpAndSettle();
 }
+
+PopupMenuButton<ElevationDirection> _button(WidgetTester tester) => tester
+    .widget<PopupMenuButton<ElevationDirection>>(
+      find.byType(PopupMenuButton<ElevationDirection>),
+    );
+
+/// Steps instead of pumpAndSettle, which never settles while a spinner runs.
+Future<void> _pumpSteps(WidgetTester tester) async {
+  for (var i = 0; i < 3; i++) {
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+}
+
+final _ellipsis = find.byWidgetPredicate(
+  (w) => w is FaIcon && w.icon == FontAwesomeIcons.ellipsisVertical.data,
+);
 
 const updateText = 'Update elevation with terrain data';
 const resetText = "Reset elevation data";
@@ -220,6 +243,69 @@ void main() {
       );
 
       expect(find.byType(PopupMenuButton<ElevationDirection>), findsNothing);
+    });
+
+    testWidgets(
+      'terrain unavailable offers Reset for a corrected log with file heights',
+      (tester) async {
+        final adapter = _ElevationAdapter();
+        await tester.pumpWidget(
+          _harness(
+            _log(terrain: true, fileHeights: true),
+            adapter,
+            terrainAvailable: false,
+          ),
+        );
+        await _openMenu(tester);
+
+        expect(find.text(resetText), findsOneWidget);
+        expect(find.text(updateText), findsNothing);
+
+        await tester.tap(find.text(resetText));
+        await tester.pumpAndSettle();
+
+        expect(adapter.correctRequests.single.data['direction'], 'file');
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
+
+    testWidgets('a second tap during a correction sends nothing', (
+      tester,
+    ) async {
+      final hold = Completer<void>();
+      final adapter = _ElevationAdapter(hold: hold);
+      await tester.pumpWidget(_harness(_log(), adapter));
+      await _openMenu(tester);
+
+      await tester.tap(find.text(updateText));
+      await _pumpSteps(tester);
+      expect(adapter.correctRequests, hasLength(1));
+
+      expect(
+        find.descendant(
+          of: find.byType(PopupMenuButton<ElevationDirection>),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+      expect(_ellipsis, findsNothing);
+      expect(_button(tester).enabled, isFalse);
+
+      await tester.tap(
+        find.byType(PopupMenuButton<ElevationDirection>),
+        warnIfMissed: false,
+      );
+      await _pumpSteps(tester);
+      expect(find.text(updateText), findsNothing);
+      expect(adapter.correctRequests, hasLength(1));
+
+      hold.complete();
+      await _pumpSteps(tester);
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(_ellipsis, findsOneWidget);
+      expect(_button(tester).enabled, isTrue);
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('a log without a gpx leaves no menu button', (tester) async {

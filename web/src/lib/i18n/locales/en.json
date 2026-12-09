@@ -196,6 +196,8 @@
   "elevation-save-failed": "The trail was not saved because its elevation could not be updated with terrain data. Save again, or choose Reset elevation data.",
   "elevation-save-reload-required": "The trail was not saved because its elevation could not be updated with terrain data, and its waypoints and summit logs could not be reloaded. Save again to retry reloading them, or reload the page if this keeps failing (your unsaved edits are lost then).",
   "elevation-save-reloaded": "The waypoints and summit logs were reloaded. Check your edits, then save again.",
+  "elevation-reset-save-failed": "The trail was not saved because its elevation could not be reset to the heights of the GPX file. Save again, or choose Recalculate elevation data to keep the terrain data.",
+  "elevation-reset-save-reload-required": "The trail was not saved because its elevation could not be reset to the heights of the GPX file, and its waypoints and summit logs could not be reloaded. Save again to retry reloading them, or reload the page if this keeps failing (your unsaved edits are lost then).",
   "elevation-terrain-fields-hint": "Elevation gain and loss come from terrain data.",
   "elevation-terrain-fields-reset-hint": "Elevation gain and loss come from terrain data. To edit them, choose Reset elevation data under Edit route and save the trail.",
   "elevation-staged-fields-hint": "Elevation gain and loss are set when the trail is saved.",

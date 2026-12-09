@@ -1,7 +1,11 @@
 import 'package:dio/dio.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/summit_log.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/provider/api_provider.dart';
+
+part 'elevation_provider.g.dart';
 
 /// The wire value is [name].
 enum ElevationDirection { dem, file }
@@ -51,14 +55,15 @@ ElevationRecordState summitLogElevationState(SummitLog log) =>
       fileHeights: log.fileHasElevation,
     );
 
-/// Null also for a terrain-corrected record without heights in its file, since
-/// Reset would have nothing to restore.
+/// Terrain data on the server is needed only to correct, so Reset stays
+/// available without it. Null also for a terrain-corrected record without
+/// heights in its file, since Reset would have nothing to restore.
 ElevationDirection? elevationActionFor(
   ElevationRecordState record, {
   required bool terrainAvailable,
 }) {
-  if (!terrainAvailable || !record.correctable) return null;
-  if (!record.terrain) return ElevationDirection.dem;
+  if (!record.correctable) return null;
+  if (!record.terrain) return terrainAvailable ? ElevationDirection.dem : null;
   if (record.fileHeights) return ElevationDirection.file;
   return null;
 }
@@ -93,6 +98,41 @@ Future<ElevationCorrection> requestElevationCorrection(
     data: {'collection': collection, 'id': id, 'direction': direction.name},
   );
   return ElevationCorrection.fromJson(response.data as Map<String, dynamic>);
+}
+
+/// The key [ElevationCorrectionsInFlight] tracks a record under.
+String elevationCorrectionKey(String collection, String id) =>
+    '$collection/$id';
+
+/// Records ([elevationCorrectionKey]) whose correction request is running.
+/// `keepAlive` so the busy state survives the menu that started it, and every
+/// menu showing the same record sees it.
+@Riverpod(keepAlive: true)
+class ElevationCorrectionsInFlight extends _$ElevationCorrectionsInFlight {
+  @override
+  Set<String> build() => {};
+
+  /// Completes with null and sends nothing while the same record is already
+  /// being corrected. Errors of the request propagate.
+  Future<ElevationCorrection?> correct({
+    required String collection,
+    required String id,
+    required ElevationDirection direction,
+  }) async {
+    final key = elevationCorrectionKey(collection, id);
+    if (state.contains(key)) return null;
+    state = {...state, key};
+    try {
+      return await requestElevationCorrection(
+        ref.read(apiProvider),
+        collection: collection,
+        id: id,
+        direction: direction,
+      );
+    } finally {
+      state = {...state}..remove(key);
+    }
+  }
 }
 
 /// Server messages are never shown; only no_terrain_data gets its own text.

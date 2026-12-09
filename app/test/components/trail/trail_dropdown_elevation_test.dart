@@ -1,6 +1,7 @@
 // Stub shapes are duplicated from `trail_dropdown_menu_test.dart` because test
 // files do not import each other.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -67,10 +68,14 @@ class _ElevationAdapter implements HttpClientAdapter {
       'elevation_gain': 100,
       'elevation_loss': 90,
     },
+    this.hold,
   });
 
   final int correctStatus;
   final Map<String, Object?> correctBody;
+
+  /// Holds the correction's answer until it completes.
+  final Completer<void>? hold;
   final List<RequestOptions> requests = [];
 
   List<RequestOptions> get correctRequests =>
@@ -92,6 +97,7 @@ class _ElevationAdapter implements HttpClientAdapter {
   ) async {
     requests.add(options);
     if (options.path == '/elevation/correct') {
+      await hold?.future;
       return _json(correctStatus, correctBody);
     }
     return _json(404, {'message': 'not found'});
@@ -146,6 +152,20 @@ Future<void> _openMenu(WidgetTester tester) async {
   await tester.pump();
   await tester.tap(find.byType(PopupMenuButton<TrailAction>));
   await tester.pumpAndSettle();
+}
+
+Finder _elevationItem() => find.byWidgetPredicate(
+  (w) => w is PopupMenuItem<TrailAction> && w.value == TrailAction.elevation,
+);
+
+PopupMenuItem<TrailAction> _elevationItemWidget(WidgetTester tester) =>
+    tester.widget<PopupMenuItem<TrailAction>>(_elevationItem());
+
+/// Steps instead of pumpAndSettle, which never settles while a spinner runs.
+Future<void> _pumpSteps(WidgetTester tester) async {
+  for (var i = 0; i < 3; i++) {
+    await tester.pump(const Duration(milliseconds: 400));
+  }
 }
 
 List<TrailAction?> _menuValues(WidgetTester tester) => tester
@@ -235,6 +255,68 @@ void main() {
     expect(find.text('Edit'), findsOneWidget);
     expect(find.text(updateText), findsNothing);
     expect(find.text(resetText), findsNothing);
+  });
+
+  testWidgets(
+    'terrain unavailable offers Reset for a corrected trail with file heights',
+    (tester) async {
+      final adapter = _ElevationAdapter();
+      await tester.pumpWidget(
+        _harness(corrected, adapter, terrainAvailable: false),
+      );
+      await _openMenu(tester);
+
+      expect(find.text(resetText), findsOneWidget);
+      expect(find.text(updateText), findsNothing);
+
+      await tester.tap(find.text(resetText));
+      await tester.pumpAndSettle();
+
+      expect(adapter.correctRequests.single.data['direction'], 'file');
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
+
+  testWidgets('a second tap during a correction sends nothing', (
+    tester,
+  ) async {
+    final hold = Completer<void>();
+    final adapter = _ElevationAdapter(hold: hold);
+    await tester.pumpWidget(_harness(own, adapter));
+    await _openMenu(tester);
+
+    await tester.tap(find.text(updateText));
+    await _pumpSteps(tester);
+    expect(adapter.correctRequests, hasLength(1));
+
+    await tester.tap(find.byType(PopupMenuButton<TrailAction>));
+    await _pumpSteps(tester);
+
+    expect(_elevationItemWidget(tester).enabled, isFalse);
+    expect(
+      find.descendant(
+        of: _elevationItem(),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text(updateText), warnIfMissed: false);
+    await _pumpSteps(tester);
+    expect(adapter.correctRequests, hasLength(1));
+
+    // The open menu keeps the items it was built with, so it is closed and
+    // opened again after the answer.
+    await tester.tapAt(const Offset(5, 500));
+    await _pumpSteps(tester);
+    hold.complete();
+    await _pumpSteps(tester);
+    await tester.pump(const Duration(seconds: 5));
+
+    await _openMenu(tester);
+    expect(_elevationItemWidget(tester).enabled, isTrue);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(adapter.correctRequests, hasLength(1));
   });
 
   testWidgets('a trail read from the device offers neither', (tester) async {

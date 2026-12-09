@@ -31,7 +31,7 @@
         lists_add_trail,
         lists_remove_trail,
     } from "#lib/stores/list_store.ts";
-    import type { ElevationBytesPreview } from "#lib/models/elevation.ts";
+    import type { ElevationBytesPreview, ElevationDirection } from "#lib/models/elevation.ts";
     import {
         elevation_preview_gpx,
         elevationErrorKey,
@@ -41,10 +41,10 @@
     } from "#lib/stores/elevation_store.ts";
     import {
         editorElevationButton,
-        elevationFieldsLocked,
         elevationPreviewAnswered,
         elevationPreviewStarted,
         elevationRouteChanged,
+        elevationSaveErrorKey,
         elevationSaved,
         elevationTicketCurrent,
         elevationUnstaged,
@@ -245,7 +245,6 @@
         hasElevation: false,
         hasDuration: false,
     });
-    let lockedMetrics = $derived(metricLocks(metricFacts));
 
     // The route is changed in place and overwriteGPX/gpxFile are not reactive,
     // so the facts are re-read after every route change instead of derived.
@@ -360,6 +359,8 @@
     // Set when a refused save wrote waypoints or summit logs and the reload after it failed:
     // saving on the old baseline would write them a second time.
     let reloadRequired = $state(false);
+    // The elevation_source of the refused save that set reloadRequired, for the retry's message.
+    let reloadRequiredSource: ElevationDirection | undefined;
     let terrainAvailable = $state(false);
     let elevationSession = $state.raw(newElevationSession());
     let previewingElevation = $state(false);
@@ -430,7 +431,7 @@
                         text: $_(
                             recovered
                                 ? "elevation-save-reloaded"
-                                : "elevation-save-reload-required",
+                                : elevationSaveErrorKey(reloadRequiredSource, false),
                         ),
                     });
                 } finally {
@@ -444,6 +445,11 @@
             const storedBeforeSave = !(
                 page.params.id === "new" && !savedAtLeastOnce
             );
+            // A route without track points is uploaded empty, which the server
+            // refuses together with a terrain choice, so the choice is dropped.
+            const sentElevationSource = routeHasTrackPoints()
+                ? elevationStage?.source
+                : undefined;
             try {
                 const htmlForm = document.getElementById(
                     "trail-form",
@@ -477,9 +483,7 @@
                         upload,
                         undefined,
                         undefined,
-                        // A route without track points is uploaded empty, which the server
-                        // refuses together with a terrain choice, so the choice is dropped.
-                        routeHasTrackPoints() ? elevationStage?.source : undefined,
+                        sentElevationSource,
                     );
                     setFields({
                         ...copyTrailEditorValues(createdTrail),
@@ -493,7 +497,7 @@
                         photoFiles,
                         upload,
                         undefined,
-                        routeHasTrackPoints() ? elevationStage?.source : undefined,
+                        sentElevationSource,
                     );
                     setFields({
                         ...copyTrailEditorValues(updatedTrail),
@@ -533,14 +537,15 @@
                         show_toast({
                             type: "error",
                             icon: "close",
-                            text: $_("elevation-save-failed"),
+                            text: $_(elevationSaveErrorKey(sentElevationSource, true)),
                         });
                     } else {
                         reloadRequired = true;
+                        reloadRequiredSource = sentElevationSource;
                         show_toast({
                             type: "error",
                             icon: "close",
-                            text: $_("elevation-save-reload-required"),
+                            text: $_(elevationSaveErrorKey(sentElevationSource, false)),
                         });
                     }
                 } else {
@@ -1781,7 +1786,7 @@
         stage: elevationStage,
     });
     let elevationButton = $derived(editorElevationButton(elevationInput));
-    let elevationLocked = $derived(elevationFieldsLocked(elevationInput));
+    let lockedMetrics = $derived(metricLocks(metricFacts, elevationInput));
 
     // Shared by onSubmit and the elevation preview so the preview measures what the save stores.
     function pendingUploadBlob(): File | Blob | null {
@@ -2740,7 +2745,7 @@
                 <p>{label}</p>
                 <span class="font-medium">{formatted}</span>
                 <input type="hidden" {name} {value} />
-                {#if editingBasicInfo && lockedMetrics[name] && !(elevationLocked && (name === "elevation_gain" || name === "elevation_loss"))}
+                {#if editingBasicInfo && lockedMetrics[name] === "file"}
                     <p class="text-sm text-gray-500">
                         {$_("measured-from-gpx-file")}
                     </p>
@@ -2752,7 +2757,7 @@
             class="grid grid-cols-2 gap-4 justify-around"
             data-felte-keep-on-remove
         >
-            {#if editingBasicInfo && !lockedMetrics.distance}
+            {#if editingBasicInfo && lockedMetrics.distance === null}
                 <TextField
                     bind:value={$formData.distance}
                     name="distance"
@@ -2766,7 +2771,7 @@
                     $formData.distance,
                 )}
             {/if}
-            {#if editingBasicInfo && !lockedMetrics.duration}
+            {#if editingBasicInfo && lockedMetrics.duration === null}
                 <TextField
                     bind:value={$formData.duration}
                     name="duration"
@@ -2780,7 +2785,7 @@
                     $formData.duration,
                 )}
             {/if}
-            {#if editingBasicInfo && !lockedMetrics.elevation_gain && !elevationLocked}
+            {#if editingBasicInfo && lockedMetrics.elevation_gain === null}
                 <TextField
                     bind:value={$formData.elevation_gain}
                     name="elevation_gain"
@@ -2794,7 +2799,7 @@
                     $formData.elevation_gain,
                 )}
             {/if}
-            {#if editingBasicInfo && !lockedMetrics.elevation_loss && !elevationLocked}
+            {#if editingBasicInfo && lockedMetrics.elevation_loss === null}
                 <TextField
                     bind:value={$formData.elevation_loss}
                     name="elevation_loss"
@@ -2808,9 +2813,9 @@
                     $formData.elevation_loss,
                 )}
             {/if}
-            {#if editingBasicInfo && elevationLocked}
+            {#if editingBasicInfo && (lockedMetrics.elevation_gain === "staged" || lockedMetrics.elevation_gain === "terrain")}
                 <p class="col-span-2 text-sm text-gray-500">
-                    {elevationStage
+                    {lockedMetrics.elevation_gain === "staged"
                         ? $_("elevation-staged-fields-hint")
                         : elevationButton.kind === "reset"
                           ? $_("elevation-terrain-fields-reset-hint")

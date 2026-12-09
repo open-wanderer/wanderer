@@ -69,9 +69,11 @@
     import LikeButton from "./like_button.svelte";
     import Editor from "../base/editor.svelte";
     import {
+        fetchDisplayRoute,
         trails_update,
         trails_update_metadata,
     } from "#lib/stores/trail_store.ts";
+    import { withDisplayRoute } from "#lib/util/track_util.ts";
     import Combobox, { type ComboboxItem } from "../base/combobox.svelte";
     import { tags_index } from "#lib/stores/tag_store.ts";
     import { withShareToken } from "#lib/util/url_util.ts";
@@ -84,6 +86,8 @@
         markers?: M.Marker[];
         activeTab?: number;
         onback?: () => void;
+        /** Called with the trail after a correction from its menu re-read the route it draws. */
+        ontrailupdate?: (trail: Trail) => void;
     }
 
     let {
@@ -93,6 +97,7 @@
         markers = [],
         activeTab = 0,
         onback,
+        ontrailupdate,
     }: Props = $props();
 
     let summitLogModal: SummitLogModal;
@@ -341,16 +346,20 @@
             return;
         }
 
+        const current = $summitLogs[index];
+        // The cached route holds the old heights; without it the map reads the route again.
+        const { track: _track, gpx_data: _gpxData, ...expand } = current.expand ?? {};
         $summitLogs[index] = {
-            ...$summitLogs[index],
+            ...current,
             elevation_gain: correction.elevation_gain,
             elevation_loss: correction.elevation_loss,
             elevation_dem: correction.elevation_dem,
             file_has_elevation: correction.file_has_elevation,
+            expand,
         };
     }
 
-    function handleTrailUpdate(updatedTrails?: Trail[]) {
+    async function handleTrailUpdate(updatedTrails?: Trail[]) {
         const updated = updatedTrails?.find((t) => t.id === trail.id);
         if (!updated) {
             return;
@@ -363,6 +372,18 @@
             elevation_dem: updated.elevation_dem,
             file_has_elevation: updated.file_has_elevation,
         };
+
+        const route = await fetchDisplayRoute(
+            trail,
+            "trails",
+            fetch,
+            page.url.searchParams.get("share") ?? undefined,
+        );
+        if (trail.id !== updated.id) {
+            return;
+        }
+        trail = { ...trail, expand: withDisplayRoute(trail.expand, route) };
+        ontrailupdate?.(trail);
     }
 
     function handleTrailMerge(result: MergeResult) {
