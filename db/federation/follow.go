@@ -234,6 +234,28 @@ func ProcessFollowActivity(app core.App, actor *core.Record, activity pub.Activi
 		return err
 	}
 
+	// A blocked actor's request is parked: no Accept, no Reject and no
+	// notification, so nothing tells the sender about the block.
+	if util.BlocksActor(app, object.Id, actor.Id) {
+		if actor.GetBool("is_local") {
+			return nil
+		}
+		followCollection, err := app.FindCollectionByNameOrId("follows")
+		if err != nil {
+			return err
+		}
+		followRecord := core.NewRecord(followCollection)
+		followRecord.Set("follower", actor.Id)
+		followRecord.Set("followee", object.Id)
+		followRecord.Set("status", "pending")
+		if err := app.Save(followRecord); err != nil {
+			if _, findErr := app.FindFirstRecordByFilter("follows", "follower={:follower} && followee={:followee}", dbx.Params{"follower": actor.Id, "followee": object.Id}); findErr != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
 	// a remote actor has requested the follow
 	// this means we have not yet created a follow entry in our db
 	repeated := false

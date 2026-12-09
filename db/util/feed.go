@@ -23,7 +23,12 @@ const (
 // A transaction already holds the database writer and must not wait here.
 var feedEntryCreation sync.Mutex
 
+// A block between the two actors keeps the item out: InsertIntoFeed returns a
+// nil record and no error, which every caller already treats as success.
 func InsertIntoFeed(app core.App, actorId string, authorId string, itemId string, feedType FeedType) (*core.Record, error) {
+	if actorId != authorId && EitherBlocks(app, actorId, authorId) {
+		return nil, nil
+	}
 	lookup := func() *core.Record {
 		existing, err := app.FindFirstRecordByFilter(
 			"feed",

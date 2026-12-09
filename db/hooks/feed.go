@@ -57,7 +57,9 @@ func ListFeedHandler() func(e *core.RecordsListRequestEvent) error {
 			if item == nil {
 				continue
 			}
-			if allowed, err := e.App.CanAccessRecord(item, requestInfo, item.Collection().ViewRule); err != nil || !allowed {
+			// The list rule carries the viewer's block clause; the view rule
+			// only applies it to expansions made by the records API itself.
+			if allowed, err := e.App.CanAccessRecord(item, requestInfo, item.Collection().ListRule); err != nil || !allowed {
 				continue
 			}
 
