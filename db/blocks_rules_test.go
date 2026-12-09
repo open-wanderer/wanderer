@@ -157,6 +157,16 @@ func (a *blockAPI) block(token string, blocker, blocked *core.Record) int {
 		map[string]string{"blocker": blocker.Id, "blocked": blocked.Id})
 }
 
+// insertBlock stores a block row without the create request hook. The hook
+// removes the shares between the two actors, and the rule tests need those
+// shares to stay so they can show that the rules void them on their own, as
+// they must for a share that outlives or follows a block.
+func (a *blockAPI) insertBlock(_ string, blocker, blocked *core.Record) int {
+	a.t.Helper()
+	a.f.save("blocks", map[string]any{"blocker": blocker.Id, "blocked": blocked.Id})
+	return http.StatusOK
+}
+
 func (a *blockAPI) unblock(token string, blocker, blocked *core.Record) int {
 	a.t.Helper()
 	row, err := a.f.app.FindFirstRecordByFilter("blocks", "blocker = {:a} && blocked = {:b}",
@@ -423,7 +433,7 @@ func TestBlockRuleTruthTable(t *testing.T) {
 
 	a, b, r, r2 := w.actors["a"], w.actors["b"], w.actors["r"], w.actors["r2"]
 	for _, blocked := range []*core.Record{b, r} {
-		if status := w.api.block(w.tokens["a"], a, blocked); status != http.StatusOK {
+		if status := w.api.insertBlock(w.tokens["a"], a, blocked); status != http.StatusOK {
 			t.Fatalf("a blocks %s = %d", blocked.GetString("preferred_username"), status)
 		}
 	}
@@ -486,10 +496,10 @@ func urlEscape(value string) string {
 func TestBlockExpandClause(t *testing.T) {
 	w := newBlockWorld(t, false)
 	a, b, r := w.actors["a"], w.actors["b"], w.actors["r"]
-	if status := w.api.block(w.tokens["a"], a, b); status != http.StatusOK {
+	if status := w.api.insertBlock(w.tokens["a"], a, b); status != http.StatusOK {
 		t.Fatalf("a blocks b = %d", status)
 	}
-	if status := w.api.block(w.tokens["a"], a, r); status != http.StatusOK {
+	if status := w.api.insertBlock(w.tokens["a"], a, r); status != http.StatusOK {
 		t.Fatalf("a blocks r = %d", status)
 	}
 	ta, tb, tc := w.trail["a"], w.trail["b"], w.trail["c"]
@@ -549,7 +559,7 @@ func TestBlockExpandClause(t *testing.T) {
 func TestBlockListBypass(t *testing.T) {
 	w := newBlockWorld(t, false)
 	a, b := w.actors["a"], w.actors["b"]
-	if status := w.api.block(w.tokens["a"], a, b); status != http.StatusOK {
+	if status := w.api.insertBlock(w.tokens["a"], a, b); status != http.StatusOK {
 		t.Fatalf("a blocks b = %d", status)
 	}
 	for _, test := range []struct {
@@ -635,7 +645,7 @@ func TestBlockShareGrantsNothing(t *testing.T) {
 		}
 	}
 
-	if status := w.api.block(w.tokens["a"], a, b); status != http.StatusOK {
+	if status := w.api.insertBlock(w.tokens["a"], a, b); status != http.StatusOK {
 		t.Fatalf("a blocks b = %d", status)
 	}
 	for _, bypass := range []bool{false, true} {
@@ -688,10 +698,10 @@ func TestBlockMutual(t *testing.T) {
 	w.requireHideable(baseline, "a", []string{"b"}, surfaces...)
 	w.requireHideable(baseline, "b", []string{"a"}, surfaces...)
 	a, b := w.actors["a"], w.actors["b"]
-	if status := w.api.block(w.tokens["a"], a, b); status != http.StatusOK {
+	if status := w.api.insertBlock(w.tokens["a"], a, b); status != http.StatusOK {
 		t.Fatalf("a blocks b = %d", status)
 	}
-	if status := w.api.block(w.tokens["b"], b, a); status != http.StatusOK {
+	if status := w.api.insertBlock(w.tokens["b"], b, a); status != http.StatusOK {
 		t.Fatalf("b blocks a = %d", status)
 	}
 	w.check(baseline, w.snapshot(), map[string][]string{"a": {"b"}, "b": {"a"}})
@@ -726,7 +736,7 @@ func TestBlockEmptyAndNull(t *testing.T) {
 
 	assertTrails("no blocks rows", wantTrails)
 
-	if status := w.api.block(w.tokens["a"], a, b); status != http.StatusOK {
+	if status := w.api.insertBlock(w.tokens["a"], a, b); status != http.StatusOK {
 		t.Fatalf("a blocks b = %d", status)
 	}
 	hidden := cloneLists(wantTrails)
@@ -779,7 +789,7 @@ func TestBlockKeepsOrder(t *testing.T) {
 	tokenA, tokenC := api.token(a), api.token(c)
 	const path = "/api/collections/trails/records?perPage=100&sort=-created"
 
-	if status := api.block(tokenA, a, b); status != http.StatusOK {
+	if status := api.insertBlock(tokenA, a, b); status != http.StatusOK {
 		t.Fatalf("a blocks b = %d", status)
 	}
 	all, _ := api.list(path, tokenC)
