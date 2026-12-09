@@ -22,6 +22,21 @@ export type TrackCollection = FeatureCollection<LineString, TrackProperties> & {
 /** What a display view draws: the stored track, or the GPX text when there is no readable track. */
 export type DisplayRoute = { track?: TrackCollection; gpx_data?: string };
 
+/**
+ * The expand with `route` as what is drawn. An empty route, as a failed read gives, keeps the
+ * expand as it is. Otherwise a parsed `gpx` is cleared too, because the map draws a track or a
+ * parsed gpx before gpx_data.
+ */
+export function withDisplayRoute<E extends { track?: TrackCollection; gpx_data?: string; gpx?: unknown }>(
+  expand: E | undefined,
+  route: DisplayRoute,
+): E | undefined {
+  if (!route.track && !route.gpx_data) {
+    return expand;
+  }
+  return { ...expand, track: route.track, gpx_data: route.gpx_data, gpx: undefined } as E;
+}
+
 // Same cap as db/gpx MaxGeoJSONBytes, the track field size and the app. It
 // guards against a decompression bomb.
 export const MAX_TRACK_BYTES = 64 * 1024 * 1024;

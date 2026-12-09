@@ -290,6 +290,11 @@
                         onback={back}
                         {markers}
                         handle={handleFromRecordWithIRI(selectedTrail)}
+                        ontrailupdate={(updated) => {
+                            if (selectedTrail && updated.id === selectedTrail.id) {
+                                selectedTrail = updated;
+                            }
+                        }}
                     ></TrailInfoPanel>
                 {/if}
             </div>

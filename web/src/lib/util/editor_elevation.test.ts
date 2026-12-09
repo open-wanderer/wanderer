@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import de from "#lib/i18n/locales/de.json";
+import en from "#lib/i18n/locales/en.json";
 import GPX from "#lib/models/gpx/gpx.ts";
 import type { ElevationRecordState } from "#lib/models/elevation.ts";
 import { Trail } from "#lib/models/trail.ts";
@@ -9,10 +11,10 @@ import { APIError } from "#lib/util/api_util.ts";
 import { routeToStoredGpx } from "./gpx_segment_util";
 import {
     editorElevationButton,
-    elevationFieldsLocked,
     elevationPreviewAnswered,
     elevationPreviewStarted,
     elevationRouteChanged,
+    elevationSaveErrorKey,
     elevationSaved,
     elevationTicketCurrent,
     elevationUnstaged,
@@ -44,14 +46,50 @@ const demStage: EditorElevationStage = { source: "dem", restore: { gain: 120, lo
 const fileStage: EditorElevationStage = { source: "file", restore: { gain: 300, loss: 290 } };
 
 describe("editorElevationButton", () => {
-    it("is hidden whenever terrain is unavailable", () => {
+    it("hides Recalculate without terrain data", () => {
         expect(editorElevationButton(input({ terrainAvailable: false }))).toEqual({ kind: "hidden" });
+        expect(
+            editorElevationButton(
+                input({ terrainAvailable: false, stored: null, storedHoldsRoute: false }),
+            ),
+        ).toEqual({ kind: "hidden" });
+        expect(
+            editorElevationButton(
+                input({
+                    terrainAvailable: false,
+                    stored: record({ terrain: true, file_heights: true }),
+                    storedHoldsRoute: false,
+                }),
+            ),
+        ).toEqual({ kind: "hidden" });
+    });
+
+    it("offers Reset without terrain data", () => {
+        expect(
+            editorElevationButton(
+                input({
+                    terrainAvailable: false,
+                    stored: record({ terrain: true, file_heights: true }),
+                }),
+            ),
+        ).toEqual({ kind: "reset", action: "stage-file", disabled: false });
+    });
+
+    it("keeps an unstage without terrain data", () => {
         expect(editorElevationButton(input({ terrainAvailable: false, stage: demStage }))).toEqual({
-            kind: "hidden",
+            kind: "reset",
+            action: "unstage",
+            disabled: false,
         });
-        expect(editorElevationButton(input({ terrainAvailable: false, stored: null }))).toEqual({
-            kind: "hidden",
-        });
+        expect(
+            editorElevationButton(
+                input({
+                    terrainAvailable: false,
+                    stored: record({ terrain: true, file_heights: true }),
+                    stage: fileStage,
+                }),
+            ),
+        ).toEqual({ kind: "recalculate", action: "unstage", disabled: false });
     });
 
     it("is hidden for a stored record that is not correctable", () => {
@@ -127,61 +165,6 @@ describe("editorElevationButton", () => {
         expect(
             editorElevationButton(input({ stored: null, storedHoldsRoute: false, hasRoute: false })),
         ).toEqual({ kind: "recalculate", action: "stage-dem", disabled: true });
-    });
-});
-
-describe("elevationFieldsLocked", () => {
-    const terrain = record({ terrain: true });
-
-    it("locks a stored terrain record that holds the route and has no stage", () => {
-        expect(elevationFieldsLocked(input({ stored: terrain }))).toBe(true);
-    });
-
-    it("locks a stored terrain record whose file has no heights", () => {
-        expect(
-            elevationFieldsLocked(input({ stored: record({ terrain: true, file_heights: false }) })),
-        ).toBe(true);
-    });
-
-    it("locks a stored terrain record that is not correctable", () => {
-        expect(
-            elevationFieldsLocked(input({ stored: record({ terrain: true, correctable: false }) })),
-        ).toBe(true);
-    });
-
-    it("locks a stored terrain record while terrain data is unavailable", () => {
-        expect(elevationFieldsLocked(input({ stored: terrain, terrainAvailable: false }))).toBe(true);
-    });
-
-    it("locks any staged choice, including a staged file choice on a terrain record", () => {
-        expect(elevationFieldsLocked(input({ stored: terrain, stage: fileStage }))).toBe(true);
-        expect(elevationFieldsLocked(input({ stored: terrain, stage: demStage }))).toBe(true);
-        expect(elevationFieldsLocked(input({ stage: fileStage }))).toBe(true);
-    });
-
-    it("leaves a stored terrain record editable while a new file or redrawn route is pending", () => {
-        expect(elevationFieldsLocked(input({ stored: terrain, storedHoldsRoute: false }))).toBe(
-            false,
-        );
-    });
-
-    it("locks a staged dem choice on a record that is not terrain", () => {
-        expect(elevationFieldsLocked(input({ stage: demStage }))).toBe(true);
-    });
-
-    it("locks a staged dem choice on a trail that is not stored yet", () => {
-        expect(elevationFieldsLocked(input({ stored: null, stage: demStage }))).toBe(true);
-        expect(
-            elevationFieldsLocked(input({ stored: null, storedHoldsRoute: false, stage: demStage })),
-        ).toBe(true);
-    });
-
-    it("leaves a record that is not terrain editable without a stage", () => {
-        expect(elevationFieldsLocked(input())).toBe(false);
-    });
-
-    it("leaves a trail that is not stored yet editable without a stage", () => {
-        expect(elevationFieldsLocked(input({ stored: null }))).toBe(false);
     });
 });
 
@@ -479,5 +462,29 @@ describe("formAfterRefusedSave", () => {
         expect(form).toEqual(formBefore);
         expect(reloaded).toEqual(reloadedBefore);
         expect(merged).not.toBe(form);
+    });
+});
+
+describe("elevationSaveErrorKey", () => {
+    it("names a refused Reset", () => {
+        expect(elevationSaveErrorKey("file", true)).toBe("elevation-reset-save-failed");
+        expect(elevationSaveErrorKey("file", false)).toBe("elevation-reset-save-reload-required");
+    });
+
+    it("keeps the terrain text for a refused terrain choice", () => {
+        expect(elevationSaveErrorKey("dem", true)).toBe("elevation-save-failed");
+        expect(elevationSaveErrorKey("dem", false)).toBe("elevation-save-reload-required");
+        expect(elevationSaveErrorKey(undefined, true)).toBe("elevation-save-failed");
+        expect(elevationSaveErrorKey(undefined, false)).toBe("elevation-save-reload-required");
+    });
+
+    it("uses keys that exist in en and de", () => {
+        for (const source of ["dem", "file", undefined] as const) {
+            for (const reloaded of [true, false]) {
+                const key = elevationSaveErrorKey(source, reloaded);
+                expect((en as Record<string, unknown>)[key]).toEqual(expect.any(String));
+                expect((de as Record<string, unknown>)[key]).toEqual(expect.any(String));
+            }
+        }
     });
 });

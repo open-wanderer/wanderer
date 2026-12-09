@@ -33,12 +33,11 @@ export type EditorElevationButton =
 
 /**
  * Hidden for a stored terrain correction whose file has no heights of its own, since Reset
- * would have nothing to go back to. A staged choice counts as the current state.
+ * would have nothing to go back to. A staged choice counts as the current state. Only
+ * Recalculate needs terrain data: the stage-file preview measures the stored file without
+ * terrain, through /gpx/measure.
  */
 export function editorElevationButton(input: EditorElevationInput): EditorElevationButton {
-  if (!input.terrainAvailable) {
-    return { kind: "hidden" };
-  }
   if (input.stored && !input.stored.correctable) {
     return { kind: "hidden" };
   }
@@ -54,21 +53,10 @@ export function editorElevationButton(input: EditorElevationInput): EditorElevat
       ? { kind: "reset", action: "stage-file", disabled: false }
       : { kind: "hidden" };
   }
-  return { kind: "recalculate", action: "stage-dem", disabled: !input.hasRoute };
-}
-
-/**
- * Whether gain and loss are numbers the save decides, so typing them would be pointless. A save
- * that keeps the stored file and stages no choice keeps a terrain correction's gain and loss
- * whatever the client sends, which is why terrain availability and correctability are not
- * read. A staged choice, in either direction, makes the server measure the stored file and
- * overwrite them.
- */
-export function elevationFieldsLocked(input: EditorElevationInput): boolean {
-  if (input.stage) {
-    return true;
+  if (!input.terrainAvailable) {
+    return { kind: "hidden" };
   }
-  return input.stored !== null && input.stored.terrain && input.storedHoldsRoute;
+  return { kind: "recalculate", action: "stage-dem", disabled: !input.hasRoute };
 }
 
 /**
@@ -209,6 +197,21 @@ const ELEVATION_SAVE_CODES: ReadonlySet<string> = new Set([
 
 export function isElevationSaveError(e: unknown): boolean {
   return e instanceof APIError && ELEVATION_SAVE_CODES.has(e.message);
+}
+
+/**
+ * The message for a refusal of the save hook's terrain step. The refusal arrives on the trail
+ * request of a save that sent this elevation_source; `reloaded` tells whether the waypoints and
+ * summit logs that save wrote could be reloaded.
+ */
+export function elevationSaveErrorKey(
+  source: ElevationDirection | undefined,
+  reloaded: boolean,
+): string {
+  if (source === "file") {
+    return reloaded ? "elevation-reset-save-failed" : "elevation-reset-save-reload-required";
+  }
+  return reloaded ? "elevation-save-failed" : "elevation-save-reload-required";
 }
 
 /**

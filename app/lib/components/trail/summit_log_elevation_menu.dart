@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/summit_log.dart';
-import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/elevation_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
@@ -17,8 +16,9 @@ bool summitLogHasElevationMenu(SummitLog log, String? actorId) {
       log.gpx?.isNotEmpty == true;
 }
 
-/// Renders nothing on servers without terrain data, and until their NodeInfo
-/// has said so.
+/// The terrain item needs the server's NodeInfo to announce terrain data; Reset
+/// does not. While a correction of the log runs, the button shows a spinner
+/// and is disabled.
 class SummitLogElevationMenu extends ConsumerWidget {
   final SummitLog summitLog;
 
@@ -32,8 +32,12 @@ class SummitLogElevationMenu extends ConsumerWidget {
       terrainAvailable: ref.watch(terrainElevationAvailableProvider),
     );
     if (action == null) return const SizedBox.shrink();
+    final busy = ref
+        .watch(elevationCorrectionsInFlightProvider)
+        .contains(elevationCorrectionKey('summit_logs', summitLog.id));
 
     return PopupMenuButton<ElevationDirection>(
+      enabled: !busy,
       padding: EdgeInsets.zero,
       style: IconButton.styleFrom(
         padding: EdgeInsets.zero,
@@ -41,14 +45,21 @@ class SummitLogElevationMenu extends ConsumerWidget {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         visualDensity: VisualDensity.compact,
       ),
-      icon: FaIcon(
-        FontAwesomeIcons.ellipsisVertical,
-        size: 14,
-        color: Colors.grey[500],
-      ),
+      icon: busy
+          ? const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : FaIcon(
+              FontAwesomeIcons.ellipsisVertical,
+              size: 14,
+              color: Colors.grey[500],
+            ),
       itemBuilder: (BuildContext context) => [
         PopupMenuItem<ElevationDirection>(
           value: action,
+          enabled: !busy,
           // No confirmation: the switch is reversible with this same item.
           onTap: () => _correct(context, ref, action),
           child: ListTile(
@@ -78,16 +89,16 @@ class SummitLogElevationMenu extends ConsumerWidget {
     ElevationDirection direction,
   ) async {
     final l18n = AppLocalizations.of(context)!;
-    final api = ref.read(apiProvider);
+    final inFlight = ref.read(elevationCorrectionsInFlightProvider.notifier);
     final toasts = ref.read(toastProvider.notifier);
     final container = ProviderScope.containerOf(context);
     try {
-      await requestElevationCorrection(
-        api,
+      final correction = await inFlight.correct(
         collection: 'summit_logs',
         id: summitLog.id,
         direction: direction,
       );
+      if (correction == null) return;
       toasts.add(
         ToastMessage(
           type: ToastType.success,

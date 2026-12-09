@@ -5,7 +5,6 @@ import type {
   ElevationDirection,
   ElevationFields,
   ElevationRecordState,
-  ElevationState,
 } from "#lib/models/elevation.ts";
 import { APIError } from "#lib/util/api_util.ts";
 
@@ -126,16 +125,20 @@ export function hasLocalAuthor(record: { domain?: string; expand?: object }): bo
   return author ? author.is_local !== false : !record.domain;
 }
 
-/** null for a terrain-corrected record without file heights: Reset would have nothing to restore. */
+/**
+ * The server needs terrain data only to correct, not to reset, so a Reset stays available without
+ * it. null for a terrain-corrected record without file heights: Reset would have nothing to
+ * restore.
+ */
 export function elevationAction(
   state: ElevationRecordState | undefined,
   terrainAvailable: boolean,
 ): ElevationDirection | null {
-  if (!terrainAvailable || !state || !state.correctable) {
+  if (!state || !state.correctable) {
     return null;
   }
   if (!state.terrain) {
-    return "dem";
+    return terrainAvailable ? "dem" : null;
   }
   return state.file_heights ? "file" : null;
 }
@@ -148,23 +151,22 @@ export interface ElevationBulkPlan {
 
 /**
  * "file" only when strictly more than half of the correctable records are terrain-corrected, so
- * a tie corrects (unlike the ">=" of majorityOfSelectedTrailsArePublic).
+ * a tie corrects (unlike the ">=" of majorityOfSelectedTrailsArePublic). Without terrain data
+ * only a Reset is possible, so only the resettable records apply. `records` may leave out the
+ * records the user cannot correct.
  */
 export function planElevationBulk(
   ids: string[],
-  response: ElevationState,
+  records: Record<string, ElevationRecordState>,
+  terrainAvailable: boolean,
 ): ElevationBulkPlan | null {
-  if (!response.terrain_available) {
-    return null;
-  }
-
-  const correctable = ids.filter((id) => response.records[id]?.correctable);
-  const corrected = correctable.filter((id) => response.records[id].terrain);
+  const correctable = ids.filter((id) => records[id]?.correctable);
+  const corrected = correctable.filter((id) => records[id].terrain);
   const direction: ElevationDirection =
-    corrected.length > correctable.length / 2 ? "file" : "dem";
+    !terrainAvailable || corrected.length > correctable.length / 2 ? "file" : "dem";
 
   const apply = ids.filter((id) => {
-    const state = response.records[id];
+    const state = records[id];
     if (!state?.correctable) return false;
     return direction === "dem" ? !state.terrain : state.terrain && state.file_heights;
   });

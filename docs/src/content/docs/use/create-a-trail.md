@@ -150,6 +150,6 @@ While a trail uses terrain data, a gain or loss you type in by hand is not kept.
 
 ### Limits
 
-- The item is missing when your instance has no terrain service.
+- Without a terrain service on your instance, **Update elevation with terrain data** and **Recalculate elevation data** are missing. **Reset elevation data** stays available, also for several trails at once.
 - A flat track, such as a walk along a lake shore, can have no usable terrain data. The trail then stays unchanged and you see a message.
 - A track over the sea gets depth values from the terrain service. Use **Reset elevation data** there.

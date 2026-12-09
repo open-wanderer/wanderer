@@ -149,6 +149,9 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
             terrainAvailable: ref.watch(terrainElevationAvailableProvider),
           )
         : null;
+    final elevationBusy = ref
+        .watch(elevationCorrectionsInFlightProvider)
+        .contains(elevationCorrectionKey('trails', trail.id));
     return PopupMenuButton<TrailAction>(
       offset: const Offset(0, 48),
       borderRadius: BorderRadius.all(Radius.circular(56)),
@@ -270,14 +273,23 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
             PopupMenuItem<TrailAction>(
               value: TrailAction.elevation,
               // No confirmation: the switch is reversible with this same item.
-              onTap: () => _correctElevation(elevationAction),
+              onTap: elevationBusy
+                  ? null
+                  : () => _correctElevation(elevationAction),
+              enabled: !elevationBusy,
               child: ListTile(
-                leading: FaIcon(
-                  elevationAction == ElevationDirection.dem
-                      ? FontAwesomeIcons.mountain
-                      : FontAwesomeIcons.rotateLeft,
-                  size: 18,
-                ),
+                leading: elevationBusy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : FaIcon(
+                        elevationAction == ElevationDirection.dem
+                            ? FontAwesomeIcons.mountain
+                            : FontAwesomeIcons.rotateLeft,
+                        size: 18,
+                      ),
                 title: Text(
                   elevationAction == ElevationDirection.dem
                       ? l18n.update_elevation_with_terrain_data
@@ -452,13 +464,14 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
     final trail = widget.trail;
     final l18n = AppLocalizations.of(context)!;
     final toasts = ref.read(toastProvider.notifier);
+    final inFlight = ref.read(elevationCorrectionsInFlightProvider.notifier);
     try {
-      await requestElevationCorrection(
-        ref.read(apiProvider),
+      final correction = await inFlight.correct(
         collection: 'trails',
         id: trail.id,
         direction: direction,
       );
+      if (correction == null) return;
       toasts.add(
         ToastMessage(
           type: ToastType.success,
