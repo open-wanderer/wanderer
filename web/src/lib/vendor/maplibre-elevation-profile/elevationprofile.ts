@@ -172,6 +172,12 @@ export type ElevationProfileOptions = {
      */
     displayDistanceLabels?: boolean;
     /**
+     * Display the HTML waypoint markers over the chart (not on the map).
+     *
+     * Default: `true`
+     */
+    displayWaypointMarkers?: boolean;
+    /**
      * Display the distance and elevation units alongside the labels.
      *
      * Default: `true`
@@ -714,6 +720,7 @@ export class ElevationProfile {
                 {
                     id: "waypointPlugin",
                     afterDraw: (chart, args, options) => {
+                        if (this.settings.displayWaypointMarkers === false) return;
                         const waypointContainer = document.getElementById("waypoint-container") as HTMLDivElement;
                         waypointContainer.innerHTML = ""; // Clear previous ticks
 
