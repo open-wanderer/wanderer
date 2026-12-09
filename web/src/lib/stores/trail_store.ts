@@ -7,7 +7,7 @@ import type { Waypoint } from "#lib/models/waypoint.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import { deepEqual } from "#lib/util/deep_util.ts";
 import { getFileURL, objectToFormData } from "#lib/util/file_util.ts";
-import { readTrack, type TrackCollection } from "#lib/util/track_util.ts";
+import { readTrack, type DisplayRoute, type TrackCollection } from "#lib/util/track_util.ts";
 import { activeTrailDifficultyOptions, noSubcategoryFilterCategory, trailFilterDateBoundary } from "#lib/util/trail_filter_util.ts";
 import { TRAIL_SEARCH_LIMIT } from "#lib/config/search.ts";
 import { buildTrailSearchBoundsFilter, type TrailSearchBounds } from "#lib/util/trail_search_util.ts";
@@ -340,7 +340,8 @@ export async function trails_search_map_data(
 /**
  * What trails_show loads besides the record. "gpx": the full GPX of the trail
  * and of every summit log, for the editor and the GPX download. "track": the
- * server's track of the trail, for the display views. "none": the
+ * server's track of the trail, or its GPX text when the track can't be read,
+ * for the display views. "none": the
  * record only.
  */
 export type TrailLoad = "none" | "gpx" | "track";
@@ -366,7 +367,7 @@ export async function trails_show(id: string, handle?: string, share?: string, l
         if (!response.expand) {
             response.expand = {}
         }
-        response.expand.track = await fetchTrack(response, "trails", f, share);
+        Object.assign(response.expand, await fetchDisplayRoute(response, "trails", f, share));
     } else if (load === "gpx") {
         if (!response.expand) {
             response.expand = {}
@@ -753,7 +754,8 @@ export async function fetchGPX(trail: { gpx?: string } & Record<string, any>, f:
  * Reads the track the server derived from a record's GPX. Resolves to
  * undefined whenever there is nothing to draw: the record has no gpx (no
  * request), the server answers 404 (the backfill may not have reached it, silent)
- * or the request or decoding fails (console.warn). It never falls back to the GPX.
+ * or the request or decoding fails (console.warn). fetchDisplayRoute adds the
+ * GPX fallback for display views.
  */
 export async function fetchTrack(
     record: { id?: string; gpx?: string },
@@ -775,6 +777,40 @@ export async function fetchTrack(
     } catch (e) {
         console.warn("Could not read the track", e);
         return undefined;
+    }
+}
+
+/**
+ * What a display view draws for a record: its track, or the GPX text when the
+ * track is missing (404, silent) or can't be read (fetchTrack has warned).
+ * map_with_elevation_maplibre draws the text through gpx_data. The fallback
+ * does its own request with an ok check instead of calling fetchGPX, which
+ * returns the text of error responses and would hand GPX.parse a body it throws on.
+ * Resolves to {} when the record has no gpx or the GPX can't be read.
+ */
+export async function fetchDisplayRoute(
+    record: { id?: string; gpx?: string; collectionId?: string },
+    collection: "trails" | "summit_logs",
+    f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch,
+    share?: string,
+): Promise<DisplayRoute> {
+    if (!record.gpx) {
+        return {};
+    }
+    const track = await fetchTrack(record, collection, f, share);
+    if (track) {
+        return { track };
+    }
+    try {
+        const response = await f(getFileURL(record, record.gpx));
+        if (!response.ok) {
+            throw new Error(`GPX request failed with status ${response.status}`);
+        }
+        const text = await response.text();
+        return text ? { gpx_data: text } : {};
+    } catch (e) {
+        console.warn("Could not read the GPX", e);
+        return {};
     }
 }
 

@@ -19,8 +19,12 @@ import (
 // it as a compare-and-set: the file is uploaded first, then one UPDATE sets
 // track and track_version only while id, gpx and track still hold the values
 // that were read. When no row matches, a save changed the record meanwhile; the
-// uploaded object is deleted and Skipped is returned, so the newer writer wins
-// and nothing is left in storage.
+// uploaded object is deleted and Skipped is returned, so the newer writer wins.
+//
+// The UPDATE only sees saves that were written before it. A whole-record save
+// of a copy loaded earlier writes the old track and version back; Apply then
+// writes a fresh track in that same save, and the object uploaded here stays
+// in storage unreferenced, which is accepted.
 //
 // No hooks run, so no federation activity is sent, nothing is written to the
 // search index and `updated` does not change. A whole-record save is not an

@@ -10,7 +10,7 @@
     import * as M from "maplibre-gl";
     import { _ } from "svelte-i18n";
     import MapWithElevationMaplibre from "../trail/map_with_elevation_maplibre.svelte";
-    import { fetchTrack } from "#lib/stores/trail_store.ts";
+    import { fetchDisplayRoute } from "#lib/stores/trail_store.ts";
     import { summitLogMapTrail } from "#lib/util/summit_log_track.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
 
@@ -56,16 +56,16 @@
     onMount(async () => {});
 
     async function openMap(log: SummitLog) {
-        if (!log.expand?.track) {
-            // A missing track opens the map without a line.
+        if (!log.expand?.track && !log.expand?.gpx_data) {
+            // A missing track falls back to the GPX.
             const share = page.url.searchParams.get("share") ?? undefined;
             log.expand = {
                 ...(log.expand ?? {}),
-                track: await fetchTrack(log, "summit_logs", fetch, share),
+                ...(await fetchDisplayRoute(log, "summit_logs", fetch, share)),
             };
         }
 
-        trail = summitLogMapTrail(log, log.expand.track);
+        trail = summitLogMapTrail(log, log.expand ?? {});
 
         mapModal.openModal();
         await tick();

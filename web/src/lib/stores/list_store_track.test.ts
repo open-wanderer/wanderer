@@ -25,7 +25,7 @@ function listResponse() {
         name: "Alps",
         expand: {
             trails: [
-                { id: withGpx, gpx: "a.gpx", expand: {} },
+                { id: withGpx, collectionId: "trails", gpx: "a.gpx", expand: {} },
                 { id: withoutGpx, expand: {} },
             ],
         },
@@ -40,6 +40,9 @@ function fakeFetch(trackResponse: () => Response) {
         }
         if (target === `/api/v1/trail/${withGpx}/track`) {
             return trackResponse();
+        }
+        if (target === `/api/v1/files/trails/${withGpx}/a.gpx`) {
+            return new Response("<gpx></gpx>");
         }
         throw new Error(`unexpected request ${target}`);
     });
@@ -61,13 +64,18 @@ describe("lists_show track previews", () => {
         expect(result.expand.trails[1].expand.track).toBeUndefined();
     });
 
-    it("leaves expand.track undefined for a 404 track and still resolves", async () => {
+    it("falls back to the GPX text for a 404 track and requests no file for a trail without gpx", async () => {
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
         const f = fakeFetch(() => new Response(null, { status: 404 }));
 
         const result = await lists_show(listId, undefined, f);
 
+        const urls = f.mock.calls.map((call) => String(call[0]));
+        expect(urls.filter((url) => url.startsWith("/api/v1/files/"))).toEqual([`/api/v1/files/trails/${withGpx}/a.gpx`]);
         expect(result.expand.trails[0].expand.track).toBeUndefined();
+        expect(result.expand.trails[0].expand.gpx_data).toBe("<gpx></gpx>");
+        expect(result.expand.trails[1].expand.track).toBeUndefined();
+        expect(result.expand.trails[1].expand.gpx_data).toBeUndefined();
         expect(warn).not.toHaveBeenCalled();
     });
 });

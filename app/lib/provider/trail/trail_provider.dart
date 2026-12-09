@@ -40,10 +40,15 @@ Future<Trail> _fetchTrailRecord(Dio api, String id) async {
 /// cache on failure. Throws on any failure -- the caller decides what
 /// "no server trail" means for its own flow.
 Future<Trail> fetchServerTrail(Dio api, String id) async {
-  var trail = await _fetchTrailRecord(api, id);
+  return _withServerGpx(api, await _fetchTrailRecord(api, id));
+}
 
+/// [trail] with the Gpx parsed from its GPX file on the server, as
+/// `expand.gpx`, and the GPX text as `expand.gpxData`. A trail without a GPX
+/// file is returned as it is. Throws when the request or the parse fails.
+Future<Trail> _withServerGpx(Dio api, Trail trail) async {
   if (trail.gpx != null && trail.gpx!.isNotEmpty) {
-    final gpxResponse = await api.get("/files/trails/$id/${trail.gpx}");
+    final gpxResponse = await api.get("/files/trails/${trail.id}/${trail.gpx}");
 
     if (gpxResponse.data == null) {
       throw Exception("No gpx data received from server");
@@ -87,10 +92,13 @@ Future<Trail> fetchServerTrail(Dio api, String id) async {
 /// server's elevation marker. `expand.gpxData` stays null: no GPX text was
 /// fetched (a download fetches it on its own, see [trailWithGpxForDownload]).
 ///
-/// A missing track (404) returns the trail without a line, silently. Any other
-/// track failure (network, too large, malformed) is only logged and also
-/// returns the trail without a line: the record still shows. Only a failure of
-/// the record request itself throws.
+/// The track is the fast path. A missing track (404, silent) or any other
+/// track failure (network, too large, malformed; logged) falls back to the
+/// trail's GPX file, loaded the way [fetchServerTrail] does. Map, chart and
+/// navigation then get `expand.gpx` (and `expand.gpxData`) from servers without
+/// the track route and for records whose track is not written yet. When the GPX
+/// fails too, that is logged and the record is returned without a line. Only a
+/// failure of the record request itself throws.
 Future<Trail> fetchServerTrailWithTrack(Dio api, String id) async {
   final trail = await _fetchTrailRecord(api, id);
 
@@ -117,22 +125,21 @@ Future<Trail> fetchServerTrailWithTrack(Dio api, String id) async {
     if (e.response?.statusCode != 404) {
       debugPrint('fetchServerTrailWithTrack: track of "$id" failed: $e');
     }
-    return trail;
-  } on TrackTooLarge catch (e) {
+  } catch (e) {
     debugPrint('fetchServerTrailWithTrack: track of "$id" failed: $e');
-    return trail;
-  } on TrackFormatException catch (e) {
-    debugPrint('fetchServerTrailWithTrack: track of "$id" failed: $e');
-    return trail;
-  } on FormatException catch (e) {
-    debugPrint('fetchServerTrailWithTrack: track of "$id" failed: $e');
+  }
+
+  try {
+    return await _withServerGpx(api, trail);
+  } catch (e) {
+    debugPrint('fetchServerTrailWithTrack: GPX of "$id" failed: $e');
     return trail;
   }
 }
 
 /// Fetches trail [id] for display: the GPX path for a trail in this device's
 /// library ([onDevice], which also refreshes the downloaded row), the server
-/// track for any other trail.
+/// track for any other trail, or its GPX when the track can't be read.
 Future<Trail> fetchDisplayTrail(Dio api, String id, {required bool onDevice}) {
   return onDevice
       ? fetchServerTrail(api, id)

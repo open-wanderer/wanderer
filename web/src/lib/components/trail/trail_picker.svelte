@@ -4,13 +4,13 @@
 
     import GPX from "#lib/models/gpx/gpx.ts";
     import { fromFile } from "#lib/util/gpx_util.ts";
-    import type { TrackCollection } from "#lib/util/track_util.ts";
+    import type { FeatureCollection } from "geojson";
     import { onMount } from "svelte";
     interface Props {
         trailFile: File | Blob | undefined | null;
         trailData: string | undefined;
         // The stored route of an existing record, drawn while no file is picked.
-        track?: TrackCollection;
+        track?: FeatureCollection;
         hasTrail?: boolean;
         label?: string;
         onchange: (data: string | null) => void;

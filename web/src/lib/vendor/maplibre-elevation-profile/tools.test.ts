@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, smoothElevations, waypointTrackIndex } from './tools';
+import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, positionElevation, smoothElevations, waypointTrackIndex } from './tools';
 import type { Position } from 'geojson';
 
 describe('tools', () => {
+    describe('positionElevation', () => {
+        it('reads numbers and numeric strings as elevations', () => {
+            expect(positionElevation([8, 47, 140])).toBe(140);
+            expect(positionElevation([8, 47, '140.5' as unknown as number])).toBe(140.5);
+            expect(positionElevation([8, 47, 0])).toBe(0);
+        });
+
+        it('gives NaN for a missing or unreadable elevation', () => {
+            expect(positionElevation([8, 47])).toBeNaN();
+            expect(positionElevation([8, 47, '' as unknown as number])).toBeNaN();
+            expect(positionElevation([8, 47, 'n/a' as unknown as number])).toBeNaN();
+        });
+    });
+
     describe('haversineCumulatedDistanceWgs84', () => {
         it('returns empty array when path has less than 2 coordinates', () => {
             expect(haversineCumulatedDistanceWgs84([])).toEqual([]);

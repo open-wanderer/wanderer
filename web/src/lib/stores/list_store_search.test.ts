@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListFilter } from "#lib/models/list.ts";
 import { lists_search_filter } from "./list_store";
 
-vi.mock("./trail_store", () => ({ fetchTrack: vi.fn() }));
+vi.mock("./trail_store", () => ({ fetchDisplayRoute: vi.fn() }));
 vi.mock("./user_store", async () => {
     const { writable } = await import("svelte/store");
     return { currentUser: writable({ id: "user", actor: "owner" }) };

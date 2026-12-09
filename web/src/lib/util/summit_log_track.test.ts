@@ -25,7 +25,7 @@ describe('summitLogMapTrail', () => {
     const log = new SummitLog('2026-11-01', { id: 'abcdefghijklmno' });
     const track = twoFeatureTrack();
 
-    const trail = summitLogMapTrail(log, track);
+    const trail = summitLogMapTrail(log, { track });
 
     expect(trail.id).toBe('abcdefghijklmno');
     expect(trail.expand?.track).toBe(track);
@@ -35,9 +35,31 @@ describe('summitLogMapTrail', () => {
 
   it('has no track and no start position without a track', () => {
     const log = new SummitLog('2026-11-01', { id: 'abcdefghijklmno' });
-    const trail = summitLogMapTrail(log, undefined);
+    const trail = summitLogMapTrail(log, {});
 
     expect(trail.id).toBe('abcdefghijklmno');
+    expect(trail.expand?.track).toBeUndefined();
+    expect(trail.lat).toBeUndefined();
+    expect(trail.lon).toBeUndefined();
+  });
+
+  const gpx = `<?xml version="1.0"?><gpx version="1.1" creator="t"><trk><trkseg><trkpt lat="47.5" lon="8.5"><ele>500</ele></trkpt><trkpt lat="47.6" lon="8.6"><ele>510</ele></trkpt></trkseg></trk></gpx>`;
+
+  it('draws the GPX text and starts at its first point when there is no track', () => {
+    const log = new SummitLog('2026-11-01', { id: 'abcdefghijklmno' });
+    const trail = summitLogMapTrail(log, { gpx_data: gpx });
+
+    expect(trail.expand?.gpx_data).toBe(gpx);
+    expect(trail.expand?.track).toBeUndefined();
+    expect(trail.lat).toBe(47.5);
+    expect(trail.lon).toBe(8.5);
+  });
+
+  it('sets neither a line nor a start for GPX text that does not parse', () => {
+    const log = new SummitLog('2026-11-01', { id: 'abcdefghijklmno' });
+    const trail = summitLogMapTrail(log, { gpx_data: 'not gpx' });
+
+    expect(trail.expand?.gpx_data).toBeUndefined();
     expect(trail.expand?.track).toBeUndefined();
     expect(trail.lat).toBeUndefined();
     expect(trail.lon).toBeUndefined();

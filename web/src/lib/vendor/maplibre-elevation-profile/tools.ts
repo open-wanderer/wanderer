@@ -137,6 +137,22 @@ function passScore(
 }
 
 /**
+ * The elevation of a position as a number, or NaN when it has none. A GPX
+ * parsed in the browser carries `<ele>` text as a string, so a numeric string
+ * counts as an elevation.
+ */
+export function positionElevation(position: Position): number {
+    const ele: unknown = position[2];
+    if (typeof ele === "number") {
+        return ele;
+    }
+    if (typeof ele === "string" && ele.trim() !== "") {
+        return Number(ele);
+    }
+    return NaN;
+}
+
+/**
  * Weighted moving average of the elevations. A position whose elevation is
  * missing or not finite stays a gap: it comes back with NaN, and its
  * neighbours average only the finite elevations in their window with the same
