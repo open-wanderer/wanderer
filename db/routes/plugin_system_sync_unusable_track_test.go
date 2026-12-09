@@ -30,6 +30,8 @@ type unusableTrackSyncFixture struct {
 	app      *core.BaseApp
 	actor    *core.Record
 	instance *core.Record
+	// waypointsByID are the plugin waypoints the detail output carries per id.
+	waypointsByID map[string][]pluginsystem.Waypoint
 }
 
 func newUnusableTrackSyncFixture(t *testing.T) *unusableTrackSyncFixture {
@@ -83,8 +85,9 @@ func (f *unusableTrackSyncFixture) sync(t *testing.T, ids []string, gpxByID map[
 		id := input.Summary.Source.ExternalID
 		detailCalls[id]++
 		return json.Marshal(pluginSystemDetailOutput{Item: pluginsystem.TrailImport{
-			Name:   "Synced " + id,
-			Source: input.Summary.Source,
+			Name:      "Synced " + id,
+			Source:    input.Summary.Source,
+			Waypoints: f.waypointsByID[id],
 			Track: pluginsystem.Track{
 				Format:        "gpx",
 				ContentBase64: base64.StdEncoding.EncodeToString([]byte(gpxByID[id])),
@@ -165,6 +168,64 @@ func TestSyncSkipsUnusableTrackAndImportsTheRest(t *testing.T) {
 		t.Fatalf("trail_external_reference after the second sync = %d, want 1", got)
 	}
 }
+
+const waypointOnlyGPX = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="test"><wpt lat="46.5" lon="8.5"><name>Hut</name></wpt></gpx>`
+
+// TestSyncImportsWaypointOnlyTrackOnce pins that a GPX without a track point
+// imports with zero metrics and no polyline once a waypoint places it, and that
+// the next sync skips it without fetching its detail again. Without anything to
+// place it by, the item is skipped and fetched again.
+func TestSyncImportsWaypointOnlyTrackOnce(t *testing.T) {
+	f := newUnusableTrackSyncFixture(t)
+	f.waypointsByID = map[string][]pluginsystem.Waypoint{
+		"hut": {{Name: "Hut", Lat: 46.5, Lon: 8.5}},
+	}
+	gpxByID := map[string]string{"hut": waypointOnlyGPX, "nowhere": waypointOnlyGPX}
+	detailCalls := map[string]int{}
+
+	result, err := f.sync(t, []string{"hut", "nowhere"}, gpxByID, detailCalls)
+	if err != nil {
+		t.Fatalf("first sync: %v", err)
+	}
+	if result.Imported != 1 || result.Skipped != 1 {
+		t.Fatalf("first sync = %+v, want Imported 1 and Skipped 1", result)
+	}
+	trails, err := f.app.FindRecordsByFilter("trails", "1=1", "", 10, 0)
+	if err != nil || len(trails) != 1 {
+		t.Fatalf("trails lookup: %d, %v", len(trails), err)
+	}
+	trail := trails[0]
+	for _, field := range []string{"distance", "duration", "elevation_gain", "elevation_loss"} {
+		if got := trail.GetFloat(field); got != 0 {
+			t.Errorf("%s = %v, want 0", field, got)
+		}
+	}
+	if got := trail.GetString("polyline"); got != "" {
+		t.Errorf("polyline = %q, want none", got)
+	}
+	if trail.GetFloat("lat") != 46.5 || trail.GetFloat("lon") != 8.5 {
+		t.Errorf("start = %v, %v, want the waypoint 46.5, 8.5", trail.GetFloat("lat"), trail.GetFloat("lon"))
+	}
+	if got := f.count(t, "trail_external_reference"); got != 1 {
+		t.Fatalf("trail_external_reference = %d, want 1", got)
+	}
+
+	result, err = f.sync(t, []string{"hut", "nowhere"}, gpxByID, detailCalls)
+	if err != nil {
+		t.Fatalf("second sync: %v", err)
+	}
+	if result.Imported != 0 || result.Skipped != 2 {
+		t.Fatalf("second sync = %+v, want Imported 0 and Skipped 2", result)
+	}
+	if detailCalls["hut"] != 1 || detailCalls["nowhere"] != 2 {
+		t.Fatalf("detail calls = %v, want hut 1 and nowhere 2", detailCalls)
+	}
+	if got := f.count(t, "trails"); got != 1 {
+		t.Fatalf("trails after the second sync = %d, want 1", got)
+	}
+}
+
 func TestSyncAbortsWhenTheTrailSaveFails(t *testing.T) {
 	f := newUnusableTrackSyncFixture(t)
 	f.app.OnRecordCreate("trails").BindFunc(func(e *core.RecordEvent) error {

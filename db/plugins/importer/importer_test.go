@@ -70,7 +70,6 @@ func TestDecodeAndParseGPX(t *testing.T) {
 		// db/gpx pins a whitespace-only document as ErrMalformed (TestMalformed).
 		{"malformed document", encode(" \n\t "), 1 << 20, gpx.ErrMalformed},
 		{"truncated document", encode(sampleGPX[:len(sampleGPX)/2]), 1 << 20, gpx.ErrTruncated},
-		{"no track", encode(`<gpx version="1.1"></gpx>`), 1 << 20, gpx.ErrNoTrack},
 		{"over the cap", gpxTrack(), size - 1, gpx.ErrTooLarge},
 		// Parse stops at the root close, so Parse alone accepts this document: its
 		// trailing bytes are never read. The explicit decoded-length guard is what
@@ -94,6 +93,27 @@ func TestDecodeAndParseGPX(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a document without a usable point returns its content and no result", func(t *testing.T) {
+		for name, doc := range map[string]string{
+			"no track":            `<gpx version="1.1"></gpx>`,
+			"only waypoints":      `<gpx version="1.1"><wpt lat="46" lon="8"><name>Hut</name></wpt></gpx>`,
+			"empty track segment": `<gpx version="1.1"><trk><trkseg></trkseg></trk></gpx>`,
+		} {
+			t.Run(name, func(t *testing.T) {
+				raw, parsed, err := decodeAndParseGPX(encode(doc), 1<<20)
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if parsed != nil {
+					t.Fatalf("result = %#v, want nil", parsed)
+				}
+				if string(raw) != doc {
+					t.Fatalf("content = %q, want the decoded document", raw)
+				}
+			})
+		}
+	})
 
 	t.Run("trailing bytes parse without the explicit guard", func(t *testing.T) {
 		doc := sampleGPX + strings.Repeat(" ", 5000)
@@ -122,9 +142,11 @@ func TestMetricsFromResult(t *testing.T) {
 	if metrics.Duration != 600 {
 		t.Fatalf("duration = %v, want 600 seconds", metrics.Duration)
 	}
-	// db/gpx gives a day, not an instant, so the date is UTC midnight.
-	if !metrics.StartTime.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) {
-		t.Fatalf("unexpected start time: %v", metrics.StartTime)
+	if !metrics.HasStartTime || !metrics.StartTime.Equal(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("unexpected start time: %v (has %v)", metrics.StartTime, metrics.HasStartTime)
+	}
+	if got := metricsFromResult(nil); got != (trailMetrics{}) {
+		t.Fatalf("a nil result gives %#v, want zero metrics", got)
 	}
 
 	metricsOf := func(t *testing.T, doc string) trailMetrics {
@@ -156,7 +178,7 @@ func TestMetricsFromResult(t *testing.T) {
 		if m.ElevationGain != 0 || m.ElevationLoss != 0 {
 			t.Fatalf("gain/loss = %v/%v, want 0/0", m.ElevationGain, m.ElevationLoss)
 		}
-		if m.Distance <= 0 || m.Duration != 0 || !m.StartTime.IsZero() {
+		if m.Distance <= 0 || m.Duration != 0 || m.HasStartTime {
 			t.Fatalf("unexpected metrics: %#v", m)
 		}
 	})
@@ -565,8 +587,21 @@ func TestDateFromImport(t *testing.T) {
 
 	t.Run("falls back to metrics start time", func(t *testing.T) {
 		metricStart := time.Date(2024, 1, 2, 3, 0, 0, 0, time.UTC)
-		if got := dateFromImport(pluginsystem.TrailImport{}, trailMetrics{StartTime: metricStart}); !got.Equal(metricStart) {
+		if got := dateFromImport(pluginsystem.TrailImport{}, trailMetrics{StartTime: metricStart, HasStartTime: true}); !got.Equal(metricStart) {
 			t.Fatalf("got %v, want %v", got, metricStart)
+		}
+	})
+
+	t.Run("a start at the zero time is still a start", func(t *testing.T) {
+		if got := dateFromImport(pluginsystem.TrailImport{}, trailMetrics{HasStartTime: true}); !got.IsZero() {
+			t.Fatalf("got %v, want the zero time", got)
+		}
+	})
+
+	t.Run("a start time without the flag is ignored", func(t *testing.T) {
+		got := dateFromImport(pluginsystem.TrailImport{}, trailMetrics{StartTime: time.Date(2024, 1, 2, 3, 0, 0, 0, time.UTC)})
+		if time.Since(got) > time.Minute {
+			t.Fatalf("expected ~now, got %v", got)
 		}
 	})
 
@@ -897,19 +932,31 @@ func TestResolveName(t *testing.T) {
 	}
 }
 
-func TestNameMaxFor(t *testing.T) {
-	collectionWith := func(max int) *core.Collection {
-		c := core.NewBaseCollection("trails")
-		c.Fields.Add(&core.TextField{Name: "name", Max: max})
-		return c
+func TestTracklessStart(t *testing.T) {
+	provider := map[string]any{"providerStart": map[string]any{"lat": 46.5, "lon": 8.5}}
+	waypoints := []pluginsystem.Waypoint{
+		{Name: "unset"},
+		{Name: "out of range", Lat: 91, Lon: 8},
+		{Name: "Hut", Lat: 46.1, Lon: 8.1},
+		{Name: "Later", Lat: 47, Lon: 9},
 	}
-	if got := nameMaxFor(collectionWith(0)); got != 5000 {
-		t.Fatalf("Max 0 gives %d, want 5000", got)
-	}
-	if got := nameMaxFor(collectionWith(80)); got != 80 {
-		t.Fatalf("Max 80 gives %d, want 80", got)
-	}
-	if got := nameMaxFor(core.NewBaseCollection("trails")); got != 5000 {
-		t.Fatalf("a collection without a name field gives %d, want 5000", got)
+	for _, tc := range []struct {
+		name string
+		item pluginsystem.TrailImport
+		want geoPoint
+		ok   bool
+	}{
+		{"provider start wins over waypoints", pluginsystem.TrailImport{Metadata: provider, Waypoints: waypoints}, geoPoint{46.5, 8.5}, true},
+		{"the first valid waypoint", pluginsystem.TrailImport{Waypoints: waypoints}, geoPoint{46.1, 8.1}, true},
+		{"an invalid provider start falls to the waypoints", pluginsystem.TrailImport{Metadata: map[string]any{"providerStart": map[string]any{"lat": 95.0, "lon": 8.0}}, Waypoints: waypoints}, geoPoint{46.1, 8.1}, true},
+		{"a provider start at 0, 0 is missing", pluginsystem.TrailImport{Metadata: map[string]any{"providerStart": map[string]any{"lat": 0.0, "lon": 0.0}}}, geoPoint{}, false},
+		{"nothing to place the trail by", pluginsystem.TrailImport{Waypoints: waypoints[:2]}, geoPoint{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := tracklessStart(tc.item)
+			if ok != tc.ok || got != tc.want {
+				t.Fatalf("tracklessStart = %v, %v, want %v, %v", got, ok, tc.want, tc.ok)
+			}
+		})
 	}
 }

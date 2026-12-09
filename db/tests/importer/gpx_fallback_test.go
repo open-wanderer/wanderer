@@ -37,7 +37,11 @@ func near(t *testing.T, label string, got, want float64) {
 }
 
 func TestImportRouteOnlyGpx(t *testing.T) {
-	track, _ := corpusTrack(t, "17-route-only-promotion")
+	track, raw := corpusTrack(t, "17-route-only-promotion")
+	wantStart, err := gpx.Parse(strings.NewReader(string(raw)), 25<<20, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	waypoint := pluginsystem.Waypoint{Name: "Mid", Lat: 47.101, Lon: 11.2}
 
 	t.Run("the gpx fills the name and date and measures the routes", func(t *testing.T) {
@@ -55,8 +59,8 @@ func TestImportRouteOnlyGpx(t *testing.T) {
 		if got := trail.GetString("name"); got != "Route Only North" {
 			t.Errorf("name = %q", got)
 		}
-		if got := trail.GetDateTime("date").Time().UTC(); !got.Equal(time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)) {
-			t.Errorf("date = %v, want 2024-05-01T00:00:00Z", got)
+		if got := trail.GetDateTime("date").Time().UTC(); !got.Equal(wantStart.StartTime) {
+			t.Errorf("date = %v, want the gpx start %v", got, wantStart.StartTime)
 		}
 		near(t, "lat", trail.GetFloat("lat"), 47.1)
 		near(t, "lon", trail.GetFloat("lon"), 11.2)
@@ -116,6 +120,30 @@ func TestImportRouteOnlyGpx(t *testing.T) {
 		near(t, "lat", trail.GetFloat("lat"), 47.1005)
 		near(t, "lon", trail.GetFloat("lon"), 11.2)
 	})
+}
+
+func TestImportKeepsTheGpxStartInstant(t *testing.T) {
+	app, opts := newProviderDifficultyApp(t)
+	item := pluginsystem.TrailImport{
+		Name:   "Late start",
+		Source: pluginsystem.TrailImportSource{Provider: "test-provider", ExternalID: "start-instant"},
+		Track: encodedTrack(`<gpx version="1.1"><trk><trkseg>
+<trkpt lat="46" lon="8"><time>2024-06-01T23:30:00Z</time></trkpt>
+<trkpt lat="46.001" lon="8.001"><time>2024-06-01T23:40:00Z</time></trkpt>
+</trkseg></trk></gpx>`),
+	}
+	result, err := importer.ImportTrail(context.Background(), app, item, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	date := providerDifficultyTrail(t, app, result.TrailID).GetDateTime("date").Time()
+	if want := time.Date(2024, 6, 1, 23, 30, 0, 0, time.UTC); !date.Equal(want) {
+		t.Fatalf("date = %v, want %v", date.UTC(), want)
+	}
+	local := date.In(time.FixedZone("UTC+2", 7200))
+	if local.Day() != 2 || local.Hour() != 1 || local.Minute() != 30 {
+		t.Fatalf("local date = %v, want 2 June 01:30", local)
+	}
 }
 
 func TestImportMixedGpxMeasuresTheTrack(t *testing.T) {

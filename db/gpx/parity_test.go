@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// TestTrailFieldParity pins the trail-field rows of the Phase 47 parity record
+// TestTrailFieldParity pins the trail-field rows of the TS/Dart/Go parity table
 // that TestNameFallback, TestStartDate, TestNoTrack and TestCorpusTrail
 // do not already pin. The server fills name, date and start point from this
 // package only when the client left them empty, so every row here is a shape

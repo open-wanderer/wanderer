@@ -19,8 +19,8 @@ var ErrPolylineTooLong = errors.New("polyline exceeds maximum length")
 // GeometryFromResult maps a db/gpx Result to the stored trail geometry. It is
 // pure, so the request hook and SavePolyline share one mapping.
 //
-// The geometry is never nil, even when err is not. A nil res gives today's
-// default: the bounding box collapses to lat/lon, no polyline, diagonal 0. When
+// The geometry is never nil, even when err is not. A nil res gives the default
+// geometry: the bounding box collapses to lat/lon, no polyline, diagonal 0. When
 // the polyline can not be produced err wraps gpx.ErrTooComplex or is
 // ErrPolylineTooLong and Polyline is "". Callers apply the geometry anyway, so
 // a recompute never leaves a stale polyline behind.

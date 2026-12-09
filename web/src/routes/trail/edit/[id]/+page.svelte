@@ -68,6 +68,12 @@
     import { invalidFields } from "#lib/util/form_util.ts";
     import { getCoordinateAtDistance, hasCropInterpolationBasis } from "#lib/models/gpx/crop.ts";
     import { routeToStoredGpx, splitTrackSegmentsAtAnchors, storedDurationMs } from "#lib/util/gpx_segment_util.ts";
+    import {
+        metricLocks,
+        routeMetricFacts,
+        type GpxMetricFacts,
+        type LockableMetric,
+    } from "#lib/util/editor_metric_locks.ts";
 
     import { page } from "$app/state";
     import emptyStateTrailDark from "#lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
@@ -188,6 +194,25 @@
         return "Error calculating route";
     }
     let overwriteGPX = false;
+    let metricFacts: GpxMetricFacts = $state({
+        hasFile: false,
+        hasPoint: false,
+        hasElevation: false,
+        hasDuration: false,
+    });
+    let lockedMetrics = $derived(metricLocks(metricFacts));
+
+    // The route is changed in place and overwriteGPX/gpxFile are not reactive,
+    // so the facts are re-read after every route change instead of derived.
+    function refreshMetricLocks() {
+        metricFacts = {
+            hasFile:
+                overwriteGPX ||
+                gpxFile !== null ||
+                Boolean($formData.expand?.gpx_data),
+            ...routeMetricFacts(valhallaStore.route),
+        };
+    }
     let draggingMarker = false;
     
     let pendingWaypointMerge:
@@ -465,6 +490,7 @@
                 splitTrackSegmentsAtAnchors(gpx);
                 setRoute(gpx);
                 initRouteAnchors(gpx);
+                refreshMetricLocks();
 
                 updateTrailOnMap();
 
@@ -583,6 +609,7 @@
             splitTrackSegmentsAtAnchors(parseResult.gpx);
             setRoute(parseResult.gpx);
             initRouteAnchors(parseResult.gpx);
+            refreshMetricLocks();
             replacingRoute = false;
             if (!isNewTrail) {
                 startDrawing();
@@ -1697,6 +1724,7 @@
         overwriteGPX = true;
         routeSegments = [...(valhallaStore.route.trk?.at(0)?.trkseg ?? [])];
         updateTotals(valhallaStore.route, movingDuration);
+        refreshMetricLocks();
 
         if (!$formData.id) {
             $formData.id = cryptoRandomString({ length: 15 });
@@ -2411,75 +2439,83 @@
             >
         </div>
 
+        {#snippet readOnlyMetric(
+            name: LockableMetric,
+            label: string,
+            formatted: string,
+            value: number | undefined,
+        )}
+            <div>
+                <p>{label}</p>
+                <span class="font-medium">{formatted}</span>
+                <input type="hidden" {name} {value} />
+                {#if editingBasicInfo && lockedMetrics[name]}
+                    <p class="text-sm text-gray-500">
+                        {$_("measured-from-gpx-file")}
+                    </p>
+                {/if}
+            </div>
+        {/snippet}
+
         <fieldset
             class="grid grid-cols-2 gap-4 justify-around"
             data-felte-keep-on-remove
         >
-            {#if editingBasicInfo}
+            {#if editingBasicInfo && !lockedMetrics.distance}
                 <TextField
                     bind:value={$formData.distance}
                     name="distance"
                     label={$_("distance")}
                 ></TextField>
+            {:else}
+                {@render readOnlyMetric(
+                    "distance",
+                    $_("distance"),
+                    formatDistance($formData.distance),
+                    $formData.distance,
+                )}
+            {/if}
+            {#if editingBasicInfo && !lockedMetrics.duration}
                 <TextField
                     bind:value={$formData.duration}
                     name="duration"
                     label={$_("est-duration")}
-                ></TextField><TextField
+                ></TextField>
+            {:else}
+                {@render readOnlyMetric(
+                    "duration",
+                    $_("est-duration"),
+                    formatTimeHHMM($formData.duration),
+                    $formData.duration,
+                )}
+            {/if}
+            {#if editingBasicInfo && !lockedMetrics.elevation_gain}
+                <TextField
                     bind:value={$formData.elevation_gain}
                     name="elevation_gain"
                     label={$_("elevation-gain")}
                 ></TextField>
+            {:else}
+                {@render readOnlyMetric(
+                    "elevation_gain",
+                    $_("elevation-gain"),
+                    formatElevation($formData.elevation_gain),
+                    $formData.elevation_gain,
+                )}
+            {/if}
+            {#if editingBasicInfo && !lockedMetrics.elevation_loss}
                 <TextField
                     bind:value={$formData.elevation_loss}
                     name="elevation_loss"
                     label={$_("elevation-loss")}
                 ></TextField>
             {:else}
-                <div>
-                    <p>{$_("distance")}</p>
-                    <span class="font-medium"
-                        >{formatDistance($formData.distance)}</span
-                    >
-                    <input
-                        type="hidden"
-                        name="distance"
-                        value={$formData.distance}
-                    />
-                </div>
-                <div>
-                    <p>{$_("est-duration")}</p>
-                    <span class="font-medium"
-                        >{formatTimeHHMM($formData.duration)}</span
-                    >
-                    <input
-                        type="hidden"
-                        name="duration"
-                        value={$formData.duration}
-                    />
-                </div>
-                <div>
-                    <p>{$_("elevation-gain")}</p>
-                    <span class="font-medium"
-                        >{formatElevation($formData.elevation_gain)}</span
-                    >
-                    <input
-                        type="hidden"
-                        name="elevation_gain"
-                        value={$formData.elevation_gain}
-                    />
-                </div>
-                <div>
-                    <p>{$_("elevation-loss")}</p>
-                    <span class="font-medium"
-                        >{formatElevation($formData.elevation_loss)}</span
-                    >
-                    <input
-                        type="hidden"
-                        name="elevation_loss"
-                        value={$formData.elevation_loss}
-                    />
-                </div>
+                {@render readOnlyMetric(
+                    "elevation_loss",
+                    $_("elevation-loss"),
+                    formatElevation($formData.elevation_loss),
+                    $formData.elevation_loss,
+                )}
             {/if}
         </fieldset>
         <TextField name="name" label={$_("name")} error={$errors.name}

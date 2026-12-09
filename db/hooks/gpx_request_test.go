@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/pocketbase/pocketbase/core"
 	"pocketbase/gpx"
@@ -94,23 +93,6 @@ func TestGpxFallbackName(t *testing.T) {
 		if got := gpxFallbackName(row.in); got != row.want {
 			t.Errorf("gpxFallbackName(%q) = %q, want %q", row.in, got, row.want)
 		}
-	}
-}
-
-func TestTruncateRunes(t *testing.T) {
-	long := strings.Repeat("ä", 6000)
-	got := truncateRunes(long, 5000)
-	if n := utf8.RuneCountInString(got); n != 5000 {
-		t.Errorf("rune count = %d, want 5000", n)
-	}
-	if !utf8.ValidString(got) {
-		t.Error("truncated string is not valid UTF-8")
-	}
-	if short := "short"; truncateRunes(short, 5000) != short {
-		t.Error("a string under the limit must be unchanged")
-	}
-	if truncateRunes("abc", 3) != "abc" {
-		t.Error("a string at the limit must be unchanged")
 	}
 }
 

@@ -20,8 +20,8 @@ import (
 
 // This file is an exact port of the simplification that gpxgo v1.4.0 did for
 // SimplifyTracks(50), so the polyline recomputed here is byte-identical to the
-// one stored today. The port is pinned byte for byte by the frozen gpxgo v1.4.0
-// output in testdata/gpxgo-v1.4.0 (golden_test.go); gpxgo itself is no longer a
+// one existing trails store. The port is pinned byte for byte by the frozen gpxgo
+// v1.4.0 output in testdata/gpxgo-v1.4.0 (golden_test.go); gpxgo itself is not a
 // dependency.
 //
 // Unlike metrics.go, the RDP expressions below are deliberately textually
