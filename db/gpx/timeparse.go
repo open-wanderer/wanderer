@@ -33,7 +33,7 @@ const maxDateMs = 8_640_000_000_000_000
 // 24:00:00), a minute or second above 59, and an offset beyond 23:59; it
 // accepts a day the month lacks and rolls it over (Feb 30 is Mar 1), which
 // time.Date does too. A value without a zone is UTC in Go, local time in TS and
-// Dart (A3); a date without a time is UTC midnight in all three.
+// Dart; a date without a time is UTC midnight in all three.
 //
 // Only an unsigned four-digit year and a signed six-digit year (not -000000)
 // are read. V8 reads the other forms the grammar admits through its legacy

@@ -3,6 +3,7 @@ package gpx
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -24,7 +25,7 @@ const (
 )
 
 // corpusMinFixtures makes a corpus that silently shrinks fail loudly.
-const corpusMinFixtures = 19
+const corpusMinFixtures = 20
 
 // parseLimit mirrors the web DEFAULT_GPX_FIELD_LIMIT (25 MiB).
 const parseLimit = 25 << 20
@@ -49,14 +50,14 @@ type corpusExpected struct {
 		DurationMs    int64   `json:"durationMs"`
 		PointCount    int     `json:"pointCount"`
 		BoundingBox   struct {
-			MinLat float64 `json:"minLat"`
-			MaxLat float64 `json:"maxLat"`
-			MinLon float64 `json:"minLon"`
-			MaxLon float64 `json:"maxLon"`
+			MinLat *float64 `json:"minLat"`
+			MaxLat *float64 `json:"maxLat"`
+			MinLon *float64 `json:"minLon"`
+			MaxLon *float64 `json:"maxLon"`
 		} `json:"boundingBox"`
 		Centroid struct {
-			Lat float64 `json:"lat"`
-			Lon float64 `json:"lon"`
+			Lat *float64 `json:"lat"`
+			Lon *float64 `json:"lon"`
 		} `json:"centroid"`
 	} `json:"metrics"`
 	Trail struct {
@@ -69,10 +70,10 @@ type corpusExpected struct {
 		ElevationGain float64          `json:"elevationGain"`
 		ElevationLoss float64          `json:"elevationLoss"`
 		Duration      float64          `json:"duration"`
-		MinLat        float64          `json:"minLat"`
-		MaxLat        float64          `json:"maxLat"`
-		MinLon        float64          `json:"minLon"`
-		MaxLon        float64          `json:"maxLon"`
+		MinLat        *float64         `json:"minLat"`
+		MaxLat        *float64         `json:"maxLat"`
+		MinLon        *float64         `json:"minLon"`
+		MaxLon        *float64         `json:"maxLon"`
 		Waypoints     []corpusWaypoint `json:"waypoints"`
 	} `json:"trail"`
 }
@@ -133,12 +134,65 @@ func assertCorpusMatch(t *testing.T, field string, got, want, tol float64) {
 	}
 }
 
+// assertCorpusNullable compares like assertCorpusMatch, except that a nil
+// expectation (JSON null) asserts that the value is not finite.
+func assertCorpusNullable(t *testing.T, field string, got float64, want *float64, tol float64) {
+	t.Helper()
+	if want == nil {
+		if !math.IsNaN(got) && !math.IsInf(got, 0) {
+			t.Errorf("field %q: got %v, want a value that is not finite (expected null)", field, got)
+		}
+		return
+	}
+	assertCorpusMatch(t, field, got, *want, tol)
+}
+
+// isEmptyMeasurement reports whether the expected metrics describe a measured
+// source without a point: every count and metric 0, no bounding box, no centroid.
+func (e corpusExpected) isEmptyMeasurement() bool {
+	m := e.Metrics
+	return m.PointCount == 0 && m.Distance == 0 && m.ElevationGain == 0 &&
+		m.ElevationLoss == 0 && m.DurationMs == 0 &&
+		m.BoundingBox.MinLat == nil && m.BoundingBox.MaxLat == nil &&
+		m.BoundingBox.MinLon == nil && m.BoundingBox.MaxLon == nil &&
+		m.Centroid.Lat == nil && m.Centroid.Lon == nil
+}
+
+// parseCorpus parses a fixture's input. Parse reports a measured source without
+// a point as ErrNoTrack and returns no Result, which is how Go spells the
+// corpus's empty measurement; parseCorpus returns nil for that outcome, and only
+// for a fixture whose expectations are the empty measurement. Any other error
+// fails the test.
+func parseCorpus(t *testing.T, f corpusFixture) *Result {
+	t.Helper()
+	res, err := Parse(bytes.NewReader(f.input), parseLimit, "")
+	if err == nil {
+		return res
+	}
+	if errors.Is(err, ErrNoTrack) && f.expected.isEmptyMeasurement() {
+		return nil
+	}
+	t.Fatalf("Parse: %v (expected point count %d)", err, f.expected.Metrics.PointCount)
+	return nil
+}
+
+// emptyMeasurement is the measurement Go stands for when Parse reports
+// ErrNoTrack. NaN is "no finite value" for the bounding box and centroid; it is
+// built by hand because measure requires at least one point.
+func emptyMeasurement() *Result {
+	nan := math.NaN()
+	return &Result{
+		Bounds:   Bounds{MinLat: nan, MaxLat: nan, MinLon: nan, MaxLon: nan},
+		Centroid: LatLon{Lat: nan, Lon: nan},
+	}
+}
+
 func TestCorpusMetrics(t *testing.T) {
 	for _, f := range loadCorpus(t) {
 		t.Run(f.dir, func(t *testing.T) {
-			res, err := Parse(bytes.NewReader(f.input), parseLimit, "")
-			if err != nil {
-				t.Fatalf("Parse: %v", err)
+			res := parseCorpus(t, f)
+			if res == nil {
+				res = emptyMeasurement()
 			}
 			want := f.expected.Metrics
 			assertCorpusMatch(t, "distance", res.Distance, want.Distance, metreTolerance)
@@ -146,12 +200,12 @@ func TestCorpusMetrics(t *testing.T) {
 			assertCorpusMatch(t, "elevationLoss", res.ElevationLoss, want.ElevationLoss, metreTolerance)
 			assertCorpusMatch(t, "durationMs", float64(res.DurationMs), float64(want.DurationMs), 0)
 			assertCorpusMatch(t, "pointCount", float64(res.PointCount), float64(want.PointCount), 0)
-			assertCorpusMatch(t, "boundingBox.minLat", res.Bounds.MinLat, want.BoundingBox.MinLat, 0)
-			assertCorpusMatch(t, "boundingBox.maxLat", res.Bounds.MaxLat, want.BoundingBox.MaxLat, 0)
-			assertCorpusMatch(t, "boundingBox.minLon", res.Bounds.MinLon, want.BoundingBox.MinLon, 0)
-			assertCorpusMatch(t, "boundingBox.maxLon", res.Bounds.MaxLon, want.BoundingBox.MaxLon, 0)
-			assertCorpusMatch(t, "centroid.lat", res.Centroid.Lat, want.Centroid.Lat, degreeTolerance)
-			assertCorpusMatch(t, "centroid.lon", res.Centroid.Lon, want.Centroid.Lon, degreeTolerance)
+			assertCorpusNullable(t, "boundingBox.minLat", res.Bounds.MinLat, want.BoundingBox.MinLat, 0)
+			assertCorpusNullable(t, "boundingBox.maxLat", res.Bounds.MaxLat, want.BoundingBox.MaxLat, 0)
+			assertCorpusNullable(t, "boundingBox.minLon", res.Bounds.MinLon, want.BoundingBox.MinLon, 0)
+			assertCorpusNullable(t, "boundingBox.maxLon", res.Bounds.MaxLon, want.BoundingBox.MaxLon, 0)
+			assertCorpusNullable(t, "centroid.lat", res.Centroid.Lat, want.Centroid.Lat, degreeTolerance)
+			assertCorpusNullable(t, "centroid.lon", res.Centroid.Lon, want.Centroid.Lon, degreeTolerance)
 		})
 	}
 }

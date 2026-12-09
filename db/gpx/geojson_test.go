@@ -361,7 +361,10 @@ func TestGeoJSONNoElevationMarker(t *testing.T) {
 func TestGeoJSONMarkerValuesAllFixtures(t *testing.T) {
 	for _, f := range loadCorpus(t) {
 		t.Run(f.dir, func(t *testing.T) {
-			res := parseCorpusFixture(t, f.dir)
+			res := parseCorpus(t, f)
+			if res == nil {
+				t.Skip("Parse returns no Result for a file without a measured point, so there is no track document to check")
+			}
 			doc, raw := decodeGeoJSON(t, res)
 			v, elevation := doc.wandererMarker(t)
 			if v != 1 {
@@ -409,7 +412,7 @@ func TestGeoJSONSegments(t *testing.T) {
 		}
 	}
 
-	// A skipped empty segment does not renumber the later ones (A10).
+	// A skipped empty segment does not renumber the later ones.
 	doc, _ = decodeGeoJSON(t, parseDoc(t, `<gpx><trk><name>Gap</name>`+
 		`<trkseg><trkpt lat="47" lon="11"/></trkseg>`+
 		`<trkseg></trkseg>`+

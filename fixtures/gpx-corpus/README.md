@@ -153,6 +153,10 @@ never per-fixture, never inline in an individual test body:
 
 An expected `null` in the bounding box, centroid or trail bounds asserts that the measured
 value is not finite. TS leaves the trail bounds unset, and the Dart `Trail` keeps its 0 defaults.
+`db/gpx`'s `Parse` reports a measured source without a point as `ErrNoTrack` and returns no result.
+The Go suite checks such a fixture's metrics and trail measurements as the empty measurement (every
+metric 0, no finite bounding box or centroid) and does not compare its name, description, start or
+waypoints, which the TS and Dart suites cover.
 
 **Empirical justification for 1e-6 m:** `dart:math` and V8's trig functions are IEEE-754
 conformant but are not required to agree bit-for-bit. A 5000-point haversine accumulation loop

@@ -1,7 +1,6 @@
 package gpx
 
 import (
-	"bytes"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -63,9 +62,14 @@ func goldenSkip(dir string) (string, bool) {
 func TestPolylineGoldenCorpus(t *testing.T) {
 	for _, f := range loadCorpus(t) {
 		t.Run(f.dir, func(t *testing.T) {
-			res, err := Parse(bytes.NewReader(f.input), parseLimit, "")
-			if err != nil {
-				t.Fatalf("Parse: %v", err)
+			res := parseCorpus(t, f)
+			if res == nil {
+				// A file without a measured point has no Result and gets no
+				// polyline; gpxgo stores an empty one for it too.
+				if old, oldErr := encodeOld(t, f.input); oldErr != nil || old != "" {
+					t.Fatalf("gpxgo polyline for a file without a measured point: %q, %v; want an empty polyline and no error", old, oldErr)
+				}
+				return
 			}
 			got, err := res.Polyline()
 			if err != nil {

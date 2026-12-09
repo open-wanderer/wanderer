@@ -25,7 +25,7 @@ const earthRadius = 6371 * 1000
 const polylineTolerance = 50
 
 // rdpWorkBudget is the most points the simplification may scan before
-// Polyline gives up with ErrTooComplex (A2). The recursion is O(n^2) in the
+// Polyline gives up with ErrTooComplex. The recursion is O(n^2) in the
 // worst case, which an adversarial zigzag can reach; the budget is about two
 // seconds of work. It is a variable only so a test can lower it.
 var rdpWorkBudget int64 = 2_000_000_000
