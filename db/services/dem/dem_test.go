@@ -16,6 +16,7 @@ import (
 
 	"pocketbase/gpx"
 	"pocketbase/services/dem/demtest"
+	"pocketbase/services/slot"
 )
 
 // pointCount of the inline files below, chosen so a chunk size of 3 leaves a
@@ -506,6 +507,29 @@ func TestCorrectSkipsWhenNoSlotFrees(t *testing.T) {
 		if strings.Contains(out, coordinate) {
 			t.Errorf("log contains coordinate %q: %q", coordinate, out)
 		}
+	}
+}
+
+func TestApplyBoundedSkipsWhenNoSlotFrees(t *testing.T) {
+	lower(t, &correctSlots, make(chan struct{}, 1))
+	lower(t, &slotWait, 50*time.Millisecond)
+	fake := useFake(t, heightByIndex)
+	correctSlots <- struct{}{}
+	res := parse(t, gpxDoc(pointCount, false))
+
+	err := ApplyBounded(context.Background(), res)
+
+	if !errors.Is(err, slot.ErrNoSlot) {
+		t.Fatalf("ApplyBounded = %v, want slot.ErrNoSlot", err)
+	}
+	if res.HasElevation || res.DEMElevation {
+		t.Errorf("result changed: has %v dem %v", res.HasElevation, res.DEMElevation)
+	}
+	if got := fake.Requests(); got != 0 {
+		t.Errorf("valhalla requests = %d, want 0", got)
+	}
+	if got := len(correctSlots); got != 1 {
+		t.Errorf("held slots = %d, want 1: a skipped call must not free a slot it did not take", got)
 	}
 }
 
