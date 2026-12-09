@@ -14,10 +14,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -46,7 +48,11 @@ var httpClient = &http.Client{
 // BaseURL returns the configured Valhalla base URL from VALHALLA_URL, or "" when
 // it is unset or empty. The environment is read on every call.
 func BaseURL() string {
-	raw := strings.TrimSpace(os.Getenv("VALHALLA_URL"))
+	return normalize(os.Getenv("VALHALLA_URL"))
+}
+
+func normalize(raw string) string {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
 	}
@@ -61,6 +67,7 @@ func BaseURL() string {
 // ErrUnusableURL when the value does not parse to a host.
 func Resolve() (string, error) {
 	base := BaseURL()
+	warnLegacy(base)
 	if base == "" {
 		return "", ErrNotConfigured
 	}
@@ -68,6 +75,22 @@ func Resolve() (string, error) {
 		return "", ErrUnusableURL
 	}
 	return base, nil
+}
+
+var (
+	logger       = slog.Default
+	legacyWarned atomic.Bool
+)
+
+// warnLegacy logs once per process when PUBLIC_VALHALLA_URL, which is not read,
+// names a different Valhalla than the one in use.
+func warnLegacy(base string) {
+	legacy := normalize(os.Getenv("PUBLIC_VALHALLA_URL"))
+	if legacy == "" || legacy == base || legacyWarned.Swap(true) {
+		return
+	}
+	logger().Warn("PUBLIC_VALHALLA_URL is not read; set VALHALLA_URL on db to choose the Valhalla instance",
+		"PUBLIC_VALHALLA_URL", legacy, "VALHALLA_URL", base)
 }
 
 // Configured reports whether a usable Valhalla URL is set.

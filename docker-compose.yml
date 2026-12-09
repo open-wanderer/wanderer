@@ -38,7 +38,7 @@ services:
     env_file: .env
     environment:
       <<: *env
-      VALHALLA_URL: ${VALHALLA_URL-https://valhalla1.openstreetmap.de}
+      VALHALLA_URL: ${VALHALLA_URL-${PUBLIC_VALHALLA_URL-https://valhalla1.openstreetmap.de}}
     ports:
       - "127.0.0.1:8090:8090"
     networks:
