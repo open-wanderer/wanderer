@@ -21,7 +21,8 @@ class SummitLog {
 
   expand?: {
     gpx_data?: string;
-    // The server's track for display; the editor keeps gpx_data.
+    // The server's track for display. gpx_data holds the GPX text for the
+    // editor, and for display when the track can't be read.
     track?: TrackCollection;
     trail?: Trail;
     author?: Actor

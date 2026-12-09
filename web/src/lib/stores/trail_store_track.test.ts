@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchTrack, trails_show } from './trail_store';
+import { fetchDisplayRoute, fetchTrack, trails_show } from './trail_store';
 
 const id = 'abcde12345fghij';
 
@@ -90,6 +90,109 @@ describe('fetchTrack', () => {
   });
 });
 
+describe('fetchDisplayRoute', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const record = { id, collectionId: 'trails', gpx: 'a.gpx' };
+  const gpxUrl = `/api/v1/files/trails/${id}/a.gpx`;
+
+  function backend(trackResponse: () => Response, gpxResponse: () => Response = () => new Response('<gpx></gpx>')) {
+    return vi.fn(async (url: RequestInfo | URL, _config?: RequestInit) => {
+      const u = String(url);
+      if (u.startsWith('/api/v1/files/')) {
+        return gpxResponse();
+      }
+      return trackResponse();
+    });
+  }
+
+  function urls(f: ReturnType<typeof backend>): string[] {
+    return f.mock.calls.map((c) => String(c[0]));
+  }
+
+  it('makes no request for a record without gpx', async () => {
+    const f = backend(() => new Response(null));
+
+    expect(await fetchDisplayRoute({ id, collectionId: 'trails' }, 'trails', f)).toEqual({});
+    expect(await fetchDisplayRoute({ id, collectionId: 'trails', gpx: '' }, 'trails', f)).toEqual({});
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('returns a readable track and requests no GPX file', async () => {
+    const f = backend(() => new Response(gzipSync(JSON.stringify(fixture))));
+
+    expect(await fetchDisplayRoute(record, 'trails', f)).toEqual({ track: fixture });
+    expect(urls(f).some((u) => u.startsWith('/api/v1/files/'))).toBe(false);
+  });
+
+  it('falls back to the GPX text for a 404 track without a console message', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = backend(() => new Response(null, { status: 404 }));
+
+    expect(await fetchDisplayRoute(record, 'trails', f)).toEqual({ gpx_data: '<gpx></gpx>' });
+    expect(urls(f)).toContain(gpxUrl);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the GPX text for a 500 track and warns once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = backend(() => new Response('boom', { status: 500 }));
+
+    expect(await fetchDisplayRoute(record, 'trails', f)).toEqual({ gpx_data: '<gpx></gpx>' });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the GPX text for a gzip bomb and warns once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = backend(() => new Response(gzipSync(JSON.stringify({ ...fixture, pad: 'a'.repeat(65 * 1024 * 1024) }))));
+
+    expect(await fetchDisplayRoute(record, 'trails', f)).toEqual({ gpx_data: '<gpx></gpx>' });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the GPX text when the track request throws and warns once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = backend(() => {
+      throw new TypeError('fetch failed');
+    });
+
+    expect(await fetchDisplayRoute(record, 'trails', f)).toEqual({ gpx_data: '<gpx></gpx>' });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolves to nothing, with one warning, when the GPX answers non-ok', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = backend(
+      () => new Response(null, { status: 404 }),
+      () => new Response('{"message":"not found"}', { status: 404 }),
+    );
+
+    expect(await fetchDisplayRoute(record, 'trails', f)).toEqual({});
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolves to nothing, with one warning, when the GPX request throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = backend(
+      () => new Response(null, { status: 404 }),
+      () => {
+        throw new TypeError('fetch failed');
+      },
+    );
+
+    expect(await fetchDisplayRoute(record, 'trails', f)).toEqual({});
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the share token to the track request', async () => {
+    const f = backend(() => new Response(gzipSync(JSON.stringify(fixture))));
+
+    await fetchDisplayRoute(record, 'trails', f, 'abc def');
+
+    expect(urls(f)[0]).toBe(`/api/v1/trail/${id}/track?share=abc+def`);
+  });
+});
+
 describe('trails_show load modes', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -160,7 +263,7 @@ describe('trails_show load modes', () => {
     expect(trail.expand?.gpx_data).toBeUndefined();
   });
 
-  it('a 404 track leaves expand.track undefined and still returns the trail', async () => {
+  it('a 404 track falls back to the trail GPX text and requests no summit log GPX', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const f = backend(404);
 
@@ -168,6 +271,19 @@ describe('trails_show load modes', () => {
 
     expect(trail.id).toBe(id);
     expect(trail.expand?.track).toBeUndefined();
+    expect(trail.expand?.gpx_data).toBe('<gpx></gpx>');
+    expect(urls(f).filter((u) => u.startsWith('/api/v1/files/'))).toEqual([`/api/v1/files/trails/${id}/trail.gpx`]);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('a 500 track falls back to the trail GPX text and warns once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = backend(500);
+
+    const trail = await trails_show(id, undefined, undefined, 'track', f);
+
+    expect(trail.expand?.track).toBeUndefined();
+    expect(trail.expand?.gpx_data).toBe('<gpx></gpx>');
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });

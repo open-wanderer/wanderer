@@ -424,6 +424,118 @@ func TestWriteLosesRaceWithoutOrphan(t *testing.T) {
 	}
 }
 
+func TestApplyRebuildsTrackBehindVersion(t *testing.T) {
+	app := newBackfillApp(t)
+	actor := newActor(t, app)
+	trail := saveBacklogTrail(t, app, actor, "one", true)
+
+	stored, err := app.FindRecordById("trails", trail.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome := trackfile.Apply(app, stored)
+
+	if outcome != trackfile.Written {
+		t.Fatalf("Apply = %v, want Written", outcome)
+	}
+	if len(stored.GetUnsavedFiles("track")) != 1 {
+		t.Errorf("pending track files = %d, want 1", len(stored.GetUnsavedFiles("track")))
+	}
+	if got := stored.GetInt("track_version"); got != gpx.GeoJSONVersion {
+		t.Errorf("track_version = %d, want %d", got, gpx.GeoJSONVersion)
+	}
+}
+
+func TestStaleSaveAfterBackfillKeepsATrack(t *testing.T) {
+	app := newBackfillApp(t)
+	actor := newActor(t, app)
+	trail := saveBacklogTrail(t, app, actor, "one", true)
+
+	stale, err := app.FindRecordById("trails", trail.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 2})
+	if stats != (trackfile.BackfillStats{Written: 1}) {
+		t.Fatalf("stats = %+v, want 1 written", stats)
+	}
+
+	app.OnRecordUpdate("trails", "summit_logs").BindFunc(func(e *core.RecordEvent) error {
+		trackfile.Apply(e.App, e.Record)
+		return e.Next()
+	})
+	stale.Set("name", "renamed")
+	if err := app.Save(stale); err != nil {
+		t.Fatal(err)
+	}
+
+	name, version, doc := storedTrack(t, app, "trails", trail.Id)
+	if name == "" || version != gpx.GeoJSONVersion || doc == nil {
+		t.Fatalf("stored track %q version %d doc %v, want a readable track of version %d", name, version, doc != nil, gpx.GeoJSONVersion)
+	}
+}
+
+func TestMissingTrackObjectResetsOnceAndBackfillRebuildsIt(t *testing.T) {
+	app := newBackfillApp(t)
+	actor := newActor(t, app)
+	trail := saveBacklogTrail(t, app, actor, "one", true)
+	if stats := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 2}); stats != (trackfile.BackfillStats{Written: 1}) {
+		t.Fatalf("stats = %+v, want 1 written", stats)
+	}
+
+	record, err := app.FindRecordById("trails", trail.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldName := record.GetString("track")
+	fsys, err := app.NewFilesystem()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fsys.Close()
+	if err := fsys.Delete(record.BaseFilesPath() + "/" + oldName); err != nil {
+		t.Fatal(err)
+	}
+
+	router, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes.RegisterTrackRoutes(router)
+	mux, err := router.BuildMux()
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func() int {
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/trail/"+trail.Id+"/track", nil))
+		return response.Code
+	}
+
+	if code := get(); code != http.StatusNotFound {
+		t.Fatalf("GET with the object missing = %d, want 404", code)
+	}
+	if name, version, _ := storedTrack(t, app, "trails", trail.Id); name != "" || version != 0 {
+		t.Fatalf("after the first GET track %q version %d, want empty and 0", name, version)
+	}
+	if reset, err := trackfile.ResetMissing(app, record, oldName); reset || err != nil {
+		t.Fatalf("second ResetMissing = %v, %v, want false and no error", reset, err)
+	}
+	if code := get(); code != http.StatusNotFound {
+		t.Fatalf("second GET = %d, want 404", code)
+	}
+	if name, version, _ := storedTrack(t, app, "trails", trail.Id); name != "" || version != 0 {
+		t.Fatalf("after the second GET track %q version %d, want empty and 0", name, version)
+	}
+
+	if stats := trackfile.Backfill(context.Background(), app, trackfile.BackfillOptions{BatchSize: 2}); stats != (trackfile.BackfillStats{Written: 1}) {
+		t.Fatalf("rebuild stats = %+v, want 1 written", stats)
+	}
+	if code := get(); code != http.StatusOK {
+		t.Fatalf("GET after the rebuild = %d, want 200", code)
+	}
+}
+
 func TestWriteReplacesOldFormatFile(t *testing.T) {
 	app := newBackfillApp(t)
 	actor := newActor(t, app)

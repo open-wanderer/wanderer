@@ -50,11 +50,16 @@ Uint8List _trackBytes({String marker = 'dem'}) => Uint8List.fromList(
 
 /// Answers the three trail endpoints and counts the requests per path.
 class _StubAdapter implements HttpClientAdapter {
-  _StubAdapter({this.record, this.trackStatus = 200, Uint8List? track})
-    : track = track ?? _trackBytes();
+  _StubAdapter({
+    this.record,
+    this.trackStatus = 200,
+    this.gpxStatus = 200,
+    Uint8List? track,
+  }) : track = track ?? _trackBytes();
 
   final Map<String, dynamic>? record;
   final int trackStatus;
+  final int gpxStatus;
   final Uint8List track;
   final Map<String, int> requests = {};
 
@@ -89,6 +94,9 @@ class _StubAdapter implements HttpClientAdapter {
       );
     }
     if (path == '/files/trails/x/a.gpx') {
+      if (gpxStatus != 200) {
+        return ResponseBody.fromString('{}', gpxStatus);
+      }
       return ResponseBody.fromString(
         _gpxText,
         200,
@@ -134,7 +142,19 @@ void main() {
       },
     );
 
-    test('a 404 for the track shows the trail without a line', () async {
+    void expectGpxFallback(Trail trail, _StubAdapter adapter) {
+      expect(adapter.requests['/trail/x'], 1);
+      expect(adapter.requests['/trail/x/track'], 1);
+      expect(adapter.requests['/files/trails/x/a.gpx'], 1);
+
+      final points = trail.expand!.gpx!.trks.single.trksegs.single.trkpts;
+      expect(points, hasLength(2));
+      expect(points.first.lat, 47.0);
+      expect(trail.expand!.gpxData, _gpxText);
+      expect(trail.expand!.elevationSource, isNull);
+    }
+
+    test('a 404 for the track falls back to the GPX', () async {
       final adapter = _StubAdapter(trackStatus: 404);
 
       final trail = await fetchDisplayTrail(
@@ -143,28 +163,22 @@ void main() {
         onDevice: false,
       );
 
-      expect(trail.id, 'x');
-      expect(trail.expand?.gpx, isNull);
-      expect(trail.expand?.elevationSource, isNull);
+      expectGpxFallback(trail, adapter);
     });
 
-    test(
-      'any other track failure also shows the trail without a line',
-      () async {
-        final adapter = _StubAdapter(trackStatus: 500);
+    test('any other track failure falls back to the GPX', () async {
+      final adapter = _StubAdapter(trackStatus: 500);
 
-        final trail = await fetchDisplayTrail(
-          _dio(adapter),
-          'x',
-          onDevice: false,
-        );
+      final trail = await fetchDisplayTrail(
+        _dio(adapter),
+        'x',
+        onDevice: false,
+      );
 
-        expect(trail.id, 'x');
-        expect(trail.expand?.gpx, isNull);
-      },
-    );
+      expectGpxFallback(trail, adapter);
+    });
 
-    test('a malformed track shows the trail without a line', () async {
+    test('a malformed track falls back to the GPX', () async {
       final adapter = _StubAdapter(
         track: Uint8List.fromList(utf8.encode('not gzip')),
       );
@@ -175,8 +189,22 @@ void main() {
         onDevice: false,
       );
 
+      expectGpxFallback(trail, adapter);
+    });
+
+    test('a failing track and a failing GPX still show the trail', () async {
+      final adapter = _StubAdapter(trackStatus: 404, gpxStatus: 500);
+
+      final trail = await fetchDisplayTrail(
+        _dio(adapter),
+        'x',
+        onDevice: false,
+      );
+
       expect(trail.id, 'x');
       expect(trail.expand?.gpx, isNull);
+      expect(trail.expand?.gpxData, isNull);
+      expect(adapter.requests['/trail/x'], 1);
     });
 
     test('a trail without a gpx file requests no track', () async {

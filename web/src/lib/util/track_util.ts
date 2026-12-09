@@ -19,6 +19,9 @@ export type TrackCollection = FeatureCollection<LineString, TrackProperties> & {
   wanderer: { v: number; elevation: TrackElevation };
 };
 
+/** What a display view draws: the stored track, or the GPX text when there is no readable track. */
+export type DisplayRoute = { track?: TrackCollection; gpx_data?: string };
+
 // Same cap as db/gpx MaxGeoJSONBytes, the track field size and the app. It
 // guards against a decompression bomb.
 export const MAX_TRACK_BYTES = 64 * 1024 * 1024;

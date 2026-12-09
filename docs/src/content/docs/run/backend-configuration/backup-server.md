@@ -67,17 +67,6 @@ Just like with the dashboard method, the Meilisearch index will then be rebuilt 
 
 ### Track previews after a restore
 
-<span class="-tracking-[0.075em]">wanderer</span> keeps a compressed track file next to the GPX file of every trail and summit log, and rebuilds missing ones in the background when it starts. 
-If a database was restored without the matching file storage (or the storage was lost), the track is missing for the affected records. 
-The backend then logs `track file missing from storage` and the trail shows no track preview until it is rebuilt. 
-
-To rebuild them, stop the backend and mark every track as outdated with sqlite3 on `pb_data/data.db`:
-
-```sql
-UPDATE trails SET track_version = 0;
-UPDATE summit_logs SET track_version = 0;
-```
-
-Start <span class="-tracking-[0.075em]">wanderer</span> again. 
-The start-up pass then rewrites every track in the background, one record at a time, while the server keeps serving requests. 
-You can follow it in the backend log: it prints `backfill track started` and, when it is done, `backfill track completed`. 
+<span class="-tracking-[0.075em]">wanderer</span> keeps a compressed track file next to the GPX file of every trail and summit log, and writes missing ones in the background at start (the backend log shows `backfill track started` and `backfill track completed`).
+If a database is restored without its matching file storage, a trail whose track file is missing is drawn from its GPX file.
+The first request for it logs `track file missing from storage` and marks it, and the next start rebuilds it. No manual step is needed.

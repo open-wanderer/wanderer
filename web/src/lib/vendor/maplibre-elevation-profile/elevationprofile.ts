@@ -15,7 +15,7 @@ import { CrosshairPlugin } from "chartjs-plugin-crosshair";
 
 import type { Waypoint } from "#lib/models/waypoint.ts";
 import { formatTimeHHMM } from "#lib/util/format_util.ts";
-import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, smoothElevations, waypointTrackIndex } from "./tools";
+import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, positionElevation, smoothElevations, waypointTrackIndex } from "./tools";
 
 // The crosshair plugin only initializes `chart.crosshair` for charts with a
 // cartesian x scale, but several of its hooks dereference it unconditionally.
@@ -102,7 +102,10 @@ function geoJsonObjectToPositionsAndTimes(geoJson: GeoJsonObject): { positions: 
             positionsGroups.push(feature.coordinates.flat());
         }
     }
-    return { positions: positionsGroups.flat(), times, timesComplete };
+    const positions = positionsGroups.flat().map(
+        (position) => [position[0], position[1], positionElevation(position)] as Position
+    );
+    return { positions, times, timesComplete };
 }
 
 /**

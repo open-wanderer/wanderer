@@ -94,6 +94,11 @@ func Apply(app core.App, r *core.Record) Outcome {
 		return Cleared
 	case r.IsNew() || r.GetString("gpx") != r.Original().GetString("gpx"):
 		p, err = gpxfile.Load(app, r, "")
+	case r.GetInt("track_version") < gpx.GeoJSONVersion:
+		// The stored track is missing or of an older format, so this save
+		// rebuilds it from the stored gpx. A save of a copy loaded before the
+		// backfill wrote its track therefore leaves the row with a track.
+		p, err = gpxfile.Load(app, r, "")
 	default:
 		return Unchanged
 	}
