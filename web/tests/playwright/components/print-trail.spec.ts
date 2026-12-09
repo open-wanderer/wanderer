@@ -19,7 +19,7 @@ test.afterAll(async () => { await fixture?.close(); });
 
 const paperSize = (page: Page) => page.locator('.print-details select:has(option[value="a4"])');
 const orientation = (page: Page) => page.locator('.print-details select:has(option[value="portrait"])');
-const mapResolution = (page: Page) => page.getByLabel('Map resolution', { exact: true });
+const printResolution = (page: Page) => page.getByLabel('Print resolution', { exact: true });
 const description = (page: Page) => page.locator('#description-checkbox');
 const printButton = (page: Page) => page.getByRole('button', { name: 'Print!', exact: true });
 const a4 = [210, 297] as const;
@@ -264,7 +264,7 @@ test('keeps keyboard focus and the chosen camera while exporting only once', asy
 
         const button = printButton(page);
         const encodings = await observeMapEncodings(page);
-        await expect(mapResolution(page)).toHaveValue('print-quality');
+        await expect(printResolution(page)).toHaveValue('print-quality');
         await description(page).focus();
         await page.keyboard.press('Tab');
         await expect(page.locator('#waypoints-checkbox')).toBeFocused();
@@ -279,7 +279,7 @@ test('keeps keyboard focus and the chosen camera while exporting only once', asy
         await page.keyboard.press('Enter');
         await expect(paperSize(page)).toBeDisabled();
         await expect(orientation(page)).toBeDisabled();
-        await expect(mapResolution(page)).toBeDisabled();
+        await expect(printResolution(page)).toBeDisabled();
         await expect(page.locator('#paper')).toHaveJSProperty('inert', true);
         // A newly disabled native element may not lose focus until paint.
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -308,8 +308,8 @@ test('keeps keyboard focus and the chosen camera while exporting only once', asy
     await expect(button).toHaveAttribute('aria-disabled', 'false');
     await expect(button).toBeFocused();
     await expect(button).toHaveAccessibleName('Print!');
-    await expect(mapResolution(page)).toBeEnabled();
-    await expect(mapResolution(page)).not.toHaveAttribute('aria-describedby');
+    await expect(printResolution(page)).toBeEnabled();
+    await expect(printResolution(page)).not.toHaveAttribute('aria-describedby');
     await expect(page.locator('#paper')).toHaveJSProperty('inert', false);
 
     await expectPreviewSize(page, a4);
@@ -328,7 +328,7 @@ test('keeps keyboard focus and the chosen camera while exporting only once', asy
     await expectEncodedScene(page, 0, chosen, pdf.raster);
 });
 
-test('resizes a print preview without GPX without changing its pitched camera', async ({ page }) => {
+function watchSettledMapRaster(page: Page) {
     const pendingTiles = new Set<Request>();
     const tilePrefix = `${fixture.origin}/fixture-tiles/base/`;
     let previous: string | undefined;
@@ -341,20 +341,54 @@ test('resizes a print preview without GPX without changing its pitched camera', 
     page.on('requestfinished', finishTile);
     page.on('requestfailed', finishTile);
 
+    return (message: string) => {
+        // Landmarks can settle before the tiles or grid. Require two matching
+        // painted samples after local tile I/O before taking a reference hash.
+        previous = undefined;
+        return waitForRaster(page, message, raster => {
+            const current = pendingTiles.size === 0 && cameraCues(raster) ? fingerprint(raster) : undefined;
+            const settled = current !== undefined && current === previous;
+            previous = current;
+            return settled;
+        });
+    };
+}
+
+async function expectPrintControlsRestored(page: Page) {
+    const button = printButton(page);
+    await expect(button).toHaveAttribute('aria-busy', 'false');
+    await expect(button).toBeEnabled();
+    await expect(page.locator('#paper')).toHaveJSProperty('inert', false);
+    for (const control of [paperSize(page), orientation(page), printResolution(page),
+        page.getByLabel('Grid', { exact: true }), description(page), page.locator('#waypoints-checkbox')]) {
+        await expect(control).toBeEnabled();
+    }
+}
+
+async function expectProfileExportError(page: Page) {
+    await Promise.all([
+        expect(page.waitForEvent('download', { timeout: 10_000 })).rejects.toThrow(/Timeout/),
+        page.waitForEvent('console', {
+            predicate: message => message.type() === 'error' &&
+                message.text().includes('Unable to render elevation profile at print resolution'),
+            timeout: 10_000,
+        }),
+        page.getByText('Error printing map', { exact: true }).waitFor({ state: 'visible', timeout: 10_000 }),
+        printButton(page).click(),
+    ]);
+    await expectPrintControlsRestored(page);
+}
+
+test('resizes the no-GPX print preview without moving the camera and preserves its export error', async ({ page }) => {
+    const settledRaster = watchSettledMapRaster(page);
     await openPrintTrail(page, fixture.origin, false);
     await chooseCamera(page, true);
-    // Camera landmarks can settle before the basemap tiles or grid. Anchor
-    // the round-trip hash to two matching renders after local tile I/O.
-    const chosen = await waitForRaster(page, 'the chosen raster settles after its base tiles finish', raster => {
-        const current = pendingTiles.size === 0 && cameraCues(raster) ? fingerprint(raster) : undefined;
-        const settled = current !== undefined && current === previous;
-        previous = current;
-        return settled;
-    });
+    const chosen = await settledRaster('the chosen raster settles after its base tiles finish');
     const before = cameraCues(chosen)!;
     await orientation(page).selectOption('landscape');
     await expectPreviewSize(page, a4Landscape);
-    const after = await waitForCues(page, 'both landmarks are visible on the wider paper');
+    const landscape = await settledRaster('both landmarks are visible in the settled landscape raster');
+    const after = cameraCues(landscape)!;
     // The shorter sheet accentuates perspective, without shifting or turning
     // the rendered axis between the landmarks in canvas-centered pixels.
     expect(before.perspective - after.perspective, 'pitch survives the first resize').toBeGreaterThan(0.02);
@@ -363,6 +397,22 @@ test('resizes a print preview without GPX without changing its pitched camera', 
     expect(Math.abs(after.span - before.span), 'landmark spacing is maintained').toBeLessThan(10);
     expect(Math.abs(after.x - before.x), 'east/west position is maintained').toBeLessThan(8);
     expect(Math.abs(after.y - before.y), 'north/south position is maintained').toBeLessThan(8);
+
+    const profile = page.locator('#elevation-profile-chart');
+    await expect(profile).toBeAttached();
+    await expect(profile).toBeHidden();
+    await expect(page.locator('#ruler text').first()).toBeAttached();
+    await expect.poll(() => page.locator('#qrcode').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    await page.evaluate(async () => {
+        const logo = new Image();
+        logo.src = '/imgs/logo_text_dark.png';
+        await logo.decode();
+    });
+    await expectProfileExportError(page);
+    await expect(profile).toBeHidden();
+    await expectPreviewSize(page, a4Landscape);
+    await expect.poll(async () => fingerprint(await readMapRaster(page)), { message: 'landscape raster after the export error' })
+        .toBe(fingerprint(landscape));
 
     await orientation(page).selectOption('portrait');
     await expectPreviewSize(page, a4);
