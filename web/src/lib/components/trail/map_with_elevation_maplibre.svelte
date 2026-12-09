@@ -41,6 +41,7 @@
         drawing?: boolean;
         displayWaypoints?: boolean;
         showElevation?: boolean;
+        shortcutsPaused?: boolean;
         showInfoPopup?: boolean;
         showClusterPopups?: boolean;
         showGrid?: boolean;
@@ -90,6 +91,7 @@
         drawing = false,
         displayWaypoints = true,
         showElevation = true,
+        shortcutsPaused = false,
         showInfoPopup = false,
         showClusterPopups = true,
         showGrid = false,
@@ -1177,48 +1179,64 @@
         map?.remove();
     });
 
-    function handleKeydown(e: KeyboardEvent) {
-        const target = e.target as HTMLElement;
+    let shortcutHiddenTrail: { id: string; hadCarets: boolean } | undefined;
 
-        const isInputField =
+    $effect(() => {
+        if (shortcutsPaused) {
+            // Restore a trail already hidden by m before the capture frame.
+            untrack(restoreShortcutTrail);
+        }
+    });
+
+    function restoreShortcutTrail() {
+        const hidden = shortcutHiddenTrail;
+        shortcutHiddenTrail = undefined;
+        const trail = trails.length === 1 ? trails[0] : undefined;
+        if (!hidden || !map || trail?.id !== hidden.id) {
+            return;
+        }
+        const data = gpxDataMap[hidden.id];
+        if (!data) {
+            return;
+        }
+        if (!map.getLayer(hidden.id)) {
+            addTrailLayer(trail, hidden.id, 0, data);
+        }
+        if (hidden.hadCarets && !map.getLayer("direction-carets")) {
+            addCaretLayer(data);
+        }
+    }
+
+    function isInputField(target: EventTarget | null) {
+        return target instanceof HTMLElement && (
             target.tagName === "INPUT" ||
             target.tagName === "TEXTAREA" ||
-            target.isContentEditable;
+            target.isContentEditable
+        );
+    }
 
-        if (isInputField) {
+    function handleKeydown(e: KeyboardEvent) {
+        if (shortcutsPaused || e.key !== "m" || isInputField(e.target)) {
             return;
         }
 
-        if (e.key == "m") {
-            if (trails.length === 1) {
-                removeCaretLayer();
-                removeTrailLayer(trails[0].id!);
-            }
+        const trailId = trails.length === 1 ? trails[0].id : undefined;
+        if (trailId && trailLayer(trailId)) {
+            shortcutHiddenTrail = { id: trailId, hadCarets: !!layerManager.layers["direction-carets"] };
+            removeCaretLayer();
+            removeTrailLayer(trailId);
         }
     }
 
     function handleKeyup(e: KeyboardEvent) {
-        const target = e.target as HTMLElement;
-
-        const isInputField =
-            target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable;
-
-        if (isInputField) {
+        if (shortcutsPaused || isInputField(e.target)) {
             return;
         }
 
-        if (e.key == "m") {
-            if (trails.length === 1) {
-                const trailId = trails[0].id!;
-                addTrailLayer(trails[0], trailId, 0, gpxDataMap[trailId]);
-                addCaretLayer(gpxDataMap[trailId]);
-            }
-        } else if (e.key == "p") {
-            if (showElevation) {
-                epc?.toggleProfile();
-            }
+        if (e.key === "m") {
+            restoreShortcutTrail();
+        } else if (e.key === "p" && showElevation) {
+            epc?.toggleProfile();
         }
     }
 
