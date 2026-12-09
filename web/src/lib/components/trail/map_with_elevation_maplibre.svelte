@@ -200,6 +200,9 @@
         }
     });
     $effect(() => {
+        // Register the grid's styledata listener after LayerManager's so the
+        // grid still draws above the restored trail and other app layers.
+        if (!mapLoaded) return;
         if (showGrid) {
             if (!graticule) {
                 graticule = new MaplibreGraticule({

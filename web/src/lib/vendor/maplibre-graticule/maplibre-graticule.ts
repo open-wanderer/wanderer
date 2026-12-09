@@ -63,6 +63,14 @@ export default class MaplibreGraticule {
     this.labelSize = this.config.labelSize;
   }
 
+  private restoreMissingGrid = () => {
+    // Style replacement can drop runtime layers without moving the map.
+    // Context restoration can keep them; don't rewrite their data in that case.
+    if (this.map && (!this.map.getSource(this.xid) || !this.map.getSource(this.yid))) {
+      this.update();
+    }
+  };
+
   /**
    * @param {Map} map
    * @returns {HTMLElement}
@@ -70,12 +78,9 @@ export default class MaplibreGraticule {
   onAdd(map: M.Map): HTMLElement {
     this.map = map;
 
-    this.map.on("load", this.updateBound);
+    this.map.on("styledata", this.restoreMissingGrid);
     this.map.on("move", this.updateBound);
-
-    if (this.map.loaded()) {
-      this.update();
-    }
+    this.restoreMissingGrid();
 
     return document.createElement("div");
   }
@@ -87,6 +92,9 @@ export default class MaplibreGraticule {
     if (!this.map) {
       return;
     }
+
+    this.map.off("styledata", this.restoreMissingGrid);
+    this.map.off("move", this.updateBound);
 
     // Remove symbol layers
     const xSymbolLayer = this.map.getLayer(`symbols${this.xid}`);
@@ -110,9 +118,6 @@ export default class MaplibreGraticule {
       this.map.removeSource(this.yid);
     }
 
-    this.map.off("load", this.updateBound);
-    this.map.off("move", this.updateBound);
-
     this.map = undefined;
   }
 
@@ -121,6 +126,14 @@ export default class MaplibreGraticule {
    */
   update(): void {
     if (!this.map) {
+      return;
+    }
+
+    const xsource: M.GeoJSONSource | undefined = this.map.getSource(this.xid);
+    const ysource: M.GeoJSONSource | undefined = this.map.getSource(this.yid);
+    // A move or onAdd can run before a style is installed. Once installed,
+    // the style can accept new layers without waiting for its tiles to load.
+    if ((!xsource || !ysource) && !this.map.getStyle()) {
       return;
     }
 
@@ -149,7 +162,6 @@ export default class MaplibreGraticule {
       );
     }
 
-    const xsource: M.GeoJSONSource = this.map.getSource(this.xid);
     if (!xsource) {
       this.map.addSource(this.xid, {
         type: "geojson",
@@ -193,7 +205,6 @@ export default class MaplibreGraticule {
       });
     }
 
-    const ysource: M.GeoJSONSource = this.map.getSource(this.yid);
     if (!ysource) {
       this.map.addSource(this.yid, {
         type: "geojson",
