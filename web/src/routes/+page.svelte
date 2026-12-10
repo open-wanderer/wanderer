@@ -25,9 +25,10 @@
         type ListSearchResult,
         type LocationSearchResult,
     } from "#lib/stores/search_store.ts";
+    import { instanceText } from "#lib/util/instance_util.ts";
     import { getIconForLocation } from "#lib/util/icon_util.ts";
     import { untrack } from "svelte";
-    import { _ } from "svelte-i18n";
+    import { _, locale } from "svelte-i18n";
 
     let { data } = $props();
 
@@ -45,6 +46,13 @@
     const signupEnabled = PUBLIC_DISABLE_SIGNUP !== "true";
     // Search, trails and the map need a login on a private instance.
     const isPrivate = PUBLIC_PRIVATE_INSTANCE === "true";
+
+    const instance = $derived(data.instance);
+    const instanceName = $derived(instance?.name?.trim());
+    const headline = $derived(instanceText(instance, "headline", $locale));
+    const intro = $derived(
+        instanceText(instance, "intro", $locale) || $_("hero_section_0_text"),
+    );
 
     let about = $derived(sanitizeHTML(data.about));
 
@@ -187,7 +195,7 @@
 </script>
 
 <svelte:head>
-    <title>Home | wanderer</title>
+    <title>Home | {instanceName || "wanderer"}</title>
 </svelte:head>
 
 <svelte:window onscroll={onScroll} />
@@ -207,8 +215,16 @@
 {/snippet}
 
 {#snippet welcome()}
-    {$_("welcome_to")}
-    <span class="-tracking-[0.075em]">wanderer</span>
+    {#if headline}
+        {headline}
+    {:else}
+        {$_("welcome_to")}
+        {#if instanceName}
+            {instanceName}
+        {:else}
+            <span class="-tracking-[0.075em]">wanderer</span>
+        {/if}
+    {/if}
 {/snippet}
 
 {#snippet ctas()}
@@ -245,7 +261,7 @@
                 {@render welcome()}
             </h2>
             <h5>
-                {$_("hero_section_0_text")}
+                {intro}
             </h5>
             <Search
                 onupdate={search}
@@ -277,7 +293,7 @@
                 <h1 class="home-display">
                     {@render welcome()}
                 </h1>
-                <p class="home-lede">{$_("hero_section_0_text")}</p>
+                <p class="home-lede">{intro}</p>
                 {#if !isPrivate}
                     <div class="home-search">
                         <Search
@@ -348,7 +364,7 @@
                 <div class="home-container home-about-grid">
                     <h2 class="home-headline home-about-heading">
                         {$_("about-instance", {
-                            values: { host: page.url.host },
+                            values: { host: instanceName || page.url.host },
                         })}
                     </h2>
                     <div class="home-prose">
@@ -358,7 +374,7 @@
             </section>
         {/if}
 
-        {#if !isPrivate}
+        {#if !isPrivate && !instance?.hide_app_section}
             <section class="home-band home-app" id="app" aria-labelledby="app-heading">
                 <div class="home-container home-app-inner">
                     <h2 class="home-app-heading" id="app-heading">
@@ -423,16 +439,18 @@
                         {/each}
                     </h2>
                     {@render ctas()}
-                    <p class="home-closing-note">
-                        {$_("home-closing-note")}
-                        <a
-                            class="text-link"
-                            href="https://wanderer.to/run/installation/quick/"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            >{$_("run-your-own")}{@render arrow()}</a
-                        >
-                    </p>
+                    {#if !instance?.hide_hosting_note}
+                        <p class="home-closing-note">
+                            {$_("home-closing-note")}
+                            <a
+                                class="text-link"
+                                href="https://wanderer.to/run/installation/quick/"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                >{$_("run-your-own")}{@render arrow()}</a
+                            >
+                        </p>
+                    {/if}
                 </div>
             </section>
         {/if}

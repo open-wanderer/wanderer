@@ -51,7 +51,7 @@ function renderPage(instance: PluginInstance, plugin = provider) {
         target,
         props: {
             data: {
-                notifications: undefined,
+                instance: {}, dismissedAnnouncement: undefined, notifications: undefined,
                 settings: {},
                 user: null,
                 origin: "https://a.example",

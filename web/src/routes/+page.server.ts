@@ -1,6 +1,9 @@
+import type { InstanceSettings } from "#lib/models/instance_settings.ts";
 import { marked } from "marked";
 import type { PageServerLoad } from "./$types";
 
+// about.md is deprecated in favor of the about field. It still supplies the
+// default text and existing overrides while the field is empty.
 async function about_md_show(f: typeof fetch): Promise<string> {
     try {
         const r = await f("/md/about.md");
@@ -12,5 +15,22 @@ async function about_md_show(f: typeof fetch): Promise<string> {
 }
 
 export const load: PageServerLoad = async ({ locals, fetch }) => {
-    return { about: locals.user ? "" : await about_md_show(fetch) };
+    if (locals.user) {
+        return { about: "" };
+    }
+
+    let about = "";
+    try {
+        const instance = await locals.pb
+            .collection("instance_settings")
+            .getOne<InstanceSettings>("instancesetting", {
+                fields: "about",
+                requestKey: null,
+                signal: AbortSignal.timeout(3000),
+            });
+        about = instance.about?.trim() ?? "";
+    } catch (e) {
+        console.warn("Failed to load the about text", e);
+    }
+    return { about: about || (await about_md_show(fetch)) };
 };
