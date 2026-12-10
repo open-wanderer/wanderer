@@ -39,7 +39,8 @@ func (w *reportWorld) remoteActor(name string) *core.Record {
 	w.t.Helper()
 	return w.f.save("activitypub_actors", map[string]any{"preferred_username": name, "username": name,
 		"domain": "remote.example", "iri": "https://remote.example/users/" + name, "is_local": false,
-		"summary": "remote bio", "icon": "https://remote.example/avatar.png"})
+		"summary": "remote bio", "icon": "https://remote.example/avatar.png",
+		"inbox": "https://remote.example/inbox-marker", "public_key": "PUBLICKEYMARKER"})
 }
 
 func (w *reportWorld) send(token, query, kind, id, category string) (int, []byte) {

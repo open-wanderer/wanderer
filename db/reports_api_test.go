@@ -165,7 +165,7 @@ func TestReportTracer(t *testing.T) {
 	}
 	author, _ := snapshot["author"].(map[string]any)
 	if author["id"] != w.b.Id || author["iri"] != w.b.GetString("iri") || author["is_local"] != true ||
-		!strings.HasPrefix(author["handle"].(string), "b@") {
+		!strings.HasPrefix(author["handle"].(string), "@b@") {
 		t.Errorf("snapshot author = %v", author)
 	}
 

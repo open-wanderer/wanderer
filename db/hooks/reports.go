@@ -6,7 +6,6 @@ import (
 	"os"
 	"pocketbase/util"
 	"strings"
-	"time"
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/pocketbase/pocketbase/core"
@@ -55,16 +54,6 @@ func reportTargetIRI(kind string, record *core.Record) string {
 		iri = string(runes[:maxReportIRILength])
 	}
 	return iri
-}
-
-// reportActorHandle is the user@host form of an actor.
-func reportActorHandle(actor *core.Record) string {
-	host := actor.GetString("domain")
-	if host == "" {
-		host = strings.TrimPrefix(strings.TrimPrefix(actor.GetString("iri"), "https://"), "http://")
-		host, _, _ = strings.Cut(host, "/")
-	}
-	return actor.GetString("preferred_username") + "@" + host
 }
 
 // reportTarget is a reported object with the actor that owns it.
@@ -143,28 +132,6 @@ func reportProfileSettings(app core.App, actor *core.Record) (*core.Record, erro
 	return app.FindFirstRecordByData("settings", "user", user)
 }
 
-func reportSnapshot(target *reportTarget) map[string]any {
-	snapshot := map[string]any{
-		"version": 1,
-		"kind":    target.kind,
-		"id":      target.record.Id,
-		"iri":     target.iri,
-		"public":  target.record.GetBool("public"),
-		"author": map[string]any{
-			"id":       target.author.Id,
-			"iri":      target.author.GetString("iri"),
-			"handle":   reportActorHandle(target.author),
-			"is_local": target.author.GetBool("is_local"),
-		},
-		"taken_at": time.Now().UTC().Format(time.RFC3339),
-	}
-	if target.kind == "trail" || target.kind == "list" {
-		snapshot["name"] = target.record.GetString("name")
-		snapshot["description"] = target.record.GetString("description")
-	}
-	return snapshot
-}
-
 // CreateReportHandler handles OnRecordCreateRequest of reports. Whatever goes
 // wrong while resolving the target, including a database error, is answered
 // with the one refusal a missing target gets, so the answer does not reveal
@@ -194,7 +161,10 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 		comment := strings.ReplaceAll(e.Record.GetString("comment"), "\r\n", "\n")
 		e.Record.Set("comment", strings.TrimSpace(comment))
 
-		snapshot := reportSnapshot(target)
+		snapshot, err := buildReportSnapshot(e.App, info, target)
+		if err != nil {
+			return reportUnavailable()
+		}
 
 		app := e.App
 		defer func() { e.App = app }()
