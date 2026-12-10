@@ -14,14 +14,14 @@ vi.mock("#lib/stores/block_store.ts", () => ({ blocks_delete: vi.fn(async () => 
 const block = Object.assign(new Block("blocker00000001", "blocked00000001"), { id: "block0000000001" });
 
 beforeAll(() => {
-    addMessages("en", { "user-unblocked": "Unblocked {acct}. Follows were not restored." });
+    addMessages("en", { "user-unblocked": "Unblocked {acct}." });
     init({ fallbackLocale: "en", initialLocale: "en" });
 });
 
 beforeEach(() => vi.clearAllMocks());
 
 describe("unblockUser", () => {
-    it("deletes the block, shows the success toast for five seconds and refreshes", async () => {
+    it("deletes the block, shows the success toast and refreshes", async () => {
         const order: string[] = [];
         vi.mocked(blocks_delete).mockImplementationOnce(async () => { order.push("delete"); });
         vi.mocked(show_toast).mockImplementationOnce(() => { order.push("toast"); });
@@ -33,8 +33,8 @@ describe("unblockUser", () => {
         expect(show_toast).toHaveBeenCalledWith({
             type: "success",
             icon: "check",
-            text: "Unblocked bob@remote.example. Follows were not restored.",
-        }, 5000);
+            text: "Unblocked bob@remote.example.",
+        });
         expect(order).toEqual(["delete", "toast", "refresh"]);
     });
 
