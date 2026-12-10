@@ -52,6 +52,7 @@ import 'package:wanderer/util/gpx/conversion.dart' show serializeGpxToXml;
 import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 import 'package:wanderer/util/geo/polyline.dart';
+import 'package:wanderer/util/route/maneuver.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
 import 'package:wanderer/util/route/track_position_matcher.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
@@ -1348,10 +1349,18 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // Deliberately NOT a whole-state watch: navigation state changes per GPS
     // fix and stats tick at 1 Hz — a whole-state watch rebuilt this entire
     // screen (map included) at ≥1 Hz for the whole session. The banner only
-    // needs the maneuver index; the stats sheet and pause button watch their
-    // own slices via scoped Consumers below.
-    final currentIndex = ref.watch(
-      _navProviderInstance.select((s) => s.currentManeuverIndex),
+    // needs whether the route is finished and which maneuver is next; its
+    // distance, the stats sheet and the pause button watch their own slices
+    // via scoped Consumers below.
+    final isArrived = ref.watch(
+      _navProviderInstance.select(
+        (s) =>
+            s.response.maneuvers.isNotEmpty &&
+            s.currentManeuverIndex >= s.response.maneuvers.length - 1,
+      ),
+    );
+    final nextActionIndex = ref.watch(
+      _navProviderInstance.select((s) => s.nextActionIndex),
     );
     final trailAsync = ref.watch(trailProvider(widget.id));
     // `.value`, not `.requireValue`: the latter throws while `logout()`
@@ -1377,8 +1386,6 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     final styleJson = _lastStyleJson;
 
     final maneuvers = widget.response.maneuvers;
-    final isArrived =
-        currentIndex >= maneuvers.length - 1 && maneuvers.isNotEmpty;
 
     return PopScope(
       canPop: false,
@@ -1546,7 +1553,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                           context,
                           localizations,
                           maneuvers,
-                          currentIndex,
+                          nextActionIndex,
                           isArrived,
                           unit,
                         ),
@@ -1619,39 +1626,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     });
   }
 
-  /// Maps a Valhalla maneuver type (0–38) to the closest Material icon.
-  /// https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/#maneuver-types
-  static IconData _iconForManeuverType(int type) => switch (type) {
-    1 || 2 || 3 => Icons.navigation, // start / start-right / start-left
-    4 || 5 || 6 => Icons.flag, // destination
-    7 || 8 => Icons.straight, // becomes / continue
-    9 => Icons.turn_slight_right,
-    10 => Icons.turn_right,
-    11 => Icons.turn_sharp_right,
-    12 => Icons.u_turn_right,
-    13 => Icons.u_turn_left,
-    14 => Icons.turn_sharp_left,
-    15 => Icons.turn_left,
-    16 => Icons.turn_slight_left,
-    17 || 22 => Icons.straight, // ramp straight / stay straight
-    18 ||
-    20 ||
-    23 => Icons.turn_slight_right, // ramp-right / exit-right / stay-right
-    19 ||
-    21 ||
-    24 => Icons.turn_slight_left, // ramp-left / exit-left / stay-left
-    26 || 27 => Icons.roundabout_right, // roundabout enter / exit
-    28 || 29 => Icons.directions_boat, // ferry
-    37 => Icons.turn_slight_right, // merge right
-    38 => Icons.turn_slight_left, // merge left
-    _ => Icons.navigation,
-  };
-
   Widget _buildBanner(
     BuildContext context,
     AppLocalizations localizations,
     List<NavigateManeuver> maneuvers,
-    int currentIndex,
+    int nextActionIndex,
     bool isArrived,
     String unit,
   ) {
@@ -1667,7 +1646,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                 context,
                 localizations,
                 maneuvers,
-                currentIndex,
+                nextActionIndex,
                 unit,
               ),
       ),
@@ -1678,14 +1657,19 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     BuildContext context,
     AppLocalizations localizations,
     List<NavigateManeuver> maneuvers,
-    int currentIndex,
+    int nextActionIndex,
     String unit,
   ) {
     if (maneuvers.isEmpty) {
       return const SizedBox.shrink();
     }
-    final safeIndex = currentIndex.clamp(0, maneuvers.length - 1);
+    final safeIndex = nextActionIndex.clamp(0, maneuvers.length - 1);
     final maneuver = maneuvers[safeIndex];
+    // Valhalla words the last maneuver as already arrived, which is not true
+    // until the end of the route is reached.
+    final instruction = safeIndex == maneuvers.length - 1
+        ? localizations.finish
+        : maneuver.instruction;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -1693,7 +1677,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         Padding(
           padding: const EdgeInsets.only(top: 2.0, right: 8.0),
           child: Icon(
-            _iconForManeuverType(maneuver.type),
+            maneuverIcon(maneuvers, safeIndex),
             color: Theme.of(context).colorScheme.onSurface,
             size: 24,
           ),
@@ -1704,17 +1688,31 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                maneuver.instruction,
+                instruction,
                 style: Theme.of(context).textTheme.titleLarge,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 4),
-              Text(
-                localizations.in_distance(
-                  formatDistance(maneuver.length * 1000, unit: unit),
-                ),
-                style: Theme.of(context).textTheme.bodyMedium,
+              // Its own Consumer: the distance changes with every fix, and
+              // only this line may rebuild for it.
+              Consumer(
+                builder: (context, ref, _) {
+                  final text = ref.watch(
+                    _navProviderInstance.select((s) {
+                      final meters = s.metersToNextAction;
+                      return meters == null
+                          ? ''
+                          : localizations.in_distance(
+                              formatDistance(meters, unit: unit),
+                            );
+                    }),
+                  );
+                  return Text(
+                    text.isEmpty ? ' ' : text,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  );
+                },
               ),
             ],
           ),

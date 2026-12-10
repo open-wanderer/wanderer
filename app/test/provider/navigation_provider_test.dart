@@ -549,4 +549,200 @@ void main() {
       },
     );
   });
+
+  group('next action', () {
+    late ProviderContainer container;
+
+    setUp(() => container = ProviderContainer());
+    tearDown(() => container.dispose());
+
+    NavigationState read(NavigateResponse r, {int? resume}) =>
+        container.read(navigationProvider(r, resumeManeuverIndex: resume));
+
+    Navigation notifierOf(NavigateResponse r, {int? resume}) => container.read(
+      navigationProvider(r, resumeManeuverIndex: resume).notifier,
+    );
+
+    test('before any fix the next action is the first real one', () {
+      final state = read(_northRoute());
+      expect(state.nextActionIndex, 1);
+      expect(state.metersToNextAction, isNull);
+    });
+
+    test('the distance counts down while the turn is ahead', () {
+      final r = _northRoute();
+      final notifier = notifierOf(r);
+
+      for (final (at, expected) in [(50, 150), (100, 100), (150, 50)]) {
+        notifier.onPosition(_northAt(at));
+        final state = read(r);
+        expect(state.nextActionIndex, 1);
+        expect(state.metersToNextAction, closeTo(expected, 2));
+      }
+
+      notifier.onPosition(_northAt(190));
+      final state = read(r);
+      expect(state.nextActionIndex, 1);
+      expect(state.metersToNextAction, closeTo(10, 2));
+      expect(state.currentManeuverIndex, 1);
+    });
+
+    test('the next action moves on only after the turn is passed', () {
+      final r = _northRoute();
+      final notifier = notifierOf(r);
+      for (final m in [50.0, 100, 150, 190]) {
+        notifier.onPosition(_northAt(m));
+      }
+
+      notifier.onPosition(_northAt(205));
+      var state = read(r);
+      expect(state.nextActionIndex, 1);
+      expect(state.metersToNextAction, closeTo(0, 2));
+
+      notifier.onPosition(_northAt(212));
+      state = read(r);
+      expect(state.nextActionIndex, 3, reason: 'the continue at 400 is skipped');
+      expect(state.metersToNextAction, closeTo(388, 2));
+    });
+
+    test('jitter back across the junction does not move it back', () {
+      final r = _northRoute();
+      final notifier = notifierOf(r);
+      for (final m in [50.0, 100, 150, 190, 205, 212, 198]) {
+        notifier.onPosition(_northAt(m));
+      }
+      expect(read(r).nextActionIndex, 3);
+    });
+
+    test('passing the fork skips the mid-route start', () {
+      final r = _northRoute();
+      final notifier = notifierOf(r);
+      for (var m = 50.0; m <= 600; m += 50) {
+        notifier.onPosition(_northAt(m));
+      }
+      expect(read(r).nextActionIndex, 3);
+
+      notifier.onPosition(_northAt(650));
+      expect(read(r).nextActionIndex, 5);
+    });
+
+    test('a first fix far along jumps over several maneuvers', () {
+      final r = _northRoute();
+      notifierOf(r).onPosition(_northAt(650));
+      final state = read(r);
+      expect(state.nextActionIndex, 5);
+      expect(state.currentManeuverIndex, 3);
+    });
+
+    test('resume starts at the saved maneuver and the first fix corrects it', () {
+      final r = _northRoute();
+      var state = read(r, resume: 3);
+      expect(state.nextActionIndex, 3);
+      expect(state.metersToNextAction, isNull);
+
+      // The matcher keeps a resumed session near the saved maneuver instead
+      // of stepping back onto the first fix, so only the bound is exact.
+      notifierOf(r, resume: 3).onPosition(_northAt(590));
+      state = read(r, resume: 3);
+      expect(state.nextActionIndex, 3);
+      expect(state.metersToNextAction, inInclusiveRange(0, 15));
+    });
+
+    test('resume at a non-action maneuver starts at the next action', () {
+      expect(read(_northRoute(), resume: 2).nextActionIndex, 3);
+    });
+
+    test('arrival makes the destination the next action', () {
+      final r = _northRoute();
+      final notifier = notifierOf(r);
+      for (final m in [50.0, 100, 150, 200, 300, 400, 500, 600, 700, 800, 900]) {
+        notifier.onPosition(_northAt(m));
+      }
+      notifier.onPosition(_northAt(975));
+      final state = read(r);
+      expect(state.currentManeuverIndex, 6);
+      expect(state.nextActionIndex, 6);
+    });
+
+    test('a last turn close to the end hands over to the destination early', () {
+      final r = _northRoute(
+        maneuvers: const [(0, 1), (200, 15), (985, 10), (1000, 4)],
+      );
+      final notifier = notifierOf(r);
+      for (var m = 50.0; m <= 950; m += 50) {
+        notifier.onPosition(_northAt(m));
+      }
+      expect(read(r).nextActionIndex, 2);
+
+      notifier.onPosition(_northAt(972));
+      final state = read(r);
+      expect(state.currentManeuverIndex, 3);
+      expect(state.nextActionIndex, 3);
+    });
+
+    test('a second turn right behind the first shows before it is reached', () {
+      final r = _northRoute(
+        maneuvers: const [(0, 1), (200, 15), (206, 10), (1000, 4)],
+      );
+      final notifier = notifierOf(r);
+      for (final m in [50.0, 100, 150, 190]) {
+        notifier.onPosition(_northAt(m));
+      }
+      expect(read(r).nextActionIndex, 1);
+
+      notifier.onPosition(_northAt(204));
+      expect(read(r).nextActionIndex, 2);
+    });
+
+    test('an empty response has no next action and does not throw', () {
+      const empty = NavigateResponse(maneuvers: [], shape: []);
+      expect(read(empty).nextActionIndex, 0);
+      notifierOf(empty).onPosition(const Geographic(lat: 47, lon: 9));
+      expect(read(empty).nextActionIndex, 0);
+      expect(read(empty).metersToNextAction, isNull);
+    });
+
+    test('recordBreadcrumb false still updates the next action', () {
+      final r = _northRoute();
+      notifierOf(r).onPosition(_northAt(50), recordBreadcrumb: false);
+      final state = read(r);
+      expect(state.breadcrumbLength, 0);
+      expect(state.metersToNextAction, closeTo(150, 2));
+    });
+  });
+}
+
+/// Metres per degree of latitude on the sphere the matcher measures on.
+const _metersPerDegree = 6371008.8 * 3.141592653589793 / 180;
+
+Geographic _northAt(num meters) =>
+    Geographic(lat: 47 + meters / _metersPerDegree, lon: 9);
+
+/// A straight route north with a vertex every metre and [maneuvers] given as
+/// (distance along the route, Valhalla type).
+NavigateResponse _northRoute({
+  List<(int, int)> maneuvers = const [
+    (0, 1),
+    (200, 15),
+    (400, 8),
+    (600, 22),
+    (700, 2),
+    (800, 10),
+    (1000, 4),
+  ],
+}) {
+  return NavigateResponse(
+    shape: [
+      for (var m = 0; m <= 1000; m++) [47 + m / _metersPerDegree, 9.0],
+    ],
+    maneuvers: [
+      for (final (at, type) in maneuvers)
+        NavigateManeuver(
+          instruction: 'm$type',
+          length: 0,
+          beginShapeIndex: at,
+          type: type,
+        ),
+    ],
+  );
 }
