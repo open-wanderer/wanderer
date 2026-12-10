@@ -54,6 +54,12 @@ const MAX_REMOTE_STATS_BYTES = 32 * 1024 * 1024;
  *         schema:
  *           type: string
  *         description: Comma-separated subcategory filter values
+ *       - in: query
+ *         name: show_blocked
+ *         schema:
+ *           type: string
+ *           enum: ['1']
+ *         description: Include activities of an author the viewer has blocked. Applies to local profiles only and is never sent to another instance.
  *     responses:
  *       200:
  *         description: Activity statistics
@@ -98,6 +104,9 @@ export async function GET(event: RequestEvent) {
 
         let activities: StatisticActivity[];
         if (actor.is_local) {
+            const revealQuery = event.url.searchParams.get("show_blocked") === "1"
+                ? { query: { show_blocked: "1" } }
+                : {};
             const availableSubcategories = await event.locals.pb
                 .collection(Collection.subcategories)
                 .getFullList<Subcategory>();
@@ -112,7 +121,7 @@ export async function GET(event: RequestEvent) {
                 .filter(Boolean)
                 .join('&&');
             const summitLogs = await event.locals.pb.collection(Collection.summit_logs)
-                .getFullList<SummitLog>({ ...safeSearchParams });
+                .getFullList<SummitLog>({ ...safeSearchParams, ...revealQuery });
 
             const completedTrails = await event.locals.pb
                 .collection(Collection.trails)
@@ -123,6 +132,7 @@ export async function GET(event: RequestEvent) {
                         availableSubcategories,
                     ),
                     expand: 'category,subcategory,subcategory.category,author',
+                    ...revealQuery,
                 });
 
             activities = mergeStatisticActivities(summitLogs, completedTrails);
@@ -131,6 +141,7 @@ export async function GET(event: RequestEvent) {
                 event.url.searchParams,
             );
             remoteSearchParams.delete('filter');
+            remoteSearchParams.delete("show_blocked");
             const origin = new URL(actor.iri).origin
             const summitLogURL = `${origin}/api/v1/profile/${actor.preferred_username}/stats?` + remoteSearchParams
             const response = await fetchExternalJson(summitLogURL, { maxBytes: MAX_REMOTE_STATS_BYTES })

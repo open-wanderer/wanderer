@@ -32,6 +32,12 @@ const MAX_REMOTE_FEED_BYTES = 8 * 1024 * 1024;
  *         name: perPage
  *         schema:
  *           type: integer
+ *       - in: query
+ *         name: show_blocked
+ *         schema:
+ *           type: string
+ *           enum: ['1']
+ *         description: Include items of an author the viewer has blocked. Applies to local profiles only and is never sent to another instance.
  *     responses:
  *       200:
  *         description: FeedItem list
@@ -60,11 +66,19 @@ export async function GET(event: RequestEvent) {
 
         let feed: ListResult<FeedItem>;
         if (actor.is_local) {
+            // RecordListOptionsSchema drops unknown keys, so the reveal travels as an SDK query option.
+            const revealBlocked = event.url.searchParams.get("show_blocked") === "1";
             feed = await event.locals.pb.collection(Collection.profile_feed)
-                .getList<FeedItem>(safeSearchParams.page, safeSearchParams.perPage, { ...safeSearchParams, filter: `actor='${actor.id}'` })
+                .getList<FeedItem>(safeSearchParams.page, safeSearchParams.perPage, {
+                    ...safeSearchParams,
+                    filter: `actor='${actor.id}'`,
+                    ...(revealBlocked ? { query: { show_blocked: "1" } } : {}),
+                })
         } else {
             const origin = new URL(actor.iri).origin
-            const feedURL = `${origin}/api/v1/profile/${actor.preferred_username}/feed?` + event.url.searchParams
+            const remoteSearchParams = new URLSearchParams(event.url.searchParams);
+            remoteSearchParams.delete("show_blocked");
+            const feedURL = `${origin}/api/v1/profile/${actor.preferred_username}/feed?` + remoteSearchParams
 
             const response = await fetchExternalJson(feedURL, { maxBytes: MAX_REMOTE_FEED_BYTES })
             if (!response.ok) {

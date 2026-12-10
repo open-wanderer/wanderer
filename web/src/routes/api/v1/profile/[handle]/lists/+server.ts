@@ -24,6 +24,11 @@ const MAX_REMOTE_SEARCH_BYTES = 8 * 1024 * 1024;
  *         required: true
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: show_blocked
+ *         schema:
+ *           type: string
+ *         description: Id of a blocked author whose results are included. Applies to local profiles only and is never sent to another instance.
  *     requestBody:
  *       required: true
  *       content:
@@ -74,7 +79,9 @@ export async function POST(event: RequestEvent) {
             r = await event.locals.ms.index("lists").search(data.q, { ...data.options, filter: combinedFilter });
         } else {
             const origin = new URL(actor.iri).origin
-            const url = `${origin}/api/v1/profile/${actor.preferred_username}/lists?` + event.url.searchParams
+            const remoteSearchParams = new URLSearchParams(event.url.searchParams);
+            remoteSearchParams.delete("show_blocked");
+            const url = `${origin}/api/v1/profile/${actor.preferred_username}/lists?` + remoteSearchParams
             const response = await fetchExternalJson(url, { method: 'POST', body: data, maxBytes: MAX_REMOTE_SEARCH_BYTES })
 
             if (!response.ok) {
