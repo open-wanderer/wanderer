@@ -7,6 +7,7 @@
 
     import { page } from "$app/state";
     import { PUBLIC_IS_DEMO } from "$app/env/public";
+    import AnnouncementBanner from "#lib/components/announcement_banner.svelte";
     import Toast from "#lib/components/base/toast.svelte";
     import Footer from "#lib/components/footer.svelte";
     import NavBar from "#lib/components/nav_bar.svelte";
@@ -229,10 +230,15 @@
     </div>
 {/if}
 
+<AnnouncementBanner
+    instance={data.instance}
+    dismissed={data.dismissedAnnouncement}
+></AnnouncementBanner>
+
 <NavBar user={data.user}></NavBar>
 <PageLoadingBar class="text-content"></PageLoadingBar>
 <Toast></Toast>
 <BackgroundTasksDialog></BackgroundTasksDialog>
 {@render children?.()}
 
-<Footer></Footer>
+<Footer instance={data.instance}></Footer>

@@ -11,6 +11,11 @@ description: What changed in the last patch?
 ### Features
 
 - New landing page for visitors who are not logged in. Animated contour lines replace the 3D scene, which kept the graphics card busy. On a private instance the page offers login instead of trails and search.
+- Administrators can set an instance name, welcome texts, the about text, an announcement banner and footer links to an imprint, privacy policy, terms and contact, and can hide parts of the landing page. See [landing page and footer](/run/frontend-configuration/instance-settings).
+
+### Deprecations
+
+- Overriding `about.md` is deprecated. Move your text to the `about` field of the `instance_settings` collection; the file is only used while that field is empty. See [how to move it](/run/frontend-configuration/about).
 
 ## v0.21.2
 
