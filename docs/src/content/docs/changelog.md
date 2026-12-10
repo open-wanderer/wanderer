@@ -8,6 +8,10 @@ description: What changed in the last patch?
 
 - Search and reverse geocoding now run on `db`. Before upgrading, move any private `NOMINATIM_URL` (or legacy `PUBLIC_NOMINATIM_URL`) set only on `web` to `NOMINATIM_URL` on `db`. With the old web-only setting, requests that would go to public Nominatim return HTTP 502 instead of exposing search terms or coordinates. See the [environment configuration](/run/environment-configuration#geocoding--routing).
 
+### Features
+
+- New landing page for visitors who are not logged in. Animated contour lines replace the 3D scene, which kept the graphics card busy. On a private instance the page offers login instead of trails and search.
+
 ## v0.21.2
 
 ### Breaking Changes
