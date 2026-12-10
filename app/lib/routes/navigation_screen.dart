@@ -1533,7 +1533,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                                 if (!widget.isRecording) ...[
                                   const SizedBox(height: 8),
                                   IconButton(
-                                    tooltip: localizations.trail(1),
+                                    tooltip: localizations.show_track,
                                     isSelected: _showTrail,
                                     selectedIcon: const FaIcon(
                                       FontAwesomeIcons.eye,
@@ -1686,7 +1686,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // Valhalla words the last maneuver as already arrived, which is not true
     // until the end of the route is reached.
     final instruction = safeIndex == maneuvers.length - 1
-        ? localizations.finish
+        ? localizations.destination
         : maneuver.instruction;
 
     return Row(

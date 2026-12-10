@@ -2307,6 +2307,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove all recent searches?'**
   String get clear_search_history_confirm;
+
+  /// Noun. Shown in the navigation banner after the last turn, when the next point is the end of the route. A countdown such as 'in 400 m' is shown below it.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination'**
+  String get destination;
+
+  /// Label of an on/off button on the navigation map that shows or hides the line of the planned trail, not the track being recorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Show track'**
+  String get show_track;
 }
 
 class _AppLocalizationsDelegate
