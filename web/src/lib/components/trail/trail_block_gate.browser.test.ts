@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import messages from "#lib/i18n/locales/en.json";
 import type { Block } from "#lib/models/block.ts";
 import type { Trail } from "#lib/models/trail.ts";
+import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { trails_show } from "#lib/stores/trail_store.ts";
 import { focusUnblockedRecord, unblockUser } from "#lib/util/block_util.ts";
 import Harness, { type TrailBlockGateHarnessApi } from "./trail_block_gate_harness.svelte";
@@ -174,5 +175,122 @@ describe("TrailBlockGate", () => {
         await settle();
 
         expect(focusUnblockedRecord).not.toHaveBeenCalled();
+    });
+
+    describe("a block made on the page", () => {
+        it("shows the notice at once, without a request, and focuses its heading", async () => {
+            const { target, api } = mountGate(null);
+
+            await expect(api.onblocked!(block)).resolves.toBe(true);
+            await settle();
+
+            expect(target.querySelector("[data-blocked-notice]")).not.toBeNull();
+            expect(record(target)).toBeNull();
+            expect(trails_show).not.toHaveBeenCalled();
+            expect(document.activeElement).toBe(target.querySelector("[data-blocked-notice] h2"));
+        });
+
+        it("ignores a block on somebody else", async () => {
+            const { target, api } = mountGate(null);
+            const unrelated = { ...block, blocked: "zzzzzzzzzzzzzzz" } as Block;
+
+            await expect(api.onblocked!(unrelated)).resolves.toBe(false);
+            await settle();
+
+            expect(target.querySelector("[data-blocked-notice]")).toBeNull();
+            expect(record(target)?.dataset.trail).toBe("filtered");
+        });
+
+        it("unblocks exactly that block and shows the trail again", async () => {
+            const { target, api } = mountGate(null);
+            await api.onblocked!(block);
+            await settle();
+
+            button(target, "Unblock user").click();
+            await settle();
+
+            expect(unblockUser).toHaveBeenCalledExactlyOnceWith(block, "author@remote.example");
+            expect(focusUnblockedRecord).toHaveBeenCalledOnce();
+            expect(target.querySelector("[data-blocked-notice]")).toBeNull();
+            expect(record(target)?.dataset.trail).toBe("filtered");
+        });
+
+        it("keeps the notice when the unblock fails", async () => {
+            vi.mocked(unblockUser).mockRejectedValueOnce(new Error("boom"));
+            const { target, api } = mountGate(null);
+            await api.onblocked!(block);
+            await settle();
+
+            button(target, "Unblock user").click();
+            await settle();
+
+            expect(target.querySelector("[data-blocked-notice]")).not.toBeNull();
+            expect(show_toast).toHaveBeenCalledOnce();
+            expect(focusUnblockedRecord).not.toHaveBeenCalled();
+        });
+
+        it("reveals the trail with the author's id", async () => {
+            vi.mocked(trails_show).mockResolvedValue(revealed);
+            const { target, api } = mountGate(null);
+            await api.onblocked!(block);
+            await settle();
+
+            button(target, "Show anyway").click();
+            await settle();
+
+            expect(trails_show).toHaveBeenCalledExactlyOnceWith(
+                filtered.id,
+                "author@remote.example",
+                "token",
+                true,
+                expect.any(Function),
+                { showBlocked: AUTHOR },
+            );
+            expect(record(target)?.dataset.trail).toBe("revealed");
+            expect(record(target)?.dataset.showBlocked).toBe(AUTHOR);
+        });
+
+        it("keeps the notice and shows the error when the reveal fails", async () => {
+            vi.mocked(trails_show).mockRejectedValue(new Error("not found"));
+            const { target, api } = mountGate(null);
+            await api.onblocked!(block);
+            await settle();
+
+            button(target, "Show anyway").click();
+            await settle();
+
+            expect(record(target)).toBeNull();
+            expect(target.querySelector("[data-blocked-notice]")).not.toBeNull();
+            expect(show_toast).toHaveBeenCalledOnce();
+            expect(vi.mocked(show_toast).mock.calls[0][0]).toMatchObject({ type: "error" });
+        });
+
+        it("is dropped by a change to another trail", async () => {
+            const { target, api } = mountGate(null);
+            await api.onblocked!(block);
+            await settle();
+
+            api.set(other, null);
+            await settle();
+            expect(target.querySelector("[data-blocked-notice]")).toBeNull();
+            expect(record(target)?.dataset.trail).toBe("other");
+
+            api.set(filtered, null);
+            await settle();
+            expect(target.querySelector("[data-blocked-notice]")).toBeNull();
+            expect(record(target)?.dataset.trail).toBe("filtered");
+        });
+    });
+
+    it("hands the children the unblock of the bar above revealed content", async () => {
+        vi.mocked(trails_show).mockResolvedValue(revealed);
+        const { target, api } = mountGate(block);
+        button(target, "Show anyway").click();
+        await settle();
+
+        await api.onunblock!();
+
+        expect(unblockUser).toHaveBeenCalledExactlyOnceWith(block, "author@remote.example");
+        expect(focusUnblockedRecord).toHaveBeenCalledOnce();
     });
 });

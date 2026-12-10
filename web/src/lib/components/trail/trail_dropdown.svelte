@@ -14,9 +14,11 @@
         trails_show,
         trails_update,
     } from "#lib/stores/trail_store.ts";
+    import { confirmBlock, type OnBlocked } from "#lib/stores/block_dialog_store.svelte.ts";
     import { openReport } from "#lib/stores/report_dialog_store.svelte.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
+    import { unblockAuthor } from "#lib/util/block_util.ts";
     import { trailReportTarget } from "#lib/util/report_util.ts";
     import { getFileURL, saveAs } from "#lib/util/file_util.ts";
     import { trail2gpx } from "#lib/util/gpx_util.ts";
@@ -60,9 +62,27 @@
         onShare?: () => void;
         onUpdate?: (updatedTrails?: Trail[]) => void;
         onMerge?: (result: MergeResult) => void;
+        /** The viewer has blocked the trail's author and sees the trail through "Show anyway". */
+        authorBlocked?: boolean;
+        /** What follows a block made from this menu or from the report dialog; without it a toast confirms. */
+        onBlocked?: OnBlocked;
+        /** What follows "Unblock user"; without it the block is removed and a toast confirms. */
+        onUnblock?: () => void | Promise<void>;
     }
 
-    let { trails, mode, toggle, showMergeDialog = true, onDelete, onShare, onUpdate, onMerge }: Props = $props();
+    let {
+        trails,
+        mode,
+        toggle,
+        showMergeDialog = true,
+        onDelete,
+        onShare,
+        onUpdate,
+        onMerge,
+        authorBlocked = false,
+        onBlocked,
+        onUnblock,
+    }: Props = $props();
 
     let confirmModal: ConfirmModal;
     let listSelectModal: ListSearchModal;
@@ -470,6 +490,17 @@
                           value: "report",
                           icon: "flag",
                       },
+                      authorBlocked
+                          ? {
+                                text: $_("unblock-user"),
+                                value: "unblock",
+                                icon: "unlock",
+                            }
+                          : {
+                                text: $_("block-user"),
+                                value: "block",
+                                icon: "ban",
+                            },
                   ]
                 : []),
             ...(allowDelete()
@@ -584,7 +615,29 @@
         } else if (ddVal == "report") {
             const subject = trailReportTarget(trail()!);
             if (subject) {
-                openReport({ ...subject, returnFocus: triggerButton ?? undefined });
+                openReport({
+                    ...subject,
+                    authorBlocked,
+                    onblocked: onBlocked,
+                    returnFocus: triggerButton ?? undefined,
+                });
+            }
+        } else if (ddVal == "block") {
+            const subject = trailReportTarget(trail()!);
+            if (subject) {
+                confirmBlock({
+                    actorId: subject.authorId,
+                    acct: subject.acct,
+                    onblocked: onBlocked,
+                    returnFocus: triggerButton ?? undefined,
+                });
+            }
+        } else if (ddVal == "unblock") {
+            const subject = trailReportTarget(trail()!);
+            if (onUnblock) {
+                await onUnblock();
+            } else if (subject) {
+                await unblockAuthor(subject.authorId, subject.acct);
             }
         } else if (ddVal == "list") {
             lists = (
@@ -996,10 +1049,11 @@
     items={dropdownItems()}
     onchange={(item) => handleDropdownClick(item)}
 >
-    {#snippet children({ toggleMenu: openDropdown })}
+    {#snippet children({ toggleMenu: openDropdown, isOpen })}
         {#if toggle}{@render toggle({
                 toggleMenu: openDropdown,
                 loading,
+                isOpen,
             })}
         {:else if loading}
             <div class:w-16={isMultiselectMode()}></div>
@@ -1018,7 +1072,9 @@
             </button>
         {:else}
             <button
-                aria-label="Open dropdown"
+                aria-label={$_("more-actions")}
+                aria-haspopup="menu"
+                aria-expanded={isOpen}
                 class="btn-primary rounded-full! h-12 w-12"
                 bind:this={triggerButton}
                 onclick={openDropdown}

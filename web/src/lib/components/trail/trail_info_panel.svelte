@@ -4,6 +4,7 @@
     import { page } from "$app/state";
     import Tabs from "#lib/components/base/tabs.svelte";
     import TrailDropdown, { type MergeResult } from "#lib/components/trail/trail_dropdown.svelte";
+    import type { Block } from "#lib/models/block.ts";
     import { Comment } from "#lib/models/comment.ts";
     import { Tag } from "#lib/models/tag.ts";
     import type { Trail } from "#lib/models/trail.ts";
@@ -65,6 +66,7 @@
     import SkeletonTable from "../base/skeleton_table.svelte";
     import ConfirmModal from "../confirm_modal.svelte";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
+    import { announceBlocked } from "#lib/util/block_util.ts";
     import LikeButton from "./like_button.svelte";
     import Editor from "../base/editor.svelte";
     import {
@@ -85,6 +87,10 @@
         /** Fetch comments of blocked authors too; set only while the page shows revealed content. */
         showBlocked?: string;
         onback?: () => void;
+        /** Takes a block made from this panel; true when the page took care of it. */
+        onblocked?: (block: Block) => boolean | Promise<boolean>;
+        /** Runs the page's unblock while the page shows revealed content. */
+        onunblock?: () => void | Promise<void>;
     }
 
     let {
@@ -95,6 +101,8 @@
         activeTab = 0,
         showBlocked = undefined,
         onback,
+        onblocked,
+        onunblock,
     }: Props = $props();
 
     let summitLogModal: SummitLogModal;
@@ -190,6 +198,11 @@
                 page.url.searchParams,
             ),
         );
+    }
+
+    async function handleBlocked(block: Block) {
+        if (await onblocked?.(block)) return;
+        announceBlocked(handleFromRecordWithIRI(trail));
     }
 
     async function fetchComments() {
@@ -743,6 +756,9 @@
                             history.length ? history.back() : goto("/trails")}
                         onMerge={handleTrailMerge}
                         {mode}
+                        authorBlocked={!!showBlocked && showBlocked === trail.author}
+                        onBlocked={handleBlocked}
+                        onUnblock={onunblock}
                     ></TrailDropdown>
                 </div>
             </div>

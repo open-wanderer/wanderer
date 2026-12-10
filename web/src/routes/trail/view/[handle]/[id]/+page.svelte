@@ -40,11 +40,13 @@
         id={page.params.id!}
         share={page.url.searchParams.get("share") ?? undefined}
     >
-        {#snippet children({ trail, showBlocked })}
+        {#snippet children({ trail, showBlocked, onblocked, onunblock })}
             <TrailInfoPanel
                 activeTab={parseInt(page.url.searchParams.get("t") ?? "0")}
                 initTrail={trail}
                 {showBlocked}
+                {onblocked}
+                {onunblock}
                 mode="overview"
                 handle={page.params.handle!}
             ></TrailInfoPanel>

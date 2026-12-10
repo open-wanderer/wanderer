@@ -105,7 +105,7 @@ function mountMenu(props: { mode?: "overview" | "multi-select"; trails?: Set<Tra
     return target;
 }
 
-const trigger = (target: HTMLElement) => target.querySelector<HTMLButtonElement>('button[aria-label="Open dropdown"]')!;
+const trigger = (target: HTMLElement) => target.querySelector<HTMLButtonElement>('button[aria-label="Open actions menu"], button[aria-label="Open dropdown"]')!;
 const menuTexts = (target: HTMLElement) =>
     [...target.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
 const dialog = (target: HTMLElement) => target.querySelector<HTMLDialogElement>("dialog[id$=\"-report-dialog\"]");

@@ -62,13 +62,15 @@
         id={page.params.id!}
         share={page.url.searchParams.get("share") ?? undefined}
     >
-        {#snippet children({ trail: shown, showBlocked })}
+        {#snippet children({ trail: shown, showBlocked, onblocked, onunblock })}
             <div class="grid grid-cols-1 md:grid-cols-[458px_1fr] gap-x-1 gap-y-4">
                 <div id="panel" class="hidden md:block">
                     <TrailInfoPanel
                         handle={page.params.handle!}
                         initTrail={shown}
                         {showBlocked}
+                        {onblocked}
+                        {onunblock}
                         {markers}
                     ></TrailInfoPanel>
                 </div>
