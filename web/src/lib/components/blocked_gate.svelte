@@ -78,7 +78,7 @@
     }
 
     const textButtonClasses =
-        "text-sm underline underline-offset-4 min-h-10 px-2 rounded-md focus-visible:ring-4 ring-input-ring";
+        "text-sm underline underline-offset-4 min-h-10 px-2 rounded-md focus-visible:ring-4 ring-input-ring disabled:opacity-50";
 </script>
 
 {#if !blocked}
@@ -141,7 +141,7 @@
             >
                 {$_("show-anyway")}
                 {#if revealing}
-                    <span class="spinner spinner-dark spinner-small" aria-hidden="true"></span>
+                    <span class="spinner spinner-small" aria-hidden="true"></span>
                 {/if}
             </button>
         </div>

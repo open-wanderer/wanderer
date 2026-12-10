@@ -2,6 +2,7 @@ import { refreshAll } from "$app/navigation";
 import type { Block } from "#lib/models/block.ts";
 import { blocks_delete } from "#lib/stores/block_store.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
+import { tick } from "svelte";
 import { _ } from "svelte-i18n";
 import { get } from "svelte/store";
 
@@ -25,5 +26,19 @@ export async function unblockUser(block: Block, acct: string, opts: { refresh?: 
 
     if (opts.refresh ?? true) {
         await refreshAll();
+    }
+}
+
+/**
+ * Moves focus to the title of the trail or list that replaced the blocked
+ * notice, because the button that was pressed is gone. Where the title is
+ * hidden, as on the map page at phone width, the main region takes it.
+ */
+export async function focusUnblockedRecord(): Promise<void> {
+    await tick();
+    for (const selector of ["[data-record-title]", "main"]) {
+        const target = document.querySelector<HTMLElement>(selector);
+        target?.focus();
+        if (target && document.activeElement === target) return;
     }
 }

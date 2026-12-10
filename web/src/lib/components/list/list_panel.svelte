@@ -156,7 +156,7 @@
 </div>
 
 <div class="p-4 md:p-6">
-    <h4 class="text-2xl font-semibold mb-4">{list.name}</h4>
+    <h4 data-record-title tabindex="-1" class="text-2xl font-semibold mb-4">{list.name}</h4>
     {#if list.expand?.author}
         <p class="my-3 text-gray-500 text-sm">
             {$_("by")}

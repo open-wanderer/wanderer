@@ -4,7 +4,7 @@
     import type { Trail } from "#lib/models/trail.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { trails_show } from "#lib/stores/trail_store.ts";
-    import { unblockUser } from "#lib/util/block_util.ts";
+    import { focusUnblockedRecord, unblockUser } from "#lib/util/block_util.ts";
     import type { Snippet } from "svelte";
     import { _ } from "svelte-i18n";
 
@@ -48,7 +48,9 @@
                 icon: "close",
                 text: $_("error-unblocking-user"),
             });
+            return;
         }
+        await focusUnblockedRecord();
     }
 </script>
 

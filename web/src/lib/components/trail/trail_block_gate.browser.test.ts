@@ -5,12 +5,15 @@ import messages from "#lib/i18n/locales/en.json";
 import type { Block } from "#lib/models/block.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { trails_show } from "#lib/stores/trail_store.ts";
-import { unblockUser } from "#lib/util/block_util.ts";
+import { focusUnblockedRecord, unblockUser } from "#lib/util/block_util.ts";
 import Harness, { type TrailBlockGateHarnessApi } from "./trail_block_gate_harness.svelte";
 
 vi.mock("#lib/stores/toast_store.svelte.ts", () => ({ show_toast: vi.fn() }));
 vi.mock("#lib/stores/trail_store.ts", () => ({ trails_show: vi.fn() }));
-vi.mock("#lib/util/block_util.ts", () => ({ unblockUser: vi.fn(() => Promise.resolve()) }));
+vi.mock("#lib/util/block_util.ts", () => ({
+    unblockUser: vi.fn(() => Promise.resolve()),
+    focusUnblockedRecord: vi.fn(() => Promise.resolve()),
+}));
 
 const AUTHOR = "aaaaaaaaaaaaaaa";
 const mounted: ReturnType<typeof mount>[] = [];
@@ -160,5 +163,16 @@ describe("TrailBlockGate", () => {
         await settle();
 
         expect(unblockUser).toHaveBeenCalledExactlyOnceWith(block, "author@remote.example");
+        expect(focusUnblockedRecord).toHaveBeenCalledOnce();
+    });
+
+    it("leaves the focus alone when the unblock fails", async () => {
+        vi.mocked(unblockUser).mockRejectedValueOnce(new Error("boom"));
+        const { target } = mountGate(block);
+
+        button(target, "Unblock user").click();
+        await settle();
+
+        expect(focusUnblockedRecord).not.toHaveBeenCalled();
     });
 });

@@ -659,6 +659,8 @@
                     {:else}
                         <div class="group flex items-end gap-2">
                             <h4
+                                data-record-title
+                                tabindex="-1"
                                 title={trail.name}
                                 class="{mode == 'map'
                                     ? 'text-4xl'
