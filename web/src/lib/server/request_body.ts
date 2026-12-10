@@ -10,6 +10,8 @@ export { UPLOAD_BODY_LIMIT };
 export const REQUEST_BODY_LIMIT = 1 << 20;
 export const INBOX_BODY_LIMIT = 2 << 20;
 export const LOGIN_BODY_LIMIT = 64 << 10;
+// The 10 MiB report image, the text fields and the multipart framing.
+export const REPORT_BODY_LIMIT = 11 << 20;
 
 function checkDeclaredLength(request: Request, limit: number): void {
     const value = request.headers.get("content-length");
@@ -100,6 +102,7 @@ async function requestLimit(url: URL, request: Request): Promise<{ limit: number
     if (request.method === "POST" && /^\/api\/v1\/trail\/convert\/?$/.test(path)) return { limit: await trackBodyLimit(), upload: true };
     const multipart = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() === "multipart/form-data";
     if (multipart && request.method === "PUT" && path === "/api/v1/trail/upload") return { limit: await trackBodyLimit(), upload: true };
+    if (multipart && request.method === "PUT" && /^\/api\/v1\/report\/form\/?$/.test(path)) return { limit: REPORT_BODY_LIMIT, upload: true };
     // A gpx part is parsed here too; the body also carries photos.
     if (multipart && /^\/api\/v1\/trail\/form(?:\/[^/]+)?\/?$/.test(path)) await gpxFieldLimit();
     if (multipart && (request.method === "POST" || request.method === "PUT") && (

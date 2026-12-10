@@ -7,7 +7,7 @@ import type { RequestEvent } from '@sveltejs/kit';
  * /api/v1/report/form:
  *   put:
  *     summary: Report content
- *     description: Reports a trail for the admins of this server. Only the target, the category and the comment are taken from the request.
+ *     description: Reports a trail, list, summit log, comment or profile for the admins of this server. Only the target, the category, the comment and one image are taken from the request. The request body is limited to 11 MiB.
  *     tags:
  *       - Reports
  *     parameters:
@@ -21,24 +21,7 @@ import type { RequestEvent } from '@sveltejs/kit';
  *       content:
  *         multipart/form-data:
  *           schema:
- *             type: object
- *             required:
- *               - target_kind
- *               - target_id
- *               - category
- *               - comment
- *             properties:
- *               target_kind:
- *                 type: string
- *                 enum: [trail, list, summit_log, comment, actor]
- *               target_id:
- *                 type: string
- *               category:
- *                 type: string
- *                 enum: [spam, illegal, harassment, sexual, other]
- *               comment:
- *                 type: string
- *                 maxLength: 1000
+ *             $ref: '#/components/schemas/ReportInput'
  *     responses:
  *       200:
  *         description: The report was stored
@@ -50,9 +33,16 @@ import type { RequestEvent } from '@sveltejs/kit';
  *                 id:
  *                   type: string
  *       400:
- *         description: Invalid report. data.report.code is target_unavailable when the target can't be reported and own_content for the reporter's own content.
+ *         description: >-
+ *           Bad Request. A refused report carries a code. data.report.code is one of
+ *           target_unavailable, own_content, report_rate_limited or report_duplicate.
+ *           data.attachment.code is validation_invalid_mime_type or validation_file_size_limit.
+ *           data.comment.code is validation_max_text_constraint or validation_required.
+ *           A request that the proxy itself refuses answers invalid_params with the failed fields in detail.
  *       401:
  *         description: Unauthorized
+ *       413:
+ *         description: The request body is larger than 11 MiB
  *       500:
  *         description: Internal Server Error
  */
@@ -70,13 +60,15 @@ export async function PUT(event: RequestEvent) {
             comment: incoming.get("comment"),
         });
 
-        // Only the validated fields are forwarded, so the client can't set the
-        // columns the server owns.
+        // Only the validated fields and the first image are forwarded, so the client
+        // can't set the columns the server owns.
         const form = new FormData();
         form.set("target_kind", safeData.target_kind);
         form.set("target_id", safeData.target_id);
         form.set("category", safeData.category);
         form.set("comment", safeData.comment);
+        const attachment = incoming.getAll("attachment").find((part): part is File => part instanceof File && part.size > 0);
+        if (attachment) form.set("attachment", attachment, attachment.name);
 
         const share = event.url.searchParams.get("share");
         const r = await event.locals.pb.collection(Collection.reports).create(form, {

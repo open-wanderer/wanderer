@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted((): { BODY_SIZE_LIMIT?: string } => ({ BODY_SIZE_LIMIT: undefined }));
 vi.mock("$app/env/private", () => env);
-import { INBOX_BODY_LIMIT, LOGIN_BODY_LIMIT, REQUEST_BODY_LIMIT, UPLOAD_BODY_LIMIT, limitRequestBodies, readBoundedRequestBody } from "./request_body";
+import { INBOX_BODY_LIMIT, LOGIN_BODY_LIMIT, REPORT_BODY_LIMIT, REQUEST_BODY_LIMIT, UPLOAD_BODY_LIMIT, limitRequestBodies, readBoundedRequestBody } from "./request_body";
 
 afterEach(() => { env.BODY_SIZE_LIMIT = undefined; vi.restoreAllMocks(); });
 
@@ -11,7 +11,7 @@ function event(request: Request): RequestEvent {
     return { request, url: new URL(request.url) } as RequestEvent;
 }
 
-function streamedRequest(path: string, bytes: number, headers?: HeadersInit) {
+function streamedRequest(path: string, bytes: number, headers?: HeadersInit, method = "POST") {
     let remaining = bytes;
     const cancelled = vi.fn();
     const stream = new ReadableStream<Uint8Array>({
@@ -23,7 +23,7 @@ function streamedRequest(path: string, bytes: number, headers?: HeadersInit) {
         },
         cancel: cancelled,
     });
-    const init: RequestInit & { duplex: "half" } = { method: "POST", body: stream, duplex: "half", headers };
+    const init: RequestInit & { duplex: "half" } = { method, body: stream, duplex: "half", headers };
     return { request: new Request("https://local.example" + path, init), cancelled, remaining: () => remaining };
 }
 
@@ -144,4 +144,75 @@ it.each([
         expect(response.status).toBe(status);
     }
     expect(warning).toHaveBeenCalledTimes(setting === "invalid" ? 2 : 0);
+});
+
+describe("report upload limit", () => {
+    const multipart = { "content-type": "multipart/form-data; boundary=test" };
+
+    function reportUpload(bytes: number, headers: HeadersInit = multipart, method = "PUT", path = "/api/v1/report/form") {
+        return streamedRequest(path, bytes, headers, method);
+    }
+
+    async function drain(input: RequestEvent) {
+        const reader = input.request.body!.getReader();
+        while (!(await reader.read()).done) { /* drain without retaining */ }
+        return new Response("resolved");
+    }
+
+    it("is 11 MiB", () => {
+        expect(REPORT_BODY_LIMIT).toBe(11534336);
+    });
+
+    it("accepts a body of exactly the limit", async () => {
+        const { request } = reportUpload(11534336);
+        const resolve = vi.fn(drain);
+        expect((await limitRequestBodies({ event: event(request), resolve })).status).toBe(200);
+        expect(resolve).toHaveBeenCalledOnce();
+    });
+
+    it("answers 413 for one byte more than the limit", async () => {
+        const { request } = reportUpload(11534336 + 1);
+        const response = await limitRequestBodies({ event: event(request), resolve: drain });
+        expect(response.status).toBe(413);
+        expect(await response.json()).toEqual({ message: "request_body_too_large" });
+    });
+
+    it("answers 413 for one byte more than the limit when Content-Length understates it", async () => {
+        const { request } = reportUpload(11534336 + 1, { ...multipart, "content-length": "1" });
+        expect((await limitRequestBodies({ event: event(request), resolve: drain })).status).toBe(413);
+    });
+
+    it("refuses a declared body above the limit before resolution and accepts one at the limit", async () => {
+        const declared = (length: number) => new Request("https://local.example/api/v1/report/form", { method: "PUT", body: "small", headers: { ...multipart, "content-length": String(length) } });
+        const resolve = vi.fn(async () => new Response("accepted"));
+        expect((await limitRequestBodies({ event: event(declared(11534336 + 1)), resolve })).status).toBe(413);
+        expect(resolve).not.toHaveBeenCalled();
+        expect((await limitRequestBodies({ event: event(declared(11534336)), resolve })).status).toBe(200);
+        expect(resolve).toHaveBeenCalledOnce();
+    });
+
+    it("leaves the body unread until the route consumes it", async () => {
+        const { request, remaining } = reportUpload(11534336);
+        const resolve = vi.fn(async () => new Response("Unauthorized", { status: 401 }));
+        expect((await limitRequestBodies({ event: event(request), resolve })).status).toBe(401);
+        expect(remaining()).toBeGreaterThan(11534336 - 128 * 1024);
+    });
+
+    it.each([
+        ["a JSON body", { "content-type": "application/json" }, "PUT", "/api/v1/report/form"],
+        ["a POST to the same path", multipart, "POST", "/api/v1/report/form"],
+        ["another report path", multipart, "PUT", "/api/v1/report/other"],
+    ])("keeps the ordinary limit for %s", async (_name, headers, method, path) => {
+        const { request } = reportUpload(0, headers, method, path);
+        const declared = new Request(request, { headers: { ...headers, "content-length": String(REQUEST_BODY_LIMIT + 1) } });
+        const resolve = vi.fn();
+        expect((await limitRequestBodies({ event: event(declared), resolve })).status).toBe(413);
+        expect(resolve).not.toHaveBeenCalled();
+    });
+
+    it("leaves the summit log form with its own limit", async () => {
+        const request = new Request("https://local.example/api/v1/summit-log/form", { method: "PUT", body: "small", headers: { ...multipart, "content-length": String(REPORT_BODY_LIMIT + 1) } });
+        const resolve = vi.fn(async () => new Response("accepted"));
+        expect((await limitRequestBodies({ event: event(request), resolve })).status).toBe(200);
+    });
 });

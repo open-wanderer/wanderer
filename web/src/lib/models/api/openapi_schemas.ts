@@ -1164,6 +1164,34 @@
  *           type: string
  *           description: Actor ID to block (15 chars)
  *
+ *     ReportInput:
+ *       type: object
+ *       required:
+ *         - target_kind
+ *         - target_id
+ *         - category
+ *         - comment
+ *       properties:
+ *         target_kind:
+ *           type: string
+ *           enum: [trail, list, summit_log, comment, actor]
+ *           description: Kind of the reported content
+ *         target_id:
+ *           type: string
+ *           description: ID of the reported record (15 chars)
+ *         category:
+ *           type: string
+ *           enum: [spam, illegal, harassment, sexual, other]
+ *         comment:
+ *           type: string
+ *           minLength: 1
+ *           maxLength: 1000
+ *           description: What is wrong. Line breaks count as one character.
+ *         attachment:
+ *           type: string
+ *           format: binary
+ *           description: Optional image as JPEG, PNG or WebP of at most 10 MB. The whole request body is limited to 11 MiB.
+ *
  *     Follow:
  *       type: object
  *       required:

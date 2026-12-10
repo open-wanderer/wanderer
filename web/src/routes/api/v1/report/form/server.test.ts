@@ -8,7 +8,7 @@ const TARGET = 'trail0000000001';
 
 type Handler = (url: URL, init: RequestInit) => Response | Promise<Response>;
 
-function requestEvent(options: { fields?: Record<string, string>; query?: string; user?: unknown; handler?: Handler }) {
+function requestEvent(options: { fields?: Record<string, string>; parts?: [string, string | File][]; query?: string; user?: unknown; handler?: Handler }) {
     const pb = new PocketBase('https://pocketbase.test');
     pb.authStore.save('synthetic-viewer-token');
     const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
@@ -18,6 +18,7 @@ function requestEvent(options: { fields?: Record<string, string>; query?: string
     vi.stubGlobal('fetch', fetch);
     const form = new FormData();
     for (const [name, value] of Object.entries(options.fields ?? {})) form.append(name, value);
+    for (const [name, value] of options.parts ?? []) form.append(name, value);
     const user = 'user' in options ? options.user : { id: VIEWER };
     return {
         event: {
@@ -133,5 +134,91 @@ describe('report API', () => {
 
         expect(response.status).toBe(400);
         expect((await response.json()).data.report.code).toBe('own_content');
+    });
+
+    describe('the image', () => {
+        const png = () => new File([new Uint8Array([137, 80, 78, 71])], 'photo.png', { type: 'image/png' });
+
+        it('forwards an image part named attachment as a file with its name', async () => {
+            const { event, fetch } = requestEvent({ fields: report, parts: [['attachment', png()]] });
+
+            const response = await PUT(event);
+
+            expect(response.status).toBe(200);
+            const { body } = forwarded(fetch);
+            expect([...body.keys()].sort()).toEqual(['attachment', 'category', 'comment', 'target_id', 'target_kind']);
+            const sent = body.get('attachment') as File;
+            expect(sent).toBeInstanceOf(File);
+            expect(sent.name).toBe('photo.png');
+            expect(sent.type).toBe('image/png');
+            expect([...new Uint8Array(await sent.arrayBuffer())]).toEqual([137, 80, 78, 71]);
+        });
+
+        it('does not forward a text part named attachment', async () => {
+            const { event, fetch } = requestEvent({ fields: report, parts: [['attachment', 'not a file']] });
+
+            await PUT(event);
+
+            expect(forwarded(fetch).body.has('attachment')).toBe(false);
+        });
+
+        it('does not forward an empty file', async () => {
+            const empty = new File([], 'empty.png', { type: 'image/png' });
+            const { event, fetch } = requestEvent({ fields: report, parts: [['attachment', empty]] });
+
+            await PUT(event);
+
+            expect(forwarded(fetch).body.has('attachment')).toBe(false);
+        });
+
+        it('forwards only the first usable image', async () => {
+            const second = new File([new Uint8Array([1, 2, 3])], 'second.png', { type: 'image/png' });
+            const { event, fetch } = requestEvent({
+                fields: report,
+                parts: [['attachment', 'text'], ['attachment', png()], ['attachment', second]],
+            });
+
+            await PUT(event);
+
+            const { body } = forwarded(fetch);
+            expect(body.getAll('attachment')).toHaveLength(1);
+            expect((body.get('attachment') as File).name).toBe('photo.png');
+        });
+
+        it('forwards no other file part', async () => {
+            const { event, fetch } = requestEvent({ fields: report, parts: [['snapshot', png()], ['file', png()]] });
+
+            await PUT(event);
+
+            expect([...forwarded(fetch).body.keys()].sort()).toEqual(['category', 'comment', 'target_id', 'target_kind']);
+        });
+    });
+
+    describe('the comment length', () => {
+        // Multipart encoding turns every line break into CRLF, so a comment at the
+        // limit is 50 characters longer on the wire.
+        const withBreaks = (length: number) => 'x'.repeat(length - 50 - 50) + '\n'.repeat(50) + 'y'.repeat(50);
+
+        it('accepts 1,000 characters that contain 50 line breaks and forwards them with LF', async () => {
+            const comment = withBreaks(1000);
+            expect(comment).toHaveLength(1000);
+            const { event, fetch } = requestEvent({ fields: { ...report, comment } });
+
+            const response = await PUT(event);
+
+            expect(response.status).toBe(200);
+            const sent = forwarded(fetch).body.get('comment') as string;
+            expect(sent).toBe(comment);
+            expect(sent).not.toContain('\r');
+        });
+
+        it('refuses 1,001 characters', async () => {
+            const { event, fetch } = requestEvent({ fields: { ...report, comment: withBreaks(1001) } });
+
+            const response = await PUT(event);
+
+            expect(response.status).toBe(400);
+            expect(fetch).not.toHaveBeenCalled();
+        });
     });
 });

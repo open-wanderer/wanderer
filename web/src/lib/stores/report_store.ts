@@ -7,17 +7,81 @@ export interface ReportInput {
     id: string;
     category: ReportCategory;
     comment: string;
+    image?: File | null;
 }
 
-/** The server refused a report; `code` is data.report.code or "generic". */
-export class ReportError extends Error {
-    code: string;
+export type ReportErrorCode =
+    | "duplicate"
+    | "rate_limited"
+    | "unavailable"
+    | "own_content"
+    | "image_type"
+    | "image_size"
+    | "comment_long"
+    | "comment_required"
+    | "generic";
 
-    constructor(code: string) {
+/** The server refused a report; `code` says why, or is "generic" when it can't be told. */
+export class ReportError extends Error {
+    code: ReportErrorCode;
+
+    constructor(code: ReportErrorCode) {
         super(code);
         this.name = "ReportError";
         this.code = code;
     }
+}
+
+const REPORT_CODES: Record<string, ReportErrorCode> = {
+    report_duplicate: "duplicate",
+    report_rate_limited: "rate_limited",
+    target_unavailable: "unavailable",
+    own_content: "own_content",
+};
+
+const ATTACHMENT_CODES: Record<string, ReportErrorCode> = {
+    validation_invalid_mime_type: "image_type",
+    validation_file_size_limit: "image_size",
+};
+
+const COMMENT_CODES: Record<string, ReportErrorCode> = {
+    validation_max_text_constraint: "comment_long",
+    validation_required: "comment_required",
+};
+
+// What the proxy answers when it refuses the comment itself.
+const COMMENT_ISSUES: Record<string, ReportErrorCode> = {
+    too_big: "comment_long",
+    too_small: "comment_required",
+    invalid_type: "comment_required",
+};
+
+function lookup(table: Record<string, ReportErrorCode>, code: unknown): ReportErrorCode | undefined {
+    return typeof code === "string" && Object.hasOwn(table, code) ? table[code] : undefined;
+}
+
+function proxyIssue(detail: unknown): ReportErrorCode | undefined {
+    if (!Array.isArray(detail)) return undefined;
+    for (const issue of detail) {
+        if (issue?.path?.[0] !== "comment") continue;
+        const code = lookup(COMMENT_ISSUES, issue.code);
+        if (code) return code;
+    }
+    return undefined;
+}
+
+async function refusal(response: Response): Promise<ReportErrorCode> {
+    if (response.status === 413) return "image_size";
+    if (response.status !== 400) return "generic";
+
+    const body = await response.json().catch(() => null);
+    return (
+        lookup(REPORT_CODES, body?.data?.report?.code) ??
+        lookup(ATTACHMENT_CODES, body?.data?.attachment?.code) ??
+        lookup(COMMENT_CODES, body?.data?.comment?.code) ??
+        proxyIssue(body?.detail) ??
+        "generic"
+    );
 }
 
 export async function reports_create(
@@ -30,19 +94,22 @@ export async function reports_create(
     form.append("target_id", input.id);
     form.append("category", input.category);
     form.append("comment", input.comment);
+    if (input.image) form.append("attachment", input.image, input.image.name);
 
     const query = opts.share ? "?" + new URLSearchParams({ share: opts.share }) : "";
-    const r = await f("/api/v1/report/form" + query, {
-        method: "PUT",
-        body: form,
-        signal: opts.signal,
-    });
-
-    if (!r.ok) {
-        const response = await r.json().catch(() => ({}));
-        const code = response?.data?.report?.code;
-        throw new ReportError(r.status === 400 && typeof code === "string" ? code : "generic");
+    let response: Response;
+    try {
+        response = await f("/api/v1/report/form" + query, {
+            method: "PUT",
+            body: form,
+            signal: opts.signal,
+        });
+    } catch (cause) {
+        if (opts.signal?.aborted || (cause instanceof Error && cause.name === "AbortError")) throw cause;
+        throw new ReportError("generic");
     }
 
-    return await r.json();
+    if (!response.ok) throw new ReportError(await refusal(response));
+
+    return await response.json();
 }
