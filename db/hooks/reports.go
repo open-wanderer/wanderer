@@ -6,15 +6,23 @@ import (
 	"os"
 	"pocketbase/util"
 	"strings"
+	"time"
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
 
 const (
 	reportUnavailableCode    = "target_unavailable"
 	reportUnavailableMessage = "This item can't be reported."
+	reportRateLimitedCode    = "report_rate_limited"
+	reportDuplicateCode      = "report_duplicate"
 	maxReportIRILength       = 2000
+
+	// reportStoredTimeFormat is the layout of a stored date, so a bound time
+	// compares with the created column as text.
+	reportStoredTimeFormat = "2006-01-02 15:04:05.000Z"
 )
 
 // reportPathKinds names the segment each kind of local object uses in its
@@ -27,17 +35,58 @@ var reportPathKinds = map[string]string{
 	"actor":      "actor",
 }
 
-// reportServerFields are the columns only the server writes. The create rule
-// keeps them out of a request by name, but not when a field modifier such as
-// status+ is used, so the create hook overwrites all of them.
-var reportServerFields = []string{"reporter", "target_actor", "target_iri", "snapshot", "status", "resolved_at"}
-
 func reportRefusal(code, message string) error {
 	return validation.Errors{"report": validation.NewError(code, message)}
 }
 
 func reportUnavailable() error {
 	return reportRefusal(reportUnavailableCode, reportUnavailableMessage)
+}
+
+// checkReportLimits refuses a report once the reporter has stored
+// util.MaxReportsPerHour of them within the last hour. The hour is counted from
+// stored rows, so a restart does not reset it and refused attempts don't count.
+// A database error is returned as it is.
+func checkReportLimits(app core.App, reporterID string) error {
+	var count int
+	err := app.DB().NewQuery("SELECT COUNT(*) FROM reports WHERE reporter = {:reporter} AND created > {:since}").
+		Bind(dbx.Params{
+			"reporter": reporterID,
+			"since":    time.Now().UTC().Add(-time.Hour).Format(reportStoredTimeFormat),
+		}).Row(&count)
+	if err != nil {
+		return err
+	}
+	if count >= util.MaxReportsPerHour {
+		return reportRefusal(reportRateLimitedCode, "You sent too many reports. Try again later.")
+	}
+	return nil
+}
+
+// findOpenReport refuses a report when the reporter already has an open one for
+// the same object and category. Objects are the same when kind and stored
+// address are equal byte for byte; the comment plays no part.
+func findOpenReport(app core.App, reporterID, kind, iri, category string) error {
+	found, err := openReportExists(app, reporterID, kind, iri, category)
+	if err != nil {
+		return err
+	}
+	if found {
+		return reportDuplicate()
+	}
+	return nil
+}
+
+func reportDuplicate() error {
+	return reportRefusal(reportDuplicateCode, "You already reported this in this category.")
+}
+
+func openReportExists(app core.App, reporterID, kind, iri, category string) (bool, error) {
+	var count int
+	err := app.DB().NewQuery("SELECT COUNT(*) FROM reports WHERE reporter = {:reporter} AND target_kind = {:kind}" +
+		" AND target_iri = {:iri} AND category = {:category} AND status = 'open'").
+		Bind(dbx.Params{"reporter": reporterID, "kind": kind, "iri": iri, "category": category}).Row(&count)
+	return count > 0, err
 }
 
 // reportTargetIRI returns the stored address of the reported object. Content
@@ -146,6 +195,11 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 		if err != nil {
 			return reportUnavailable()
 		}
+		// The cap depends on the reporter alone, so it can't reveal anything
+		// about the target and a capped user costs no lookups.
+		if err := checkReportLimits(e.App, reporter.Id); err != nil {
+			return err
+		}
 		info, err := e.RequestInfo()
 		if err != nil {
 			return reportUnavailable()
@@ -156,6 +210,11 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 		}
 		if target.author.Id == reporter.Id {
 			return reportRefusal("own_content", "You can't report your own content.")
+		}
+
+		category := e.Record.GetString("category")
+		if err := findOpenReport(e.App, reporter.Id, target.kind, target.iri, category); err != nil {
+			return err
 		}
 
 		comment := strings.ReplaceAll(e.Record.GetString("comment"), "\r\n", "\n")
@@ -169,6 +228,17 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 		app := e.App
 		defer func() { e.App = app }()
 		return app.RunInTransaction(func(txApp core.App) error {
+			// Only these checks decide: the request hook itself is not
+			// transactional, so parallel requests all pass the ones above.
+			if err := checkReportLimits(txApp, reporter.Id); err != nil {
+				return err
+			}
+			if err := findOpenReport(txApp, reporter.Id, target.kind, target.iri, category); err != nil {
+				return err
+			}
+
+			// The create rule does not match field modifiers such as status+,
+			// so every server-owned field is overwritten here.
 			e.Record.Set("reporter", reporter.Id)
 			e.Record.Set("target_actor", target.author.Id)
 			e.Record.Set("target_iri", target.iri)
@@ -176,7 +246,15 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 			e.Record.Set("status", "open")
 			e.Record.Set("resolved_at", "")
 			e.App = txApp
-			return e.Next()
+			if err := e.Next(); err != nil {
+				// A violation of the unique index only says "not unique", so the
+				// lookup tells whether a duplicate caused the failure.
+				if found, lookupErr := openReportExists(txApp, reporter.Id, target.kind, target.iri, category); lookupErr == nil && found {
+					return reportDuplicate()
+				}
+				return err
+			}
+			return nil
 		})
 	}
 }

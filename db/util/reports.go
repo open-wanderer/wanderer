@@ -15,6 +15,9 @@ const (
 	MaxReportCommentLength = 1000
 	// MaxReportAttachmentSize is the largest image a report can carry.
 	MaxReportAttachmentSize = 10 << 20
+	// MaxReportsPerHour is how many reports one user can store within any 60
+	// minutes.
+	MaxReportsPerHour = 20
 	// MaxReportSnapshotSize bounds the stored text snapshot of the content.
 	MaxReportSnapshotSize = 1 << 20
 )
