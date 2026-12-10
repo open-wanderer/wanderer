@@ -44,6 +44,17 @@ async function open(target: HTMLElement) {
     await tick();
 }
 
+// A pointer click carries detail 1, whereas HTMLElement.click() and Enter or
+// Space on a button produce detail 0.
+async function mouseOpen(target: HTMLElement) {
+    const trigger = target.querySelector<HTMLButtonElement>(".dropdown-toggle button")!;
+    trigger.focus();
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    await tick();
+    await tick();
+    return trigger;
+}
+
 function menuItems(target: HTMLElement) {
     return [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
 }
@@ -65,6 +76,57 @@ describe("Dropdown keyboard support", () => {
         expect(entries.every((entry) => entry.getAttribute("tabindex") === "-1")).toBe(true);
         expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
         expect(document.activeElement).toBe(entries[0]);
+    });
+
+    it("keeps the focus on the trigger when a pointer opens the menu", async () => {
+        const target = mountDropdown();
+        const trigger = await mouseOpen(target);
+
+        expect(menuItems(target)).toHaveLength(3);
+        expect(document.activeElement).toBe(trigger);
+        expect(menuItems(target).some((entry) => entry === document.activeElement)).toBe(false);
+    });
+
+    it("moves into the menu with ArrowDown and ArrowUp after a pointer open", async () => {
+        const target = mountDropdown();
+        const trigger = await mouseOpen(target);
+        const [first, , third] = menuItems(target);
+
+        press(trigger, "ArrowDown");
+        expect(document.activeElement).toBe(first);
+
+        trigger.focus();
+        press(trigger, "ArrowUp");
+        expect(document.activeElement).toBe(third);
+    });
+
+    it("leaves the arrow keys alone while the menu is closed or focus is elsewhere", async () => {
+        const target = mountDropdown();
+        const trigger = target.querySelector<HTMLButtonElement>(".dropdown-toggle button")!;
+        trigger.focus();
+        const closed = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+        trigger.dispatchEvent(closed);
+        expect(closed.defaultPrevented).toBe(false);
+
+        await mouseOpen(target);
+        const outside = document.createElement("button");
+        document.body.append(outside);
+        outside.focus();
+        const event = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+        outside.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(outside);
+    });
+
+    it("focuses items without scrolling the page", async () => {
+        const focus = vi.spyOn(HTMLElement.prototype, "focus");
+        const target = mountDropdown();
+        await open(target);
+
+        const entries = menuItems(target);
+        const call = focus.mock.instances.findIndex((instance) => instance === entries[0]);
+        expect(call).toBeGreaterThanOrEqual(0);
+        expect(focus.mock.calls[call][0]).toEqual({ preventScroll: true });
     });
 
     it("moves focus with ArrowDown and ArrowUp, wrapping and skipping separators", async () => {

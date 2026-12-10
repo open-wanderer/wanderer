@@ -24,16 +24,39 @@
 
     let isOpen = $state(false);
     let dropdownRoot: HTMLDivElement;
-    function handleEscape(event: KeyboardEvent) {
-        if (isOpen) closeDropdownOnEscape(event, dropdownRoot, () => isOpen = false);
+    // After a mouse open the focus stays where the pointer put it; the arrow keys
+    // then move it into the menu from whatever inside the dropdown holds it.
+    function handleWindowKeydown(event: KeyboardEvent) {
+        if (!isOpen) return;
+        if (event.key === "Escape") {
+            closeDropdownOnEscape(event, dropdownRoot, () => isOpen = false);
+            return;
+        }
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        if (event.isComposing || event.defaultPrevented) return;
+        const active = document.activeElement;
+        if (
+            !dropdownElement ||
+            !active ||
+            !dropdownRoot.contains(active) ||
+            dropdownElement.contains(active)
+        ) {
+            return;
+        }
+        event.preventDefault();
+        focusItem(event.key === "ArrowDown" ? 0 : -1);
     }
 
     let dropdownElement: HTMLUListElement | undefined = $state();
     let dropdownToggleElement: HTMLDivElement;
 
-    export async function toggleMenu(e: MouseEvent) {
+    export async function toggleMenu(e: MouseEvent | KeyboardEvent) {
         e.stopPropagation();
         e.preventDefault();
+
+        // A click that was not made with a pointer has detail 0: Enter or Space on
+        // the trigger, or assistive technology.
+        const byKeyboard = e instanceof KeyboardEvent || e.detail === 0;
 
         isOpen = !isOpen;
 
@@ -83,7 +106,7 @@
             }
         }
 
-        if (isOpen) {
+        if (isOpen && byKeyboard) {
             await tick();
             focusItem(0);
         }
@@ -98,7 +121,7 @@
     function focusItem(index: number) {
         const entries = menuItemElements();
         if (entries.length === 0) return;
-        entries[(index + entries.length) % entries.length].focus();
+        entries[(index + entries.length) % entries.length].focus({ preventScroll: true });
     }
 
     function focusTrigger() {
@@ -168,7 +191,7 @@
     }
 </script>
 
-<svelte:window onmouseup={handleWindowClick} onkeydown={handleEscape} />
+<svelte:window onmouseup={handleWindowClick} onkeydown={handleWindowKeydown} />
 
 <div class="dropdown relative" bind:this={dropdownRoot}>
     <div class="dropdown-toggle" bind:this={dropdownToggleElement}>
