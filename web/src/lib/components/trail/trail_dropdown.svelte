@@ -17,6 +17,7 @@
     import { openReport } from "#lib/stores/report_dialog_store.svelte.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
+    import { trailReportTarget } from "#lib/util/report_util.ts";
     import { getFileURL, saveAs } from "#lib/util/file_util.ts";
     import { trail2gpx } from "#lib/util/gpx_util.ts";
     import { gpx } from "#lib/vendor/toGeoJSON/toGeoJSON.js";
@@ -490,16 +491,13 @@
             mode !== "multi-select" &&
             $currentUser != null &&
             hasTrail() &&
+            trailReportTarget(trail()!) !== null &&
             authorId(trail()!) !== $currentUser.actor
         );
     }
 
     function authorId(t: Trail): string {
         return t.expand?.author?.id ?? t.author;
-    }
-
-    function authorHandle(t: Trail): string {
-        return t.expand?.author ? handleFromRecordWithIRI(t).replace(/^@/, "") : "";
     }
 
     function isMultiselectMode(): boolean {
@@ -584,15 +582,10 @@
                 goto(url + "?" + page.url.searchParams);
             }
         } else if (ddVal == "report") {
-            const reported = trail()!;
-            openReport({
-                kind: "trail",
-                id: reported.id!,
-                title: reported.name,
-                acct: authorHandle(reported),
-                authorId: authorId(reported),
-                returnFocus: triggerButton ?? undefined,
-            });
+            const subject = trailReportTarget(trail()!);
+            if (subject) {
+                openReport({ ...subject, returnFocus: triggerButton ?? undefined });
+            }
         } else if (ddVal == "list") {
             lists = (
                 await lists_index(

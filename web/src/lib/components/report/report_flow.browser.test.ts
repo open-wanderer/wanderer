@@ -194,7 +194,7 @@ describe("report dialog", () => {
 
         expect(title(target)).toBe("Report trail");
         expect(dialog(target)!.textContent).toContain("Ridge walk");
-        expect(dialog(target)!.textContent).toContain("by bob@wanderer.test");
+        expect(dialog(target)!.textContent).toContain("by @bob@wanderer.test");
         expect([...dialog(target)!.querySelectorAll<HTMLInputElement>("input[type=radio]")].some((r) => r.checked)).toBe(false);
 
         chooseCategory(target, "Spam");

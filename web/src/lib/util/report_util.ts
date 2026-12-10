@@ -21,13 +21,13 @@ type Authored = {
     expand?: { author?: unknown };
 };
 
-/** The handle without its leading "@", or null when the record carries no author to name. */
+/** The author's handle as the profile header prints it, with its leading "@", or null when the record carries no author to name. */
 function authorOf(record: Authored): { acct: string; authorId: string } | null {
     const author = record.expand?.author as { id?: string } | undefined;
     if (!author) return null;
     try {
         return {
-            acct: handleFromRecordWithIRI(record).replace(/^@/, ""),
+            acct: handleFromRecordWithIRI(record),
             authorId: author.id ?? record.author ?? "",
         };
     } catch {
