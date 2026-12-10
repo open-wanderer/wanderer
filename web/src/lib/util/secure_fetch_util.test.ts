@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:http";
+import http, { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -92,6 +92,36 @@ describe("fetchExternalJson", () => {
         "file:///etc/passwd",
     ])("refuses %s even in a dev build", async (url) => {
         await expect(fetchExternalJson(url, options)).rejects.toMatchObject({ message: "invalid_url" });
+    });
+
+    it("answers the socket lookup asynchronously", async () => {
+        const request = http.request;
+        let answeredAtOnce: boolean | undefined;
+        const spy = vi.spyOn(http, "request").mockImplementation(((opts: http.RequestOptions, callback: (res: http.IncomingMessage) => void) => {
+            let answered = false;
+            (opts.lookup as unknown as (host: string, o: { all: boolean }, cb: () => void) => void)("host", { all: true }, () => { answered = true; });
+            answeredAtOnce = answered;
+            return request(opts, callback);
+        }) as typeof http.request);
+
+        try {
+            await fetchExternalJson(`${base}/json`, options);
+        } finally {
+            spy.mockRestore();
+        }
+        expect(answeredAtOnce).toBe(false);
+    });
+
+    it("reports a failed connection without its address", async () => {
+        const closed = createServer();
+        await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+        const port = (closed.address() as AddressInfo).port;
+        await new Promise((resolve) => closed.close(resolve));
+
+        const error = await fetchExternalJson(`http://127.0.0.1:${port}/json`, options).catch((e) => e);
+
+        expect(error).toBeInstanceOf(DownloadError);
+        expect(error).toMatchObject({ message: "download_failed", status: 502 });
     });
 
     it("leaves fetchExternalFile without the dev allowance", async () => {
