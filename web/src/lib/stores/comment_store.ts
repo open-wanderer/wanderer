@@ -6,13 +6,13 @@ import { currentUser } from "./user_store";
 
 export const comments: Writable<Comment[]> = writable([])
 
-export async function comments_index(trailId: string, opts?: { showBlocked?: boolean }) {
+export async function comments_index(trailId: string, opts?: { showBlocked?: string }) {
     let filter: string;
 
     let r = await fetch(`/api/v1/trail/${trailId}/comment?` + new URLSearchParams({
         expand: "author",
         sort: "-created",
-        ...(opts?.showBlocked ? { show_blocked: "1" } : {}),
+        ...(opts?.showBlocked ? { show_blocked: opts.showBlocked } : {}),
     }), {
         method: 'GET',
     })

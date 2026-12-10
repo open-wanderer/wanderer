@@ -31,7 +31,7 @@
             page.url.searchParams.get("share") ?? undefined,
             true,
             fetch,
-            { showBlocked: true },
+            { showBlocked: data.trail!.author },
         );
         reveal = { key, trail: revealed };
     }
@@ -92,7 +92,7 @@
                 <TrailInfoPanel
                     activeTab={parseInt(page.url.searchParams.get("t") ?? "0")}
                     initTrail={revealedTrail ?? data.trail}
-                    showBlocked={!!revealedTrail}
+                    showBlocked={revealedTrail?.author}
                     mode="overview"
                     handle={page.params.handle!}
                 ></TrailInfoPanel>

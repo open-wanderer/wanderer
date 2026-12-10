@@ -64,14 +64,30 @@ func TestBlockRemoteRoutesReveal(t *testing.T) {
 	})
 
 	t.Run("blocker with show_blocked", func(t *testing.T) {
-		if got := api.expanded(trailPath+"&show_blocked=1", tokenA, "summit_logs_via_trail"); !sameIDs(got, logB.Id, logC.Id) {
+		reveal := "&show_blocked=" + b.Id
+		if got := api.expanded(trailPath+reveal, tokenA, "summit_logs_via_trail"); !sameIDs(got, logB.Id, logC.Id) {
 			t.Errorf("summit logs = %v, want both logs", got)
 		}
-		if got := api.expanded(listPath+"&show_blocked=1", tokenA, "trails"); !sameIDs(got, trailB.Id, trailC.Id) {
+		if got := api.expanded(listPath+reveal, tokenA, "trails"); !sameIDs(got, trailB.Id, trailC.Id) {
 			t.Errorf("list trails = %v, want both trails", got)
 		}
-		if got, _ := api.list(commentsPath+"&show_blocked=1", tokenA); !sameIDs(got, commentB.Id, commentC.Id) {
+		if got, _ := api.list(commentsPath+reveal, tokenA); !sameIDs(got, commentB.Id, commentC.Id) {
 			t.Errorf("comments = %v, want both comments", got)
+		}
+	})
+
+	t.Run("blocker with a show_blocked that names no blocked author", func(t *testing.T) {
+		for _, value := range []string{"", "1", c.Id} {
+			reveal := "&show_blocked=" + value
+			if got := api.expanded(trailPath+reveal, tokenA, "summit_logs_via_trail"); !sameIDs(got, logC.Id) {
+				t.Errorf("show_blocked=%q: summit logs = %v, want only the log of c", value, got)
+			}
+			if got := api.expanded(listPath+reveal, tokenA, "trails"); !sameIDs(got, trailC.Id) {
+				t.Errorf("show_blocked=%q: list trails = %v, want only the trail of c", value, got)
+			}
+			if got, _ := api.list(commentsPath+reveal, tokenA); !sameIDs(got, commentC.Id) {
+				t.Errorf("show_blocked=%q: comments = %v, want only the comment of c", value, got)
+			}
 		}
 	})
 

@@ -117,74 +117,74 @@ describe("reveal option on the blocked-state loaders", () => {
         expect(revealedLists.mock.calls[0][1]).toEqual(plainLists.mock.calls[0][1]);
     });
 
-    it("profile feed and stats add show_blocked=1 only when asked", async () => {
+    it("profile feed and stats add show_blocked with the revealed actor id only when asked", async () => {
         const plainFeed = respondWith({ items: [] });
         const revealedFeed = respondWith({ items: [] });
         await profile_feed_index("@hiker", 1, 10, plainFeed);
-        await profile_feed_index("@hiker", 1, 10, revealedFeed, { showBlocked: true });
+        await profile_feed_index("@hiker", 1, 10, revealedFeed, { showBlocked: blockedId });
 
         const plainFeedParams = new URL(String(plainFeed.mock.calls[0][0]), "http://x").searchParams;
         const revealedFeedParams = new URL(String(revealedFeed.mock.calls[0][0]), "http://x").searchParams;
         expect(plainFeedParams.has("show_blocked")).toBe(false);
-        expect(revealedFeedParams.get("show_blocked")).toBe("1");
+        expect(revealedFeedParams.get("show_blocked")).toBe(blockedId);
         revealedFeedParams.delete("show_blocked");
         expect(revealedFeedParams.toString()).toBe(plainFeedParams.toString());
 
         const plainStats = respondWith([]);
         const revealedStats = respondWith([]);
         await profile_stats_index("@hiker", summitFilter, plainStats);
-        await profile_stats_index("@hiker", summitFilter, revealedStats, { showBlocked: true });
+        await profile_stats_index("@hiker", summitFilter, revealedStats, { showBlocked: blockedId });
 
         const plainStatsParams = new URL(String(plainStats.mock.calls[0][0]), "http://x").searchParams;
         const revealedStatsParams = new URL(String(revealedStats.mock.calls[0][0]), "http://x").searchParams;
         expect(plainStatsParams.has("show_blocked")).toBe(false);
-        expect(revealedStatsParams.get("show_blocked")).toBe("1");
+        expect(revealedStatsParams.get("show_blocked")).toBe(blockedId);
         revealedStatsParams.delete("show_blocked");
         expect(revealedStatsParams.toString()).toBe(plainStatsParams.toString());
     });
 
-    it("trails_show adds show_blocked=1 only when asked and does not keep it in the trail store", async () => {
+    it("trails_show adds show_blocked with the revealed actor id only when asked and does not keep it in the trail store", async () => {
         const plain = respondWith({ id: "t", expand: {} });
         const revealed = respondWith({ id: "t", expand: {} });
         await trails_show("t", undefined, undefined, false, plain);
-        const shown = await trails_show("t", undefined, undefined, false, revealed, { showBlocked: true });
+        const shown = await trails_show("t", undefined, undefined, false, revealed, { showBlocked: blockedId });
 
         const plainParams = new URL(String(plain.mock.calls[0][0]), "http://x").searchParams;
         const revealedParams = new URL(String(revealed.mock.calls[0][0]), "http://x").searchParams;
         expect(plainParams.has("show_blocked")).toBe(false);
-        expect(revealedParams.get("show_blocked")).toBe("1");
+        expect(revealedParams.get("show_blocked")).toBe(blockedId);
         revealedParams.delete("show_blocked");
         expect(revealedParams.toString()).toBe(plainParams.toString());
         expect(JSON.stringify(get(trail))).not.toContain("show_blocked");
         expect(JSON.stringify(shown)).not.toContain("show_blocked");
     });
 
-    it("lists_show adds show_blocked=1 only when asked and does not keep it in the list store", async () => {
+    it("lists_show adds show_blocked with the revealed actor id only when asked and does not keep it in the list store", async () => {
         const plain = respondWith({ id: "l", expand: {} });
         const revealed = respondWith({ id: "l", expand: {} });
         await lists_show("l", undefined, plain);
-        await lists_show("l", undefined, revealed, { showBlocked: true });
+        await lists_show("l", undefined, revealed, { showBlocked: blockedId });
 
         const plainParams = new URL(String(plain.mock.calls[0][0]), "http://x").searchParams;
         const revealedParams = new URL(String(revealed.mock.calls[0][0]), "http://x").searchParams;
         expect(plainParams.has("show_blocked")).toBe(false);
-        expect(revealedParams.get("show_blocked")).toBe("1");
+        expect(revealedParams.get("show_blocked")).toBe(blockedId);
         revealedParams.delete("show_blocked");
         expect(revealedParams.toString()).toBe(plainParams.toString());
         expect(JSON.stringify(get(list))).not.toContain("show_blocked");
     });
 
-    it("comments_index adds show_blocked=1 only when asked and does not keep it in the comments store", async () => {
+    it("comments_index adds show_blocked with the revealed actor id only when asked and does not keep it in the comments store", async () => {
         const fetchMock = respondWith({ items: [{ id: "c" }] });
         vi.stubGlobal("fetch", fetchMock);
 
         await comments_index("t");
-        await comments_index("t", { showBlocked: true });
+        await comments_index("t", { showBlocked: blockedId });
 
         const plainParams = new URL(String(fetchMock.mock.calls[0][0]), "http://x").searchParams;
         const revealedParams = new URL(String(fetchMock.mock.calls[1][0]), "http://x").searchParams;
         expect(plainParams.has("show_blocked")).toBe(false);
-        expect(revealedParams.get("show_blocked")).toBe("1");
+        expect(revealedParams.get("show_blocked")).toBe(blockedId);
         revealedParams.delete("show_blocked");
         expect(revealedParams.toString()).toBe(plainParams.toString());
         expect(JSON.stringify(get(comments))).not.toContain("show_blocked");

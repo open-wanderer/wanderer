@@ -105,13 +105,13 @@ describe("local profile feed", () => {
         return { event, getList };
     }
 
-    it("asks PocketBase to reveal when show_blocked=1", async () => {
-        const { event, getList } = feedEvent("?page=1&perPage=10&show_blocked=1");
+    it("asks PocketBase to reveal the author whose actor id show_blocked carries", async () => {
+        const { event, getList } = feedEvent(`?page=1&perPage=10&show_blocked=${localActor.id}`);
 
         expect((await feedGet(event)).status).toBe(200);
 
         const [, , options] = getList.mock.calls[0] as unknown as [number, number, { query?: Record<string, string>; filter: string }];
-        expect(options.query).toEqual({ show_blocked: "1" });
+        expect(options.query).toEqual({ show_blocked: localActor.id });
         expect(options.filter).toBe(`actor='${localActor.id}'`);
     });
 
@@ -123,8 +123,8 @@ describe("local profile feed", () => {
         expect(JSON.stringify(getList.mock.calls[0])).not.toContain("show_blocked");
     });
 
-    it("does not reveal for a value other than 1", async () => {
-        const { event, getList } = feedEvent("?page=1&show_blocked=aaaaaaaaaaaaaaa");
+    it.each(["1", "", "true", "AAAAAAAAAAAAAAA", "aaaaaaaaaaaaaaaa", "a' || '1'='1"])("does not forward %j, which is not an actor id", async (value) => {
+        const { event, getList } = feedEvent(`?page=1&show_blocked=${encodeURIComponent(value)}`);
 
         await feedGet(event);
 
@@ -149,15 +149,23 @@ describe("local profile stats", () => {
     }
 
     it("asks PocketBase to reveal on the summit log and completed trail requests", async () => {
-        const { event, getFullList } = statsEvent("?show_blocked=1&startDate=2026-01-01");
+        const { event, getFullList } = statsEvent(`?show_blocked=${localActor.id}&startDate=2026-01-01`);
 
         expect((await statsGet(event)).status).toBe(200);
 
         // subcategories, summit logs, completed trails
         expect(getFullList).toHaveBeenCalledTimes(3);
         const [, summitLogs, completedTrails] = getFullList.mock.calls as unknown as [unknown, [{ query?: Record<string, string> }], [{ query?: Record<string, string> }]];
-        expect(summitLogs[0].query).toEqual({ show_blocked: "1" });
-        expect(completedTrails[0].query).toEqual({ show_blocked: "1" });
+        expect(summitLogs[0].query).toEqual({ show_blocked: localActor.id });
+        expect(completedTrails[0].query).toEqual({ show_blocked: localActor.id });
+    });
+
+    it.each(["1", "", "AAAAAAAAAAAAAAA"])("does not forward %j, which is not an actor id", async (value) => {
+        const { event, getFullList } = statsEvent(`?show_blocked=${encodeURIComponent(value)}&startDate=2026-01-01`);
+
+        await statsGet(event);
+
+        expect(JSON.stringify(getFullList.mock.calls)).not.toContain("show_blocked");
     });
 
     it("sends no show_blocked without it", async () => {

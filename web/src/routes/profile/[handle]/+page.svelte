@@ -66,7 +66,7 @@
                 showBlocked: data.actor.id,
             }),
             profile_feed_index(page.params.handle!, 1, 10, fetch, {
-                showBlocked: true,
+                showBlocked: data.actor.id,
             }),
         ]);
         revealedLists = nextLists.items;
@@ -109,7 +109,7 @@
             pagination.page,
             10,
             fetch,
-            isRevealed ? { showBlocked: true } : undefined,
+            isRevealed ? { showBlocked: data.actor.id } : undefined,
         );
     }
 

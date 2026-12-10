@@ -80,7 +80,7 @@
             page.params.id!,
             page.params.handle,
             fetch,
-            { showBlocked: true },
+            { showBlocked: data.block!.blocked },
         );
         reveal = { key, list };
         selectedList = list;
@@ -244,7 +244,7 @@
             undefined,
             true,
             fetch,
-            { showBlocked: trailRevealed(trail) },
+            { showBlocked: trailRevealed(trail) ? trail.author : undefined },
         );
         selectedTrail = fullTrail;
 
@@ -377,7 +377,7 @@
                 {:else if selectedList && selectedTrail}
                     <TrailInfoPanel
                         initTrail={selectedTrail}
-                        showBlocked={trailRevealed(selectedTrail)}
+                        showBlocked={trailRevealed(selectedTrail) ? selectedTrail.author : undefined}
                         mode="list"
                         onback={back}
                         {markers}

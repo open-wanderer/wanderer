@@ -169,9 +169,14 @@ func TestBlockProfileFeedReveal(t *testing.T) {
 	if items := w.interactionFeedItems(path, token); len(items) != 0 {
 		t.Errorf("profile_feed of the blocked user returned %v, want none", items)
 	}
-	items := w.interactionFeedItems(path+"&show_blocked=1", token)
+	items := w.interactionFeedItems(path+"&show_blocked="+b.Id, token)
 	if len(items) != 2 || !items[tb.Id] || !items[lb.Id] {
-		t.Errorf("profile_feed with show_blocked=1 returned %v, want its trail and list expanded", items)
+		t.Errorf("profile_feed revealing the author returned %v, want its trail and list expanded", items)
+	}
+	for _, value := range []string{"", "1", w.c.Id} {
+		if items := w.interactionFeedItems(path+"&show_blocked="+value, token); len(items) != 0 {
+			t.Errorf("profile_feed with show_blocked=%q returned %v, want none", value, items)
+		}
 	}
 	// A viewer without a block sees the same rows.
 	items = w.interactionFeedItems(path, w.api.token(w.c))

@@ -28,16 +28,23 @@ func notBlocked1792000000(field string) string {
 	return `@request.auth.id = "" || ` + blockedActors1792000000 + ` = "" || ` + blockedActors1792000000 + ` !~ ` + field
 }
 
-// listClause also lets a request opt out with show_blocked=1, which reveals the
-// viewer's own blocked content for that request.
+// revealed lets a request opt one author out of the filter: show_blocked
+// carries the actor id of a blocked author and reveals that author's records
+// for the request. A missing or empty parameter equals no author, and the
+// viewer's other blocks stay in force.
+func revealed1792000000(field string) string {
+	return `@request.query.show_blocked = ` + field
+}
+
+// listClause also lets a request reveal one blocked author, see revealed.
 func listClause1792000000(field string) string {
-	return `(@request.query.show_blocked = "1" || ` + notBlocked1792000000(field) + `)`
+	return `(` + revealed1792000000(field) + ` || ` + notBlocked1792000000(field) + `)`
 }
 
 // viewClause only filters records reached through an expand, because a direct
 // link to blocked content stays open. It honours show_blocked like listClause.
 func viewClause1792000000(field string) string {
-	return `(@request.context != "expand" || @request.query.show_blocked = "1" || ` + notBlocked1792000000(field) + `)`
+	return `(@request.context != "expand" || ` + revealed1792000000(field) + ` || ` + notBlocked1792000000(field) + `)`
 }
 
 // plainClause has no bypass: share rows are never revealed.

@@ -64,12 +64,12 @@ export async function profile_lists_index(handle: string, filter: ListFilter, pa
 }
 
 
-export async function profile_feed_index(handle: string, page: number, perPage: number = 10, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, opts?: { showBlocked?: boolean }) {
+export async function profile_feed_index(handle: string, page: number, perPage: number = 10, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, opts?: { showBlocked?: string }) {
     let r = await f(`/api/v1/profile/${handle}/feed?` + new URLSearchParams({
         page: page.toString(),
         perPage: perPage.toString(),
         sort: '-created',
-        ...(opts?.showBlocked ? { show_blocked: "1" } : {})
+        ...(opts?.showBlocked ? { show_blocked: opts.showBlocked } : {})
     }), {
         method: 'GET',
     })
@@ -120,7 +120,7 @@ export async function profile_trails_index(handle: string, filter: TrailFilter, 
 
 }
 
-export async function profile_stats_index(handle: string, filter: SummitLogFilter, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, opts?: { showBlocked?: boolean }) {
+export async function profile_stats_index(handle: string, filter: SummitLogFilter, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, opts?: { showBlocked?: string }) {
     const searchParams = new URLSearchParams({
         expand: "trail.category,trail.subcategory,trail.subcategory.category,author",
         sort: "+date",
@@ -138,7 +138,7 @@ export async function profile_stats_index(handle: string, filter: SummitLogFilte
         searchParams.set("subcategory", filter.subcategory!.join(","));
     }
     if (opts?.showBlocked) {
-        searchParams.set("show_blocked", "1");
+        searchParams.set("show_blocked", opts.showBlocked);
     }
 
     const r = await f(`/api/v1/profile/${handle}/stats?` + searchParams, {

@@ -794,7 +794,7 @@
                 handle,
                 requestFilter,
                 fetch,
-                isRevealed ? { showBlocked: true } : undefined,
+                isRevealed ? { showBlocked: data.actor.id } : undefined,
             );
             const currentViewerId = $currentUser?.id ?? null;
             if (
@@ -822,7 +822,7 @@
             page.params.handle!,
             copyFilter(filter),
             fetch,
-            { showBlocked: true },
+            { showBlocked: data.actor.id },
         );
         activityRequestVersion += 1;
         activities = revealedActivities;

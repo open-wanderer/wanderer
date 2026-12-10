@@ -68,10 +68,19 @@ export function withBlockedFilter(
     return typeof filter === "string" && filter.trim() ? [filter, clause] : [clause];
 }
 
+/**
+ * The actor id a request asks to reveal with `show_blocked`, or undefined when
+ * the parameter is missing or is not an actor id.
+ */
+export function revealedActorId(url: URL): string | undefined {
+    const reveal = url.searchParams.get("show_blocked");
+    return reveal && ACTOR_ID.test(reveal) ? reveal : undefined;
+}
+
 async function exclusions(event: RequestEvent) {
     const ids = await blockedActorIds(event);
     // Revealing one blocked author never widens beyond the viewer's own blocks.
-    const reveal = event.url.searchParams.get("show_blocked");
+    const reveal = revealedActorId(event.url);
     return reveal ? ids.filter((id) => id !== reveal) : ids;
 }
 

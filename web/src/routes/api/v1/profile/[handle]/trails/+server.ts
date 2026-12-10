@@ -28,7 +28,8 @@ const MAX_REMOTE_SEARCH_BYTES = 8 * 1024 * 1024;
  *         name: show_blocked
  *         schema:
  *           type: string
- *         description: Id of a blocked author whose results are included. Applies to local profiles only and is never sent to another instance.
+ *           pattern: '^[a-z0-9]{15}$'
+ *         description: Actor id of a blocked author whose results are included. Other blocks stay in force. Applies to local profiles only and is never sent to another instance.
  *     requestBody:
  *       required: true
  *       content:

@@ -509,11 +509,15 @@ func TestBlockExpandClause(t *testing.T) {
 	if got := w.api.expanded(listPath, w.tokens["a"], "trails"); !sameIDs(got, ta.Id, tc.Id) {
 		t.Errorf("a expands list trails to %v, want ta and tc", got)
 	}
-	if got := w.api.expanded(listPath+"&show_blocked=1", w.tokens["a"], "trails"); !sameIDs(got, ta.Id, tb.Id, tc.Id) {
-		t.Errorf("a with show_blocked=1 expands list trails to %v, want ta, tb and tc", got)
+	if got := w.api.expanded(listPath+"&show_blocked="+b.Id, w.tokens["a"], "trails"); !sameIDs(got, ta.Id, tb.Id, tc.Id) {
+		t.Errorf("a revealing b expands list trails to %v, want ta, tb and tc", got)
 	}
-	if got := w.api.expanded(listPath+"&show_blocked=0", w.tokens["a"], "trails"); !sameIDs(got, ta.Id, tc.Id) {
-		t.Errorf("a with show_blocked=0 expands list trails to %v, want ta and tc", got)
+	// Anything but the id of a blocked author reveals nothing.
+	for name, value := range map[string]string{"missing": "", "empty": "&show_blocked=", "one": "&show_blocked=1", "zero": "&show_blocked=0",
+		"other actor": "&show_blocked=" + w.actors["c"].Id, "blocked actor without a trail in the list": "&show_blocked=" + r.Id} {
+		if got := w.api.expanded(listPath+value, w.tokens["a"], "trails"); !sameIDs(got, ta.Id, tc.Id) {
+			t.Errorf("a with show_blocked %s expands list trails to %v, want ta and tc", name, got)
+		}
 	}
 	for _, viewer := range []string{"b", "c", "anon"} {
 		if got := w.api.expanded(listPath, w.tokens[viewer], "trails"); !sameIDs(got, ta.Id, tb.Id, tc.Id) {
@@ -527,13 +531,21 @@ func TestBlockExpandClause(t *testing.T) {
 		if !sameIDs(got, entries["a"].Id, entries["c"].Id) {
 			t.Errorf("a expands %s to %v, want the entries of a and c", field, got)
 		}
-		got = w.api.expanded(trailPath+"&show_blocked=1", w.tokens["a"], field)
-		if !sameIDs(got, entries["a"].Id, entries["b"].Id, entries["c"].Id, entries["r"].Id) {
-			t.Errorf("a with show_blocked=1 expands %s to %v, want all four", field, got)
+		// Revealing one blocked author leaves the other blocked author hidden.
+		got = w.api.expanded(trailPath+"&show_blocked="+b.Id, w.tokens["a"], field)
+		if !sameIDs(got, entries["a"].Id, entries["b"].Id, entries["c"].Id) {
+			t.Errorf("a revealing b expands %s to %v, want the entries of a, b and c", field, got)
 		}
-		got = w.api.expanded(trailPath+"&show_blocked=0", w.tokens["a"], field)
-		if !sameIDs(got, entries["a"].Id, entries["c"].Id) {
-			t.Errorf("a with show_blocked=0 expands %s to %v, want the entries of a and c", field, got)
+		got = w.api.expanded(trailPath+"&show_blocked="+r.Id, w.tokens["a"], field)
+		if !sameIDs(got, entries["a"].Id, entries["c"].Id, entries["r"].Id) {
+			t.Errorf("a revealing r expands %s to %v, want the entries of a, c and r", field, got)
+		}
+		for name, value := range map[string]string{"empty": "&show_blocked=", "one": "&show_blocked=1", "zero": "&show_blocked=0",
+			"other actor": "&show_blocked=" + w.actors["c"].Id} {
+			got = w.api.expanded(trailPath+value, w.tokens["a"], field)
+			if !sameIDs(got, entries["a"].Id, entries["c"].Id) {
+				t.Errorf("a with show_blocked %s expands %s to %v, want the entries of a and c", name, field, got)
+			}
 		}
 		for _, viewer := range []string{"b", "c", "anon"} {
 			got = w.api.expanded(trailPath, w.tokens[viewer], field)
@@ -556,6 +568,55 @@ func TestBlockExpandClause(t *testing.T) {
 	}
 }
 
+// Revealing one blocked author lifts the block for that author only: the other
+// blocked author's rows stay out of every list surface and expansion.
+func TestBlockRevealIsPerAuthor(t *testing.T) {
+	w := newBlockWorld(t, false)
+	a, b, c := w.actors["a"], w.actors["b"], w.actors["c"]
+	w.api.insertBlock(w.tokens["a"], a, b)
+	w.api.insertBlock(w.tokens["a"], a, c)
+
+	for _, surface := range []struct {
+		collection, field string
+		rows              map[string]*core.Record
+	}{
+		{"trails", "author", w.trail},
+		{"lists", "author", w.list},
+		{"summit_logs", "author", w.logs},
+		{"comments", "author", w.comments},
+		{"trail_like", "actor", w.likes},
+	} {
+		base := "/api/collections/" + surface.collection + "/records?perPage=200&filter=" +
+			urlEscape(fmt.Sprintf("%s='%s' || %s='%s'", surface.field, b.Id, surface.field, c.Id))
+		if ids, total := w.api.list(base, w.tokens["a"]); len(ids) != 0 || total != 0 {
+			t.Errorf("%s: a lists %v (total %d), want neither b nor c", surface.collection, ids, total)
+		}
+		if ids, total := w.api.list(base+"&show_blocked="+b.Id, w.tokens["a"]); !sameIDs(ids, surface.rows["b"].Id) || total != 1 {
+			t.Errorf("%s: a revealing b lists %v (total %d), want only the row of b", surface.collection, ids, total)
+		}
+		if ids, total := w.api.list(base+"&show_blocked="+c.Id, w.tokens["a"]); !sameIDs(ids, surface.rows["c"].Id) || total != 1 {
+			t.Errorf("%s: a revealing c lists %v (total %d), want only the row of c", surface.collection, ids, total)
+		}
+	}
+
+	feed := "/api/collections/profile_feed/records?perPage=200&filter=" + urlEscape(fmt.Sprintf("actor='%s' || actor='%s'", b.Id, c.Id))
+	if items, _ := w.api.items(feed+"&show_blocked="+b.Id, w.tokens["a"]); len(items) != 2 {
+		t.Errorf("profile_feed revealing b returned %d rows, want the trail and list of b", len(items))
+	}
+
+	tc := w.trail["c"]
+	expandPath := "/api/collections/trails/records/" + tc.Id + "?expand=summit_logs_via_trail,comments_via_trail&show_blocked=" + b.Id
+	for field, entries := range map[string]map[string]*core.Record{"summit_logs_via_trail": w.logs, "comments_via_trail": w.comments} {
+		if got := w.api.expanded(expandPath, w.tokens["a"], field); !sameIDs(got, entries["a"].Id, entries["b"].Id, entries["r"].Id) {
+			t.Errorf("a revealing b expands %s to %v, want the entries of a, b and r", field, got)
+		}
+	}
+	listPath := "/api/collections/lists/records/" + w.list["a"].Id + "?expand=trails&show_blocked=" + b.Id
+	if got := w.api.expanded(listPath, w.tokens["a"], "trails"); !sameIDs(got, w.trail["a"].Id, w.trail["b"].Id) {
+		t.Errorf("a revealing b expands list trails to %v, want the trails of a and b", got)
+	}
+}
+
 func TestBlockListBypass(t *testing.T) {
 	w := newBlockWorld(t, false)
 	a, b := w.actors["a"], w.actors["b"]
@@ -574,28 +635,35 @@ func TestBlockListBypass(t *testing.T) {
 		if ids, total := w.api.list(base, w.tokens["a"]); len(ids) != 0 || total != 0 {
 			t.Errorf("%s as a returned %v (total %d), want none", test.path, ids, total)
 		}
-		if ids, _ := w.api.list(base+"&show_blocked=1", w.tokens["a"]); !sameIDs(ids, test.want...) {
-			t.Errorf("%s with show_blocked=1 returned %v, want %v", test.path, ids, test.want)
+		if ids, _ := w.api.list(base+"&show_blocked="+b.Id, w.tokens["a"]); !sameIDs(ids, test.want...) {
+			t.Errorf("%s revealing b returned %v, want %v", test.path, ids, test.want)
 		}
-		if ids, _ := w.api.list(base+"&show_blocked=0", w.tokens["a"]); len(ids) != 0 {
-			t.Errorf("%s with show_blocked=0 returned %v, want none", test.path, ids)
+		for name, value := range map[string]string{"empty": "", "one": "1", "zero": "0", "other actor": w.actors["c"].Id, "remote actor": w.actors["r"].Id} {
+			if ids, total := w.api.list(base+"&show_blocked="+value, w.tokens["a"]); len(ids) != 0 || total != 0 {
+				t.Errorf("%s with show_blocked %s returned %v (total %d), want none", test.path, name, ids, total)
+			}
 		}
 	}
 	feed := "/api/collections/profile_feed/records?filter=actor='" + b.Id + "'"
 	if items, total := w.api.items(feed, w.tokens["a"]); len(items) != 0 || total != 0 {
 		t.Errorf("profile_feed of b as a returned %d rows, want none", len(items))
 	}
-	if items, _ := w.api.items(feed+"&show_blocked=1", w.tokens["a"]); len(items) != 2 {
-		t.Errorf("profile_feed of b with show_blocked=1 returned %d rows, want its trail and list", len(items))
+	if items, _ := w.api.items(feed+"&show_blocked="+b.Id, w.tokens["a"]); len(items) != 2 {
+		t.Errorf("profile_feed of b revealing b returned %d rows, want its trail and list", len(items))
+	}
+	for _, value := range []string{"", "1", w.actors["c"].Id} {
+		if items, _ := w.api.items(feed+"&show_blocked="+value, w.tokens["a"]); len(items) != 0 {
+			t.Errorf("profile_feed of b with show_blocked=%q returned %d rows, want none", value, len(items))
+		}
 	}
 
 	// The bypass only lifts the viewer's own block clause: it never grants access.
 	secret := w.secret
-	if ids, _ := w.api.list("/api/collections/trails/records?show_blocked=1&perPage=200", w.tokens["a"]); slices.Contains(ids, secret.Id) {
-		t.Error("show_blocked=1 exposed a private trail of b")
+	if ids, _ := w.api.list("/api/collections/trails/records?show_blocked="+b.Id+"&perPage=200", w.tokens["a"]); slices.Contains(ids, secret.Id) {
+		t.Error("revealing b exposed a private trail of b")
 	}
-	if ids, _ := w.api.list("/api/collections/trails/records?show_blocked=1&perPage=200", ""); slices.Contains(ids, secret.Id) {
-		t.Error("show_blocked=1 exposed a private trail to anonymous")
+	if ids, _ := w.api.list("/api/collections/trails/records?show_blocked="+b.Id+"&perPage=200", ""); slices.Contains(ids, secret.Id) {
+		t.Error("revealing b exposed a private trail to anonymous")
 	}
 }
 
@@ -615,7 +683,7 @@ func TestBlockShareGrantsNothing(t *testing.T) {
 		for collection, id := range rows {
 			path := "/api/collections/" + collection + "/records/" + id
 			if bypass {
-				path += "?show_blocked=1"
+				path += "?show_blocked=" + b.Id
 			}
 			out[collection] = w.api.status(http.MethodGet, path, w.tokens[viewer], nil)
 		}

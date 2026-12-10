@@ -1,4 +1,5 @@
 import { RecordListOptionsSchema } from '#lib/models/api/base_schema.ts';
+import { revealedActorId } from '#lib/server/block_filter.ts';
 import { type FeedItem } from '#lib/models/feed.ts';
 import type { Trail } from '#lib/models/trail.ts';
 import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
@@ -36,8 +37,8 @@ const MAX_REMOTE_FEED_BYTES = 8 * 1024 * 1024;
  *         name: show_blocked
  *         schema:
  *           type: string
- *           enum: ['1']
- *         description: Include items of an author the viewer has blocked. Applies to local profiles only and is never sent to another instance.
+ *           pattern: '^[a-z0-9]{15}$'
+ *         description: Actor id of a blocked author whose items are included. Other blocks stay in force. Applies to local profiles only and is never sent to another instance.
  *     responses:
  *       200:
  *         description: FeedItem list
@@ -67,12 +68,12 @@ export async function GET(event: RequestEvent) {
         let feed: ListResult<FeedItem>;
         if (actor.is_local) {
             // RecordListOptionsSchema drops unknown keys, so the reveal travels as an SDK query option.
-            const revealBlocked = event.url.searchParams.get("show_blocked") === "1";
+            const revealBlocked = revealedActorId(event.url);
             feed = await event.locals.pb.collection(Collection.profile_feed)
                 .getList<FeedItem>(safeSearchParams.page, safeSearchParams.perPage, {
                     ...safeSearchParams,
                     filter: `actor='${actor.id}'`,
-                    ...(revealBlocked ? { query: { show_blocked: "1" } } : {}),
+                    ...(revealBlocked ? { query: { show_blocked: revealBlocked } } : {}),
                 })
         } else {
             const origin = new URL(actor.iri).origin

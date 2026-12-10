@@ -83,7 +83,7 @@
         markers?: M.Marker[];
         activeTab?: number;
         /** Fetch comments of blocked authors too; set only while the page shows revealed content. */
-        showBlocked?: boolean;
+        showBlocked?: string;
         onback?: () => void;
     }
 
@@ -93,7 +93,7 @@
         mode = "map",
         markers = [],
         activeTab = 0,
-        showBlocked = false,
+        showBlocked = undefined,
         onback,
     }: Props = $props();
 
