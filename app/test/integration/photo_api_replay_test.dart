@@ -41,6 +41,8 @@ const _gpx =
     '<gpx version="1.1" creator="test"><trk><trkseg>'
     '<trkpt lat="46" lon="7"/></trkseg></trk></gpx>';
 
+typedef _WireFile = ({String key, String name, List<int> bytes});
+
 class _Request {
   _Request(RequestOptions options)
     : method = options.method,
@@ -74,6 +76,8 @@ class _Request {
   final int fileCount;
   final String? target;
   final List<String> uploadKeys;
+  List<String> reuseExactPhoto = const [];
+  List<_WireFile> wireFiles = const [];
 }
 
 typedef _UploadReceipt = ({
@@ -93,6 +97,8 @@ class _PhotoServer implements HttpClientAdapter {
   final targetPhotos = <String, List<String>>{};
   final originals = <String, List<int>>{};
   final _uploadReceipts = <String, _UploadReceipt>{};
+  // A test may script one opted-in new-key response for a target.
+  final syntheticNextAssetByTarget = <String, Map<String, dynamic>>{};
   var trailCreates = 0;
   var waypointCreates = 0;
   var fileUploads = 0;
@@ -101,6 +107,7 @@ class _PhotoServer implements HttpClientAdapter {
   final gpxPayloads = <String, String>{};
   var failAfterFirstFile = false;
   var dropNextUploadReply = false;
+  var dropNextDeleteReply = false;
   var recognizeUploadKeys = true;
   Future<void> Function(_Request)? beforeAssetUpload;
   Future<void> Function()? beforeTrailCreateReply;
@@ -121,24 +128,34 @@ class _PhotoServer implements HttpClientAdapter {
   var emptyUploadErrors = 0;
   String? invalidAssetName;
 
-  Future<List<({String key, String name, List<int> bytes})>> _wireFiles(
-    FormData form,
-    Stream<Uint8List>? stream,
-  ) async {
+  Future<({List<_WireFile> files, List<String> reuseExactPhoto})>
+  _wireMultipart(FormData form, Stream<Uint8List>? stream) async {
     final wire = latin1.decode(await stream!.expand((chunk) => chunk).toList());
     final parts = wire.split('--${form.boundary}');
-    return [
-      for (final part in parts)
-        if (RegExp(r'name="([^"]+)"; filename="([^"]+)"').firstMatch(part)
-            case final match?)
-          (
-            key: match[1]!,
-            name: match[2]!,
-            bytes: latin1.encode(
-              part.substring(part.indexOf('\r\n\r\n') + 4, part.length - 2),
+    final textField = RegExp(
+      r'^\r\ncontent-disposition: form-data; name="([^"]+)"\r\n\r\n(.*)\r\n$',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    return (
+      files: [
+        for (final part in parts)
+          if (RegExp(r'name="([^"]+)"; filename="([^"]+)"').firstMatch(part)
+              case final match?)
+            (
+              key: match[1]!,
+              name: match[2]!,
+              bytes: latin1.encode(
+                part.substring(part.indexOf('\r\n\r\n') + 4, part.length - 2),
+              ),
             ),
-          ),
-    ];
+      ],
+      reuseExactPhoto: [
+        for (final part in parts)
+          if (textField.firstMatch(part) case final match?)
+            if (match[1] == 'reuseExactPhoto') match[2]!,
+      ],
+    );
   }
 
   Iterable<_Request> get assetRequests =>
@@ -290,11 +307,12 @@ class _PhotoServer implements HttpClientAdapter {
         'name': fields['name'],
         'description': fields['description'],
         'author': _actor,
+        if (fields['public'] == 'true') 'public': true,
         'created': _stamp,
         'updated': _stamp,
       };
       if (form.files.isNotEmpty) {
-        final gpx = (await _wireFiles(form, requestStream)).single;
+        final gpx = (await _wireMultipart(form, requestStream)).files.single;
         expect(gpx.key, 'gpx');
         gpxPayloads[path] = utf8.decode(gpx.bytes);
       }
@@ -309,7 +327,7 @@ class _PhotoServer implements HttpClientAdapter {
       trails[id]!['name'] = fields['name'];
       trails[id]!['description'] = fields['description'];
       if (form.files.isNotEmpty) {
-        final gpx = (await _wireFiles(form, requestStream)).single;
+        final gpx = (await _wireMultipart(form, requestStream)).files.single;
         expect(gpx.key, 'gpx');
         gpxPayloads[path] = utf8.decode(gpx.bytes);
       }
@@ -375,7 +393,12 @@ class _PhotoServer implements HttpClientAdapter {
       expect(keys, hasLength(form.files.length));
       expect(keys.toSet(), hasLength(keys.length));
       expect(keys, everyElement(matches(r'^[0-9a-f]{32}$')));
-      final wire = await _wireFiles(form, requestStream);
+      final multipart = await _wireMultipart(form, requestStream);
+      final wire = request.wireFiles = multipart.files;
+      request.reuseExactPhoto = multipart.reuseExactPhoto;
+      final exactReuse =
+          multipart.reuseExactPhoto.length == 1 &&
+          multipart.reuseExactPhoto.single == 'true';
       expect(
         wire.map((part) => (part.key, part.name)),
         form.files.map((part) => (part.key, part.value.filename)),
@@ -406,7 +429,10 @@ class _PhotoServer implements HttpClientAdapter {
             ...partial(),
           }, 409);
         }
-        final asset = receipt?.asset ?? _asset();
+        final asset =
+            receipt?.asset ??
+            (exactReuse ? syntheticNextAssetByTarget.remove(target) : null) ??
+            _asset();
         if (receipt == null) {
           uploadedFilenames.add(filename);
           uploadedBytes.add(wire[index].bytes);
@@ -445,6 +471,10 @@ class _PhotoServer implements HttpClientAdapter {
         kind,
         query[kind]!,
       ).removeWhere((photo) => photoAssetId(photo) == asset[1]);
+      if (dropNextDeleteReply) {
+        dropNextDeleteReply = false;
+        throw const SocketException('Connection lost after unlinking photo');
+      }
       return _json({});
     }
     final cover = RegExp(r'^/trail/([^/]+)/thumbnail$').firstMatch(path);
@@ -1983,8 +2013,18 @@ void main() {
         '/api/v1/assets',
         '/api/v1/assets',
       ]);
-      expect(transfers[0].keys, {'trail', 'files', 'uploadKeys'});
-      expect(transfers[1].keys, {'waypoint', 'files', 'uploadKeys'});
+      expect(transfers[0].keys, {
+        'trail',
+        'files',
+        'uploadKeys',
+        'reuseExactPhoto',
+      });
+      expect(transfers[1].keys, {
+        'waypoint',
+        'files',
+        'uploadKeys',
+        'reuseExactPhoto',
+      });
       expect(
         h.server.requests
             .expand((request) => request.keys)
@@ -2480,6 +2520,397 @@ void main() {
         expect(h.server.trailCreates, 1);
         expect(h.store.box<TrailEntity>().getAll(), isEmpty);
         expect(h.container.read(toastProvider), isEmpty);
+        expect(h.server.assetRequests.map((r) => r.reuseExactPhoto), [
+          ['true'],
+          ['true'],
+        ]);
+      },
+    );
+  }
+
+  test('cross-trail synthetic reuse replays only the second public trail after a lost reply', () async {
+    final h = await harness();
+    await upgradePhotoQueue(h.store);
+    final save = h.container.read(trailSaveProvider.notifier);
+    Future<String> publicTrail(String name) async {
+      final saved = await save.createTrail(
+        Trail.empty().copyWith(name: name, public: true),
+        authorId: _actor,
+        newPhotos: [],
+      );
+      expect(saved.trail.public, isTrue);
+      return saved.trail.id;
+    }
+
+    final trailA = await publicTrail('Public trail A');
+    final trailB = await publicTrail('Public trail B');
+    final pickA = queuePhoto('trail-a.jpg');
+    final pickB = queuePhoto('trail-b.jpg', localId: 'local-2-1');
+    const bytes = [1, 2, 3];
+    File(pickA).writeAsBytesSync(bytes);
+    File(pickB).writeAsBytesSync(bytes);
+    final sync = h.container.read(trailSyncProvider.notifier);
+    queuedTrail(h.store, id: trailA, picks: [pickA]);
+    await sync.drainIfOnline();
+    final keyA = h.server.assetRequests.single.uploadKeys.single;
+    final shared = h.server.photos('trail', trailA).single;
+    expect(h.store.box<TrailEntity>().getAll(), isEmpty);
+    expect(File(pickA).existsSync(), isFalse);
+
+    // Two independent target associations, one scripted asset. This does
+    // not exercise selection, visibility rules or storage in Go.
+    h.server.syntheticNextAssetByTarget['trail:$trailB'] =
+        h.server._uploadReceipts[keyA]!.asset;
+    queuedTrail(h.store, id: trailB, localId: 'local-2-1', picks: [pickB]);
+    h.server.dropNextUploadReply = true;
+    await sync.drainIfOnline();
+    final keyB = h.server.assetRequests.last.uploadKeys.single;
+    expect(keyB, isNot(keyA));
+    final row = h.store.box<TrailEntity>().getAll().single;
+    expect(row.id, trailB);
+    expect(row.photos, isEmpty);
+    expect(row.localPhotos.map(resolveStoredPhotoPath), [pickB]);
+    final entry =
+        (readJob(journalFiles().single)['files'] as List).single as Map;
+    expect(entry['uploadKey'], keyB);
+    final copyB = File(resolveStoredPhotoPath(entry['path'] as String));
+    expect(copyB.existsSync(), isTrue);
+    expect(File(pickB).existsSync(), isTrue);
+    final associations = {
+      'trail:$trailA': [shared],
+      'trail:$trailB': [shared],
+    };
+    expect(h.server.targetPhotos, associations);
+
+    h.container.invalidate(photoMutationServiceProvider);
+    now = now.add(const Duration(hours: 1));
+    await sync.retry('local-2-1');
+    await sync.drainIfOnline();
+    expect(h.server.assetRequests.map((r) => (r.method, r.target)), [
+      ('PUT', trailA),
+      ('PUT', trailB),
+      ('PUT', trailB),
+    ]);
+    expect(h.server.assetRequests.map((r) => r.uploadKeys), [
+      [keyA],
+      [keyB],
+      [keyB],
+    ]);
+    expect(h.server.assetRequests.map((r) => r.wireFiles.single.name), [
+      'trail-a.jpg',
+      'trail-b.jpg',
+      'trail-b.jpg',
+    ]);
+    expect(h.server.assetRequests.map((r) => r.wireFiles.single.bytes), [
+      bytes,
+      bytes,
+      bytes,
+    ]);
+    expect(h.server.targetPhotos, associations);
+    expect(h.server.originals.keys, [shared]);
+    expect(h.server.fileUploads, 1);
+    expect(h.store.box<TrailEntity>().getAll(), isEmpty);
+    expect(journalFiles(), isEmpty);
+    expect(File(pickB).existsSync(), isFalse);
+    expect(copyB.existsSync(), isFalse);
+    expect(
+      await h.container.read(photoMutationServiceProvider).pendingCount(_actor),
+      0,
+    );
+    expect(h.server.assetRequests.map((r) => r.reuseExactPhoto), [
+      ['true'],
+      ['true'],
+      ['true'],
+    ]);
+  });
+
+  test('cancelling after a same-target replay unlinks only the synthetic new association', () async {
+    final h = await harness();
+    final saved = await h.container
+        .read(trailSaveProvider.notifier)
+        .createTrail(
+          Trail.empty().copyWith(name: 'Edited trail'),
+          authorId: _actor,
+          newPhotos: [first],
+        );
+    final target = PhotoTarget.trail(saved.trail.id);
+    final trusted = saved.trail.photos.single;
+    final trustedKey = h.server.assetRequests.single.uploadKeys.single;
+    second.writeAsBytesSync(first.readAsBytesSync());
+    final journal = h.container.read(photoMutationServiceProvider);
+    h.server.dropNextUploadReply = true;
+    final lost = await journal.apply(
+      target: target,
+      actorId: _actor,
+      existingPhotos: [trusted],
+      newPhotos: [second.path],
+    );
+    final managed = lost.pendingPaths.single;
+    expect(lost.photos, [trusted]);
+    expect(File(managed).existsSync(), isTrue);
+    final freshKey = h.server.assetRequests.last.uploadKeys.single;
+    expect(freshKey, isNot(trustedKey));
+    final fresh = h.server.photos('trail', target.id).last;
+    expect(photoAssetId(fresh), isNot(photoAssetId(trusted)));
+
+    h.container.invalidate(photoMutationServiceProvider);
+    now = now.add(const Duration(hours: 1));
+    final reopened = h.container.read(photoMutationServiceProvider);
+    final replayed = await reopened.apply(
+      target: target,
+      actorId: _actor,
+      existingPhotos: [trusted],
+    );
+    expect(replayed.photos, [trusted, fresh]);
+    expect(replayed.editorUploadReceipts, {managed: fresh});
+    expect(replayed.pending, isFalse);
+    expect(h.server.photos('trail', target.id), [trusted, fresh]);
+    expect(h.server.fileUploads, 2);
+
+    final cancelled = await reopened.apply(
+      target: target,
+      actorId: _actor,
+      existingPhotos: replayed.photos,
+      removedPendingPaths: [managed],
+    );
+    expect(cancelled.photos, [trusted]);
+    expect(cancelled.pending, isFalse);
+    final deletion = h.server.requests.singleWhere((r) => r.method == 'DELETE');
+    expect(deletion.uri.path, '/api/v1/assets/${photoAssetId(fresh)}');
+    expect(deletion.uri.queryParameters, target.fields);
+    expect(h.server.photos('trail', target.id), [trusted]);
+
+    await reopened.acknowledge(target, _actor);
+    await reopened.drain(_actor);
+    expect(journalFiles(), isEmpty);
+    expect(h.server.assetRequests.map((r) => r.uploadKeys), [
+      [trustedKey],
+      [freshKey],
+      [freshKey],
+    ]);
+    expect(h.server.assetRequests.map((r) => r.reuseExactPhoto), [
+      ['true'],
+      ['true'],
+      ['true'],
+    ]);
+  });
+
+  for (final partial in [false, true]) {
+    test(
+      'T5-DI-01: a synthetic re-pick survives a lost DELETE reply (${partial ? 'partial' : 'success'})',
+      () async {
+        final h = await harness();
+        final save = h.container.read(trailSaveProvider.notifier);
+        final kept = (await save.createTrail(
+          Trail.empty().copyWith(name: 'Other public trail', public: true),
+          authorId: _actor,
+          newPhotos: [first],
+        )).trail;
+        final edited = (await save.createTrail(
+          Trail.empty().copyWith(name: 'Edited public trail', public: true),
+          authorId: _actor,
+          newPhotos: [],
+        )).trail;
+        final keyA = h.server.assetRequests.single.uploadKeys.single;
+        final shared = kept.photos.single;
+        final target = PhotoTarget.trail(edited.id);
+        final asset = h.server._uploadReceipts[keyA]!.asset;
+        final targetLink = 'trail:${target.id}';
+        // Both targets link X before deletion. The adapter scripts replies;
+        // it does not exercise Go reuse or test actual DB link identity.
+        h.server.syntheticNextAssetByTarget[targetLink] = asset;
+        final journal = h.container.read(photoMutationServiceProvider);
+        final initial = await journal.apply(
+          target: target,
+          actorId: _actor,
+          newPhotos: [first.path],
+        );
+        expect(initial.photos, [shared]);
+        final oldKey = h.server.assetRequests.last.uploadKeys.single;
+        await journal.acknowledge(target, _actor);
+
+        final deleteUri = Uri.parse(
+          '${h.api.options.baseUrl}/assets/${photoAssetId(shared)}',
+        ).replace(queryParameters: target.fields);
+        Iterable<Uri> deletions() => h.server.requests
+            .where((r) => r.method == 'DELETE')
+            .map((r) => r.uri);
+        h.server.dropNextDeleteReply = true;
+        final lost = await journal.apply(
+          target: target,
+          actorId: _actor,
+          existingPhotos: initial.photos,
+          removedPhotos: [shared],
+        );
+        expect(lost.pending, isTrue);
+        expect(readJob(journalFiles().single)['removed'], [shared]);
+        expect(deletions(), [deleteUri]);
+        expect(h.server.photos('trail', edited.id), isEmpty);
+        expect(h.server.photos('trail', kept.id), [shared]);
+
+        second.writeAsBytesSync(first.readAsBytesSync());
+        final tail = File('${directory.path}/tail.jpg')..writeAsBytesSync([9]);
+        h.server.syntheticNextAssetByTarget[targetLink] = asset;
+        h.server.failAfterFirstFile = partial;
+        h.container.invalidate(photoMutationServiceProvider);
+        now = now.add(const Duration(hours: 1));
+        final reopened = h.container.read(photoMutationServiceProvider);
+        final restored = await reopened.apply(
+          target: target,
+          actorId: _actor,
+          newPhotos: [second.path, if (partial) tail.path],
+        );
+        final repick = h.server.assetRequests.last;
+        expect(repick.target, edited.id);
+        expect(repick.uploadKeys.first, isNot(anyOf(keyA, oldKey)));
+        expect(repick.wireFiles.first.bytes, first.readAsBytesSync());
+        expect(repick.reuseExactPhoto, ['true']);
+        expect(deletions(), [
+          deleteUri,
+        ], reason: 'Do not retry the stale DELETE');
+        expect(restored.photos, [shared]);
+        expect(restored.pending, partial);
+        expect(restored.pendingPaths, hasLength(partial ? 1 : 0));
+        expect(readJob(journalFiles().single)['removed'], isEmpty);
+        expect(h.server.photos('trail', edited.id), [shared]);
+        expect(h.server.photos('trail', kept.id), [shared]);
+
+        final deletedAgain = await reopened.apply(
+          target: target,
+          actorId: _actor,
+          existingPhotos: restored.photos,
+          removedPhotos: [shared],
+        );
+        expect(deletions(), [deleteUri, deleteUri]);
+        expect(deletedAgain.pending, isFalse);
+        expect(deletedAgain.photos, isNot(contains(shared)));
+        if (partial) {
+          expect(deletedAgain.photos, hasLength(1));
+          expect(h.server.assetRequests.last.uploadKeys, [
+            repick.uploadKeys.last,
+          ]);
+        } else {
+          expect(deletedAgain.photos, isEmpty);
+        }
+        expect(h.server.photos('trail', edited.id), deletedAgain.photos);
+        expect(h.server.photos('trail', kept.id), [shared]);
+        await reopened.acknowledge(target, _actor);
+        expect(journalFiles(), isEmpty);
+      },
+    );
+  }
+
+  for (final lostReply in [true, false]) {
+    test(
+      'F-01: re-pick after a legacy filename DELETE (${lostReply ? 'reply lost' : 'settled'})',
+      () async {
+        final h = await harness();
+        final save = h.container.read(trailSaveProvider.notifier);
+        final kept = (await save.createTrail(
+          Trail.empty().copyWith(name: 'Kept public trail', public: true),
+          authorId: _actor,
+          newPhotos: [first],
+        )).trail;
+        final edited = (await save.createTrail(
+          Trail.empty().copyWith(name: 'Edited public trail', public: true),
+          authorId: _actor,
+          newPhotos: [],
+        )).trail;
+        final assetKey = h.server.assetRequests.single.uploadKeys.single;
+        final shared = kept.photos.single;
+        final legacy = Uri.parse(shared).pathSegments.last;
+        final target = PhotoTarget.trail(edited.id);
+        final association = 'trail:${target.id}';
+        final asset = h.server._uploadReceipts[assetKey]!.asset;
+        h.server.syntheticNextAssetByTarget[association] = asset;
+        final journal = h.container.read(photoMutationServiceProvider);
+        final attached = await journal.apply(
+          target: target,
+          actorId: _actor,
+          newPhotos: [first.path],
+        );
+        expect(attached.photos, [shared]);
+        final oldKey = h.server.assetRequests.last.uploadKeys.single;
+        await journal.acknowledge(target, _actor);
+
+        Iterable<Uri> deletions() => h.server.requests
+            .where((r) => r.method == 'DELETE')
+            .map((r) => r.uri);
+        final deleteUri = Uri.parse(
+          '${h.api.options.baseUrl}/assets/${photoAssetId(shared)}',
+        ).replace(queryParameters: target.fields);
+        h.server.dropNextDeleteReply = lostReply;
+        final deletion = await journal.apply(
+          target: target,
+          actorId: _actor,
+          existingPhotos: [legacy],
+          removedPhotos: [legacy],
+        );
+        expect(deletion.pending, lostReply);
+        final job = readJob(journalFiles().single);
+        expect(job['removed'], lostReply ? [legacy] : isEmpty);
+        if (!lostReply) expect(job['deleted'], [legacy, shared]);
+        expect(deletions(), [deleteUri]);
+        expect(h.server.photos('trail', edited.id), isEmpty);
+        expect(h.server.photos('trail', kept.id), [shared]);
+
+        second.writeAsBytesSync(first.readAsBytesSync());
+        h.server.syntheticNextAssetByTarget[association] = asset;
+        final queued = await journal.apply(
+          target: target,
+          actorId: _actor,
+          newPhotos: [second.path],
+          retryImmediately: false,
+          existingPhotosAreAuthoritative: false,
+        );
+        String? queuedKey;
+        if (lostReply) {
+          expect(queued.pendingPaths, hasLength(1));
+          expect(h.server.assetRequests, hasLength(2));
+          final waiting = readJob(journalFiles().single)['files'] as List;
+          queuedKey = (waiting.single as Map)['uploadKey'] as String;
+          h.container.invalidate(photoMutationServiceProvider);
+          now = now.add(const Duration(hours: 1));
+        }
+        final reopened = h.container.read(photoMutationServiceProvider);
+        final restored = lostReply
+            ? await reopened.apply(target: target, actorId: _actor)
+            : queued;
+
+        expect(deletions(), [
+          deleteUri,
+        ], reason: 'No stale DELETE of the re-pick');
+        expect(restored.pending, isFalse);
+        final fresh = restored.photos.single;
+        expect(h.server.photos('trail', edited.id), [fresh]);
+        expect(fresh, lostReply ? isNot(shared) : shared);
+        final managed = restored.editorUploadReceipts.keys.single;
+        expect(restored.editorUploadReceipts[managed], fresh);
+        expect(h.server.assetRequests, hasLength(3));
+        final repick = h.server.assetRequests.last;
+        expect(repick.target, edited.id);
+        expect(repick.wireFiles.single.bytes, first.readAsBytesSync());
+        expect(repick.uploadKeys.single, isNot(anyOf(assetKey, oldKey)));
+        if (lostReply) expect(repick.uploadKeys, [queuedKey]);
+        expect(repick.reuseExactPhoto, lostReply ? isEmpty : ['true']);
+
+        final cancelled = await reopened.apply(
+          target: target,
+          actorId: _actor,
+          existingPhotos: restored.photos,
+          removedPendingPaths: [managed],
+        );
+        expect(cancelled.photos, isEmpty);
+        expect(cancelled.pending, isFalse);
+        expect(deletions(), [
+          deleteUri,
+          Uri.parse('${h.api.options.baseUrl}/assets/${photoAssetId(fresh)}')
+              .replace(queryParameters: target.fields),
+        ]);
+        expect(h.server.photos('trail', edited.id), isEmpty);
+        expect(h.server.photos('trail', kept.id), [shared]);
+        await reopened.acknowledge(target, _actor);
+        expect(journalFiles(), isEmpty);
       },
     );
   }

@@ -130,7 +130,7 @@ func handleAssetUpload(e *core.RequestEvent) (*core.Record, error) {
 	}
 	defer e.Request.MultipartForm.RemoveAll()
 
-	target, keyHash, file, metadata, err := parseAssetUpload(e)
+	target, keyHash, file, metadata, reuseExactPhoto, err := parseAssetUpload(e)
 	if err != nil {
 		return nil, err
 	}
@@ -297,8 +297,20 @@ func handleAssetUpload(e *core.RequestEvent) (*core.Record, error) {
 			stage.keep = existing.GetString("file") == stage.filename
 			return errors.New("asset id already exists")
 		}
-		if err := tx.SaveWithContext(context.WithValue(ctx, stagedAssetFileContextKey{}, stage), draft); err != nil {
-			return err
+		selected := draft
+		if reuseExactPhoto {
+			candidate, err := findExactAssetUploadReuse(ctx, tx, scope.actorID, contentHash, metadata, readInfo, links, draft, stage.filename)
+			if err != nil {
+				return err
+			}
+			if candidate != nil {
+				selected = candidate
+			}
+		}
+		if selected == draft {
+			if err := tx.SaveWithContext(context.WithValue(ctx, stagedAssetFileContextKey{}, stage), draft); err != nil {
+				return err
+			}
 		}
 		linkIDs := make([]string, 0, len(links))
 		linkInfo := *writeInfo
@@ -309,7 +321,7 @@ func handleAssetUpload(e *core.RequestEvent) (*core.Record, error) {
 			if err != nil {
 				return err
 			}
-			linkBody := map[string]any{"asset": draft.Id, target.field: target.targetID}
+			linkBody := map[string]any{"asset": selected.Id, target.field: target.targetID}
 			if err := checkAssetUploadCreateRule(ctx, tx, linkCollection, &linkInfo, linkBody); err != nil {
 				return err
 			}
@@ -324,16 +336,18 @@ func handleAssetUpload(e *core.RequestEvent) (*core.Record, error) {
 		if err != nil {
 			return err
 		}
-		if draft.GetString("file") != stage.filename || draft.BaseFilesPath()+"/"+stage.filename != stage.key {
+		if selected == draft && (draft.GetString("file") != stage.filename || draft.BaseFilesPath()+"/"+stage.filename != stage.key) {
 			return errors.New("asset file changed during insert")
 		}
 		_, err = tx.DB().Insert("_asset_upload_receipts", dbx.Params{
 			"actor_id": scope.actorID, "key_hash": keyHash, "target_hash": scope.targetHash,
-			"payload_hash": payloadHash, "asset_id": draft.Id, "file_hash": assetUploadDigest([]byte(stage.filename)),
+			"payload_hash": payloadHash, "asset_id": selected.Id, "file_hash": assetUploadDigest([]byte(selected.GetString("file"))),
 			"link_ids": string(recordedLinks),
 		}).WithContext(ctx).Execute()
-		stage.readyToCommit = err == nil
-		asset = draft
+		if selected == draft {
+			stage.readyToCommit = err == nil
+		}
+		asset = selected
 		return err
 	})
 	return asset, err
@@ -402,33 +416,39 @@ func checkRawAssetUploadCreate(ctx context.Context, app core.App, collection *co
 	return checkAssetUploadCreateRule(ctx, app, collection, info, body)
 }
 
-func parseAssetUpload(e *core.RequestEvent) (assetUploadTarget, string, *filesystem.File, map[string]any, error) {
+func parseAssetUpload(e *core.RequestEvent) (assetUploadTarget, string, *filesystem.File, map[string]any, bool, error) {
 	var target assetUploadTarget
 	form := e.Request.MultipartForm
 	var keyHash string
+	var reuseExactPhoto bool
 	metadata := map[string]any{}
 	badForm := e.BadRequestError("Invalid asset upload form", nil)
 	if e.Request.URL.RawQuery != "" || len(form.File) != 1 || len(form.File["file"]) != 1 || form.File["file"][0].Size == 0 {
-		return target, "", nil, nil, badForm
+		return target, "", nil, nil, false, badForm
 	}
 	for field, values := range form.Value {
 		if len(values) != 1 {
-			return target, "", nil, nil, badForm
+			return target, "", nil, nil, false, badForm
 		}
 		value := values[0]
 		switch field {
 		case "uploadKey":
 			if !assetUploadKeyPattern.MatchString(value) {
-				return target, "", nil, nil, e.BadRequestError("Invalid upload key", nil)
+				return target, "", nil, nil, false, e.BadRequestError("Invalid upload key", nil)
 			}
 			keyHash = assetUploadDigest([]byte(value))
+		case "reuseExactPhoto":
+			if value != "true" && value != "false" {
+				return target, "", nil, nil, false, badForm
+			}
+			reuseExactPhoto = value == "true"
 		case "metadata":
 			if err := json.Unmarshal([]byte(value), &metadata); err != nil || metadata == nil {
-				return target, "", nil, nil, e.BadRequestError("Invalid asset metadata", nil)
+				return target, "", nil, nil, false, e.BadRequestError("Invalid asset metadata", nil)
 			}
 		case "trail", "waypoint", "summit_log":
 			if value != "" && !trailRecordID.MatchString(value) {
-				return target, "", nil, nil, e.BadRequestError("Invalid asset target", nil)
+				return target, "", nil, nil, false, e.BadRequestError("Invalid asset target", nil)
 			}
 			switch field {
 			case "trail":
@@ -439,17 +459,17 @@ func parseAssetUpload(e *core.RequestEvent) (assetUploadTarget, string, *filesys
 				target.SummitLog = value
 			}
 		default:
-			return target, "", nil, nil, badForm
+			return target, "", nil, nil, false, badForm
 		}
 	}
 	if keyHash == "" {
-		return target, "", nil, nil, e.BadRequestError("Upload key is required", nil)
+		return target, "", nil, nil, false, e.BadRequestError("Upload key is required", nil)
 	}
 	if target == (assetUploadTarget{}) {
-		return target, "", nil, nil, e.BadRequestError("Asset target is required", nil)
+		return target, "", nil, nil, false, e.BadRequestError("Asset target is required", nil)
 	}
 	file, err := filesystem.NewFileFromMultipart(form.File["file"][0])
-	return target, keyHash, file, metadata, err
+	return target, keyHash, file, metadata, reuseExactPhoto, err
 }
 
 func resolveAssetUploadTarget(app core.App, info *core.RequestInfo, target assetUploadTarget) (assetUploadTarget, error) {

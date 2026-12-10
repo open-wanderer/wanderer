@@ -1,4 +1,5 @@
 import { SummitLog, type SummitLogFilter } from "#lib/models/summit_log.ts";
+import type { Asset } from "#lib/models/asset.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import { type AuthRecord, type ListResult } from "pocketbase";
 import { get, writable, type Writable } from "svelte/store";
@@ -165,10 +166,12 @@ async function updateSummitLogWithAssets(baseline: SummitLogPhotoBaseline, newSu
     const draft = "removedPhotoIds" in baseline
         ? directDraftPhotos(model.photos ?? [], newSummitLog.photos, baseline.removedPhotoIds)
         : undefined;
+    let uploadedAssets: Asset[] = [];
     try {
         model.photos = await assets_attach_to_target({
             files: newSummitLog._photos,
             assetIds: shownAssetLinks(newSummitLog._assetLinks, newSummitLog.photos),
+            onUploaded: (assets) => { uploadedAssets = assets; },
             onLinked: (assets) => replaceCopiedAssets(newSummitLog, assets),
             target: {
                 trail: model.trail ?? newSummitLog.trail,
@@ -180,7 +183,7 @@ async function updateSummitLogWithAssets(baseline: SummitLogPhotoBaseline, newSu
     } catch (cause) {
         const attachedPhotos: string[] = cause instanceof APIError ? cause.detail?.attachedPhotos ?? [] : [];
         const linked = draft?.linked ?? oldSummitLog?.photos ?? [];
-        model.photos = [...new Set([...linked, ...savedAttachedPhotos(attachedPhotos, newSummitLog, cause)])];
+        model.photos = [...new Set([...linked, ...savedAttachedPhotos(attachedPhotos, newSummitLog, cause, uploadedAssets)])];
         const retryPhotos = draft?.kept ?? newSummitLog.photos ?? [];
         throw savedSummitLogFailure(cause, newSummitLog, model, remainingSummitLogAttachments(newSummitLog, cause), [
             ...new Set([...retryPhotos, ...attachedPhotos]),
@@ -221,13 +224,11 @@ function directDraftPhotos(linked: string[], selected: string[] | undefined, rem
     return { linked, kept, removed };
 }
 
-// The attached photos start with those the form already had. The ones linked
-// by ID are saved only once linking completed: listed earlier, dropping one
-// before the retry would send a removal, and that deletes a photo linked by ID
-// without other links.
-function savedAttachedPhotos(attachedPhotos: string[], log: SummitLog, error: unknown): string[] {
+// A photo selected by ID isn't saved yet unless linking completed or a file receipt confirms it.
+function savedAttachedPhotos(attachedPhotos: string[], log: SummitLog, error: unknown, uploadedAssets: Asset[]): string[] {
     const linked = error instanceof APIError && error.detail?.completedAttachments?.assetIds;
     const unlinked = new Set(linked ? [] : log._assetLinks);
+    for (const asset of uploadedAssets) unlinked.delete(asset.id);
     return attachedPhotos.filter((photo) => !unlinked.has(assetIdFromPhotoURL(photo) ?? ""));
 }
 

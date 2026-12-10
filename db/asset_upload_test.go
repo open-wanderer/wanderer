@@ -37,7 +37,12 @@ type assetUploadFixture struct {
 
 func newAssetUploadFixture(t *testing.T) *assetUploadFixture {
 	t.Helper()
-	f := newRecordHooksFixture(t)
+	return newAssetUploadFixtureOn(t, newRealSchemaApp(t))
+}
+
+func newAssetUploadFixtureOn(t *testing.T, app *core.BaseApp) *assetUploadFixture {
+	t.Helper()
+	f := &recordHooksFixture{t: t, app: app}
 	f.app.OnRecordCreateRequest("assets").BindFunc(hooks.PreserveAssetSourceMetadata())
 	f.app.OnRecordCreate("assets").BindFunc(hooks.StoreAssetSourceMetadata())
 	f.app.OnRecordCreate("assets").BindFunc(hooks.HashAssetPhotoOnWrite())
@@ -53,11 +58,16 @@ func newAssetUploadFixture(t *testing.T) *assetUploadFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return &assetUploadFixture{recordHooksFixture: f, mux: mux, png: assetUploadTestPNG(t)}
+}
+
+func assetUploadTestPNG(t *testing.T) []byte {
+	t.Helper()
 	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &assetUploadFixture{recordHooksFixture: f, mux: mux, png: png}
+	return png
 }
 
 func (f *assetUploadFixture) token(actor *core.Record) string {

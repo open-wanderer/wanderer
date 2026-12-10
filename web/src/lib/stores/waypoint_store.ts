@@ -1,5 +1,6 @@
 import type { AssetRemovalDeferral } from "./asset_store";
 import { Waypoint } from "#lib/models/waypoint.ts";
+import type { Asset } from "#lib/models/asset.ts";
 import type { AttachedAsset } from "#lib/models/attached_asset.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import { get, writable, type Writable } from "svelte/store";
@@ -84,13 +85,11 @@ export async function waypoints_create(waypoint: Waypoint, f: (url: RequestInfo 
 
 }
 
-// The attached photos start with those the form already had. The ones linked
-// by ID are saved only once linking completed: listed earlier, dropping one
-// before the retry would send a removal, and that deletes a photo linked by ID
-// without other links.
-function savedAttachedPhotos(attachedPhotos: string[], waypoint: Waypoint, error: unknown): string[] {
+// A photo selected by ID isn't saved yet unless linking completed or a file receipt confirms it.
+function savedAttachedPhotos(attachedPhotos: string[], waypoint: Waypoint, error: unknown, uploadedAssets: Asset[]): string[] {
     const linked = error instanceof APIError && error.detail?.completedAttachments?.assetIds;
     const unlinked = new Set(linked ? [] : waypoint._assetLinks);
+    for (const asset of uploadedAssets) unlinked.delete(asset.id);
     return attachedPhotos.filter((photo) => !unlinked.has(assetIdFromPhotoURL(photo) ?? ""));
 }
 
@@ -154,10 +153,12 @@ export async function waypoints_update(oldWaypoint: Waypoint, newWaypoint: Waypo
     }
 
     const model: Waypoint = await r.json();
+    let uploadedAssets: Asset[] = [];
     try {
         model.photos = await assets_attach_to_target({
             files: newWaypoint._photos,
             assetIds: shownAssetLinks(newWaypoint._assetLinks, newWaypoint.photos),
+            onUploaded: (assets) => { uploadedAssets = assets; },
             onLinked: (assets) => replaceCopiedAssets(newWaypoint, assets),
             target: {
                 trail: model.trail ?? newWaypoint.trail,
@@ -168,7 +169,7 @@ export async function waypoints_update(oldWaypoint: Waypoint, newWaypoint: Waypo
         });
     } catch (importError) {
         const attachedPhotos: string[] = importError instanceof APIError ? importError.detail?.attachedPhotos ?? [] : [];
-        model.photos = [...new Set([...(oldWaypoint.photos ?? []), ...savedAttachedPhotos(attachedPhotos, newWaypoint, importError)])];
+        model.photos = [...new Set([...(oldWaypoint.photos ?? []), ...savedAttachedPhotos(attachedPhotos, newWaypoint, importError, uploadedAssets)])];
         const remainingAttachments = remainingWaypointAttachments(newWaypoint, importError);
         throw new APIError(422, "asset_import_failed", {
             importError,

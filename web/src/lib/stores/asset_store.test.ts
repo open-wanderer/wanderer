@@ -21,6 +21,13 @@ it("retains uploaded photos and completion information after linking fails", asy
     const error = await assets_attach_to_target({ files: [new File(["photo"], "photo.jpg")], assetIds: ["source000000001"], target: { trail: "trail" }, f: request }).catch((error) => error);
     expect(error.detail).toMatchObject({ attachedPhotos: [photo], completedAttachments: { files: true, assetIds: false } });
     expect((request.mock.calls[1][1]?.body as FormData).has("uploadKeys")).toBe(false);
+    expect(request.mock.calls.map(([, init]) => (init!.body as FormData).getAll("reuseExactPhoto"))).toEqual([["true"], []]);
+});
+
+it("does not send an upload request for an empty selection", async () => {
+    const request = vi.fn(async () => Response.json([]));
+    expect(await assets_create([], { trail: "trail" }, request)).toEqual([]);
+    expect(request).not.toHaveBeenCalled();
 });
 
 it("gives equal-byte picks distinct keys and retains suffix keys after acknowledging one occurrence", async () => {
@@ -31,13 +38,13 @@ it("gives equal-byte picks distinct keys and retains suffix keys after acknowled
     const target = { trail: "trail" };
     const request = async (_url: RequestInfo | URL, init?: RequestInit) => {
         const body = init!.body as FormData;
+        expect(body.getAll("reuseExactPhoto")).toEqual(["true"]);
         const keys = body.getAll("uploadKeys") as string[];
         const files = body.getAll("files") as File[];
         expect(keys).toHaveLength(files.length);
         expect(new Set(keys).size).toBe(files.length);
         expect(keys.every(key => /^[0-9a-f]{32}$/.test(key))).toBe(true);
         attempts.push(keys);
-        // Model an older server: unknown multipart fields are ignored.
         const saved = files.slice(0, attempts.length === 1 ? 1 : files.length)
             .map(file => ({ ...asset, id: `photo${String(++created).padStart(10, "0")}`, file: file.name }));
         if (attempts.length === 1) {
