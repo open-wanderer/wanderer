@@ -284,6 +284,9 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordAfterDeleteSuccess("blocks").BindFunc(hooks.BlocksBlobHandler())
 	app.OnRecordAfterDeleteSuccess("blocks").BindFunc(hooks.UnblockShareIndexHandler(client))
 
+	app.OnRecordCreateRequest("reports").BindFunc(hooks.CreateReportHandler())
+	app.OnRecordEnrich("reports").BindFunc(hooks.EnrichReport())
+
 	app.OnRecordsListRequest("plugin_instances").BindFunc(hooks.ListPluginInstanceHandler())
 	app.OnRecordViewRequest("plugin_instances").BindFunc(hooks.ViewPluginInstanceHandler())
 	app.OnRecordCreate("plugin_instances").BindFunc(hooks.CreatePluginInstanceHandler())
