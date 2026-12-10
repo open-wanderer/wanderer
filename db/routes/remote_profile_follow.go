@@ -83,18 +83,19 @@ func RemoteProfileFollowsList(e *core.RequestEvent) error {
 	timeoutCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	var mu sync.Mutex
 	var wg sync.WaitGroup
-	resolvedItems := make([]*core.Record, 0, len(items))
+	// Each goroutine fills the slot of its page position, so the result keeps
+	// the order of the remote page regardless of which lookup finishes first.
+	slots := make([]*core.Record, len(items))
 
-	for _, item := range items {
+	for i, item := range items {
 		iri := item.GetLink().String()
 		if iri == "" {
 			continue
 		}
 
 		wg.Add(1)
-		go func(actorIRI string) {
+		go func(slot int, actorIRI string) {
 			defer wg.Done()
 
 			// We use a channel to wrap the GetActorByIRI call
@@ -118,19 +119,35 @@ func RemoteProfileFollowsList(e *core.RequestEvent) error {
 
 			select {
 			case itemActor := <-done:
-				if itemActor != nil {
-					mu.Lock()
-					resolvedItems = append(resolvedItems, itemActor)
-					mu.Unlock()
-				}
+				slots[slot] = itemActor
 			case <-ctx.Done():
 				// Timeout reached for this specific resolution
 				return
 			}
-		}(iri)
+		}(i, iri)
 	}
 
 	wg.Wait()
+
+	// The viewer's blocked actors are left out of the page. A failing lookup
+	// must not fall back to the unfiltered list.
+	var blocked map[string]bool
+	if userActor != nil {
+		blockedIDs, err := util.BlockedActorIDs(e.App, userActor.Id)
+		if err != nil {
+			return e.InternalServerError("Failed to load blocks", err)
+		}
+		blocked = make(map[string]bool, len(blockedIDs))
+		for _, id := range blockedIDs {
+			blocked[id] = true
+		}
+	}
+	resolvedItems := make([]*core.Record, 0, len(items))
+	for _, itemActor := range slots {
+		if itemActor != nil && !blocked[itemActor.Id] {
+			resolvedItems = append(resolvedItems, itemActor)
+		}
+	}
 
 	// 6. Pagination Metadata
 	perPage := 10
