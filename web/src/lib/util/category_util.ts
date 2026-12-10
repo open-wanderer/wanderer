@@ -32,6 +32,37 @@ export function normalizeCategoryName(name: string): string {
         .trim();
 }
 
+/**
+ * Finds the category for an activity type written in a file, such as the
+ * GPX <trk><type>, by comparing it with each category's name, short name and
+ * translated names. Case, accents, "_" and "-" are ignored, so "trail_running"
+ * finds "Trail running".
+ */
+export function categoryForActivityType(
+    type: string | undefined | null,
+    categories: Category[],
+): Category | undefined {
+    const wanted = normalizeCategoryName(type ?? "");
+    if (!wanted) {
+        return undefined;
+    }
+
+    const names = (category: Category) => [
+        category.name,
+        category.short_name,
+        ...Object.values(category.translations ?? {}).flatMap((translation) => [
+            translation?.name,
+            translation?.short_name,
+        ]),
+    ];
+
+    return categories.find((category) =>
+        names(category).some(
+            (name) => !!name && normalizeCategoryName(name) === wanted,
+        ),
+    );
+}
+
 export function categoryMappingTargetFromUnknown(
     value: unknown,
 ): CategoryMappingTarget | undefined {

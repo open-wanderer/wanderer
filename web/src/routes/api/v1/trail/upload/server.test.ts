@@ -124,6 +124,93 @@ describe("upload of a file with positions", () => {
     });
 
     it.each([
+        { label: "lower case", type: "running", expected: "cat-running" },
+        { label: "a different case", type: "RUNNING", expected: "cat-running" },
+        { label: "snake case", type: "trail_running", expected: "cat-trail-running" },
+        { label: "surrounding whitespace", type: "  hiking ", expected: "cat-hiking" },
+        { label: "a short name", type: "mtb", expected: "cat-mtb" },
+        { label: "a translated name", type: "Wandern", expected: "cat-hiking" },
+        { label: "an unknown activity", type: "sailing", expected: "" },
+    ])("sets the category from the GPX type when it is $label", async ({ type, expected }) => {
+        const { fromUpload, gpx2trail } = await vi.importActual<typeof import("#lib/util/gpx_util.ts")>("#lib/util/gpx_util.ts");
+        const { trails_create } = await vi.importActual<typeof import("#lib/stores/trail_store.ts")>("#lib/stores/trail_store.ts");
+        external.fromUpload.mockImplementation(fromUpload);
+        external.gpx2trail.mockImplementation(gpx2trail);
+        external.trails_create.mockImplementation(trails_create);
+
+        const gpxData = `<gpx><trk><name>Morning run</name><type>${type}</type><trkseg>
+            <trkpt lat="0" lon="8"><ele>10</ele></trkpt><trkpt lat="0" lon="8.01"><ele>20</ele></trkpt>
+        </trkseg></trk></gpx>`;
+        const file = new File([gpxData], "upload.gpx", { type: "application/gpx+xml" });
+        const { event } = request([], { file, force: true });
+        const fetch = vi.mocked(event.fetch).mockImplementation(async (url, init) => {
+            if (url === "/api/v1/valhalla/height") return Response.json({ height: [] });
+            if (String(url).startsWith("/api/v1/category?")) {
+                return Response.json({
+                    items: [
+                        { id: "cat-hiking", name: "Hiking", translations: { de: { name: "Wandern" } } },
+                        { id: "cat-mtb", name: "Mountain biking", short_name: "MTB" },
+                        { id: "cat-running", name: "Running" },
+                        { id: "cat-trail-running", name: "Trail running" },
+                    ],
+                });
+            }
+            if (String(url).startsWith("/api/v1/trail/form?") && init?.method === "PUT" && init.body instanceof FormData) {
+                return Response.json({ id: "created", category: init.body.get("category") ?? "" });
+            }
+            throw new Error(`Unexpected request to ${url}`);
+        });
+
+        const response = await PUT(event);
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ id: "created", category: expected });
+        expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/v1\/category\?/), expect.anything());
+    });
+
+    it("does not look up categories when the GPX has no type", async () => {
+        const { fromUpload, gpx2trail } = await vi.importActual<typeof import("#lib/util/gpx_util.ts")>("#lib/util/gpx_util.ts");
+        external.fromUpload.mockImplementation(fromUpload);
+        external.gpx2trail.mockImplementation(gpx2trail);
+        external.trails_create.mockResolvedValue({ id: "created" });
+
+        const gpxData = `<gpx><trk><name>No type</name><trkseg>
+            <trkpt lat="0" lon="8"><ele>10</ele></trkpt><trkpt lat="0" lon="8.01"><ele>20</ele></trkpt>
+        </trkseg></trk></gpx>`;
+        const { event } = request([], { file: new File([gpxData], "upload.gpx"), force: true });
+
+        const response = await PUT(event);
+
+        expect(response.status).toBe(200);
+        expect(event.fetch).not.toHaveBeenCalledWith(expect.stringMatching(/^\/api\/v1\/category/), expect.anything());
+        expect(external.trails_create.mock.calls[0][0].category ?? "").toBe("");
+    });
+
+    it("still creates the trail when the category list cannot be loaded", async () => {
+        const { fromUpload, gpx2trail } = await vi.importActual<typeof import("#lib/util/gpx_util.ts")>("#lib/util/gpx_util.ts");
+        external.fromUpload.mockImplementation(fromUpload);
+        external.gpx2trail.mockImplementation(gpx2trail);
+        external.trails_create.mockResolvedValue({ id: "created" });
+
+        const gpxData = `<gpx><trk><name>Run</name><type>running</type><trkseg>
+            <trkpt lat="0" lon="8"><ele>10</ele></trkpt><trkpt lat="0" lon="8.01"><ele>20</ele></trkpt>
+        </trkseg></trk></gpx>`;
+        const { event } = request([], { file: new File([gpxData], "upload.gpx"), force: true });
+        vi.mocked(event.fetch).mockImplementation(async (url) => {
+            if (String(url).startsWith("/api/v1/category")) return Response.json({ message: "boom" }, { status: 500 });
+            return Response.json({ height: [] });
+        });
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+        const response = await PUT(event);
+
+        expect(response.status).toBe(200);
+        expect(external.trails_create).toHaveBeenCalledOnce();
+        expect(external.trails_create.mock.calls[0][0].category ?? "").toBe("");
+        warn.mockRestore();
+    });
+
+    it.each([
         { label: "an unknown grade", difficulty: ["extreme"] },
         { label: "a differently cased grade", difficulty: ["Moderate"] },
         { label: "whitespace", difficulty: [" "] },

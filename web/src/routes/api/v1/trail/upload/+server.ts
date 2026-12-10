@@ -1,9 +1,11 @@
 import GPX from "#lib/models/gpx/gpx.ts";
 import type { Trail, TrailSearchResult } from "#lib/models/trail.ts";
+import { categories_index } from "#lib/stores/category_store.ts";
 import { searchLocationReverse } from "#lib/stores/search_store.ts";
 import { trails_create } from "#lib/stores/trail_store.ts";
 import { elevationFetch, withParseSlot } from "#lib/server/parse_slot.ts";
 import { handleError } from "#lib/util/api_util.ts";
+import { categoryForActivityType } from "#lib/util/category_util.ts";
 import { fromUpload, gpx2trail } from "#lib/util/gpx_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 import type { Meilisearch } from "meilisearch";
@@ -14,7 +16,7 @@ import { ClientResponseError } from "pocketbase";
  * /api/v1/trail/upload:
  *   put:
  *     summary: Upload and parse GPX file as trail
- *     description: Uploads a GPX file, extracts trail data, checks for duplicates, and indexes the new trail in search. A supplied grade is stored; difficulty is not inferred from the file.
+ *     description: Uploads a GPX file, extracts trail data, checks for duplicates, and indexes the new trail in search. A supplied grade is stored; difficulty is not inferred from the file. The category is taken from the track's GPX <type> when it matches a category's name, short name or translated name (ignoring case, "_" and "-").
  *     tags:
  *       - Trails
  *     requestBody:
@@ -99,6 +101,16 @@ export async function PUT(event: RequestEvent) {
         let trail = parseResult.trail;
         if (difficulty !== "") {
             trail.difficulty = difficulty;
+        }
+
+        const activityType = parseResult.gpx.trk?.find((track) => track.type?.trim())?.type;
+        if (activityType && !trail.category) {
+            try {
+                trail.category = categoryForActivityType(activityType, await categories_index(event.fetch))?.id;
+            } catch (e: any) {
+                // The trail is still worth saving without a category.
+                console.warn("Could not load categories to match the GPX type", e);
+            }
         }
 
         const ignoreDuplicates = data.get("ignoreDuplicates") === "true"
