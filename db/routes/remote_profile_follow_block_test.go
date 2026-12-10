@@ -2,6 +2,7 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/router"
 )
 
 // setCollectionPage makes every collection fetch answer with the given page.
@@ -138,6 +140,32 @@ func TestRemoteProfileFollowsListHidesBlockedActors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A viewer whose actor cannot be read must not get the unfiltered list.
+func TestRemoteProfileFollowsListRefusesWhenViewerLookupFails(t *testing.T) {
+	f := setupFollowListBlockTest(t)
+	f.localActor(t, "viewer", "https://wanderer.example", "wanderer.example")
+	viewer := f.user(t, "viewer")
+	if _, err := f.app.DB().NewQuery("ALTER TABLE activitypub_actors RENAME COLUMN user TO renamed_user").Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/remote/profile/@owner/follows?type=followers", nil)
+	request.SetPathValue("handle", "@owner")
+	recorder := httptest.NewRecorder()
+	e := &core.RequestEvent{}
+	e.App, e.Request, e.Response = f.app, request, recorder
+	e.Auth = viewer
+
+	err := RemoteProfileFollowsList(e)
+	var apiErr *router.ApiError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusInternalServerError {
+		t.Fatalf("handler returned %v, want a 500", err)
+	}
+	if recorder.Body.Len() != 0 {
+		t.Fatalf("a list was written: %s", recorder.Body.String())
 	}
 }
 

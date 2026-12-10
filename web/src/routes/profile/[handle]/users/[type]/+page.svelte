@@ -3,6 +3,7 @@
     import BlockedGate from "#lib/components/blocked_gate.svelte";
     import { unblockFromProfileTab } from "#lib/util/profile_blocked.ts";
     import { profile_follows_index } from "#lib/stores/profile_store.ts";
+    import { loadFollowsPages } from "#lib/util/follows_paging.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { APIError } from "#lib/util/api_util.ts";
     import { untrack } from "svelte";
@@ -14,54 +15,64 @@
     $effect(() => {
         page.params.type;
         follows = data.follows;
+        // Blocked actors are left out of a page, which can leave the first one
+        // empty while the list goes on.
+        if (data.follows.items.length === 0 && hasMore(data.follows)) {
+            untrack(() => loadMore());
+        }
     });
 
     let loading: boolean = $state(false);
 
-    let pagination = $derived({
-        page: data.follows.page,
-        totalPages: data.follows.totalPages,
-    });
-
     // `next` decides when the backend sends it, older backends only send totalPages
-    function hasMore(): boolean {
-        if ("next" in follows) {
-            return !!follows.next;
+    function hasMore(list: typeof follows): boolean {
+        if ("next" in list) {
+            return !!list.next;
         }
-        return pagination.page < pagination.totalPages;
+        return list.page < list.totalPages;
     }
 
     async function onListScroll(e: Event) {
         if (
             window.innerHeight + window.scrollY >=
                 0.8 * document.body.offsetHeight &&
-            hasMore() &&
-            !loading
+            hasMore(follows)
         ) {
-            loading = true;
+            await loadMore();
+        }
+    }
+
+    async function loadMore() {
+        if (loading) return;
+        loading = true;
+        try {
             await loadNextPage();
+        } finally {
             loading = false;
         }
     }
 
     async function loadNextPage() {
-        const nextPage = pagination.page + 1;
         // Navigating to another list replaces `follows`; a response for the
         // old one must not overwrite it or its cursor
         const list = follows;
         try {
-            const next = await profile_follows_index(
-                page.params.handle!,
-                page.params.type as "followers" | "following",
-                nextPage,
-                fetch,
-                list.next || undefined,
+            const extended = await loadFollowsPages(
+                list,
+                (current) =>
+                    profile_follows_index(
+                        page.params.handle!,
+                        page.params.type as "followers" | "following",
+                        current.page + 1,
+                        fetch,
+                        current.next || undefined,
+                    ),
+                hasMore,
+                () => follows === list,
             );
-            if (follows !== list) {
-                return;
+            if (extended) {
+                follows = extended;
             }
-            follows = { ...next, items: [...list.items, ...next.items] };
-            pagination.page = nextPage;
         } catch (e) {
             if (follows !== list) {
                 return;

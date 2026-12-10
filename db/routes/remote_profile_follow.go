@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math"
@@ -40,7 +41,13 @@ func RemoteProfileFollowsList(e *core.RequestEvent) error {
 
 	var userActor *core.Record
 	if e.Auth != nil {
-		userActor, _ = e.App.FindFirstRecordByData("activitypub_actors", "user", e.Auth.Id)
+		var err error
+		userActor, err = e.App.FindFirstRecordByData("activitypub_actors", "user", e.Auth.Id)
+		// An account without an actor has no blocks; a failed lookup must not
+		// fall through to the unfiltered list.
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return e.InternalServerError("Failed to load the viewer", err)
+		}
 	}
 
 	ctx, err := util.GetSafeActorContext(e.Request, userActor)
