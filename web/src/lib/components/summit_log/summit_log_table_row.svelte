@@ -1,5 +1,11 @@
 <script lang="ts">
+    import type { Block } from "#lib/models/block.ts";
     import type { SummitLog } from "#lib/models/summit_log.ts";
+    import { confirmBlock } from "#lib/stores/block_dialog_store.svelte.ts";
+    import { openReport } from "#lib/stores/report_dialog_store.svelte.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
+    import { unblockAuthor } from "#lib/util/block_util.ts";
+    import { summitLogReportTarget } from "#lib/util/report_util.ts";
 
     import { getFileURL, isVideoURL } from "#lib/util/file_util.ts";
     import {
@@ -29,11 +35,16 @@
         showDescription?: boolean;
         showPhotos?: boolean;
         showMenu?: boolean;
+        /** The actor the page revealed although the viewer blocked them. */
+        blockedAuthor?: string;
         categoryColorMap?: Record<string, string>;
         ontext?: (summitLog: SummitLog) => void;
         onopen?: (summitLog: SummitLog) => void;
         ondelete?: (summitLog: SummitLog) => void;
         onedit?: (summitLog: SummitLog) => void;
+        /** Runs after the author of this log was blocked from its menu; `opener` is the log's id. */
+        onblocked?: (block: Block, opener: string) => void;
+        onunblock?: () => void | Promise<void>;
     }
 
     let {
@@ -46,27 +57,45 @@
         showDescription = false,
         showPhotos = false,
         showMenu = false,
+        blockedAuthor = undefined,
         categoryColorMap = {},
         onopen,
         ontext,
         ondelete,
         onedit,
+        onblocked,
+        onunblock,
     }: Props = $props();
 
     let gallery: PhotoGallery | undefined = $state();
 
     let imgSrc: string[] = $state([]);
 
-    let dropdownItems: DropdownItem[] = [
-        {
-            text: $_("edit"),
-            value: "edit",
-        },
-        {
-            text: $_("delete"),
-            value: "delete",
-        },
-    ];
+    let triggerButton: HTMLButtonElement | undefined = $state();
+
+    const subject = $derived(summitLogReportTarget(log));
+    const isOwn = $derived(!!$currentUser && log.author === $currentUser.actor);
+    const authorBlocked = $derived(!!blockedAuthor && blockedAuthor === subject?.authorId);
+
+    const dropdownItems: DropdownItem[] = $derived(
+        isOwn
+            ? [
+                  { text: $_("edit"), value: "edit" },
+                  { text: $_("delete"), value: "delete" },
+              ]
+            : subject && $currentUser
+              ? [
+                    { text: $_("report-summit-log"), value: "report", icon: "flag" },
+                    authorBlocked
+                        ? { text: $_("unblock-user"), value: "unblock", icon: "unlock" }
+                        : { text: $_("block-user"), value: "block", icon: "ban" },
+                ]
+              : [],
+    );
+
+    const afterBlock = $derived(
+        onblocked && log.id ? (block: Block) => onblocked(block, log.id!) : undefined,
+    );
     let categoryIconColor = $derived(
         categoryColorMap[trailCategoryKey(log.expand?.trail)],
     );
@@ -96,7 +125,9 @@
             showAuthor,
             showRoute,
             showDescription,
-        ].reduce((b, v) => (v ? b + 1 : b), 7);
+            showPhotos,
+            showMenu,
+        ].reduce((b, v) => (v ? b + 1 : b), 5);
     }
 
     function handleDropdownClick(item: DropdownItem): void {
@@ -104,11 +135,31 @@
             onedit?.(log);
         } else if (item.value == "delete") {
             ondelete?.(log);
+        } else if (item.value == "report" && subject) {
+            openReport({
+                ...subject,
+                authorBlocked,
+                onblocked: afterBlock,
+                returnFocus: triggerButton,
+            });
+        } else if (item.value == "block" && subject) {
+            confirmBlock({
+                actorId: subject.authorId,
+                acct: subject.acct,
+                onblocked: afterBlock,
+                returnFocus: triggerButton,
+            });
+        } else if (item.value == "unblock" && subject) {
+            if (onunblock) {
+                onunblock();
+            } else {
+                unblockAuthor(subject.authorId, subject.acct);
+            }
         }
     }
 </script>
 
-<tr class="text-sm">
+<tr class="text-sm" data-log-id={log.id}>
     {#if showPhotos}
         <td>
             {#if imgSrc.length}
@@ -269,17 +320,23 @@
     {/if}
     {#if showMenu}
         <td>
-            <Dropdown onchange={handleDropdownClick} items={dropdownItems}>
-                {#snippet children({ toggleMenu: openDropdown })}
-                    <button
-                        aria-label="Open dropdown"
-                        class="rounded-full bg-white text-black hover:bg-gray-200 focus:ring-4 ring-gray-100/50 transition-colors h-6 w-6"
-                        onclick={openDropdown}
-                    >
-                        <i class="fa fa-ellipsis-vertical"></i>
-                    </button>
-                {/snippet}
-            </Dropdown>
+            {#if dropdownItems.length}
+                <Dropdown onchange={handleDropdownClick} items={dropdownItems}>
+                    {#snippet children({ toggleMenu: openDropdown, isOpen })}
+                        <button
+                            aria-label={$_("more-actions")}
+                            aria-haspopup="menu"
+                            aria-expanded={isOpen}
+                            class="btn-icon flex items-center justify-center"
+                            type="button"
+                            bind:this={triggerButton}
+                            onclick={openDropdown}
+                        >
+                            <i class="fa fa-ellipsis-vertical"></i>
+                        </button>
+                    {/snippet}
+                </Dropdown>
+            {/if}
         </td>
     {/if}
 </tr>

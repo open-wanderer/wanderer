@@ -200,7 +200,7 @@
         );
     }
 
-    async function handleBlocked(block: Block) {
+    async function handleBlocked(block: Block, opener?: string) {
         if (await onblocked?.(block)) return;
         announceBlocked(handleFromRecordWithIRI(trail));
     }
@@ -929,7 +929,7 @@
                 </div>
                 {#if activeTab == 0}
                     <div
-                        class="overflow-x-auto overflow-y-clip pb-3 scroll-x-only min-h-[175px]"
+                        class="overflow-x-auto overflow-y-clip pb-3 scroll-x-only min-h-60"
                     >
                         {#if summitLogsLoading}
                             <SkeletonTable></SkeletonTable>
@@ -941,8 +941,11 @@
                                 showRoute
                                 showPhotos
                                 showMenu
+                                blockedAuthor={showBlocked}
                                 onedit={(log) => beforeSummitLogModalOpen(log)}
                                 ondelete={(log) => beforeConfirmModalOpen(log)}
+                                onblocked={handleBlocked}
+                                {onunblock}
                             ></SummitLogTable>
                         {/if}
                     </div>
@@ -1029,7 +1032,7 @@
                             </div>
                         {:else}
                             <ul class="space-y-4">
-                                {#each $comments ?? [] as comment}
+                                {#each $comments ?? [] as comment (comment.id)}
                                     <li>
                                         <CommentCard
                                             {comment}
@@ -1037,8 +1040,11 @@
                                             $currentUser?.actor
                                                 ? "edit"
                                                 : "show"}
+                                            blockedAuthor={showBlocked}
                                             ondelete={deleteComment}
                                             onedit={editComment}
+                                            onblocked={handleBlocked}
+                                            {onunblock}
                                         ></CommentCard>
                                     </li>
                                 {/each}

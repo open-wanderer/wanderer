@@ -1,23 +1,44 @@
 <script lang="ts">
     import { sanitizeHTML } from "#lib/util/sanitize_html.ts";
+    import type { Block } from "#lib/models/block.ts";
     import type { Comment } from "#lib/models/comment.ts";
+    import { confirmBlock } from "#lib/stores/block_dialog_store.svelte.ts";
+    import { openReport } from "#lib/stores/report_dialog_store.svelte.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
+    import { unblockAuthor } from "#lib/util/block_util.ts";
     import { formatTimeSince } from "#lib/util/format_util.ts";
+    import { commentReportTarget } from "#lib/util/report_util.ts";
     import { _ } from "svelte-i18n";
     import { untrack } from "svelte";
     import { fade } from "svelte/transition";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
+    import Dropdown, { type DropdownItem } from "../base/dropdown.svelte";
     import Editor from "../base/editor.svelte";
 
     interface Props {
         comment: Comment;
         mode?: "show" | "edit";
+        /** The actor the page revealed although the viewer blocked them. */
+        blockedAuthor?: string;
         ondelete?: (comment: Comment) => void;
         onedit?: (data: { comment: Comment; text: string }) => void;
+        /** Runs after the author of this comment was blocked from its menu; `opener` is the comment's id. */
+        onblocked?: (block: Block, opener: string) => void;
+        onunblock?: () => void | Promise<void>;
     }
 
-    let { comment, mode = "show", ondelete, onedit }: Props = $props();
+    let {
+        comment,
+        mode = "show",
+        blockedAuthor = undefined,
+        ondelete,
+        onedit,
+        onblocked,
+        onunblock,
+    }: Props = $props();
 
     let editing: boolean = $state(false);
+    let triggerButton: HTMLButtonElement | undefined = $state();
 
     let editedComment = $state(untrack(() => comment.text));
 
@@ -33,6 +54,22 @@
 
     let timeSince = $derived(formatTimeSince(new Date(comment.created ?? "")));
 
+    const subject = $derived(commentReportTarget(comment));
+    const authorBlocked = $derived(!!blockedAuthor && blockedAuthor === subject?.authorId);
+    const menuItems: DropdownItem[] = $derived(
+        mode === "show" && $currentUser && subject && comment.author !== $currentUser.actor
+            ? [
+                  { text: $_("report-comment"), value: "report", icon: "flag" },
+                  authorBlocked
+                      ? { text: $_("unblock-user"), value: "unblock", icon: "unlock" }
+                      : { text: $_("block-user"), value: "block", icon: "ban" },
+              ]
+            : [],
+    );
+    const afterBlock = $derived(
+        onblocked && comment.id ? (block: Block) => onblocked(block, comment.id!) : undefined,
+    );
+
     function deleteComment() {
         ondelete?.(comment);
     }
@@ -43,10 +80,36 @@
         }
         editing = !editing;
     }
+
+    function handleMenu(item: DropdownItem) {
+        if (!subject) return;
+        if (item.value === "report") {
+            openReport({
+                ...subject,
+                authorBlocked,
+                onblocked: afterBlock,
+                returnFocus: triggerButton,
+            });
+        } else if (item.value === "block") {
+            confirmBlock({
+                actorId: subject.authorId,
+                acct: subject.acct,
+                onblocked: afterBlock,
+                returnFocus: triggerButton,
+            });
+        } else if (item.value === "unblock") {
+            if (onunblock) {
+                onunblock();
+            } else {
+                unblockAuthor(subject.authorId, subject.acct);
+            }
+        }
+    }
 </script>
 
 <div
     class="flex gap-4 items-start"
+    data-comment-id={comment.id}
     in:fade={{ duration: 150 }}
     out:fade={{ duration: 150 }}
 >
@@ -60,7 +123,7 @@
             alt="avatar"
         />
     </a>
-    <div>
+    <div class="min-w-0 flex-1">
         <div class="flex items-center">
             <p class="">
                 <a
@@ -99,6 +162,25 @@
                         }
                     }}><i class="fa {editing ? 'fa-close' : 'fa-trash'}"></i></button
                 >
+            {/if}
+            {#if menuItems.length}
+                <div class="ml-auto shrink-0 pl-2">
+                    <Dropdown items={menuItems} onchange={handleMenu}>
+                        {#snippet children({ toggleMenu: openDropdown, isOpen })}
+                            <button
+                                aria-label={$_("more-actions")}
+                                aria-haspopup="menu"
+                                aria-expanded={isOpen}
+                                class="btn-icon flex items-center justify-center"
+                                type="button"
+                                bind:this={triggerButton}
+                                onclick={openDropdown}
+                            >
+                                <i class="fa fa-ellipsis-vertical text-sm"></i>
+                            </button>
+                        {/snippet}
+                    </Dropdown>
+                </div>
             {/if}
         </div>
         {#if editing}

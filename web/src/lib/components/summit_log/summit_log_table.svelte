@@ -1,5 +1,6 @@
 <script lang="ts">
     import { sanitizeHTML } from "#lib/util/sanitize_html.ts";
+    import type { Block } from "#lib/models/block.ts";
     import type { SummitLog } from "#lib/models/summit_log.ts";
     import { onMount, tick } from "svelte";
     import Modal from "../base/modal.svelte";
@@ -22,10 +23,15 @@
         showRoute?: boolean;
         showPhotos?: boolean;
         showMenu?: boolean;
+        /** The actor the page revealed although the viewer blocked them. */
+        blockedAuthor?: string;
         compactElevationHeaders?: boolean;
         categoryColorMap?: Record<string, string>;
         ondelete?: (summitLog: SummitLog) => void;
         onedit?: (summitLog: SummitLog) => void;
+        /** Runs after the author of a log was blocked from its menu; `opener` is that log's id. */
+        onblocked?: (block: Block, opener: string) => void;
+        onunblock?: () => void | Promise<void>;
     }
 
     let {
@@ -37,10 +43,13 @@
         showRoute = false,
         showPhotos = false,
         showMenu = false,
+        blockedAuthor = undefined,
         compactElevationHeaders = false,
         categoryColorMap = {},
         ondelete,
         onedit,
+        onblocked,
+        onunblock,
     }: Props = $props();
 
     let mapModal: Modal;
@@ -151,13 +160,13 @@
                     {$_("map")}
                 </th>
             {/if}
-            {#if showMenu}
-                <th> </th>
+            {#if showMenu && $currentUser}
+                <th><span class="sr-only">{$_("actions")}</span></th>
             {/if}
         </tr>
     </thead>
     <tbody>
-        {#each summitLogs as log, i}
+        {#each summitLogs as log (log.id)}
             <SummitLogTableRow
                 {log}
                 {handle}
@@ -171,9 +180,12 @@
                     summitLogs.some((l) => l.photos.length)}
                 showDescription={summitLogs.some((l) => l.text?.length)}
                 showRoute={showRoute && summitLogs.some((l) => l.gpx)}
-                showMenu={showMenu && log.author == $currentUser?.actor}
+                showMenu={showMenu && !!$currentUser}
+                {blockedAuthor}
                 {ondelete}
                 {onedit}
+                {onblocked}
+                {onunblock}
             ></SummitLogTableRow>
         {/each}
     </tbody>
