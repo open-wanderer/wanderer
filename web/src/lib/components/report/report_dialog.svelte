@@ -3,12 +3,14 @@
     import Button from "#lib/components/base/button.svelte";
     import Modal from "#lib/components/base/modal.svelte";
     import Textarea from "#lib/components/base/textarea.svelte";
-    import type { ReportCategory } from "#lib/models/report.ts";
+    import { MAX_REPORT_COMMENT, type ReportCategory, type ReportKind } from "#lib/models/report.ts";
     import type { ReportTarget } from "#lib/stores/report_dialog_store.svelte.ts";
     import { reports_create } from "#lib/stores/report_store.ts";
-    import { onMount, tick } from "svelte";
+    import { onDestroy, onMount, tick } from "svelte";
     import { _ } from "svelte-i18n";
     import ReportCategoryGroup from "./report_category_group.svelte";
+    import ReportImageField from "./report_image_field.svelte";
+    import ReportRecipient from "./report_recipient.svelte";
 
     interface Props {
         target: ReportTarget;
@@ -20,21 +22,51 @@
     const uid = $props.id();
     const formId = `${uid}-form`;
     const sendId = `${uid}-send`;
+    const targetId = `${uid}-target`;
+    const leadId = `${uid}-lead`;
+    const commentId = `${uid}-comment`;
+    const commentHintId = `${uid}-comment-hint`;
+    const commentErrorId = `${uid}-comment-error`;
+    const counterId = `${uid}-counter`;
+    const COUNTER_FROM = 100;
+
+    const titles: Record<ReportKind, string> = {
+        trail: "report-trail",
+        list: "report-list",
+        summit_log: "report-summit-log",
+        comment: "report-comment",
+        actor: "report-profile",
+    };
 
     let modal: Modal | undefined = $state();
     let categoryGroup: ReportCategoryGroup | undefined = $state();
-    let confirmation: HTMLDivElement | undefined = $state();
 
     let stage: "form" | "sent" = $state("form");
     let category: ReportCategory | "" = $state("");
     let comment = $state("");
+    let image: File | null = $state(null);
+    let converting = $state(false);
     let categoryError = $state("");
     let commentError = $state("");
     let failure = $state("");
     let sending = $state(false);
     let request: AbortController | undefined;
+    let closed = false;
 
-    onMount(() => modal?.openModal());
+    let remaining = $derived(MAX_REPORT_COMMENT - comment.length);
+    let describedBy = $derived(
+        [commentHintId, counterId, commentError ? commentErrorId : ""].filter(Boolean).join(" "),
+    );
+
+    onMount(() => {
+        modal?.openModal();
+        tick().then(() => categoryGroup?.focusFirst());
+    });
+
+    onDestroy(() => {
+        closed = true;
+        request?.abort();
+    });
 
     // An error line goes away once its field changes.
     $effect(() => {
@@ -50,9 +82,16 @@
         document.getElementById(sendId)?.focus();
     }
 
+    async function fail() {
+        failure = $_("report-error-generic");
+        sending = false;
+        await tick();
+        focusSend();
+    }
+
     async function submit(event: SubmitEvent) {
         event.preventDefault();
-        if (sending) return;
+        if (sending || converting) return;
 
         const chosen = category;
         categoryError = chosen ? "" : $_("report-error-category-required");
@@ -62,7 +101,7 @@
             return;
         }
         if (commentError) {
-            document.getElementById(`${uid}-comment`)?.querySelector("textarea")?.focus();
+            document.getElementById(commentId)?.focus();
             return;
         }
 
@@ -71,24 +110,23 @@
         const current = (request = new AbortController());
         try {
             await reports_create(
-                { kind: target.kind, id: target.id, category: chosen, comment },
+                { kind: target.kind, id: target.id, category: chosen, comment, image },
                 { share: page.url.searchParams.get("share") ?? undefined, signal: current.signal },
             );
         } catch {
-            if (current.signal.aborted) return;
-            failure = $_("report-error-generic");
-            sending = false;
-            await tick();
-            focusSend();
+            if (current.signal.aborted || closed) return;
+            await fail();
             return;
         }
+        if (current.signal.aborted || closed) return;
         sending = false;
         stage = "sent";
         await tick();
-        confirmation?.focus();
+        modal?.focusTitle();
     }
 
     function handleClose() {
+        closed = true;
         request?.abort();
         onclose?.();
     }
@@ -97,12 +135,13 @@
 <Modal
     bind:this={modal}
     id="{uid}-report-dialog"
-    title={stage === "sent" ? $_("report-sent-title") : $_(`report-${target.kind}`)}
+    title={stage === "sent" ? $_("report-sent-title") : $_(titles[target.kind])}
+    describedby={stage === "sent" ? leadId : targetId}
     size="w-[calc(100%-2rem)] max-w-xl"
     onclose={handleClose}
 >
     {#snippet content()}
-        <div bind:this={confirmation} role="status" tabindex="-1" class="outline-none empty:-mb-4">
+        <div id={leadId} role="status" class="empty:-mb-4">
             {#if stage === "sent"}
                 <p>{$_("report-sent-lead")}</p>
             {/if}
@@ -112,6 +151,7 @@
                 <fieldset disabled={sending} class="min-w-0">
                     <div class="max-h-[calc(100dvh-14rem)] overflow-y-auto px-1 -mx-1 py-1 -my-1 space-y-4">
                         <div
+                            id={targetId}
                             class="border border-input-border bg-input-background rounded-lg px-4 py-2"
                         >
                             <p class="text-base font-semibold line-clamp-2 wrap-anywhere">
@@ -119,7 +159,9 @@
                             </p>
                             {#if target.acct}
                                 <p class="text-sm text-gray-500 dark:text-gray-400 break-all">
-                                    {$_("report-target-by", { values: { acct: target.acct } })}
+                                    {target.kind === "actor"
+                                        ? target.acct
+                                        : $_("report-target-by", { values: { acct: target.acct } })}
                                 </p>
                             {/if}
                         </div>
@@ -127,30 +169,55 @@
                             bind:this={categoryGroup}
                             bind:value={category}
                             error={categoryError}
+                            disabled={sending}
                         />
-                        <div id="{uid}-comment">
-                            <label class="block">
-                                <span class="block text-base font-semibold mb-2">
-                                    {$_("report-comment-label")}<span aria-hidden="true"> *</span>
-                                </span>
+                        <div>
+                            <label for={commentId} class="block text-base font-semibold">
+                                {$_("report-comment-label")}<span aria-hidden="true"> *</span>
+                            </label>
+                            <p id={commentHintId} class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                                {$_("report-comment-hint")}
+                            </p>
+                            <div class="mt-2">
                                 <Textarea
+                                    id={commentId}
                                     name="comment"
                                     rows={5}
+                                    maxlength={MAX_REPORT_COMMENT}
+                                    required
+                                    disabled={sending}
+                                    invalid={!!commentError}
+                                    describedby={describedBy}
                                     bind:value={comment}
-                                    extraClasses="focus:ring-4! ring-input-ring {commentError
-                                        ? 'border-red-400'
-                                        : ''}"
+                                    extraClasses="focus:ring-4! ring-input-ring"
                                 />
-                            </label>
-                            {#if commentError}
-                                <p
-                                    class="mt-1 flex items-start gap-1 text-sm text-red-600 dark:text-red-400"
-                                >
-                                    <i class="fa fa-circle-exclamation mt-1" aria-hidden="true"></i>
-                                    <span>{commentError}</span>
+                            </div>
+                            <div class="mt-1 flex justify-between gap-4 text-sm">
+                                <p id={commentErrorId} class="text-red-600 dark:text-red-400">
+                                    {#if commentError}
+                                        <span class="flex items-start gap-1">
+                                            <i class="fa fa-circle-exclamation mt-1" aria-hidden="true"></i>
+                                            <span>{commentError}</span>
+                                        </span>
+                                    {/if}
                                 </p>
-                            {/if}
+                                <p
+                                    id={counterId}
+                                    class="ml-auto shrink-0 text-right {remaining <= 0
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : 'text-gray-500 dark:text-gray-400'}"
+                                >
+                                    {#if remaining <= COUNTER_FROM}
+                                        {#if remaining <= 0}
+                                            <i class="fa fa-circle-exclamation" aria-hidden="true"></i>
+                                        {/if}
+                                        {$_("report-comment-remaining", { values: { n: remaining } })}
+                                    {/if}
+                                </p>
+                            </div>
                         </div>
+                        <ReportImageField bind:file={image} bind:converting disabled={sending} />
+                        <ReportRecipient />
                     </div>
                 </fieldset>
             </form>
@@ -165,12 +232,13 @@
                 </p>
             {/if}
         </div>
+        <div role="status" class="sr-only">{sending ? $_("report-sending") : ""}</div>
         <div class="flex flex-wrap items-center gap-4">
             {#if stage === "form"}
                 <button type="button" class="btn-secondary min-h-10" onclick={closeModal}>
                     {$_("cancel")}
                 </button>
-                <Button id={sendId} type="submit" form={formId} primary loading={sending}>
+                <Button id={sendId} type="submit" form={formId} primary loading={sending} disabled={converting}>
                     {$_("report-send")}
                 </Button>
             {:else}

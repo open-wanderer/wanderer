@@ -1,0 +1,80 @@
+import type { Comment } from "#lib/models/comment.ts";
+import type { List } from "#lib/models/list.ts";
+import type { Profile } from "#lib/models/profile.ts";
+import type { SummitLog } from "#lib/models/summit_log.ts";
+import type { Trail } from "#lib/models/trail.ts";
+import type { ReportTarget } from "#lib/stores/report_dialog_store.svelte.ts";
+import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
+import { formatHTMLAsTextPreview } from "#lib/util/format_util.ts";
+import { get } from "svelte/store";
+import { _ } from "svelte-i18n";
+
+/** What the report dialog needs to name a record; the menus add their own callbacks. */
+export type ReportSubject = Pick<ReportTarget, "kind" | "id" | "title" | "acct" | "authorId">;
+
+const EXCERPT_LENGTH = 120;
+
+type Authored = {
+    id?: string;
+    author?: string;
+    iri?: string;
+    expand?: { author?: unknown };
+};
+
+/** The handle without its leading "@", or null when the record carries no author to name. */
+function authorOf(record: Authored): { acct: string; authorId: string } | null {
+    const author = record.expand?.author as { id?: string } | undefined;
+    if (!author) return null;
+    try {
+        return {
+            acct: handleFromRecordWithIRI(record).replace(/^@/, ""),
+            authorId: author.id ?? record.author ?? "",
+        };
+    } catch {
+        return null;
+    }
+}
+
+function subject(kind: ReportSubject["kind"], record: Authored, title: string | undefined): ReportSubject | null {
+    const author = authorOf(record);
+    if (!author || !record.id) return null;
+    return { kind, id: record.id, title: title || author.acct, ...author };
+}
+
+export function trailReportTarget(trail: Trail): ReportSubject | null {
+    return subject("trail", trail, trail.name?.trim());
+}
+
+export function listReportTarget(list: List): ReportSubject | null {
+    return subject("list", list, list.name?.trim());
+}
+
+export function summitLogReportTarget(log: SummitLog): ReportSubject | null {
+    const time = new Date(log.date).getTime();
+    const date = Number.isNaN(time)
+        ? ""
+        : new Date(time).toLocaleDateString(undefined, {
+              month: "2-digit",
+              day: "2-digit",
+              year: "numeric",
+              timeZone: "UTC",
+          });
+    return subject("summit_log", log, date ? get(_)("report-target-summit-log", { values: { date } }) : undefined);
+}
+
+export function commentReportTarget(comment: Comment): ReportSubject | null {
+    const { text, truncated } = formatHTMLAsTextPreview(comment.text, EXCERPT_LENGTH);
+    const excerpt = text.replace(/\s+/g, " ");
+    return subject("comment", comment, excerpt ? (truncated ? `${excerpt}…` : excerpt) : undefined);
+}
+
+export function profileReportTarget(profile: Profile): ReportSubject | null {
+    if (!profile.id || !profile.acct) return null;
+    return {
+        kind: "actor",
+        id: profile.id,
+        title: profile.username?.trim() || profile.acct,
+        acct: profile.acct,
+        authorId: profile.id,
+    };
+}

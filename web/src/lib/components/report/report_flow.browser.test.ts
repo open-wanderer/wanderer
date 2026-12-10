@@ -8,7 +8,11 @@ import { currentUser } from "#lib/stores/user_store.ts";
 import TrailDropdown from "../trail/trail_dropdown.svelte";
 import ReportHost from "./report_host.svelte";
 
-vi.mock("$app/navigation", () => ({ goto: vi.fn(), refreshAll: vi.fn(() => Promise.resolve()) }));
+vi.mock("$app/navigation", () => ({
+    goto: vi.fn(),
+    refreshAll: vi.fn(() => Promise.resolve()),
+    beforeNavigate: vi.fn(),
+}));
 vi.mock("$app/state", () => ({
     page: { params: {}, url: new URL("https://wanderer.test/trail/view/@bob@wanderer.test/ttttttttttttttt") },
 }));
@@ -69,6 +73,8 @@ beforeAll(() => {
 
 beforeEach(() => {
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+    URL.createObjectURL = vi.fn(() => "blob:test/1");
+    URL.revokeObjectURL = vi.fn();
     currentUser.set({ id: "uuuuuuuuuuuuuuu", actor: VIEWER } as never);
 });
 
@@ -211,7 +217,27 @@ describe("report dialog", () => {
 
         expect(dialog(target)!.textContent).toContain("The admins of this server will review your report.");
         expect(dialog(target)!.querySelector("form")).toBeNull();
-        await vi.waitFor(() => expect(document.activeElement).toBe(dialog(target)!.querySelector('[role="status"]')));
+        await vi.waitFor(() => expect(document.activeElement).toBe(dialog(target)!.querySelector("h3")));
+    });
+
+    it("sends an optional image as a fifth field", async () => {
+        const fetch = stubFetch(() => Response.json({ id: "rrrrrrrrrrrrrrr" }));
+        const target = mountMenu();
+        await openReportDialog(target);
+        chooseCategory(target, "Sexual content");
+        writeComment(target, "See the picture");
+
+        const input = dialog(target)!.querySelector<HTMLInputElement>("input[type=file]")!;
+        const picture = new File(["png"], "evidence.png", { type: "image/png" });
+        Object.defineProperty(input, "files", { configurable: true, value: [picture] });
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        await settle();
+        sendButton(target).click();
+        await vi.waitFor(() => expect(title(target)).toBe("Report sent"));
+
+        const form = fetch.mock.calls[0][1]?.body as FormData;
+        expect([...form.keys()].sort()).toEqual(["attachment", "category", "comment", "target_id", "target_kind"]);
+        expect((form.get("attachment") as File).name).toBe("evidence.png");
     });
 
     it("forwards the share token of the page", async () => {
