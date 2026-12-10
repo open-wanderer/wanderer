@@ -10,7 +10,7 @@ import "@fontsource/ibm-plex-mono/600.css";
 
 const CONTACT = "info@openwanderer.com";
 
-const LAST_UPDATED = "6 September 2026";
+const LAST_UPDATED = "10 December 2026";
 ---
 
 <html lang="en">
@@ -292,17 +292,11 @@ const LAST_UPDATED = "6 September 2026";
             people is never sent this way.
           </li>
           <li>
-            <strong>Comments are the exception.</strong> A comment is delivered to
-            the people it concerns regardless of whether the trail it is on is
-            public or private: if you <code>@mention</code> a remote account, the
-            comment text is sent to that account's server, and a copy also goes to
-            the trail's author if their account is on another instance. The
-            receiving server can reject it, but by then the text has already left
-            your instance. In practice, this means a comment on a private trail can
-            still leave your instance if it mentions someone, or if the trail's
-            author is on a different one. Nothing about the trail itself travels
-            with the comment, neither its title nor its description nor its
-            location, only a reference to which trail it replies to.
+            <strong>Comments follow the trail they are on.</strong> A comment on a
+            public trail is sent to your followers, to connected instances, to
+            the trail's author if their account is on another instance, and to
+            any remote account you <code>@mention</code>. A comment on a private
+            trail is not sent to other instances.
           </li>
           <li>
             <strong>Copies live on other servers.</strong> A federated copy is
@@ -314,12 +308,9 @@ const LAST_UPDATED = "6 September 2026";
             <strong>Unpublishing is not deletion.</strong> Making a public trail
             or list private again stops it from being sent onward, but no
             deletion is sent, so copies already held by other instances stay
-            where they are. If you want a deletion to reach instances that
-            already received the trail, delete it while it is still public
-            rather than unpublishing first: deleting it afterwards still
-            reaches anyone who was mentioned in it, commented on it, logged a
-            summit on it, liked it or had it shared with them, but no longer
-            your followers.
+            where they are. To ask those instances to remove their copies, delete
+            the trail or list. That request is also sent if you made it private
+            first.
           </li>
           <li>
             <strong>Deletion is a request, not a guarantee.</strong> Deleting
@@ -382,11 +373,14 @@ const LAST_UPDATED = "6 September 2026";
             authentication system, never in readable form.
           </li>
           <li>
-            <strong>Files.</strong> Photos, GPX files and avatars are served from
-            a direct URL. There is no additional access token guarding that URL.
-            An unguessable filename is the only thing standing between a link and
-            the file it points to, and anyone who has or guesses that link can
-            retrieve the file.
+            <strong>Files.</strong> The photos and GPX files of a trail and the
+            cover image of a list are only served to people who can view that
+            trail or list: everyone if it is public, otherwise you, the people
+            you shared it with, and anyone who has its share link. The files of
+            waypoints and summit logs follow the same rule. A browser that has
+            already loaded a file may keep its copy for up to an hour after
+            access was withdrawn. Profile pictures can be retrieved by anyone who
+            has their URL.
           </li>
           <li>
             <strong>At rest.</strong> Content is not encrypted at rest by
@@ -461,20 +455,21 @@ const LAST_UPDATED = "6 September 2026";
             part in may read differently afterwards.
           </li>
           <li>
-            <strong>Activity records outlive content deletion, but not account
-            deletion.</strong> Your instance keeps a record of the federation
-            activities it sent on your behalf, meaning the ActivityPub messages
-            announcing your trails, lists, summit logs and comments to connected
-            instances; comments are recorded even when the trail they sit on is
-            private. These records embed a snapshot of the content as it was
-            when it was sent, including its description and location
-            coordinates where relevant, and deleting the content does not clear
-            them. They can be read without logging in, and each account's
-            records are listed at a public address, its ActivityPub outbox, so
-            nothing has to be guessed. Deleting your account does remove them:
-            every record made in your name goes with the account, and the only
-            one written afterwards is the deletion notice itself, which carries
-            your former account address and nothing else.
+            <strong>Activity records:</strong> your instance keeps a record of the
+            federation activities it sent on your behalf, meaning the ActivityPub
+            messages announcing your public trails, lists, summit logs and
+            comments to other instances. These records embed a snapshot of the
+            content as it was when it was sent, including its description and
+            location coordinates where relevant. While the content is public,
+            they can be read without logging in, and each account's records are
+            listed at a public address, its ActivityPub outbox. When you make a
+            trail or list private, its records are hidden from the public, along
+            with those of the comments and summit logs on it. When you delete
+            content, the snapshot is erased and only its address and the
+            recipients are kept, so that later deletion notices still reach them.
+            Deleting your account removes every record made in your name; the
+            only one written afterwards is the deletion notice itself, which
+            carries your former account address and nothing else.
           </li>
           <li>
             <strong>Federated copies:</strong> once a piece of public content has
