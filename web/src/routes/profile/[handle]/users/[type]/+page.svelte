@@ -1,5 +1,7 @@
 <script lang="ts">
     import { page } from "$app/state";
+    import BlockedGate from "#lib/components/blocked_gate.svelte";
+    import { unblockFromProfileTab } from "#lib/util/profile_blocked.ts";
     import { profile_follows_index } from "#lib/stores/profile_store.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { APIError } from "#lib/util/api_util.ts";
@@ -77,6 +79,13 @@
 
 <svelte:window onscroll={onListScroll} />
 
+{#key data.profile.acct}
+<BlockedGate
+    blocked={!!data.block}
+    acct={data.profile.acct}
+    kind="profile"
+    onunblock={() => unblockFromProfileTab(data.block!, data.profile.acct)}
+>
 <div style="min-height: 70vh">
     <h1 class="text-3xl font-semibold mb-4">{$_(page.params.type!)}</h1>
     <ul class="space-y-4">
@@ -113,3 +122,5 @@
         </div>
     {/if}
 </div>
+</BlockedGate>
+{/key}

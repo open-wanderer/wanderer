@@ -1,5 +1,6 @@
 <script lang="ts">
     import { page } from "$app/state";
+    import BlockedGate from "#lib/components/blocked_gate.svelte";
     import Calendar from "#lib/components/base/calendar.svelte";
     import DateRangeModal from "#lib/components/base/date_range_modal.svelte";
     import MultiSelect from "#lib/components/base/multi_select.svelte";
@@ -48,6 +49,10 @@
         type ActivityChartBucket,
         type ActivityChartTimeUnit,
     } from "#lib/util/activity_chart_util.ts";
+    import {
+        unblockFromProfileTab,
+        useProfileReveal,
+    } from "#lib/util/profile_blocked.ts";
     import Bar from "#lib/vendor/svelte-chartjs/bar.svelte";
     import Pie from "#lib/vendor/svelte-chartjs/pie.svelte";
     import {
@@ -115,7 +120,12 @@
               )
             : monthDateRange(new Date());
 
+    const setProfileRevealed = useProfileReveal();
+
     let activities: StatisticActivity[] = $state(untrack(() => data.activities));
+    // True while the blocked author's activities are shown. Every request on
+    // this page then asks for them again, because the normal results omit them.
+    let isRevealed = false;
     const filter: SummitLogFilter = $state(initialFilter);
     let periodMode = $state<PeriodMode>(initialPeriodMode);
     let appliedPeriodMode = $state<PeriodMode>(initialPeriodMode);
@@ -169,6 +179,8 @@
         ) {
             const currentFilter = untrack(() => copyFilter(filter));
             if (filtersEqual(currentFilter, nextFilter)) {
+                // The revealed activities are not part of the loaded data.
+                if (data.block && isRevealed) return;
                 activityRequestVersion += 1;
                 activities = data.activities;
             } else {
@@ -781,6 +793,8 @@
             const nextActivities = await profile_stats_index(
                 handle,
                 requestFilter,
+                fetch,
+                isRevealed ? { showBlocked: true } : undefined,
             );
             const currentViewerId = $currentUser?.id ?? null;
             if (
@@ -802,6 +816,33 @@
             }
         }
     }
+
+    async function reveal() {
+        const revealedActivities = await profile_stats_index(
+            page.params.handle!,
+            copyFilter(filter),
+            fetch,
+            { showBlocked: true },
+        );
+        activityRequestVersion += 1;
+        activities = revealedActivities;
+        isRevealed = true;
+        setProfileRevealed(true);
+    }
+
+    function hide() {
+        isRevealed = false;
+        activityRequestVersion += 1;
+        activities = data.activities;
+        setProfileRevealed(false);
+    }
+
+    // Another profile, or a block that was added or removed, starts unrevealed.
+    const gateKey = $derived(`${data.profile.acct}|${!!data.block}`);
+    $effect(() => {
+        gateKey;
+        isRevealed = false;
+    });
 </script>
 
 <svelte:head>
@@ -810,6 +851,15 @@
 
 <svelte:window onmouseup={handleWindowMouseUp} />
 
+{#key data.profile.acct}
+<BlockedGate
+    blocked={!!data.block}
+    acct={data.profile.acct}
+    kind="profile"
+    onunblock={() => unblockFromProfileTab(data.block!, data.profile.acct)}
+    onreveal={reveal}
+    onhide={hide}
+>
 <div
     class="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,_1fr)] gap-y-4 max-w-6xl mx-auto"
 >
@@ -1135,6 +1185,8 @@
         </div>
     </div>
 </div>
+</BlockedGate>
+{/key}
 
 <DateRangeModal
     bind:this={periodRangeModal}

@@ -4,7 +4,7 @@
     import type { DropdownItem } from "#lib/components/base/dropdown.svelte";
     import ProfileBlockActions from "#lib/components/profile/profile_block_actions.svelte";
     import ProfileShareModal from "#lib/components/profile/profile_share_modal.svelte";
-    import { provideProfileReveal } from "#lib/util/profile_reveal_context.ts";
+    import { provideProfileReveal } from "#lib/util/profile_blocked.ts";
     import { _ } from "svelte-i18n";
     import MetaTags from "#lib/components/base/meta_tags.svelte";
 
