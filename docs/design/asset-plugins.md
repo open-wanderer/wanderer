@@ -52,3 +52,31 @@ Server-generated route-placeholder SVGs are generated assets. Real photos take p
 A photo belongs to its contributor, who may withdraw it by unlinking or deleting it. Before that contributor's account is deleted, photos still linked to another actor's target move to the owner of the oldest surviving link to another owner's target. A trail or waypoint uses the trail's author as owner; a summit-log entry uses its own author. Other links remain intact. If the recipient already owns the same external identity and both photos have the same nonempty content hash, links are moved to that existing asset, duplicate links are combined and thumbnail marks are retained. Otherwise the contributed photo itself changes owner and keeps its bytes and links. A conflicting external identity is retained only in hidden provenance. Photos linked only to the deleted actor's own targets cascade normally.
 
 The record update API does not let non-superusers replace asset files, including through file modifiers. Metadata edits remain available to the author, and internal writes can still replace stored media.
+
+## Photo attachment and file API
+
+`PUT /api/v1/assets` uploads files as local photo assets, links the caller's existing photos, and makes independent local copies of readable photos owned by another author. Targets are trails, waypoints, or summit logs; a child target must belong to the supplied trail. Trails and waypoints require the trail's author or a current edit share. Summit-log photos require the entry's author or the trail's author. Copy lookup checks current source access and resolves reusable copies through private provenance. Concurrent requests share a copy operation.
+
+### Retrying raw uploads
+
+`PUT /api/v1/assets` accepts optional `uploadKeys` multipart text fields. Send one field per `files` part, in the same order, with exactly 32 lowercase hexadecimal characters (128 random bits) per logical file. Keys within a request must be distinct. Invalid or ambiguous pairings are rejected before any attachment is made. Omit the field for legacy behavior; those uploads are not deduplicated on retry. `assetIds` keeps its existing behavior.
+
+Keep the key, file bytes and name, effective metadata, and target when retrying a logical upload. File type is detected from the bytes. Keyed raw uploads ignore reserved provenance, hash, remote and generated-preview metadata. PocketBase commits the asset, its target links and the receipt together. A retry with current permission returns the same owned asset without making additional links or uploading another file. Use a new key for an intentional new upload, even if the bytes are identical.
+
+If a keyed upload uses a reserved route-preview filename, it is saved as an ordinary photo with an adjusted stored name. A waypoint or summit-log upload is bound to that child, not its parent trail: if the child moves, retry with its current trail context or omit it. Current visibility and edit permissions still apply.
+
+Reusing a key for another payload or target, or retrying after removal or handover of the asset or a recorded link, returns HTTP `409` with `{"code":"upload_key_conflict","message":"Upload key conflicts with an existing upload"}`. Do not retry this conflict. If earlier attachments succeeded, the response also contains `detail.attachedAssets`, `detail.uploadedAssets` and `detail.completedFileCount`, in request order as before. Successful replays count as completed uploads. Authorization is checked again before looking up the receipt; loss of permission returns the normal authorization/not-found error.
+
+Configured PocketBase create rules apply to new keyed assets and links, not to read-only replays. A create rule using the `Content-Length` or `Transfer-Encoding` request header is not supported for keyed uploads: the server rejects the write rather than evaluating the rule against the wrong multipart or link request framing.
+
+Receipts are private to the authenticated actor. They retain digests instead of raw upload keys, target bindings and filenames. They survive photo deletion or unlinking, with no expiry, and are deleted when that actor is deleted.
+
+### Removing and serving photos
+
+`DELETE /api/v1/assets/{id}` with a target removes only its matching link. Removing a photo is idempotent: an unknown asset or an asset not linked to the requested target returns `assetDeleted: false`. After a matching link is removed, an orphaned asset is deleted only when the caller owns it. Authors can withdraw their own linked photos even after their edit access ends. Without a target the caller must own the asset and its links are removed with it. `PATCH /api/v1/trail/{id}/thumbnail` marks a linked photo or clears all marks.
+
+`GET /api/v1/assets/{id}/file` rechecks asset access on every request, including conditional requests, and redirects internally to PocketBase's local file handler. The BFF forwards share tokens, authorization and validators, preserving bodyless 304 responses and cancellation. Downloads keep PocketBase's file-token, thumbnail and range handling.
+
+The supplied image and Compose configuration default to `BODY_SIZE_LIMIT=1G`. Asset batches have a fixed 1 GiB aggregate request limit, including multipart framing; increasing `BODY_SIZE_LIMIT` does not raise it. Error details retain completed attachments and file counts after partial writes. When building a saved record's response fails, the error identifies the committed record without publishing incomplete photo relations. Trail card queries request at most 100 IDs and return at most three photo links per trail, with the marked real photo ahead of generated route previews. Stored-file card URLs keep the file name and extension and carry any share token. Card asset expands retain all public scalar values; their metadata contains only `generated`, keeping unrelated metadata and private provenance out of card payloads.
+
+Failed attachment cleanup checks current links in a transaction and removes only an owned orphan. A copy that another request has already reused stays linked to its successfully saved targets.
