@@ -15,6 +15,9 @@ class _FakeStyle extends ml.StyleController {
   final layers = <String>[];
   final sources = <String>{};
 
+  /// GeoJSON of every source added, in order.
+  final drawnData = <String>[];
+
   /// Layer ids whose [addLayer] throws once.
   final failing = <String>{};
 
@@ -23,6 +26,7 @@ class _FakeStyle extends ml.StyleController {
     _calls++;
     await Future<void>.delayed(Duration.zero);
     if (!sources.add(source.id)) throw StateError('duplicate ${source.id}');
+    drawnData.add((source as ml.GeoJsonSource).data);
   }
 
   @override
@@ -77,7 +81,7 @@ class _FakeStyle extends ml.StyleController {
 const _drawn = ['trail-casing', 'trail-route', 'trail-arrows'];
 const _belowRecorded = [..._drawn, 'breadcrumb-route'];
 
-Trail _trail() => Trail(
+Trail _trail({double endLat = 47.001}) => Trail(
   id: 'trail',
   name: 'Trail',
   created: DateTime(2026),
@@ -88,7 +92,10 @@ Trail _trail() => Trail(
         Trk(
           trksegs: [
             Trkseg(
-              trkpts: [Wpt(lat: 47.0, lon: 9.0), Wpt(lat: 47.001, lon: 9.0)],
+              trkpts: [
+                Wpt(lat: 47.0, lon: 9.0),
+                Wpt(lat: endLat, lon: 9.0),
+              ],
             ),
           ],
         ),
@@ -254,4 +261,80 @@ void main() {
     await _settle();
     expect(bare.layers, _drawn);
   });
+
+  test('an edited track replaces the drawn one in the same place', () async {
+    outline.setTrail(_trail());
+    outline.attach(style, belowLayerId: 'breadcrumb-route');
+    await _settle();
+
+    outline.setTrail(_trail(endLat: 47.5));
+    await _settle();
+    expect(style.layers, _belowRecorded);
+    expect(style.drawnData, hasLength(2));
+    expect(style.drawnData.last, contains('47.5'));
+  });
+
+  test('a trail with the same track is not redrawn', () async {
+    final trail = _trail();
+    outline.setTrail(trail);
+    outline.attach(style);
+    await _settle();
+
+    outline.setTrail(trail.copyWith(name: 'Renamed'));
+    await _settle();
+    expect(style.drawnData, hasLength(1));
+  });
+
+  test('a track edited while hidden is drawn on the next show', () async {
+    outline.setTrail(_trail());
+    outline.attach(style);
+    outline.setVisible(false);
+    await _settle();
+
+    outline.setTrail(_trail(endLat: 47.5));
+    await _settle();
+    expect(style.layers, ['breadcrumb-route']);
+
+    outline.setVisible(true);
+    await _settle();
+    expect(style.drawnData.last, contains('47.5'));
+  });
+
+  test('edits during an add end with the last track', () async {
+    outline.setTrail(_trail());
+    outline.attach(style, belowLayerId: 'breadcrumb-route');
+    await Future<void>.delayed(Duration.zero);
+    outline.setTrail(_trail(endLat: 47.4));
+    outline.setTrail(_trail(endLat: 47.5));
+    await _settle();
+    expect(style.layers, _belowRecorded);
+    expect(style.drawnData.last, contains('47.5'));
+  });
+
+  test('a trail that loses its track is removed', () async {
+    outline.setTrail(_trail());
+    outline.attach(style);
+    await _settle();
+
+    outline.setTrail(_trail().copyWith(expand: null));
+    await _settle();
+    expect(style.layers, ['breadcrumb-route']);
+  });
+
+  test(
+    'a new style attached during a replacement gets the new track',
+    () async {
+      outline.setTrail(_trail());
+      outline.attach(style);
+      await _settle();
+      outline.setTrail(_trail(endLat: 47.5));
+      await Future<void>.delayed(Duration.zero);
+
+      final next = _FakeStyle();
+      outline.attach(next, belowLayerId: 'breadcrumb-route');
+      await _settle();
+      expect(next.layers, _belowRecorded);
+      expect(next.drawnData.single, contains('47.5'));
+    },
+  );
 }

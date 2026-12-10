@@ -1,17 +1,18 @@
 import 'package:flutter/foundation.dart';
+import 'package:gpx/gpx.dart';
 import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/map/trail_layer.dart';
 import 'package:wanderer/models/trail.dart';
 
-/// Owns whether the planned trail line is on the map's current style.
+/// Owns the line of a trail's track on the map's current style.
 ///
-/// Whether the line should be there depends on three things that change on
-/// their own schedule: a style is loaded (every theme switch brings a new one
-/// that has lost all added layers), the trail has arrived (a resumed session
-/// resolves it after the style), and the user shows or hides it. Each change
+/// What should be drawn depends on three things that change on their own
+/// schedule: the style (every theme switch brings a new one that has lost all
+/// added layers), the trail (it can arrive after the style, and an edit brings
+/// a new track), and whether the user shows or hides the line. Each change
 /// queues one step; a step compares what is wanted when it runs with what is
-/// on the style and adds or removes the line, so rapid changes end in the state
-/// of the last one and two steps never touch the style at once.
+/// on the style and adds, replaces or removes the line, so rapid changes end in
+/// the state of the last one and two steps never touch the style at once.
 class TrailOutline {
   TrailOutline({TrailLayer layer = const TrailLayer()}) : _layer = layer;
 
@@ -22,10 +23,13 @@ class TrailOutline {
   Trail? _trail;
   bool _visible = true;
 
-  /// Whether the line is on [_style]. Set before a step's first await and
-  /// never after it: a style attached in the meantime resets it, and the step
-  /// that was already running must not undo that.
-  bool _added = false;
+  /// The track whose line is on [_style], compared by identity: an edit
+  /// produces a new [Gpx], other changes to the trail keep the same one.
+  ///
+  /// Always set before the style call it describes, never after the await: a
+  /// style attached in the meantime resets it, and the step that was already
+  /// running must not undo that.
+  Gpx? _drawn;
 
   Future<void> _queue = Future<void>.value();
 
@@ -33,7 +37,7 @@ class TrailOutline {
   /// on the next one.
   void detach() {
     _style = null;
-    _added = false;
+    _drawn = null;
   }
 
   /// Binds the style the line is drawn on. With [belowLayerId] the line goes
@@ -41,10 +45,12 @@ class TrailOutline {
   void attach(ml.StyleController style, {String? belowLayerId}) {
     _style = style;
     _belowLayerId = belowLayerId;
-    _added = false;
+    _drawn = null;
     _enqueue();
   }
 
+  /// Draws [trail]'s track in place of the current one. A trail without a track
+  /// removes the line.
   void setTrail(Trail trail) {
     _trail = trail;
     _enqueue();
@@ -54,6 +60,8 @@ class TrailOutline {
     _visible = visible;
     _enqueue();
   }
+
+  Gpx? get _wanted => _visible ? _trail?.expand?.gpx : null;
 
   void _enqueue() {
     _queue = _queue.then((_) async {
@@ -66,17 +74,19 @@ class TrailOutline {
   }
 
   Future<void> _apply() async {
-    final style = _style;
-    final trail = _trail;
-    final wanted = style != null && _visible && trail?.expand?.gpx != null;
-    if (wanted == _added) return;
-    if (wanted) {
-      _added = true;
-      await _layer.add(style, trail!, belowLayerId: _belowLayerId);
-    } else {
-      // Only reachable with a style: detaching and attaching reset `_added`.
-      _added = false;
-      await _layer.remove(style!);
+    final drawnStyle = _style;
+    if (drawnStyle == null || identical(_wanted, _drawn)) return;
+    if (_drawn != null) {
+      _drawn = null;
+      await _layer.remove(drawnStyle);
     }
+
+    // Read again: the style and the trail can change while the old line is
+    // being removed.
+    final style = _style;
+    final wanted = _wanted;
+    if (style == null || wanted == null) return;
+    _drawn = wanted;
+    await _layer.add(style, _trail!, belowLayerId: _belowLayerId);
   }
 }
