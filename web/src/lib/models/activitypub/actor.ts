@@ -16,6 +16,7 @@ export interface Actor {
     followers?: string;
     following?: string;
     is_local: boolean;
+    actor_type?: "person" | "instance";
     public_key: string;
     last_fetched: string;
     user?: string

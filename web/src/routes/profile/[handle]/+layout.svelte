@@ -141,6 +141,7 @@
             block={data.block}
             user={data.user}
             isOwnProfile={data.isOwnProfile}
+            reportable={data.actor?.actor_type !== "instance"}
         />
 
         <hr class="mt-4 border-input-border" />
