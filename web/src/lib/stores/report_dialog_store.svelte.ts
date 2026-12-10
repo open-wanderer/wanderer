@@ -1,4 +1,5 @@
 import type { ReportKind } from "#lib/models/report.ts";
+import type { OnBlocked } from "#lib/stores/block_dialog_store.svelte.ts";
 
 export interface ReportTarget {
     kind: ReportKind;
@@ -7,7 +8,7 @@ export interface ReportTarget {
     acct: string;
     authorId: string;
     authorBlocked?: boolean;
-    onblocked?: () => void | Promise<void>;
+    onblocked?: OnBlocked;
     returnFocus?: HTMLElement | null;
 }
 
