@@ -197,7 +197,13 @@
         {#if stage === "form"}
             <form id={formId} novalidate aria-busy={sending} onsubmit={submit}>
                 <fieldset disabled={sending} class="min-w-0">
-                    <div class="max-h-[calc(100dvh-14rem)] overflow-y-auto px-1 -mx-1 py-1 -my-1 space-y-4">
+                    <!-- A footer message makes the dialog taller; the body gives that room back so
+                         header and buttons stay inside the window. -->
+                    <div
+                        class="{failure
+                            ? 'max-h-[calc(100dvh-18rem)]'
+                            : 'max-h-[calc(100dvh-14rem)]'} overflow-y-auto px-1 -mx-1 py-1 -my-1 space-y-4"
+                    >
                         <div
                             id={targetId}
                             class="border border-input-border bg-input-background rounded-lg px-4 py-2"

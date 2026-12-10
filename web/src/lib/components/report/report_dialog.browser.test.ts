@@ -239,6 +239,21 @@ describe("form layout", () => {
         expect(scroller.contains(textarea())).toBe(true);
     });
 
+    it("gives the body less height while a footer message is shown", async () => {
+        stubFetch(() => Response.json({ message: "boom" }, { status: 500 }));
+        await openDialog();
+        const scroller = () => dialog().querySelector(".overflow-y-auto")!;
+        expect(scroller().className).toContain("max-h-[calc(100dvh-14rem)]");
+
+        chooseCategory("Spam");
+        write("x");
+        await send();
+        await vi.waitFor(() => expect(alertText()).not.toBe(""));
+
+        expect(scroller().className).toContain("max-h-[calc(100dvh-18rem)]");
+        expect(scroller().className).not.toContain("max-h-[calc(100dvh-14rem)]");
+    });
+
     it("limits the textarea to five rows and the limit", async () => {
         await openDialog();
 
