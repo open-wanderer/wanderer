@@ -43,7 +43,8 @@ export enum Collection {
     waypoints = "waypoints",
     trails_filter = "trails_filter",
     users_anonymous = "users_anonymous",
-    api_tokens = "api_tokens"
+    api_tokens = "api_tokens",
+    blocks = "blocks"
 
 }
 

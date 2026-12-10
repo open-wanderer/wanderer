@@ -16,7 +16,7 @@ function quotedList(ids: string[]) {
     return `[${ids.map((id) => `'${id}'`).join(", ")}]`;
 }
 
-function meiliFilterParts(filter: unknown): string[] {
+export function meiliFilterParts(filter: unknown): string[] {
     if (!filter) {
         return [];
     }
@@ -30,7 +30,7 @@ function meiliFilterParts(filter: unknown): string[] {
     return [];
 }
 
-function isIdOnlyDetailQuery(parts: string[]) {
+export function isIdOnlyDetailQuery(parts: string[]) {
     return parts.length > 0 && parts.every((part) => /\bid\s+IN\b/i.test(part));
 }
 

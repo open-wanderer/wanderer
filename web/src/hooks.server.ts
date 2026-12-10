@@ -12,6 +12,7 @@ import type { Actor } from '#lib/models/activitypub/actor.ts'
 import { normalizeLocale } from '#lib/i18n/locales.ts'
 import { handleError } from '#lib/util/api_util.ts'
 import { apiErrorsAsJson, isApiRequest } from '#lib/server/api_errors.ts'
+import { wrapBlockAware } from '#lib/server/block_filter.ts'
 import { clientAddress, settleOnAbort } from '#lib/server/http.ts'
 import { limitRequestBodies } from '#lib/server/request_body.ts'
 
@@ -235,7 +236,8 @@ const auth: Handle = async ({ event, resolve }) => {
   }
   const ms = new Meilisearch({ host: meiliHost, apiKey: meilisearchToken });
 
-  event.locals.ms = ms
+  event.locals.msUnfiltered = ms
+  event.locals.ms = wrapBlockAware(ms, event)
   event.locals.pb = pb
   event.locals.user = pb.authStore.record
   if (event.locals.user) {

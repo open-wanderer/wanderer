@@ -21,6 +21,7 @@ declare global {
 		interface Locals {
 			pb: PocketBase
 			ms: Meilisearch
+			msUnfiltered: Meilisearch
 			user: AuthModel | null,
 			settings: Settings | null
 

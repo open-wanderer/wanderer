@@ -105,7 +105,7 @@ export async function PUT(event: RequestEvent) {
         if (!ignoreDuplicates) {
             let duplicate: TrailSearchResult | null = null;
             try {
-                duplicate = await findDuplicate(event.locals.ms, trail)
+                duplicate = await findDuplicate(event.locals.msUnfiltered, trail)
             } catch (e: any) {
                 throw new ClientResponseError({ status: 500, response: { message: "Error checking for duplicates" } })
             }
