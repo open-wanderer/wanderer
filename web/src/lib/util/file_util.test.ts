@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getFileURL, isURL, isVideoURL } from "./file_util";
+import { attachShareToken, getFileURL, isURL, isVideoURL } from "./file_util";
 
 describe("file_util", () => {
     describe("getFileURL", () => {
@@ -32,6 +32,16 @@ describe("file_util", () => {
             expect(getFileURL(dummyRecord, "avatar.png", "100x100")).toBe(
                 "/api/v1/files/e864strfxo14pm4/253ac8164a00ad3/avatar.png?thumb=100x100",
             );
+        });
+
+        it("appends the token of a record opened through a share link", () => {
+            const shared: { expand: { author: string; share?: string } } = { ...dummyRecord, expand: { author: "a" } };
+            attachShareToken([shared], "token");
+            expect(shared.expand).toEqual({ author: "a", share: "token" });
+            const base = "/api/v1/files/e864strfxo14pm4/253ac8164a00ad3";
+            expect(getFileURL(shared, "track.gpx")).toBe(`${base}/track.gpx?share=token`);
+            expect(getFileURL(shared, "photo.jpg", "600x0")).toBe(`${base}/photo.jpg?thumb=600x0&share=token`);
+            expect(getFileURL(shared, "https://example.com/photo.jpg")).toBe("https://example.com/photo.jpg");
         });
 
         it("does not append thumb query parameter for video files", () => {

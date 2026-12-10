@@ -5,7 +5,7 @@ import { defaultTrailSearchAttributes, Trail, type TrailBoundingBox, type TrailF
 import type { Waypoint } from "#lib/models/waypoint.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import { deepEqual } from "#lib/util/deep_util.ts";
-import { getFileURL, objectToFormData } from "#lib/util/file_util.ts";
+import { attachShareToken, getFileURL, objectToFormData } from "#lib/util/file_util.ts";
 import { activeTrailDifficultyOptions, noSubcategoryFilterCategory, trailFilterDateBoundary } from "#lib/util/trail_filter_util.ts";
 import { TRAIL_SEARCH_LIMIT } from "#lib/config/search.ts";
 import { buildTrailSearchBoundsFilter, type TrailSearchBounds } from "#lib/util/trail_search_util.ts";
@@ -351,6 +351,14 @@ export async function trails_show(id: string, handle?: string, share?: string, l
     }
 
     const response: Trail = await r.json()
+
+    if (share) {
+        attachShareToken([
+            response,
+            ...(response.expand?.waypoints_via_trail ?? []),
+            ...(response.expand?.summit_logs_via_trail ?? []),
+        ], share);
+    }
 
     if (loadGPX) {
         if (!response.expand) {
@@ -703,6 +711,9 @@ export async function fetchGPX(trail: { gpx?: string } & Record<string, any>, f:
     }
     const gpxUrl = getFileURL(trail, trail.gpx);
     const response: Response = await f(gpxUrl);
+    if (!response.ok) {
+        return "";
+    }
     const gpxData = await response.text();
 
     return gpxData

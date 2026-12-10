@@ -7,8 +7,22 @@ export function getFileURL(record: { [key: string]: any; }, filename?: string, t
         return filename;
     }
 
-    const thumbQuery = thumb && !isVideoURL(filename) ? `?thumb=${thumb}` : '';
-    return `/api/v1/files/${record.collectionId}/${record.id}/${filename}${thumbQuery}`;
+    const params = new URLSearchParams();
+    if (thumb && !isVideoURL(filename)) {
+        params.set("thumb", thumb);
+    }
+    if (record.expand?.share) {
+        params.set("share", record.expand.share);
+    }
+    const query = params.size ? `?${params}` : "";
+    return `/api/v1/files/${record.collectionId}/${record.id}/${filename}${query}`;
+}
+
+/** Lets {@link getFileURL} reach the files of records opened through a share link. */
+export function attachShareToken(records: { expand?: { share?: string } }[], share: string) {
+    for (const record of records) {
+        record.expand = { ...record.expand, share };
+    }
 }
 
 export function isURL(value: string) {

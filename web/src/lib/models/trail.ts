@@ -65,7 +65,7 @@ class Trail {
         gpx?: GPX
         trail_share_via_trail?: TrailShare[]
         trail_like_via_trail?: TrailLike[]
-
+        share?: string
     }
     description?: string;
     author: string;
