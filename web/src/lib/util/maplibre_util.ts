@@ -279,7 +279,8 @@ export function createOverpassPopup(
     coordinates: GeoJSON.Position,
     action?: OverpassPopupAction,
 ) {
-    const tags: Record<string, string> = JSON.parse(feature.properties?.tags);
+    const rawTags = feature.properties?.tags;
+    const tags: Record<string, string> = typeof rawTags === "string" ? JSON.parse(rawTags) : rawTags ?? {};
     const name = tags.name ?? get(_)(feature.properties?.query) ?? "?"
 
     const popupContainer = document.createElement("div");

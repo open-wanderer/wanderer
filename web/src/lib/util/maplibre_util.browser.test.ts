@@ -2,7 +2,7 @@ import { Trail } from "#lib/models/trail.ts";
 import { Popup } from "maplibre-gl";
 import { addMessages, init } from "svelte-i18n";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
-import { createPopupFromTrail } from "./maplibre_util";
+import { createOverpassPopup, createPopupFromTrail } from "./maplibre_util";
 
 vi.mock("$app/state", () => ({ page: { data: {} } }));
 vi.mock("$app/env", () => ({ browser: false }));
@@ -36,4 +36,15 @@ it.each([
     expect(node.querySelector("h5 .fa-location-dot")?.parentElement?.textContent).toBe(location || undefined);
     expect(node.querySelectorAll("h5")).toHaveLength(Number(Boolean(label)) + Number(Boolean(location)));
     expect(node.textContent).not.toContain("?");
+});
+
+it.each([
+    { kind: "a JSON string", tags: JSON.stringify({ name: "Spring", natural: "spring" }) },
+    { kind: "an object", tags: { name: "Spring", natural: "spring" } },
+])("builds a POI popup when its tags are $kind", ({ tags }) => {
+    const feature: GeoJSON.Feature = { type: "Feature", geometry: { type: "Point", coordinates: [7, 46] }, properties: { tags } };
+    const node = createOverpassPopup(feature, [7, 46]);
+
+    expect(node.querySelector("h1")?.textContent).toBe("Spring");
+    expect(node.textContent).toContain("natural");
 });
