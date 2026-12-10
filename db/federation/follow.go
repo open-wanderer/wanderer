@@ -234,32 +234,6 @@ func ProcessFollowActivity(app core.App, actor *core.Record, activity pub.Activi
 		return err
 	}
 
-	// A blocked actor's request is parked: no Accept, no Reject and no
-	// notification, so nothing tells the sender about the block.
-	blocked, err := util.LookupBlock(app, object.Id, actor.Id)
-	if err != nil {
-		return err
-	}
-	if blocked {
-		if actor.GetBool("is_local") {
-			return nil
-		}
-		followCollection, err := app.FindCollectionByNameOrId("follows")
-		if err != nil {
-			return err
-		}
-		followRecord := core.NewRecord(followCollection)
-		followRecord.Set("follower", actor.Id)
-		followRecord.Set("followee", object.Id)
-		followRecord.Set("status", "pending")
-		if err := app.Save(followRecord); err != nil {
-			if _, findErr := app.FindFirstRecordByFilter("follows", "follower={:follower} && followee={:followee}", dbx.Params{"follower": actor.Id, "followee": object.Id}); findErr != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
 	// a remote actor has requested the follow
 	// this means we have not yet created a follow entry in our db
 	repeated := false
@@ -275,19 +249,52 @@ func ProcessFollowActivity(app core.App, actor *core.Record, activity pub.Activi
 			return processInstanceFollow(app, followCollection, actor, object, activity)
 		}
 
-		followRecord := core.NewRecord(followCollection)
-		followRecord.Set("follower", actor.Id)
-		followRecord.Set("followee", object.Id)
-
-		// Person actors are accepted automatically.
-		followRecord.Set("status", "accepted")
-		err = app.Save(followRecord)
-		if err != nil {
-			// Repeated requests for the same follow receive their own Accept.
-			if _, findErr := app.FindFirstRecordByFilter("follows", "follower={:follower} && followee={:followee}", dbx.Params{"follower": actor.Id, "followee": object.Id}); findErr != nil {
+		// The block lookup and the insert share one transaction, which a block
+		// cannot interleave with: the block's own transaction removes the pair's
+		// follows, so a follow stored after its lookup would outlive the block.
+		// The Accept and the notification follow the commit.
+		held := false
+		err = app.RunInTransaction(func(txApp core.App) error {
+			blocked, err := util.LookupBlock(txApp, object.Id, actor.Id)
+			if err != nil {
 				return err
 			}
-			repeated = true
+			held = blocked
+
+			followRecord := core.NewRecord(followCollection)
+			followRecord.Set("follower", actor.Id)
+			followRecord.Set("followee", object.Id)
+			// Person actors are accepted automatically, a blocked actor's
+			// request is parked.
+			if blocked {
+				followRecord.Set("status", "pending")
+			} else {
+				followRecord.Set("status", "accepted")
+			}
+			if err := txApp.Save(followRecord); err != nil {
+				// Repeated requests for the same follow receive their own Accept.
+				if _, findErr := txApp.FindFirstRecordByFilter("follows", "follower={:follower} && followee={:followee}", dbx.Params{"follower": actor.Id, "followee": object.Id}); findErr != nil {
+					return err
+				}
+				repeated = true
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		// A blocked actor's request gets no Accept, no Reject and no
+		// notification, so nothing tells the sender about the block.
+		if held {
+			return nil
+		}
+	} else {
+		blocked, err := util.LookupBlock(app, object.Id, actor.Id)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			return nil
 		}
 	}
 

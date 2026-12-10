@@ -39,27 +39,39 @@ func CreateFollowHandler() func(e *core.RecordRequestEvent) error {
 			return e.Next()
 		}
 		follower, followee := e.Record.GetString("follower"), e.Record.GetString("followee")
-		// A lookup that fails is an error for every caller, so neither answer
-		// below depends on whether a block exists.
-		followerBlocks, err := util.LookupBlock(e.App, follower, followee)
-		if err != nil {
-			return e.InternalServerError("", err)
-		}
-		if followerBlocks {
-			return e.BadRequestError("You cannot follow a user you blocked.", nil)
-		}
-		// The request stays pending and is never delivered, so the blocked
-		// user sees an ordinary follow request that nobody answers.
-		followeeBlocks, err := util.LookupBlock(e.App, followee, follower)
-		if err != nil {
-			return e.InternalServerError("", err)
-		}
-		if followeeBlocks {
-			e.Record.Set("status", "pending")
+
+		// The block lookup and the insert share one transaction. A block is
+		// created in a transaction of its own that also removes the pair's
+		// follows, so a follow cannot slip in between the lookup and the insert
+		// and survive the block. Delivery waits for the commit.
+		app := e.App
+		held := false
+		err := app.RunInTransaction(func(txApp core.App) error {
+			// A lookup that fails is an error for every caller, so neither
+			// answer below depends on whether a block exists.
+			followerBlocks, err := util.LookupBlock(txApp, follower, followee)
+			if err != nil {
+				return e.InternalServerError("", err)
+			}
+			if followerBlocks {
+				return e.BadRequestError("You cannot follow a user you blocked.", nil)
+			}
+			// The request stays pending and is never delivered, so the blocked
+			// user sees an ordinary follow request that nobody answers.
+			followeeBlocks, err := util.LookupBlock(txApp, followee, follower)
+			if err != nil {
+				return e.InternalServerError("", err)
+			}
+			if followeeBlocks {
+				e.Record.Set("status", "pending")
+				held = true
+			}
+			e.App = txApp
 			return e.Next()
-		}
+		})
+		e.App = app
 		// Don't deliver when the save failed.
-		if err := e.Next(); err != nil {
+		if err != nil || held {
 			return err
 		}
 		federation.CreateFollowActivity(e.App, e.Record)
