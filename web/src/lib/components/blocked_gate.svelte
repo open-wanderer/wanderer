@@ -111,7 +111,7 @@
     {@render children()}
 {:else}
     <section
-        class="border border-input-border bg-input-background rounded-xl p-8 max-w-xl mx-auto text-center"
+        class="border border-input-border bg-input-background dark:bg-background rounded-xl p-8 max-w-xl mx-auto text-center"
         aria-labelledby="{uid}-title"
         data-blocked-notice
     >

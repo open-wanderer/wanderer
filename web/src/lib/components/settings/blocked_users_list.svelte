@@ -137,13 +137,13 @@
                     {@const actor = row.expand.blocked}
                     {@const acct = acctOf(actor)}
                     {@const date = blockedOn(row.created)}
-                    <li class="flex items-center gap-4 px-4 py-4">
+                    <li class="flex flex-wrap sm:flex-nowrap items-center gap-x-4 gap-y-3 px-4 py-4">
                         <img
                             class="w-10 aspect-square rounded-full shrink-0"
                             src={avatar(actor)}
                             alt=""
                         />
-                        <div class="min-w-0 flex-1">
+                        <div class="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
                             <a
                                 id="blocked-user-link-{row.id}"
                                 class="font-semibold underline-offset-4 hover:underline focus-visible:ring-4 ring-input-ring rounded-md"
@@ -163,7 +163,7 @@
                         <Button
                             secondary
                             id="unblock-user-{row.id}"
-                            extraClasses="shrink-0 min-h-10"
+                            extraClasses="shrink-0 min-h-10 ml-14 sm:ml-0"
                             ariaLabel={$_("unblock-user-label", { values: { acct } })}
                             loading={unblocking.includes(row.id!)}
                             onclick={() => unblock(row)}
