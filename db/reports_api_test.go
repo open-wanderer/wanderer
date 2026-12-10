@@ -201,7 +201,7 @@ func TestReportTracer(t *testing.T) {
 				"category": "spam", "comment": "x"}, "target_unavailable"},
 			"kind outside the five": {token, map[string]string{"target_kind": "waypoint", "target_id": trail.Id,
 				"category": "spam", "comment": "x"}, "target_unavailable"},
-			"kind not yet available": {token, map[string]string{"target_kind": "list", "target_id": trail.Id,
+			"id of another kind": {token, map[string]string{"target_kind": "list", "target_id": trail.Id,
 				"category": "spam", "comment": "x"}, "target_unavailable"},
 			"no category": {token, map[string]string{"target_kind": "trail", "target_id": trail.Id,
 				"comment": "x"}, ""},

@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"pocketbase/util"
@@ -66,37 +67,102 @@ func reportActorHandle(actor *core.Record) string {
 	return actor.GetString("preferred_username") + "@" + host
 }
 
-// resolveReportTarget loads the reported object and the actor that owns it.
-func resolveReportTarget(app core.App, kind, id string) (target, author *core.Record, err error) {
-	if kind != "trail" || id == "" {
-		return nil, nil, fmt.Errorf("report kind %q is not available", kind)
-	}
-	if target, err = app.FindRecordById(util.ReportKindCollections[kind], id); err != nil {
-		return nil, nil, err
-	}
-	if author, err = app.FindRecordById("activitypub_actors", target.GetString("author")); err != nil {
-		return nil, nil, err
-	}
-	return target, author, nil
+// reportTarget is a reported object with the actor that owns it.
+type reportTarget struct {
+	kind           string
+	record, author *core.Record
+	iri            string
 }
 
-func reportSnapshot(kind string, target, author *core.Record) map[string]any {
-	return map[string]any{
-		"version": 1,
-		"kind":    kind,
-		"id":      target.Id,
-		"iri":     reportTargetIRI(kind, target),
-		"public":  target.GetBool("public"),
-		"author": map[string]any{
-			"id":       author.Id,
-			"iri":      author.GetString("iri"),
-			"handle":   reportActorHandle(author),
-			"is_local": author.GetBool("is_local"),
-		},
-		"taken_at":    time.Now().UTC().Format(time.RFC3339),
-		"name":        target.GetString("name"),
-		"description": target.GetString("description"),
+// resolveReportTarget loads the reported object and the actor that owns it. It
+// returns an error unless the requester can view the object, so every failing
+// step, a database error included, ends in the same refusal.
+func resolveReportTarget(app core.App, info *core.RequestInfo, kind, id string) (*reportTarget, error) {
+	collection, ok := util.ReportKindCollections[kind]
+	if !ok || id == "" {
+		return nil, fmt.Errorf("report kind %q is not available", kind)
 	}
+	record, err := app.FindRecordById(collection, id)
+	if err != nil {
+		return nil, err
+	}
+	if ok, err := app.CanAccessRecord(record, info, record.Collection().ViewRule); err != nil || !ok {
+		return nil, fmt.Errorf("report target is not viewable: %v", err)
+	}
+
+	author := record
+	if kind != "actor" {
+		if author, err = app.FindRecordById("activitypub_actors", record.GetString("author")); err != nil {
+			return nil, err
+		}
+	}
+	if util.IsInstanceActor(author) {
+		return nil, fmt.Errorf("instance actors can't be reported")
+	}
+	if kind == "actor" {
+		if err := reportProfileViewable(app, info, record); err != nil {
+			return nil, err
+		}
+	}
+	return &reportTarget{kind: kind, record: record, author: author, iri: reportTargetIRI(kind, record)}, nil
+}
+
+// reportProfileViewable applies the privacy rule of the profile route to a
+// local profile: a private or unreadable setting hides it from everybody but
+// its owner.
+func reportProfileViewable(app core.App, info *core.RequestInfo, actor *core.Record) error {
+	if !actor.GetBool("is_local") {
+		return nil
+	}
+	settings, err := reportProfileSettings(app, actor)
+	if err != nil {
+		return err
+	}
+	if info.Auth != nil && actor.GetString("user") == info.Auth.Id {
+		return nil
+	}
+	privacy := settings.GetString("privacy")
+	if privacy == "" {
+		return nil
+	}
+	result := map[string]any{}
+	if err := json.Unmarshal([]byte(privacy), &result); err != nil {
+		return fmt.Errorf("unreadable privacy setting: %w", err)
+	}
+	if result["account"] == "private" {
+		return fmt.Errorf("profile is private")
+	}
+	return nil
+}
+
+func reportProfileSettings(app core.App, actor *core.Record) (*core.Record, error) {
+	user := actor.GetString("user")
+	if user == "" {
+		return nil, fmt.Errorf("local actor without a user")
+	}
+	return app.FindFirstRecordByData("settings", "user", user)
+}
+
+func reportSnapshot(target *reportTarget) map[string]any {
+	snapshot := map[string]any{
+		"version": 1,
+		"kind":    target.kind,
+		"id":      target.record.Id,
+		"iri":     target.iri,
+		"public":  target.record.GetBool("public"),
+		"author": map[string]any{
+			"id":       target.author.Id,
+			"iri":      target.author.GetString("iri"),
+			"handle":   reportActorHandle(target.author),
+			"is_local": target.author.GetBool("is_local"),
+		},
+		"taken_at": time.Now().UTC().Format(time.RFC3339),
+	}
+	if target.kind == "trail" || target.kind == "list" {
+		snapshot["name"] = target.record.GetString("name")
+		snapshot["description"] = target.record.GetString("description")
+	}
+	return snapshot
 }
 
 // CreateReportHandler handles OnRecordCreateRequest of reports. Whatever goes
@@ -113,33 +179,29 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 		if err != nil {
 			return reportUnavailable()
 		}
-		kind := e.Record.GetString("target_kind")
-		target, author, err := resolveReportTarget(e.App, kind, e.Record.GetString("target_id"))
-		if err != nil {
-			return reportUnavailable()
-		}
 		info, err := e.RequestInfo()
 		if err != nil {
 			return reportUnavailable()
 		}
-		if ok, err := e.App.CanAccessRecord(target, info, target.Collection().ViewRule); err != nil || !ok {
+		target, err := resolveReportTarget(e.App, info, e.Record.GetString("target_kind"), e.Record.GetString("target_id"))
+		if err != nil {
 			return reportUnavailable()
 		}
-		if author.Id == reporter.Id {
+		if target.author.Id == reporter.Id {
 			return reportRefusal("own_content", "You can't report your own content.")
 		}
 
 		comment := strings.ReplaceAll(e.Record.GetString("comment"), "\r\n", "\n")
 		e.Record.Set("comment", strings.TrimSpace(comment))
 
-		snapshot := reportSnapshot(kind, target, author)
+		snapshot := reportSnapshot(target)
 
 		app := e.App
 		defer func() { e.App = app }()
 		return app.RunInTransaction(func(txApp core.App) error {
 			e.Record.Set("reporter", reporter.Id)
-			e.Record.Set("target_actor", author.Id)
-			e.Record.Set("target_iri", reportTargetIRI(kind, target))
+			e.Record.Set("target_actor", target.author.Id)
+			e.Record.Set("target_iri", target.iri)
 			e.Record.Set("snapshot", snapshot)
 			e.Record.Set("status", "open")
 			e.Record.Set("resolved_at", "")
