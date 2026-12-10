@@ -745,5 +745,13 @@
   "clear_search_history_confirm": "Alle letzten Suchanfragen entfernen?",
   "@clear_search_history_confirm": {
     "description": "Body of the dialog confirming that the whole search history is removed."
+  },
+  "destination": "Destination",
+  "@destination": {
+    "description": "Noun. Shown in the navigation banner after the last turn, when the next point is the end of the route. A countdown such as 'in 400 m' is shown below it."
+  },
+  "show_track": "Show track",
+  "@show_track": {
+    "description": "Label of an on/off button on the navigation map that shows or hides the planned trail with its markers, not the track being recorded."
   }
 }
