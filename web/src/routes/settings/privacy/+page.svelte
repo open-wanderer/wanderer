@@ -3,9 +3,12 @@
     import RadioGroup, {
         type RadioItem,
     } from "#lib/components/base/radio_group.svelte";
+    import BlockedUsersList from "#lib/components/settings/blocked_users_list.svelte";
     import type { Settings } from "#lib/models/settings.ts";
     import { settings_update } from "#lib/stores/settings_store.ts";
     import { _ } from "svelte-i18n";
+
+    let { data } = $props();
 
     let settings = $derived(page.data.settings as Settings);
 
@@ -121,3 +124,5 @@
 {#if settings?.privacy?.lists == "public"}
     <p class="mt-4 text-sm text-gray-500">{$_("public-federation-hint")}</p>
 {/if}
+
+<BlockedUsersList initial={data.blocks} error={data.blocksError}></BlockedUsersList>

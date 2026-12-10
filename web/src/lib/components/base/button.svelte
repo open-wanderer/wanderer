@@ -12,6 +12,7 @@
         loading?: boolean;
         disabled?: boolean;
         tooltip?: string | undefined;
+        ariaLabel?: string;
         form?: string;
         id?: string | undefined;
         children?: Snippet;
@@ -28,6 +29,7 @@
         loading = false,
         disabled = false,
         tooltip = undefined,
+        ariaLabel = undefined,
         id = undefined,
         form,
         children,
@@ -44,6 +46,7 @@
     disabled={disabled || loading}
     class:tooltip={(tooltip?.length ?? 0) > 0}
     data-title={tooltip}
+    aria-label={ariaLabel}
     {form}
     {onclick}
     {type}
