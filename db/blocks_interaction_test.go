@@ -324,6 +324,53 @@ func TestBlockFollowRefusedForBlocker(t *testing.T) {
 	}
 }
 
+// An accepted follow must not be pointed at another actor: that would hand a
+// blocked user an accepted follow of the blocker, or the blocker a follow of
+// the blocked user, without either passing the checks of a new follow.
+func TestBlockFollowCannotBeRepointed(t *testing.T) {
+	w := newInteractionWorld(t)
+	a, b, c := w.a, w.b, w.c
+	if status := w.api.block(w.api.token(a), a, b); status != http.StatusOK {
+		t.Fatalf("block answered %d", status)
+	}
+	for _, follower := range []*core.Record{a, b} {
+		if status := w.api.status(http.MethodPost, "/api/collections/follows/records", w.api.token(follower),
+			map[string]any{"follower": follower.Id, "followee": c.Id, "status": "accepted"}); status != http.StatusOK {
+			t.Fatalf("follow of the third user answered %d", status)
+		}
+	}
+	w.settle()
+
+	repoint := func(follower, followee *core.Record) int {
+		rows := w.follows(follower, c)
+		if len(rows) != 1 {
+			t.Fatalf("%d follows of the third user, want one", len(rows))
+		}
+		return w.api.status(http.MethodPatch, "/api/collections/follows/records/"+rows[0].Id, w.api.token(follower),
+			map[string]any{"followee": followee.Id})
+	}
+	if status := repoint(b, a); status != http.StatusBadRequest {
+		t.Errorf("pointing the blocked user's follow at the blocker answered %d, want 400", status)
+	}
+	if status := repoint(a, b); status != http.StatusBadRequest {
+		t.Errorf("pointing the blocker's follow at the blocked user answered %d, want 400", status)
+	}
+	if rows := w.follows(b, a); len(rows) != 0 {
+		t.Errorf("the blocked user holds a follow of the blocker with status %q", rows[0].GetString("status"))
+	}
+	if rows := w.follows(a, b); len(rows) != 0 {
+		t.Errorf("the blocker holds a follow of the blocked user with status %q", rows[0].GetString("status"))
+	}
+
+	// Without a block the answer is the same, so it tells nothing about one.
+	if status := w.api.unblock(w.api.token(a), a, b); status != http.StatusNoContent {
+		t.Fatalf("unblock answered %d", status)
+	}
+	if status := repoint(b, a); status != http.StatusBadRequest {
+		t.Errorf("pointing a follow at another user without a block answered %d, want 400", status)
+	}
+}
+
 func TestBlockFollowControl(t *testing.T) {
 	w := newInteractionWorld(t)
 	a, c := w.a, w.c

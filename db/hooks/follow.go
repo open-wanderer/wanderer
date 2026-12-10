@@ -80,19 +80,25 @@ func CreateFollowHandler() func(e *core.RecordRequestEvent) error {
 	}
 }
 
-// UpdateFollowRequestHandler handles OnRecordUpdateRequest("follows") and makes
-// updates involving the local instance actor superuser-only.
+// UpdateFollowRequestHandler handles OnRecordUpdateRequest("follows"). It makes
+// updates involving the local instance actor superuser-only, keeps the followee
+// of a stored follow fixed and keeps a held request held.
 func UpdateFollowRequestHandler() func(e *core.RecordRequestEvent) error {
 	return func(e *core.RecordRequestEvent) error {
 		if err := guardInstanceFollowRequest(e); err != nil {
 			return err
 		}
+		// Pointing a stored follow at another actor would skip the block lookup
+		// and the delivery of a new follow. It is refused for every pair, so the
+		// answer does not depend on a block.
+		original := e.Record.Original()
+		if !e.HasSuperuserAuth() && original.GetString("followee") != e.Record.GetString("followee") {
+			return e.BadRequestError("The followed user cannot be changed.", nil)
+		}
 		// A held request must not be promoted by the follower. A block lookup
 		// that fails counts as a block here, so the status stays as it was.
 		if util.EitherBlocks(e.App, e.Record.GetString("follower"), e.Record.GetString("followee")) {
-			if original := e.Record.Original(); original != nil {
-				e.Record.Set("status", original.GetString("status"))
-			}
+			e.Record.Set("status", original.GetString("status"))
 		}
 		return e.Next()
 	}

@@ -159,7 +159,10 @@ func TestUpdateFollowRequestHandlerRejectsExistingInstanceFollow(t *testing.T) {
 func TestFollowRequestHandlersIgnoreUserLevelFollows(t *testing.T) {
 	f := newGuardFixture(t)
 
-	rec := f.newFollow(t, f.alice.Id, f.bob.Id)
+	rec, err := f.app.FindRecordById("follows", createFollowRecord(t, f.app, f.alice.Id, f.bob.Id, "accepted").Id)
+	if err != nil {
+		t.Fatalf("reload follow: %v", err)
+	}
 	reached, err := runGuard(UpdateFollowRequestHandler(), f.app, f.regularAuth(), rec)
 	if err != nil || !reached {
 		t.Fatalf("user-level update: reached=%v err=%v", reached, err)
