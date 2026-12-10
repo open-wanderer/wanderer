@@ -111,7 +111,11 @@
     function focusItem(index: number) {
         const entries = menuItemElements();
         if (entries.length === 0) return;
-        entries[(index + entries.length) % entries.length].focus({ preventScroll: true });
+        const entry = entries[(index + entries.length) % entries.length];
+        entry.focus({ preventScroll: true });
+        // A menu that fits neither above nor below the trigger reaches past the window,
+        // and the focused item has to be seen; nothing moves when it already is.
+        entry.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
 
     function focusTrigger() {

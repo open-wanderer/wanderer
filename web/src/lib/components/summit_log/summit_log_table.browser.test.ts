@@ -189,6 +189,7 @@ describe("the menu on a row by somebody else", () => {
 
         expect(cells.at(-1)?.textContent?.trim()).toBe("Actions");
         expect(cells.at(-1)?.querySelector(".sr-only")).not.toBeNull();
+        expect(cells.at(-1)?.classList.contains("relative")).toBe(true);
     });
 
     it("renders a log without an expanded author without a menu and without an error", () => {

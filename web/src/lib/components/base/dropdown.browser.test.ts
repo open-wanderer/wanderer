@@ -129,6 +129,21 @@ describe("Dropdown keyboard support", () => {
         expect(focus.mock.calls[call][0]).toEqual({ preventScroll: true });
     });
 
+    it("scrolls the focused item into view only as far as needed, so a menu that reaches past the window stays usable", async () => {
+        const scrollIntoView = vi.fn();
+        Element.prototype.scrollIntoView = scrollIntoView;
+        const target = mountDropdown();
+        await open(target);
+        const [, second, third] = menuItems(target);
+
+        press(second, "ArrowDown");
+        press(third, "End");
+
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+        expect(scrollIntoView.mock.instances.at(-1)).toBe(third);
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    });
+
     it("moves focus with ArrowDown and ArrowUp, wrapping and skipping separators", async () => {
         const target = mountDropdown();
         await open(target);

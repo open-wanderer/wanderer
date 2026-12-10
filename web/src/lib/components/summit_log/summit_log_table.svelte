@@ -161,7 +161,8 @@
                 </th>
             {/if}
             {#if showMenu && $currentUser}
-                <th><span class="sr-only">{$_("actions")}</span></th>
+                <!-- Positioned so that the hidden label stays inside the table's scroll area. -->
+                <th class="relative"><span class="sr-only">{$_("actions")}</span></th>
             {/if}
         </tr>
     </thead>
