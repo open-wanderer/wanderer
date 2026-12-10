@@ -39,12 +39,22 @@ func CreateFollowHandler() func(e *core.RecordRequestEvent) error {
 			return e.Next()
 		}
 		follower, followee := e.Record.GetString("follower"), e.Record.GetString("followee")
-		if util.BlocksActor(e.App, follower, followee) {
+		// A lookup that fails is an error for every caller, so neither answer
+		// below depends on whether a block exists.
+		followerBlocks, err := util.LookupBlock(e.App, follower, followee)
+		if err != nil {
+			return e.InternalServerError("", err)
+		}
+		if followerBlocks {
 			return e.BadRequestError("You cannot follow a user you blocked.", nil)
 		}
 		// The request stays pending and is never delivered, so the blocked
 		// user sees an ordinary follow request that nobody answers.
-		if util.BlocksActor(e.App, followee, follower) {
+		followeeBlocks, err := util.LookupBlock(e.App, followee, follower)
+		if err != nil {
+			return e.InternalServerError("", err)
+		}
+		if followeeBlocks {
 			e.Record.Set("status", "pending")
 			return e.Next()
 		}
@@ -65,7 +75,8 @@ func UpdateFollowRequestHandler() func(e *core.RecordRequestEvent) error {
 		if err := guardInstanceFollowRequest(e); err != nil {
 			return err
 		}
-		// A held request must not be promoted by the follower.
+		// A held request must not be promoted by the follower. A block lookup
+		// that fails counts as a block here, so the status stays as it was.
 		if util.EitherBlocks(e.App, e.Record.GetString("follower"), e.Record.GetString("followee")) {
 			if original := e.Record.Original(); original != nil {
 				e.Record.Set("status", original.GetString("status"))

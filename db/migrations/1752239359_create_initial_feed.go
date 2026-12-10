@@ -26,10 +26,12 @@ func init() {
 				return err
 			}
 
-			feed.SetRaw("created", t.GetDateTime("created"))
-			err = app.Save(feed)
-			if err != nil {
-				return err
+			// InsertIntoFeed returns no record for an item a block keeps out.
+			if feed != nil {
+				feed.SetRaw("created", t.GetDateTime("created"))
+				if err := app.Save(feed); err != nil {
+					return err
+				}
 			}
 
 			followers, err := app.FindRecordsByFilter("follows", "followee={:author}", "", -1, 0, dbx.Params{"author": trailAuthor.Id})
@@ -42,6 +44,9 @@ func init() {
 					return err
 				}
 
+				if feed == nil {
+					continue
+				}
 				feed.SetRaw("created", t.GetDateTime("created"))
 				err = app.Save(feed)
 				if err != nil {
@@ -66,10 +71,12 @@ func init() {
 				return err
 			}
 
-			feed.SetRaw("created", t.GetDateTime("created"))
-			err = app.Save(feed)
-			if err != nil {
-				return err
+			// InsertIntoFeed returns no record for an item a block keeps out.
+			if feed != nil {
+				feed.SetRaw("created", t.GetDateTime("created"))
+				if err := app.Save(feed); err != nil {
+					return err
+				}
 			}
 
 			followers, err := app.FindRecordsByFilter("follows", "followee={:author}", "", -1, 0, dbx.Params{"author": listAuthor.Id})
@@ -82,6 +89,9 @@ func init() {
 					return err
 				}
 
+				if feed == nil {
+					continue
+				}
 				feed.SetRaw("created", t.GetDateTime("created"))
 				err = app.Save(feed)
 				if err != nil {

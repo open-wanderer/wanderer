@@ -14,19 +14,36 @@ import (
 // their separators fit the 40000 character limit of user_blocked_actors.actors.
 const MaxBlocksPerUser = 2000
 
-// BlocksActor reports whether the blocker actor blocks the blocked actor. Any
-// failure counts as not blocked, because callers run before the blocks table
-// exists on databases that are still migrating.
-func BlocksActor(app core.App, blocker, blocked string) bool {
+// LookupBlock reports whether the blocker actor blocks the blocked actor. No
+// row, and no blocks table on databases that are still migrating, mean not
+// blocked; any other failure is returned, so a caller that cannot afford to
+// guess can refuse the request.
+func LookupBlock(app core.App, blocker, blocked string) (bool, error) {
 	if blocker == "" || blocked == "" {
-		return false
+		return false, nil
 	}
 	var one int
-	return app.DB().NewQuery("SELECT 1 FROM blocks WHERE blocker = {:a} AND blocked = {:b} LIMIT 1").
-		Bind(dbx.Params{"a": blocker, "b": blocked}).Row(&one) == nil
+	err := app.DB().NewQuery("SELECT 1 FROM blocks WHERE blocker = {:a} AND blocked = {:b} LIMIT 1").
+		Bind(dbx.Params{"a": blocker, "b": blocked}).Row(&one)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, sql.ErrNoRows), !app.HasTable("blocks"):
+		return false, nil
+	}
+	return false, err
 }
 
-// EitherBlocks reports whether either actor blocks the other.
+// BlocksActor is LookupBlock for callers that guard a delivery: a check that
+// could not run counts as a block, so a failed read suppresses one
+// notification or parks one follow instead of letting it through.
+func BlocksActor(app core.App, blocker, blocked string) bool {
+	blocks, err := LookupBlock(app, blocker, blocked)
+	return blocks || err != nil
+}
+
+// EitherBlocks reports whether either actor blocks the other, failing closed
+// like BlocksActor.
 func EitherBlocks(app core.App, a, b string) bool {
 	return BlocksActor(app, a, b) || BlocksActor(app, b, a)
 }

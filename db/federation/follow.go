@@ -236,7 +236,11 @@ func ProcessFollowActivity(app core.App, actor *core.Record, activity pub.Activi
 
 	// A blocked actor's request is parked: no Accept, no Reject and no
 	// notification, so nothing tells the sender about the block.
-	if util.BlocksActor(app, object.Id, actor.Id) {
+	blocked, err := util.LookupBlock(app, object.Id, actor.Id)
+	if err != nil {
+		return err
+	}
+	if blocked {
 		if actor.GetBool("is_local") {
 			return nil
 		}
