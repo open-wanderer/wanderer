@@ -226,3 +226,207 @@ describe("Dropdown keyboard support", () => {
         expect(menuItems(target)).toHaveLength(3);
     });
 });
+
+type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number };
+
+function box(left: number, top: number, width: number, height: number): Box {
+    return { left, top, width, height, right: left + width, bottom: top + height };
+}
+
+function rectOf(found: Box) {
+    return { ...found, x: found.left, y: found.top, toJSON: () => found } as DOMRect;
+}
+
+// jsdom has no layout, so the trigger, the menu and the scroll container get fixed rectangles.
+function stubLayout(rects: { toggle: Box; menu: Box; container?: Box }) {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        if (this.matches(".dropdown-toggle")) return rectOf(rects.toggle);
+        if (this.matches('ul[role="menu"]')) return rectOf(rects.menu);
+        if (this.matches(".scroll-x-only") && rects.container) return rectOf(rects.container);
+        return rectOf(box(0, 0, 0, 0));
+    });
+}
+
+function menuElement(target: HTMLElement) {
+    return target.querySelector<HTMLElement>('ul[role="menu"]')!;
+}
+
+function wait(milliseconds: number) {
+    return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+describe("Dropdown pointer selection", () => {
+    it("focuses the trigger and drops the open state before onchange runs", async () => {
+        let readOpen!: () => boolean;
+        let focusedInChange: Element | null = null;
+        let openInChange: boolean | undefined;
+        const children = createRawSnippet<[{ toggleMenu: (e: MouseEvent) => void; isOpen: boolean }]>((args) => {
+            readOpen = () => args().isOpen;
+            return {
+                render: () => `<button type="button" aria-label="More"></button>`,
+                setup: (button) => {
+                    button.addEventListener("click", (e) => args().toggleMenu(e as MouseEvent));
+                },
+            };
+        });
+        const onchange = vi.fn(() => {
+            focusedInChange = document.activeElement;
+            openInChange = readOpen();
+        });
+        const target = mountDropdown({ children, onchange });
+        const trigger = target.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+        trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+        await tick();
+        await tick();
+        expect(readOpen()).toBe(true);
+        expect(document.activeElement).not.toBe(trigger);
+
+        menuItems(target)[0].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+
+        expect(onchange).toHaveBeenCalledExactlyOnceWith(items[0]);
+        expect(focusedInChange).toBe(trigger);
+        expect(openInChange).toBe(false);
+    });
+
+    it("focuses the default trigger button as well", async () => {
+        const target = mountDropdown();
+        const trigger = await mouseOpen(target);
+        trigger.blur();
+
+        menuItems(target)[1].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+
+        expect(document.activeElement).toBe(trigger);
+    });
+});
+
+describe("Dropdown vertical placement", () => {
+    const menu = box(0, 0, 160, 100);
+
+    it("opens upwards on the first opening when there is no room below", async () => {
+        stubLayout({ toggle: box(900, 700, 40, 40), menu });
+        const target = mountDropdown();
+        await open(target);
+
+        expect(menuElement(target).style.top).toBe("-108px");
+        expect(menuElement(target).classList.contains("rounded-t-xl")).toBe(true);
+        expect(menuElement(target).classList.contains("rounded-b-xl")).toBe(false);
+    });
+
+    it("sets no offset when there is room below, on the first and on later openings", async () => {
+        stubLayout({ toggle: box(900, 100, 40, 40), menu });
+        const target = mountDropdown();
+        await open(target);
+        expect(menuElement(target).style.top).toBe("");
+        expect(menuElement(target).classList.contains("rounded-b-xl")).toBe(true);
+
+        await open(target);
+        await wait(50);
+        await open(target);
+
+        expect(menuElement(target).style.top).toBe("");
+    });
+
+    it("measures again on every opening", async () => {
+        const layout = { toggle: box(900, 100, 40, 40), menu };
+        stubLayout(layout);
+        const target = mountDropdown();
+        await open(target);
+        expect(menuElement(target).style.top).toBe("");
+
+        await open(target);
+        await wait(50);
+        layout.toggle = box(900, 700, 40, 40);
+        await open(target);
+
+        expect(menuElement(target).style.top).toBe("-108px");
+    });
+
+    it("stays below when there is no room above either", async () => {
+        stubLayout({ toggle: box(900, 50, 40, 40), menu: box(0, 0, 160, 700) });
+        const target = mountDropdown();
+        await open(target);
+
+        expect(menuElement(target).style.top).toBe("");
+    });
+
+    it("uses the closest scroll container when it is tighter than the viewport", async () => {
+        stubLayout({ toggle: box(900, 300, 40, 40), menu, container: box(0, 0, 1000, 380) });
+        const target = mountDropdown();
+        const scroller = document.createElement("div");
+        scroller.className = "scroll-x-only";
+        document.body.append(scroller);
+        scroller.append(target);
+        await open(target);
+
+        expect(menuElement(target).style.top).toBe("-108px");
+    });
+});
+
+describe("Dropdown horizontal placement", () => {
+    it("stays right-aligned when the left edge is inside the window", async () => {
+        stubLayout({ toggle: box(900, 100, 40, 40), menu: box(780, 0, 160, 100) });
+        const target = mountDropdown();
+        await open(target);
+
+        const classes = menuElement(target).classList;
+        expect(classes.contains("right-0")).toBe(true);
+        expect(classes.contains("left-0")).toBe(false);
+    });
+
+    it("aligns to the trigger's left edge when the left edge would fall below 8px", async () => {
+        stubLayout({ toggle: box(10, 100, 40, 40), menu: box(-100, 0, 160, 100) });
+        const target = mountDropdown();
+        await open(target);
+
+        const classes = menuElement(target).classList;
+        expect(classes.contains("left-0")).toBe(true);
+        expect(classes.contains("right-auto")).toBe(true);
+        expect(classes.contains("right-0")).toBe(false);
+    });
+
+    it("measures again after a resize on the next opening", async () => {
+        const layout = { toggle: box(10, 100, 40, 40), menu: box(-100, 0, 160, 100) };
+        stubLayout(layout);
+        const target = mountDropdown();
+        await open(target);
+        expect(menuElement(target).classList.contains("left-0")).toBe(true);
+
+        await open(target);
+        await wait(50);
+        layout.menu = box(300, 0, 160, 100);
+        await open(target);
+
+        const classes = menuElement(target).classList;
+        expect(classes.contains("right-0")).toBe(true);
+        expect(classes.contains("left-0")).toBe(false);
+    });
+
+    it("shifts a left-aligned menu back into the window when it would leave on the right", async () => {
+        vi.stubGlobal("innerWidth", 320);
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+            if (this.matches(".dropdown-toggle")) return rectOf(box(150, 100, 40, 40));
+            if (this.matches('ul[role="menu"]')) {
+                return rectOf(this.classList.contains("left-0") ? box(150, 0, 300, 100) : box(-100, 0, 300, 100));
+            }
+            return rectOf(box(0, 0, 0, 0));
+        });
+        try {
+            const target = mountDropdown();
+            await open(target);
+
+            expect(menuElement(target).style.left).toBe("-138px");
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("lets the labels wrap and keeps the menu inside the window width", async () => {
+        const target = mountDropdown();
+        await open(target);
+
+        const classes = menuElement(target).classList;
+        expect(classes.contains("w-max")).toBe(true);
+        expect(classes.contains("max-w-[calc(100vw-1rem)]")).toBe(true);
+        expect(menuElement(target).querySelector(".whitespace-nowrap")).toBeNull();
+    });
+});

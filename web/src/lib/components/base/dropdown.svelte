@@ -50,6 +50,41 @@
     let dropdownElement: HTMLUListElement | undefined = $state();
     let dropdownToggleElement: HTMLDivElement;
 
+    const EDGE_MARGIN = 8;
+
+    // Opens the menu where it can be read: upwards when the space below, bounded by the
+    // window and the closest scroll container, is too small and the space above is not,
+    // and aligned to the trigger's left edge when right-aligned it would leave the window.
+    function placeMenu(menu: HTMLUListElement) {
+        menu.style.top = "";
+        menu.style.left = "";
+        menu.classList.remove("left-0", "right-auto", "rounded-t-xl");
+        menu.classList.add("right-0", "rounded-b-xl");
+
+        const toggleRect = dropdownToggleElement.getBoundingClientRect();
+        const menuRect = menu.getBoundingClientRect();
+        const containerRect = menu.closest(".scroll-x-only")?.getBoundingClientRect();
+
+        const spaceBelow =
+            Math.min(window.innerHeight, containerRect?.bottom ?? Infinity) -
+            toggleRect.bottom;
+        const spaceAbove = toggleRect.top - Math.max(0, containerRect?.top ?? 0);
+
+        if (spaceBelow < menuRect.height && spaceAbove > menuRect.height) {
+            menu.classList.remove("rounded-b-xl");
+            menu.classList.add("rounded-t-xl");
+            menu.style.top = `${-EDGE_MARGIN - menuRect.height}px`;
+        }
+
+        if (menuRect.left < EDGE_MARGIN) {
+            menu.classList.remove("right-0");
+            menu.classList.add("left-0", "right-auto");
+            const overflow =
+                menu.getBoundingClientRect().right - (window.innerWidth - EDGE_MARGIN);
+            if (overflow > 0) menu.style.left = `${-overflow}px`;
+        }
+    }
+
     export async function toggleMenu(e: MouseEvent | KeyboardEvent) {
         e.stopPropagation();
         e.preventDefault();
@@ -60,56 +95,11 @@
 
         isOpen = !isOpen;
 
-        if (isOpen && dropdownElement) {
-            await tick();
-
-            const toggleRect = dropdownToggleElement.getBoundingClientRect();
-            const dropdownRect = dropdownElement.getBoundingClientRect();
-            dropdownElement.style.visibility = "";
-
-            // Viewport dimensions
-            const viewportHeight = window.innerHeight;
-            const spaceBelowViewport = viewportHeight - toggleRect.bottom;
-            const spaceAboveViewport = toggleRect.top;
-
-            // Container dimensions
-            const scrollContainer =
-                dropdownElement.closest(".scroll-x-only") ?? document.body;
-            const containerRect = scrollContainer.getBoundingClientRect();
-            const spaceBelowContainer =
-                containerRect.bottom - toggleRect.bottom;
-            const spaceAboveContainer = toggleRect.top - containerRect.top;
-
-            // Effective space
-            const spaceBelow = Math.min(
-                spaceBelowViewport,
-                spaceBelowContainer,
-            );
-            const spaceAbove = Math.min(
-                spaceAboveViewport,
-                spaceAboveContainer,
-            );
-
-            // Determine direction
-            const openUpward =
-                spaceBelow < dropdownRect.height &&
-                spaceAbove > dropdownRect.height;
-
-            if (openUpward) {
-                dropdownElement.classList.remove("rounded-b-xl");
-                dropdownElement.classList.add("rounded-t-xl");
-                dropdownElement.style.top = `${-8 - dropdownRect.height}px`;
-            } else {
-                dropdownElement.classList.remove("rounded-t-xl");
-                dropdownElement.classList.add("rounded-b-xl");
-                dropdownElement.style.top = `${toggleRect.height + 8}px`;
-            }
-        }
-
-        if (isOpen && byKeyboard) {
-            await tick();
-            focusItem(0);
-        }
+        if (!isOpen) return;
+        await tick();
+        if (!isOpen) return;
+        if (dropdownElement) placeMenu(dropdownElement);
+        if (byKeyboard) focusItem(0);
     }
 
     function menuItemElements() {
@@ -174,8 +164,11 @@
     ) {
         e.preventDefault();
         e.stopPropagation();
-        onchange?.(item);
+        // The clicked item is removed with the menu, so focus goes back first and an
+        // action that opens a dialog finds the trigger focused.
         closeMenu();
+        focusTrigger();
+        onchange?.(item);
     }
 
     function handleWindowClick(e: MouseEvent) {
@@ -209,7 +202,7 @@
 
     {#if isOpen}
         <ul
-            class="menu absolute bg-menu-background border border-input-border shadow-md rounded-l-xl rounded-b-xl right-0 overflow-hidden"
+            class="menu absolute w-max max-w-[calc(100vw-1rem)] bg-menu-background border border-input-border shadow-md rounded-l-xl rounded-b-xl right-0 overflow-hidden"
             class:none={isOpen}
             role="menu"
             style="z-index: 1001"
@@ -233,9 +226,9 @@
                         onkeydown={(e) => handleItemKeydown(e, item)}
                     >
                         {#if item.icon}
-                            <i class="fa fa-{item.icon} mr-3"></i>
+                            <i class="fa fa-{item.icon} mr-3 shrink-0"></i>
                         {/if}
-                        <span class="whitespace-nowrap">{item.text}</span>
+                        <span class="min-w-0 wrap-break-word">{item.text}</span>
                     </li>
                 {/if}
             {/each}
