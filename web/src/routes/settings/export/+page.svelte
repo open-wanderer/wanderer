@@ -3,17 +3,22 @@
     import emptyStateUploadLight from "#lib/assets/svgs/empty_states/empty_state_upload_light.svg";
     import Button from "#lib/components/base/button.svelte";
     import TrailExportModal from "#lib/components/trail/trail_export_modal.svelte";
+    import { RecordIdValueSchema } from "#lib/models/api/base_schema.ts";
+    import { ASSET_INVENTORY_UNAVAILABLE } from "#lib/models/asset.ts";
     import { theme } from "#lib/stores/theme_store.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { fetchGPX, trails_upload } from "#lib/stores/trail_store.ts";
     import { processUploadQueue, enqueueUpload, type Upload } from "#lib/stores/upload_store.svelte.ts";
     import { ownedTrailExportPages } from "#lib/stores/trail_export_store.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
-    import { getFileURL, saveAs } from "#lib/util/file_util.ts";
+    import { accountSummitLogCsv } from "#lib/util/account_export_csv.ts";
+    import { APIError } from "#lib/util/api_util.ts";
+    import { saveAs } from "#lib/util/file_util.ts";
+    import { appendExportPhotos, addMissingPhotoReport, missingExportPhotoNames, type MissingExportPhoto } from "#lib/util/photo_export_archive.ts";
     import { trail2gpx } from "#lib/util/gpx_util.ts";
+    import { zipPathSegment } from "#lib/util/zip_path.ts";
     import { gpx } from "#lib/vendor/toGeoJSON/toGeoJSON.js";
     import JSZip from "jszip";
-    import { onMount } from "svelte";
     import { _ } from "svelte-i18n";
 
     let exportModal: TrailExportModal;
@@ -62,7 +67,7 @@
         await processUploadQueue();
     }
 
-    async function exportTrails(exportSettings: {
+    async function exportTrails({ fileFormat, photos, summitLog }: {
         fileFormat: "gpx" | "json";
         photos: boolean;
         summitLog: boolean;
@@ -71,66 +76,54 @@
             if (!$currentUser?.actor) throw new Error("Unauthenticated");
 
             const zip = new JSZip();
+            const photoDir = zipPathSegment($_("photos"), "Photos", 32);
+            const summitName = zipPathSegment($_("summit-book"), "Summit Book", 32);
+            const missing: MissingExportPhoto[] = [];
 
-            for await (const trails of ownedTrailExportPages($currentUser.actor, exportSettings.photos)) {
-            for (const trail of trails) {
-                const gpxData: string = await fetchGPX(trail);
-                if (!trail.expand) {
-                    (trail as any).expand = {};
-                }
-                trail.expand!.gpx_data = gpxData;
-                const trailFolder = zip.folder(`${trail.name}`);
-                let fileData: string = await trail2gpx(trail, $currentUser);
-                if (exportSettings.fileFormat == "json") {
-                    fileData = JSON.stringify(
-                        gpx(
-                            new DOMParser().parseFromString(
-                                fileData,
-                                "text/xml",
+            for await (const trails of ownedTrailExportPages($currentUser.actor, photos)) {
+                for (const trail of trails) {
+                    const id = RecordIdValueSchema.parse(trail.id);
+                    const name = zipPathSegment(trail.name, "Trail");
+                    const accountTrailFolder = `${name} [${id}]`;
+                    const trailFolder = zip.folder(accountTrailFolder)!;
+                    const gpxData: string = await fetchGPX(trail);
+                    (trail.expand ??= {}).gpx_data = gpxData;
+                    let fileData: string = await trail2gpx(trail, $currentUser);
+                    if (fileFormat === "json") {
+                        fileData = JSON.stringify(
+                            gpx(
+                                new DOMParser().parseFromString(
+                                    fileData,
+                                    "text/xml",
+                                ),
                             ),
-                        ),
-                    );
-                }
-                trailFolder?.file(
-                    `${trail.name}.${exportSettings.fileFormat}`,
-                    fileData,
-                );
-                if (exportSettings.photos) {
-                    const photoFolder = trailFolder?.folder($_("photos"));
-                    for (const photo of trail.photos ?? []) {
-                        const photoURL = getFileURL(trail, photo);
-                        const photoBlob = await fetch(photoURL).then(
-                            (response) => response.blob(),
                         );
-                        const photoData = new File([photoBlob], photo);
-                        photoFolder?.file(photo, photoData, { base64: true });
                     }
-                }
-                if (exportSettings.summitLog) {
-                    let summitLogString = "";
-                    for (const summitLog of trail.expand?.summit_logs_via_trail ?? []) {
-                        summitLogString += `${summitLog.date},${summitLog.text}\n`;
+                    trailFolder.file(`${name}.${fileFormat}`, fileData);
+                    if (photos) {
+                        missing.push(...await appendExportPhotos(trailFolder.folder(photoDir), trail, { accountTrailFolder }));
                     }
-                    trailFolder?.file(
-                        `${trail.name} - ${$_("summit-book")}.csv`,
-                        summitLogString,
-                    );
+                    if (summitLog) {
+                        trailFolder.file(`${name} - ${summitName}.csv`, accountSummitLogCsv(trail.expand.summit_logs_via_trail));
+                    }
                 }
             }
 
-            }
-
+            addMissingPhotoReport(zip, missing);
             const blob = await zip.generateAsync({ type: "blob" });
             saveAs(blob, `wanderer-export-${Date.now()}.zip`);
+            if (missing.length) show_toast({ type: "warning", icon: "warning", text: $_("export-photos-skipped", { values: { n: missing.length, names: missingExportPhotoNames(missing) } }) }, 10000);
         } catch (e) {
-            console.error(e);
+            const inventoryUnavailable = e instanceof APIError && e.status === 503 && e.message === ASSET_INVENTORY_UNAVAILABLE;
+            if (!inventoryUnavailable) console.error(e);
             show_toast({
                 type: "error",
                 icon: "close",
-                text: $_("error-exporting-trail"),
+                text: $_(inventoryUnavailable ? "error-exporting-photo-inventory" : "error-exporting-trail"),
             });
         }
     }
+
 </script>
 
 <svelte:head>

@@ -291,9 +291,13 @@ List<String> photosNotYetOnServer({
 /// were actually A's), this function recursively deleted account A's
 /// un-uploaded photos and reported success. The account segment makes that
 /// directory structurally unreachable across accounts.
-Future<void> deleteUnsyncedPhotoDir(String accountId, String localId) async {
-  final appDir = await getApplicationDocumentsDirectory();
-  final dir = Directory(unsyncedTrailPhotoDir(appDir.path, accountId, localId));
+Future<void> deleteUnsyncedPhotoDir(
+  String accountId,
+  String localId, {
+  String? documentsPath,
+}) async {
+  final root = documentsPath ?? (await getApplicationDocumentsDirectory()).path;
+  final dir = Directory(unsyncedTrailPhotoDir(root, accountId, localId));
   try {
     if (await dir.exists()) {
       await dir.delete(recursive: true);

@@ -119,31 +119,13 @@ class DownloadNotificationService {
     );
   }
 
-  Future<void> showSuccess(String trailName) async {
-    await _ensureInitialized();
-    const androidDetails = AndroidNotificationDetails(
-      _channelId,
-      _channelName,
-      channelDescription: 'Trail tile download progress',
-      importance: Importance.defaultImportance,
-      priority: Priority.defaultPriority,
-      ongoing: false,
-      autoCancel: true,
-    );
-    const iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: false,
-      presentSound: false,
-    );
-    await _plugin.show(
-      _notificationId,
-      trailName,
-      'Saved for offline use',
-      const NotificationDetails(android: androidDetails, iOS: iosDetails),
-    );
-  }
+  Future<void> showSuccess(String trailName) =>
+      showTrailOutcome(trailName, 'Saved for offline use');
 
-  Future<void> showError(String trailName) async {
+  Future<void> showError(String trailName) =>
+      showTrailOutcome(trailName, 'Download failed');
+
+  Future<void> showTrailOutcome(String trailName, String message) async {
     await _ensureInitialized();
     const androidDetails = AndroidNotificationDetails(
       _channelId,
@@ -162,7 +144,7 @@ class DownloadNotificationService {
     await _plugin.show(
       _notificationId,
       trailName,
-      'Download failed',
+      message,
       const NotificationDetails(android: androidDetails, iOS: iosDetails),
     );
   }

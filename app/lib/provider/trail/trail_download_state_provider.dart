@@ -1,9 +1,13 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/components/trail/missing_coverage_sheet.dart';
 import 'package:wanderer/entities/region_entity.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/download_notification_provider.dart';
 import 'package:wanderer/provider/glyph_sprite_cache_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
@@ -14,6 +18,8 @@ import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
+import 'package:wanderer/services/download_notification_service.dart';
+import 'package:wanderer/services/trail_download_service.dart';
 import 'package:wanderer/store/current_account.dart';
 import 'package:wanderer/util/region/coverage.dart';
 
@@ -26,11 +32,74 @@ part 'trail_download_state_provider.g.dart';
 /// survives whichever widget happens to rebuild or unmount mid-download.
 @Riverpod(keepAlive: true)
 class DownloadingTrailIds extends _$DownloadingTrailIds {
+  final _notifications = _TrailNotificationQueue();
+
   @override
   Set<String> build() => {};
 
+  /// Unlike Download, Update needs only an id, not a display model. It
+  /// updates the trail snapshot, independently of optional map packages.
+  Future<void> update(Trail trail) async {
+    if (state.contains(trail.id)) return;
+    final notification = ref.read(downloadNotificationServiceProvider);
+    final session = _session();
+    final notice = _notifications.claim(
+      notification,
+      session.token,
+      session.isCurrent,
+    );
+    state = {...state, trail.id};
+    try {
+      var lastPercent = -2;
+      void progress(int done, int total) {
+        final percent = total == 0 ? -1 : (done * 100 ~/ total);
+        if (percent <= lastPercent) return;
+        lastPercent = percent;
+        unawaited(
+          notice.show(() => notification.showProgress(trail.name, done, total)),
+        );
+      }
+
+      progress(0, 0);
+      final result = await ref
+          .read(trailDownloadServiceProvider)
+          .refreshTrail(
+            trail.id,
+            savedByUserId: session.account,
+            cancelToken: session.token,
+            isSessionCurrent: session.isCurrent,
+            subcategories: ref.read(subcategoryProvider),
+            onProgress: progress,
+          );
+      if (!session.isCurrent()) return;
+      ref.invalidate(trailLibraryProvider);
+      _toastResult(result, isUpdate: true);
+      await notice.finish(
+        () => notification.showTrailOutcome(
+          trail.name,
+          result.isPartial ? _partialMessage(result) : 'Offline trail updated',
+        ),
+      );
+    } catch (error) {
+      if (!session.isCurrent()) return;
+      final message = _errorMessage(error, isUpdate: true);
+      _toastError(message);
+      await notice.finish(
+        () => notification.showTrailOutcome(trail.name, message),
+      );
+    } finally {
+      if (ref.mounted) state = {...state}..remove(trail.id);
+      if (!session.isCurrent()) await notice.dismiss();
+    }
+  }
+
   Future<void> download(Trail trail) async {
     if (state.contains(trail.id)) return;
+    if (trail.isLocal) {
+      _toastError(_errorMessage(TrailDownloadFailure.needsServerTrail));
+      return;
+    }
+    final session = _session();
     state = {...state, trail.id};
 
     // Hoisted above the outer try/finally below so the post-try
@@ -43,10 +112,11 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
     final regionFutures = <Future<void>>[];
     ProviderSubscription? aggregateSub;
     Future<void>? glyphCacheWarm;
+    _TrailNotification? notice;
     // Set once the trail's own download resolves so
     // the deferred aggregate success below (fired after all region futures
     // settle) knows whether the trail side actually succeeded.
-    var trailSucceeded = false;
+    TrailDownloadResult? trailResult;
 
     try {
       // Coverage guard: a local-only, synchronous check
@@ -100,9 +170,14 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
       // fall straight through to the existing download body below,
       // no sheet, no extra toast, byte-for-byte unchanged from today.
 
+      if (!session.isCurrent()) return;
       final trailDownloadService = ref.read(trailDownloadServiceProvider);
       final notificationService = ref.read(downloadNotificationServiceProvider);
-      final toastNotifier = ref.read(toastProvider.notifier);
+      final trailNotice = notice = _notifications.claim(
+        notificationService,
+        session.token,
+        session.isCurrent,
+      );
 
       // Trail download is a second, independent trigger for the shared
       // app-wide glyph/sprite cache warm. Fire it concurrently with the trail
@@ -111,13 +186,15 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
       // no-op if the map was already opened first.
       glyphCacheWarm = ref.read(glyphSpriteCacheProvider.future);
 
-      toastNotifier.add(
-        ToastMessage(
-          type: ToastType.info,
-          icon: FontAwesomeIcons.download,
-          text: 'Downloading ${trail.name}...',
-        ),
-      );
+      ref
+          .read(toastProvider.notifier)
+          .add(
+            ToastMessage(
+              type: ToastType.info,
+              icon: FontAwesomeIcons.download,
+              text: 'Downloading ${trail.name}...',
+            ),
+          );
 
       // Start every checked region package alongside the trail, all
       // fire-and-forget -- never awaited before the trail download starts.
@@ -159,6 +236,7 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
       final demLatched = {for (final region in demRegions) region.path: 0.0};
 
       void updateAggregate() {
+        if (!trailNotice.canWrite) return;
         final packageStates = ref.read(tileRepositoryStatusProvider);
         var sum = lastTrailFraction;
         for (final region in vectorRegions) {
@@ -176,14 +254,16 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
           sum += demLatched[region.path]!;
         }
         final combined = (sum / itemCount).clamp(0.0, 1.0);
-        notificationService
-            .showAggregateProgress(
+        unawaited(
+          trailNotice.show(
+            () => notificationService.showAggregateProgress(
               'Downloading offline content',
               'Downloading… ${(combined * 100).round()}% · $itemCount items',
               (combined * 100).round(),
               100,
-            )
-            .catchError((_) {});
+            ),
+          ),
+        );
       }
 
       // `showNotification: false` on both: the aggregate id-42 notification
@@ -221,24 +301,31 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
       if (hasSelectedPackages) {
         updateAggregate();
       } else {
-        await notificationService.showProgress(trail.name, 0, 0);
+        await trailNotice.show(
+          () => notificationService.showProgress(trail.name, 0, 0),
+        );
       }
 
       try {
-        await trailDownloadService.downloadTrail(
+        trailResult = await trailDownloadService.downloadTrail(
           trail,
           subcategories: ref.read(subcategoryProvider),
           // Claims this trail for the downloading account -- what scopes the
           // offline library without deleting anything on logout.
-          savedByUserId: currentAccountId(ref.read(objectBoxProvider)),
+          savedByUserId: session.account,
+          cancelToken: session.token,
+          isSessionCurrent: session.isCurrent,
           onProgress: (done, total) {
             if (hasSelectedPackages) {
               lastTrailFraction = total > 0 ? (done / total).clamp(0, 1) : 0;
               updateAggregate();
             } else {
-              notificationService
-                  .showProgress(trail.name, done, total)
-                  .catchError((_) {});
+              unawaited(
+                trailNotice.show(
+                  () =>
+                      notificationService.showProgress(trail.name, done, total),
+                ),
+              );
             }
           },
         );
@@ -246,36 +333,38 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
         // full 1.0 the instant downloadTrail() resolves -- guarantees its
         // term reaches full in the aggregate even if the final onProgress
         // tick never fired (e.g. the download ended in the generating
-        // phase) -- and trailSucceeded records that the trail side is done,
+        // phase) -- and trailResult records that the trail side is done,
         // consumed by the deferred aggregate-success call after the region
         // futures below settle.
         lastTrailFraction = 1.0;
-        trailSucceeded = true;
         // Only fire the immediate id-42 success on
         // the trail-only path (no packages selected). When packages ARE
         // selected, the id-42 notification must keep advancing until they
         // settle too -- see the deferred success call below, after
         // aggregateSub?.close().
-        if (regionFutures.isEmpty) {
-          await notificationService.showSuccess(trail.name);
+        if (session.isCurrent()) {
+          if (regionFutures.isEmpty) {
+            await trailNotice.finish(
+              () => _showDownloadResult(
+                notificationService,
+                trail.name,
+                trailResult!,
+              ),
+            );
+          }
+          if (session.isCurrent()) {
+            ref.invalidate(trailLibraryProvider);
+            _toastResult(trailResult);
+          }
         }
-        ref.invalidate(trailLibraryProvider);
-        toastNotifier.add(
-          ToastMessage(
-            type: ToastType.success,
-            icon: FontAwesomeIcons.circleCheck,
-            text: 'Trail saved for offline use',
-          ),
-        );
-      } catch (e) {
-        await notificationService.showError(trail.name);
-        toastNotifier.add(
-          ToastMessage(
-            type: ToastType.error,
-            icon: FontAwesomeIcons.xmark,
-            text: 'Error saving trail',
-          ),
-        );
+      } catch (error) {
+        if (session.isCurrent()) {
+          final message = _errorMessage(error);
+          _toastError(message);
+          await trailNotice.finish(
+            () => notificationService.showTrailOutcome(trail.name, message),
+          );
+        }
       }
     } finally {
       // The single, sole cleanup of trail.id -- always runs, whether
@@ -284,7 +373,8 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
       // never permanently stranded/disabled. Unlock timing is unchanged: this
       // still fires the instant the trail download settles, NOT delayed until
       // the region packages below finish.
-      state = {...state}..remove(trail.id);
+      if (ref.mounted) state = {...state}..remove(trail.id);
+      if (!session.isCurrent()) await notice?.dismiss();
     }
 
     // Best-effort: a region package failure must never fail or error the
@@ -303,7 +393,7 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
         // ToOne.target -- mirrors settings_offline_regions_screen.dart's
         // _save/_onCancelVector pattern. Only fires when a region mutation
         // actually happened (inside the isNotEmpty guard).
-        ref.invalidate(regionListNotifierProvider);
+        if (ref.mounted) ref.invalidate(regionListNotifierProvider);
       }
     }
     aggregateSub?.close();
@@ -314,14 +404,19 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
     // above, so the final updateAggregate() call shows 100% -- only THEN
     // does this call replace it with the success state, instead of firing
     // the instant the trail alone resolved. Only fires when packages were
-    // selected AND the trail side actually succeeded (trailSucceeded) --
+    // selected AND the trail side actually completed (trailResult) --
     // matches the trail-only-path guard above, so a failed trail download
     // never gets a false success notification here.
-    if (regionFutures.isNotEmpty && trailSucceeded) {
-      await ref
-          .read(downloadNotificationServiceProvider)
-          .showSuccess(trail.name)
-          .catchError((_) {});
+    if (regionFutures.isNotEmpty &&
+        trailResult != null &&
+        session.isCurrent()) {
+      final result = trailResult;
+      final notification = ref.read(downloadNotificationServiceProvider);
+      await notice.finish(
+        () => _showDownloadResult(notification, trail.name, result),
+      );
+    } else if (!session.isCurrent()) {
+      await notice.dismiss();
     }
 
     // Await the shared cache warm separately: its failure is isolated from
@@ -334,4 +429,170 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
       // the offline trail download.
     }
   }
+
+  ({String? account, CancelToken token, bool Function() isCurrent}) _session() {
+    final store = ref.read(objectBoxProvider);
+    final account = currentAccountId(store);
+    final api = ref.read(apiProvider);
+    final apiNotifier = ref.read(apiProvider.notifier);
+    final epoch = apiNotifier.sessionEpoch;
+    final token = apiNotifier.sessionCancelToken;
+    return (
+      account: account,
+      token: token,
+      isCurrent: () =>
+          ref.mounted &&
+          !token.isCancelled &&
+          identical(ref.read(apiProvider), api) &&
+          apiNotifier.sessionEpoch == epoch &&
+          currentAccountId(store) == account,
+    );
+  }
+
+  void _toastResult(TrailDownloadResult result, {bool isUpdate = false}) {
+    ref
+        .read(toastProvider.notifier)
+        .add(
+          ToastMessage(
+            type: result.isPartial ? ToastType.warning : ToastType.success,
+            icon: result.isPartial
+                ? FontAwesomeIcons.triangleExclamation
+                : FontAwesomeIcons.circleCheck,
+            text: result.isPartial
+                ? _partialMessage(result)
+                : isUpdate
+                ? 'Offline trail updated'
+                : 'Trail saved for offline use',
+          ),
+        );
+  }
+
+  void _toastError(String message) {
+    ref
+        .read(toastProvider.notifier)
+        .add(
+          ToastMessage(
+            type: ToastType.error,
+            icon: FontAwesomeIcons.xmark,
+            text: message,
+          ),
+        );
+  }
 }
+
+/// The platform has one trail notice (id 42). Serialize its async writes
+/// and guard them at execution time, not just when a progress tick arrived.
+/// Region transfers themselves retain their independent lifetimes.
+class _TrailNotificationQueue {
+  _TrailNotification? owner;
+  CancelToken? _watchedToken;
+  Future<void> _tail = Future.value();
+
+  _TrailNotification claim(
+    DownloadNotificationService native,
+    CancelToken token,
+    bool Function() isCurrent,
+  ) {
+    final lease = owner = _TrailNotification(this, native, isCurrent);
+    if (!identical(token, _watchedToken)) {
+      _watchedToken = token;
+      unawaited(
+        token.whenCancel.then((_) async {
+          if (identical(token, _watchedToken)) await owner?.dismiss();
+        }),
+      );
+    }
+    return lease;
+  }
+
+  Future<void> run(Future<void> Function() write) =>
+      _tail = _tail.then((_) => write()).catchError((_) {});
+}
+
+class _TrailNotification {
+  _TrailNotification(this.queue, this.native, this.isCurrent);
+
+  final _TrailNotificationQueue queue;
+  final DownloadNotificationService native;
+  final bool Function() isCurrent;
+  bool _finished = false;
+
+  bool get _owns => identical(queue.owner, this);
+  bool get canWrite => _owns && isCurrent();
+
+  Future<void> show(Future<void> Function() write) => queue.run(() async {
+    if (canWrite) await write();
+  });
+
+  Future<void> finish(Future<void> Function() write) => queue.run(() async {
+    if (_finished) return;
+    _finished = true;
+    if (!isCurrent() || (queue.owner != null && !_owns)) return;
+    // A still-current operation may report its outcome once the newer
+    // owner has finished, but a displaced lease never resumes progress.
+    queue.owner = this;
+    try {
+      await write();
+    } finally {
+      if (_owns) {
+        queue.owner = null;
+        if (!isCurrent()) await native.dismiss();
+      }
+    }
+  });
+
+  Future<void> dismiss() => queue.run(() async {
+    if (!_owns) return;
+    queue.owner = null;
+    await native.dismiss();
+  });
+}
+
+Future<void> _showDownloadResult(
+  DownloadNotificationService notification,
+  String name,
+  TrailDownloadResult result,
+) =>
+    (result.isPartial
+            ? notification.showTrailOutcome(name, _partialMessage(result))
+            : notification.showSuccess(name))
+        .catchError((_) {});
+
+String _partialMessage(TrailDownloadResult result) => [
+  if (result.photosKept > 0)
+    'Could not refresh ${result.photosKept} photo(s); kept the saved copies.',
+  if (result.photosUnavailable > 0)
+    '${result.photosUnavailable} photo(s) could not be downloaded and have no saved copy.',
+  if (result.hasQueuedPicks)
+    'Some photo picks are still part of this unsynced trail.'
+  else if (result.photosDeferred > 0)
+    '${result.photosDeferred} photo(s) were not saved offline.',
+  if (result.navigation == OfflineNavigationWarning.kept)
+    'Kept the saved directions.',
+  if (result.navigation == OfflineNavigationWarning.unavailable)
+    'Offline directions are unavailable.',
+  if (result.hasQueuedPicks || result.photosDeferred > 0)
+    'Update the offline copy after syncing the trail.'
+  else
+    'Try updating again when connected.',
+].join(' ');
+
+String _errorMessage(Object error, {bool isUpdate = false}) => switch (error) {
+  TrailDownloadFailure.inventoryUnavailable =>
+    'Could not verify the trail and waypoint photo lists. The offline copy is unchanged. '
+        'Reconnect and try again; if it keeps happening, check that your server is up to date.',
+  TrailDownloadFailure.photoCopiesUncertain => 'Some photos could not be matched to older saved copies. Your offline copy is unchanged. Check that the source photos are available before trying again.',
+  TrailDownloadFailure.firstClaimPhotosUnavailable => 'Could not download all photos for this account. The existing offline copy is unchanged. Check your access and try again.',
+  TrailDownloadFailure.needsServerTrail =>
+    'Connect to the server and open the online trail before downloading it.',
+  TrailDownloadFailure.routeUnavailable => 'Could not update the route and directions together. Your offline copy is unchanged. Try again later.',
+  TrailDownloadFailure.pendingChanges => 'This trail has unsynced changes. Finish syncing before updating the offline copy.',
+  TrailDownloadFailure.changed =>
+    'The offline trail or session changed. Reopen the trail and try again.',
+  TrailDownloadFailure.storage =>
+    'Could not write offline photos. Free up storage and try again.',
+  _ =>
+    isUpdate
+        ? 'Could not update the offline trail. Try again later.'
+        : 'Error saving trail',
+};
