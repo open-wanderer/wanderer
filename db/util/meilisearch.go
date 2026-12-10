@@ -256,7 +256,9 @@ var trailSearchExpands = []string{"tags", "category", "trail_share_via_trail", "
 func TrailSearchDocuments(app core.App, records []*core.Record) (documents []map[string]any, errs []error) {
 	return searchDocumentsOf(app, records, trailSearchExpands,
 		func(r *core.Record) (map[string]any, error) {
-			return documentFromTrailRecord(r, r.ExpandedOne("author"), true)
+			return withoutBlockingShares(app, r, func() (map[string]any, error) {
+				return documentFromTrailRecord(r, r.ExpandedOne("author"), true)
+			})
 		},
 		func(r *core.Record) (map[string]any, error) { return TrailSearchDocument(app, r) })
 }
@@ -296,7 +298,9 @@ var listSearchExpands = []string{"trails", "list_share_via_list", "author"}
 func ListSearchDocuments(app core.App, records []*core.Record) (documents []map[string]any, errs []error) {
 	return searchDocumentsOf(app, records, listSearchExpands,
 		func(r *core.Record) (map[string]any, error) {
-			return documentFromListRecord(app, r, r.ExpandedOne("author"), true)
+			return withoutBlockingShares(app, r, func() (map[string]any, error) {
+				return documentFromListRecord(app, r, r.ExpandedOne("author"), true)
+			})
 		},
 		func(r *core.Record) (map[string]any, error) { return ListSearchDocument(app, r) })
 }
@@ -351,7 +355,9 @@ func TrailSearchDocument(app core.App, r *core.Record) (map[string]any, error) {
 		return nil, fmt.Errorf("failed to expand author: %v", errs)
 	}
 
-	return documentFromTrailRecord(r, r.ExpandedOne("author"), true)
+	return withoutBlockingShares(app, r, func() (map[string]any, error) {
+		return documentFromTrailRecord(r, r.ExpandedOne("author"), true)
+	})
 }
 
 func IndexTrails(app core.App, trails []*core.Record, client meilisearch.ServiceManager) error {
@@ -410,6 +416,24 @@ func sharedActorIDs(shares []*core.Record) []string {
 	return slices.Compact(actors)
 }
 
+// withoutBlockingShares builds a trail or list document and drops from its
+// shares the actors that block the record's author, the form the share hooks
+// write.
+func withoutBlockingShares(app core.App, r *core.Record, build func() (map[string]any, error)) (map[string]any, error) {
+	document, err := build()
+	if err != nil {
+		return nil, err
+	}
+	shares, ok := document["shares"].([]string)
+	if !ok {
+		return document, nil
+	}
+	if document["shares"], err = WithoutBlockers(app, r.GetString("author"), shares); err != nil {
+		return nil, err
+	}
+	return document, nil
+}
+
 // UpdateTrailLikes writes a trail's likes, sorted as a rebuild writes them.
 func UpdateTrailLikes(trailId string, likes []string, client meilisearch.ServiceManager) error {
 	likes = slices.Sorted(slices.Values(likes))
@@ -442,7 +466,9 @@ func ListSearchDocument(app core.App, r *core.Record) (map[string]any, error) {
 		return nil, fmt.Errorf("failed to expand author: %v", errs)
 	}
 
-	return documentFromListRecord(app, r, r.ExpandedOne("author"), true)
+	return withoutBlockingShares(app, r, func() (map[string]any, error) {
+		return documentFromListRecord(app, r, r.ExpandedOne("author"), true)
+	})
 }
 
 func IndexLists(app core.App, lists []*core.Record, client meilisearch.ServiceManager) error {

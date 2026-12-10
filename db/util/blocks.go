@@ -39,6 +39,49 @@ func BlockedActorIDs(app core.App, blocker string) ([]string, error) {
 	return ids, err
 }
 
+// WithoutBlockers returns the actors that do not block the author, in input
+// order. A search document lists the actors a record is shared with, and an
+// actor that blocks the author must not find the record through that list.
+func WithoutBlockers(app core.App, authorID string, actors []string) ([]string, error) {
+	if authorID == "" || len(actors) == 0 {
+		return actors, nil
+	}
+	blockers := []string{}
+	err := app.DB().Select("blocker").From("blocks").
+		Where(dbx.HashExp{"blocked": authorID}).
+		AndWhere(dbx.In("blocker", stringsToAny(actors)...)).
+		Column(&blockers)
+	if err != nil {
+		// Share saves of older migrations run before the blocks table exists.
+		if !app.HasTable("blocks") {
+			return actors, nil
+		}
+		return nil, err
+	}
+	if len(blockers) == 0 {
+		return actors, nil
+	}
+	blocking := make(map[string]bool, len(blockers))
+	for _, id := range blockers {
+		blocking[id] = true
+	}
+	kept := make([]string, 0, len(actors))
+	for _, id := range actors {
+		if !blocking[id] {
+			kept = append(kept, id)
+		}
+	}
+	return kept, nil
+}
+
+func stringsToAny(values []string) []any {
+	converted := make([]any, len(values))
+	for i, value := range values {
+		converted[i] = value
+	}
+	return converted
+}
+
 // RebuildBlockedActors rewrites the cached id list that block rules read for
 // the blocker's user from the blocks rows. It does nothing when the blocker is
 // a remote actor or when the actor or user is already gone: cascading deletes

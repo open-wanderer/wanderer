@@ -31,31 +31,44 @@ func updateShareIndexHandler(collection, relation, index string, client meilisea
 			ids = append(ids, previous)
 		}
 		for _, id := range ids {
-			if id == "" {
-				continue
-			}
-			// A cascade from deleting the parent must not recreate an index stub.
-			if _, err := e.App.FindRecordById(index, id); errors.Is(err, sql.ErrNoRows) {
-				continue
-			} else if err != nil {
-				return err
-			}
-			shares, err := e.App.FindAllRecords(collection, dbx.HashExp{relation: id})
-			if err != nil {
-				return err
-			}
-			actors := []string{}
-			for _, share := range shares {
-				if actor := share.GetString("actor"); actor != "" {
-					actors = append(actors, actor)
-				}
-			}
-			sort.Strings(actors)
-			patch := map[string]any{"id": id, "shares": slices.Compact(actors)}
-			if _, err := client.Index(index).UpdateDocuments([]map[string]any{patch}, util.SearchWriteOptions); err != nil {
+			if err := syncShareIndex(e.App, collection, relation, index, id, client); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
+}
+
+// syncShareIndex writes the actors a trail or list is shared with into the
+// search index. Actors that block the record's author are left out: a share
+// from a blocked user grants the blocker nothing, search included.
+func syncShareIndex(app core.App, collection, relation, index, id string, client meilisearch.ServiceManager) error {
+	if id == "" {
+		return nil
+	}
+	// A cascade from deleting the parent must not recreate an index stub.
+	parent, err := app.FindRecordById(index, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	shares, err := app.FindAllRecords(collection, dbx.HashExp{relation: id})
+	if err != nil {
+		return err
+	}
+	actors := []string{}
+	for _, share := range shares {
+		if actor := share.GetString("actor"); actor != "" {
+			actors = append(actors, actor)
+		}
+	}
+	actors, err = util.WithoutBlockers(app, parent.GetString("author"), actors)
+	if err != nil {
+		return err
+	}
+	sort.Strings(actors)
+	patch := map[string]any{"id": id, "shares": slices.Compact(actors)}
+	_, err = client.Index(index).UpdateDocuments([]map[string]any{patch}, util.SearchWriteOptions)
+	return err
 }

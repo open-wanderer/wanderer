@@ -4,6 +4,7 @@ import (
 	"pocketbase/util"
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
+	"github.com/meilisearch/meilisearch-go"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -61,5 +62,34 @@ func CreateBlockHandler() func(e *core.RecordRequestEvent) error {
 			}
 			return util.ApplyBlockSideEffects(txApp, blocker, blocked)
 		})
+	}
+}
+
+// UnblockShareIndexHandler handles OnRecordAfterDeleteSuccess of blocks. While
+// the block held, the blocker was left out of the shares of the blocked
+// actor's trails and lists, so those documents are rewritten to list the
+// blocker again for every share that still exists.
+func UnblockShareIndexHandler(client meilisearch.ServiceManager) func(e *core.RecordEvent) error {
+	return func(e *core.RecordEvent) error {
+		if err := e.Next(); err != nil {
+			return err
+		}
+		pair := dbx.Params{"blocker": e.Record.GetString("blocker"), "blocked": e.Record.GetString("blocked")}
+		for _, target := range []struct{ collection, relation, index string }{
+			{"trail_share", "trail", "trails"},
+			{"list_share", "list", "lists"},
+		} {
+			shares, err := e.App.FindRecordsByFilter(target.collection,
+				target.relation+".author = {:blocked} && actor = {:blocker}", "", -1, 0, pair)
+			if err != nil {
+				return err
+			}
+			for _, share := range shares {
+				if err := syncShareIndex(e.App, target.collection, target.relation, target.index, share.GetString(target.relation), client); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	}
 }
