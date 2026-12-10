@@ -12,8 +12,6 @@
         id?: string;
         // Focus the deny button on open, so Enter on a destructive dialog does not confirm by accident.
         initialFocus?: "deny";
-        // Styles the confirm button as destructive for an action other than "delete".
-        danger?: boolean;
         onconfirm?: () => void
         oncancel?: () => void
         onalternative?: () => void
@@ -30,7 +28,6 @@
         alternative,
         id = `confirm-modal-${uid}`,
         initialFocus,
-        danger = false,
         onconfirm,
         oncancel,
         onalternative,
@@ -96,7 +93,7 @@
             {/if}
             <button
                 id={`${id}-confirm`}
-                class={action === "delete" || danger ? "btn-danger" : "btn-primary"}
+                class={action === "delete" ? "btn-danger" : "btn-primary"}
                 type="button"
                 onclick={confirm}
                 name="delete">{$_(action)}</button

@@ -31,10 +31,5 @@ describe("ConfirmModal confirm button", () => {
 
     it("is neutral for any other action", () => {
         expect(confirmButton({ action: "block-user" }).className).toBe("btn-primary");
-        expect(confirmButton({ action: "block-user", danger: false }).className).toBe("btn-primary");
-    });
-
-    it("is destructive for another action when asked", () => {
-        expect(confirmButton({ action: "block-user", danger: true }).className).toBe("btn-danger");
     });
 });

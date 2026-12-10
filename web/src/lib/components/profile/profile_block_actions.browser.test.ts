@@ -201,11 +201,11 @@ describe("block dialog", () => {
         expect(dialog(target).querySelectorAll("ul li")).toHaveLength(4);
     });
 
-    it("styles Block user as a destructive confirmation and leaves Don't block user neutral", async () => {
+    it("styles Block user as the primary button and Don't block user as the secondary one", async () => {
         const target = mountActions();
         await startBlock(target);
-        expect(dialogButton(target, "Block user").classList.contains("btn-danger")).toBe(true);
-        expect(dialogButton(target, "Block user").classList.contains("btn-primary")).toBe(false);
+        expect(dialogButton(target, "Block user").classList.contains("btn-primary")).toBe(true);
+        expect(dialogButton(target, "Block user").classList.contains("btn-danger")).toBe(false);
         expect(dialogButton(target, "Don't block user").classList.contains("btn-secondary")).toBe(true);
     });
 

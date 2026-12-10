@@ -160,7 +160,6 @@
         action="block-user"
         deny="block-cancel"
         initialFocus="deny"
-        danger
         onconfirm={blockUser}
         oncancel={focusTrigger}
     >
