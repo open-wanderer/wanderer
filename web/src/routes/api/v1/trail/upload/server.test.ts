@@ -25,7 +25,7 @@ function request(hits: unknown[] = [], options: { force?: boolean; authenticated
         locals: {
             user: options.authenticated === false ? null : { id: "uploader", actor: "own-actor" },
             settings: { privacy: { trails: "private" } },
-            ms: { index },
+            msUnfiltered: { index },
         },
         fetch: vi.fn(async () => Response.json({ height: [] })),
     } as unknown as RequestEvent;
