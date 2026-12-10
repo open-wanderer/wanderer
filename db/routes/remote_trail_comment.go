@@ -12,14 +12,24 @@ import (
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/search"
 )
+
+// remoteTrailCommentSorts are the orders the comment list accepts. Sorting
+// resolves fields of related records, so a free sort could order comments by
+// their authors' hidden fields and leak them one comparison at a time.
+var remoteTrailCommentSorts = map[string]search.SortField{
+	"created":  {Name: "created", Direction: search.SortAsc},
+	"-created": {Name: "created", Direction: search.SortDesc},
+	"id":       {Name: "id", Direction: search.SortAsc},
+	"-id":      {Name: "id", Direction: search.SortDesc},
+}
 
 func RemoteTrailCommentsList(e *core.RequestEvent) error {
 	trailID := e.Request.PathValue("id")
-	sort := e.Request.URL.Query().Get("sort")
-
-	if sort == "" {
-		sort = "-created"
+	sort, ok := remoteTrailCommentSorts[e.Request.URL.Query().Get("sort")]
+	if !ok {
+		sort = remoteTrailCommentSorts["-created"]
 	}
 
 	page, _ := strconv.Atoi(e.Request.URL.Query().Get("page"))
@@ -31,9 +41,17 @@ func RemoteTrailCommentsList(e *core.RequestEvent) error {
 		perPage = 30
 	}
 
-	trail, err := e.App.FindRecordById("trails", trailID)
+	reqInfo, err := e.RequestInfo()
 	if err != nil {
 		return err
+	}
+
+	trail, err := e.App.FindRecordById("trails", trailID)
+	if err != nil {
+		return e.NotFoundError("", nil)
+	}
+	if canView, _ := e.App.CanAccessRecord(trail, reqInfo, trail.Collection().ViewRule); !canView {
+		return e.NotFoundError("", nil)
 	}
 
 	trailAuthor, err := e.App.FindRecordById("activitypub_actors", trail.GetString("author"))
@@ -46,58 +64,57 @@ func RemoteTrailCommentsList(e *core.RequestEvent) error {
 		_ = syncRemoteComments(e, trail)
 	}
 
-	// 1. Calculate Offset
-	offset := (page - 1) * perPage
-
-	// 2. Fetch the records using FindRecordsByFilter
-	records, err := e.App.FindRecordsByFilter(
-		"comments",
-		"trail = {:trailId}",
-		sort,
-		perPage,
-		offset,
-		dbx.Params{"trailId": trail.Id},
-	)
+	comments, err := e.App.FindCachedCollectionByNameOrId("comments")
 	if err != nil {
 		return err
 	}
 
-	reqInfo, err := e.RequestInfo()
-	if err != nil {
-		return err
-	}
-
-	filteredRecords := []*core.Record{}
-	for _, record := range records {
-		canAccess, _ := e.App.CanAccessRecord(record, reqInfo, record.Collection().ListRule)
-		if canAccess {
-			filteredRecords = append(filteredRecords, record)
+	// As the records list endpoint does: the list rule may read hidden fields,
+	// the fixed filter and the sort may not, and the total counts only the
+	// comments the caller may list.
+	query := e.App.RecordQuery(comments).WithContext(e.Request.Context())
+	resolver := core.NewRecordFieldResolver(e.App, comments, reqInfo, true)
+	if !reqInfo.HasSuperuserAuth() {
+		if comments.ListRule == nil {
+			return e.ForbiddenError("", nil)
+		}
+		if *comments.ListRule != "" {
+			expr, err := search.FilterData(*comments.ListRule).BuildExpr(resolver)
+			if err != nil {
+				return err
+			}
+			query.AndWhere(expr)
 		}
 	}
+	resolver.SetAllowHiddenFields(reqInfo.HasSuperuserAuth())
+	trailExpr, err := search.FilterData("trail = {:trail}").BuildExpr(resolver, dbx.Params{"trail": trail.Id})
+	if err != nil {
+		return err
+	}
+	query.AndWhere(trailExpr)
 
-	// 3. Get total count for pagination metadata
-	var totalItems int
-	err = e.App.DB().
-		Select("count(*)").
-		From("comments").
-		Where(dbx.HashExp{"trail": trail.Id}).
-		Row(&totalItems)
+	records := []*core.Record{}
+	result, err := search.NewProvider(resolver).
+		Query(query).
+		Sort([]search.SortField{sort}).
+		Page(page).
+		PerPage(perPage).
+		Exec(&records)
 	if err != nil {
 		return err
 	}
 
-	// 4. Apply view rules to every requested relation, including nested expands.
-	if err := enrichRemoteRecords(e, filteredRecords...); err != nil {
+	// Apply view rules to every requested relation, including nested expands.
+	if err := enrichRemoteRecords(e, records...); err != nil {
 		return err
 	}
 
-	// 5. Manually construct the response object
 	return e.JSON(http.StatusOK, map[string]any{
-		"page":       page,
-		"perPage":    perPage,
-		"totalItems": totalItems,
-		"totalPages": (totalItems + perPage - 1) / perPage,
-		"items":      filteredRecords,
+		"page":       result.Page,
+		"perPage":    result.PerPage,
+		"totalItems": result.TotalItems,
+		"totalPages": result.TotalPages,
+		"items":      records,
 	})
 }
 
