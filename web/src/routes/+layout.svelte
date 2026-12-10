@@ -12,6 +12,7 @@
     import NavBar from "#lib/components/nav_bar.svelte";
     import PageLoadingBar from "#lib/components/page_loading_bar.svelte";
     import BackgroundTasksDialog from "#lib/components/background_tasks_dialog.svelte";
+    import ReportHost from "#lib/components/report/report_host.svelte";
     import { getPb } from "#lib/pocketbase.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { load_plugin_data_once } from "#lib/stores/plugin_store.ts";
@@ -233,6 +234,7 @@
 <PageLoadingBar class="text-content"></PageLoadingBar>
 <Toast></Toast>
 <BackgroundTasksDialog></BackgroundTasksDialog>
+<ReportHost></ReportHost>
 {@render children?.()}
 
 <Footer></Footer>

@@ -14,6 +14,7 @@
         trails_show,
         trails_update,
     } from "#lib/stores/trail_store.ts";
+    import { openReport } from "#lib/stores/report_dialog_store.svelte.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
     import { getFileURL, saveAs } from "#lib/util/file_util.ts";
@@ -74,6 +75,7 @@
     let lists: List[] = $state([]);
 
     let loading: boolean = $state(false);
+    let triggerButton: HTMLButtonElement | undefined = $state();
 
     function canEditTrail(candidate: Trail | undefined): boolean {
         if (!candidate || !$currentUser) {
@@ -459,6 +461,16 @@
                       },
                   ]
                 : []),
+            ...(allowReport()
+                ? [
+                      separator("sep-single-report"),
+                      {
+                          text: $_("report-trail"),
+                          value: "report",
+                          icon: "flag",
+                      },
+                  ]
+                : []),
             ...(allowDelete()
                 ? [
                       separator("sep-single-danger"),
@@ -471,6 +483,23 @@
                   ]
                 : []),
         ];
+    }
+
+    function allowReport(): boolean {
+        return (
+            mode !== "multi-select" &&
+            $currentUser != null &&
+            hasTrail() &&
+            authorId(trail()!) !== $currentUser.actor
+        );
+    }
+
+    function authorId(t: Trail): string {
+        return t.expand?.author?.id ?? t.author;
+    }
+
+    function authorHandle(t: Trail): string {
+        return t.expand?.author ? handleFromRecordWithIRI(t).replace(/^@/, "") : "";
     }
 
     function isMultiselectMode(): boolean {
@@ -554,6 +583,16 @@
 
                 goto(url + "?" + page.url.searchParams);
             }
+        } else if (ddVal == "report") {
+            const reported = trail()!;
+            openReport({
+                kind: "trail",
+                id: reported.id!,
+                title: reported.name,
+                acct: authorHandle(reported),
+                authorId: authorId(reported),
+                returnFocus: triggerButton ?? undefined,
+            });
         } else if (ddVal == "list") {
             lists = (
                 await lists_index(
@@ -988,6 +1027,7 @@
             <button
                 aria-label="Open dropdown"
                 class="btn-primary rounded-full! h-12 w-12"
+                bind:this={triggerButton}
                 onclick={openDropdown}
             >
                 <i class="fa fa-ellipsis-vertical"></i>
