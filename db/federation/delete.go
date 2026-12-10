@@ -175,6 +175,9 @@ func CreateTrailDeleteActivity(app core.App, r *core.Record, audience DeleteAudi
 	record.Set("type", string(pub.DeleteType))
 	record.Set("to", to)
 	record.Set("cc", cc)
+	// Inboxes in cc beyond the followers collection name who held a copy,
+	// such as share recipients, which the public listing must not show.
+	record.Set("hidden", len(cc) > 1)
 	record.Set("object", object)
 	record.Set("actor", author.GetString("iri"))
 	record.Set("published", time.Now())
@@ -399,6 +402,9 @@ func CreateSummitLogDeleteActivity(app core.App, r *core.Record) error {
 	record.Set("type", string(pub.DeleteType))
 	record.Set("to", to)
 	record.Set("cc", cc)
+	// Inboxes in cc beyond the followers collection name who held a copy,
+	// such as share recipients, which the public listing must not show.
+	record.Set("hidden", len(cc) > 1)
 	record.Set("object", object)
 	record.Set("actor", author.GetString("iri"))
 	record.Set("published", time.Now())
@@ -468,6 +474,9 @@ func CreateListDeleteActivity(app core.App, r *core.Record, audience DeleteAudie
 	record.Set("type", string(pub.DeleteType))
 	record.Set("to", to)
 	record.Set("cc", cc)
+	// Inboxes in cc beyond the followers collection name who held a copy,
+	// such as share recipients, which the public listing must not show.
+	record.Set("hidden", len(cc) > 1)
 	record.Set("object", object)
 	record.Set("actor", author.GetString("iri"))
 	record.Set("published", time.Now())
