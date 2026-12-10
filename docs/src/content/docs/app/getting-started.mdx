@@ -51,10 +51,13 @@ The app is organized into four tabs plus a central action button:
 - **Anchor**: a point you set while [planning a route](/app/plan-a-route). The planner connects anchors along paths; they are not waypoints.
 - **Region**: a downloadable piece of the map (a country or a part of one) for [offline use](/app/offline-use).
 
-
 ## Photo API compatibility
 
-App releases up to and including `app-v0.1.0-beta.25` cannot upload photos to
-servers that use the asset API. Complete pending uploads before upgrading your
-server, then install an app release that supports that API before adding photos.
-Ask your administrator to check [photo API compatibility](/run/backend-configuration/mobile-app#photo-api-compatibility).
+App releases through `app-v0.1.0-beta.25` cannot show photos on servers using
+the Asset API. A trail save with inline photos from one of these apps is rejected
+in full before any writes (HTTP 400 `trail_photos_form_field_removed`). Ordinary
+waypoint edits are not affected. Update the app before upgrading your server.
+
+The updated app uses the Asset API for photo edits. When that API is unavailable,
+photo changes stay pending on the device; trail details can still be saved.
+See [photo API compatibility](/run/backend-configuration/mobile-app#photo-api-compatibility).

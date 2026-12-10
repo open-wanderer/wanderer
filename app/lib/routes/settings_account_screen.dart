@@ -86,7 +86,16 @@ class _SettingsAccountScreenState extends ConsumerState<SettingsAccountScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.confirm_deletion),
-        content: Text(l10n.account_delete_confirm),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.account_delete_confirm),
+            const SizedBox(height: 12),
+            Text(l10n.account_delete_photo_handover),
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -119,7 +128,7 @@ class _SettingsAccountScreenState extends ConsumerState<SettingsAccountScreen> {
       // never upload regardless of what the hiker does here. Warning them
       // would be pointless; there is nothing to wait for. Do not "fix" this
       // by adding the guard back.
-      await ref.read(authProvider.notifier).logout();
+      await ref.read(authProvider.notifier).logout(purgePhotoJobs: true);
     } catch (_) {
       if (!context.mounted) return;
       ref

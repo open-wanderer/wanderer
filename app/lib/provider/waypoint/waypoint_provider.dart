@@ -5,6 +5,10 @@ import 'package:dio/dio.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/api_provider.dart';
+import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/photo_api_provider.dart';
+import 'package:wanderer/services/asset_photo_client.dart';
+import 'package:wanderer/services/photo_mutation_service.dart';
 
 part 'waypoint_provider.g.dart';
 
@@ -39,6 +43,7 @@ class WaypointPhotoUploadException implements Exception {
 
 @Riverpod(keepAlive: true)
 class WaypointSave extends _$WaypointSave {
+  int rejectedPhotoCount = 0;
   @override
   FutureOr<void> build() {}
 
@@ -46,20 +51,31 @@ class WaypointSave extends _$WaypointSave {
     Waypoint waypoint, {
     required String authorId,
     required String trailId,
+    PhotoApiMode mode = PhotoApiMode.assets,
+    bool retainPhotoReceipts = false,
   }) async {
     final api = ref.read(apiProvider);
-
+    final session = PhotoWriteSession(
+      api,
+      currentEpoch: () => ref.read(apiProvider.notifier).sessionEpoch,
+    );
+    rejectedPhotoCount = 0;
     final body = waypoint.toJson()
       ..remove('id')
       ..remove('collectionId')
       ..remove('collectionName')
       ..remove('created')
       ..remove('updated')
+      ..remove('expand')
       ..['author'] = authorId
       ..['trail'] = trailId;
 
-    final response = await api.put('/waypoint', data: body);
-    final created = Waypoint.fromJson(response.data);
+    if (mode != PhotoApiMode.legacy) body.remove('photos');
+    final response = await photoMetadataWrite(
+      api.put(session.route('/waypoint'), data: body),
+      waypoint.toJson(),
+    );
+    final created = Waypoint.fromJson(response);
 
     if (waypoint.localPhotos.isEmpty) return created;
 
@@ -67,8 +83,25 @@ class WaypointSave extends _$WaypointSave {
     // therefore surface the created record rather than looking like "the
     // waypoint was never created" -- see [WaypointPhotoUploadException].
     try {
+      // Only the unpublished legacy capture queue can opt into multipart.
+      if (mode == PhotoApiMode.legacy) {
+        try {
+          return await _uploadLegacyPhotos(
+            created,
+            waypoint.localPhotos,
+            session,
+          );
+        } on DioException catch (error) {
+          if (!isLegacyPhotoFieldRemoved(error)) rethrow;
+          // The server rejected the old field before writing photos. Keep the
+          // original picks and hand them to the Asset journal for this ID.
+        }
+      }
       return await _uploadPhotos(
         created,
+        authorId: authorId,
+        retainPhotoReceipts: retainPhotoReceipts,
+        session: session,
         newPhotos: waypoint.localPhotos,
         removedFilenames: const [],
       );
@@ -83,28 +116,50 @@ class WaypointSave extends _$WaypointSave {
     required String authorId,
   }) async {
     final api = ref.read(apiProvider);
-
+    final session = PhotoWriteSession(
+      api,
+      currentEpoch: () => ref.read(apiProvider.notifier).sessionEpoch,
+    );
+    rejectedPhotoCount = 0;
     final body = newWaypoint.toJson()
       ..remove('id')
       ..remove('collectionId')
       ..remove('collectionName')
       ..remove('created')
       ..remove('updated')
+      ..remove('expand')
       ..remove('author')
-      ..remove('trail');
+      ..remove('trail')
+      ..remove('photos');
 
-    final response = await api.post('/waypoint/${newWaypoint.id}', data: body);
-    var updated = Waypoint.fromJson(response.data);
+    final response = await photoMetadataWrite(
+      api.post(session.route('/waypoint/${newWaypoint.id}'), data: body),
+      newWaypoint.toJson(),
+    );
+    var updated = Waypoint.fromJson(response);
 
     final removedFilenames = oldWaypoint.photos
         .where((p) => !newWaypoint.photos.contains(p))
         .toList();
 
-    if (newWaypoint.localPhotos.isNotEmpty || removedFilenames.isNotEmpty) {
+    if (newWaypoint.localPhotos.isNotEmpty ||
+        removedFilenames.isNotEmpty ||
+        newWaypoint.removedPendingPhotos.isNotEmpty ||
+        (await ref
+                .read(photoMutationServiceProvider)
+                .pendingPaths(
+                  PhotoTarget.waypoint(newWaypoint.id),
+                  authorId,
+                  serverBaseUrl: session.baseUrl,
+                ))
+            .isNotEmpty) {
       updated = await _uploadPhotos(
         updated,
+        authorId: authorId,
+        session: session,
         newPhotos: newWaypoint.localPhotos,
         removedFilenames: removedFilenames,
+        removedPendingPaths: newWaypoint.removedPendingPhotos,
       );
     }
 
@@ -112,14 +167,67 @@ class WaypointSave extends _$WaypointSave {
   }
 
   Future<void> delete(Waypoint waypoint) async {
-    await ref.read(apiProvider).delete('/waypoint/${waypoint.id}');
+    final api = ref.read(apiProvider);
+    final session = PhotoWriteSession(
+      api,
+      currentEpoch: () => ref.read(apiProvider.notifier).sessionEpoch,
+    );
+    final actor = ref.read(authProvider).value?.actorId ?? waypoint.author;
+    await api.delete(session.route('/waypoint/${waypoint.id}'));
+    await ref
+        .read(photoMutationServiceProvider)
+        .drop(
+          PhotoTarget.waypoint(waypoint.id),
+          actor,
+          serverBaseUrl: session.baseUrl,
+        );
   }
 
   Future<Waypoint> _uploadPhotos(
     Waypoint waypoint, {
+    required String authorId,
+    required PhotoWriteSession session,
+    bool retainPhotoReceipts = false,
     required List<String> newPhotos,
     required List<String> removedFilenames,
+    List<String> removedPendingPaths = const [],
   }) async {
+    session.check();
+    final result = await ref
+        .read(photoMutationServiceProvider)
+        .apply(
+          target: PhotoTarget.waypoint(waypoint.id),
+          actorId: authorId,
+          serverBaseUrl: session.baseUrl,
+          retryImmediately: !retainPhotoReceipts,
+          removedPendingPaths: removedPendingPaths,
+          newPhotos: newPhotos,
+          removedPhotos: removedFilenames,
+          existingPhotos: waypoint.photos,
+        );
+    rejectedPhotoCount = result.rejectedCount;
+    final saved = waypoint.copyWith(
+      removedPendingPhotos: const [],
+      photos: result.photos,
+      localPhotos: result.pendingPaths,
+    );
+    if (!result.pending && !retainPhotoReceipts) {
+      await ref
+          .read(photoMutationServiceProvider)
+          .acknowledge(
+            PhotoTarget.waypoint(saved.id),
+            authorId,
+            serverBaseUrl: session.baseUrl,
+          );
+    }
+    return saved;
+  }
+
+  Future<Waypoint> _uploadLegacyPhotos(
+    Waypoint waypoint,
+    List<String> newPhotos,
+    PhotoWriteSession session,
+  ) async {
     final formData = FormData();
     for (final path in newPhotos) {
       formData.files.add(
@@ -132,15 +240,10 @@ class WaypointSave extends _$WaypointSave {
         ),
       );
     }
-    for (final filename in removedFilenames) {
-      formData.fields.add(
-        MapEntry('photos-', filename.split(RegExp(r'[\\/]')).last),
-      );
-    }
-
-    final response = await ref
-        .read(apiProvider)
-        .post('/waypoint/${waypoint.id}/file', data: formData);
+    final response = await session.api.post(
+      session.route('/waypoint/${waypoint.id}/file'),
+      data: formData,
+    );
     return Waypoint.fromJson(response.data);
   }
 }

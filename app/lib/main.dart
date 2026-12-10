@@ -29,6 +29,7 @@ import 'package:wanderer/util/image_cache.dart';
 import 'package:wanderer/provider/account_scope_invalidation.dart';
 import 'package:wanderer/store/active_navigation_store.dart' as active_nav;
 import 'package:wanderer/store/local_photo_store.dart';
+import 'package:wanderer/store/app_photo_paths.dart';
 import 'package:wanderer/store/local_trail_store.dart';
 import 'package:wanderer/actions/launch_navigation.dart';
 import 'package:wanderer/services/app_shortcuts.dart';
@@ -55,6 +56,7 @@ void main() async {
 
   final appDocDir = await getApplicationDocumentsDirectory();
 
+  configurePhotoDocumentsDirectory(appDocDir.path);
   final dbPath = p.join(appDocDir.path, "objectbox");
   final store = await openStore(directory: dbPath);
   final proxyServer = await TileProxyServer.start(store);
@@ -169,7 +171,6 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-
     // Seed the app-wide online status as early as possible; unawaited since
     // startup must not block on a network probe.
     unawaited(ref.read(onlineStatusProvider.notifier).refresh());
@@ -386,8 +387,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     // The session's own copy first: it exists for any navigated trail, while
     // the trail cache exists only for one this account downloaded. The cache
     // is the fallback for rows written before sessions carried their route.
-    final response =
-        readSessionNav(row) ?? readCachedNav(store, row.trailId!);
+    final response = readSessionNav(row) ?? readCachedNav(store, row.trailId!);
     if (response == null ||
         response.maneuvers.isEmpty ||
         response.shape.isEmpty) {
