@@ -95,7 +95,9 @@ const auth: Handle = async ({ event, resolve }) => {
     }
     return { url, options: { ...options, headers } }
   }
-  const url = new URL(event.request.url);
+  // event.request.url still carries the /__data.json suffix of client-side
+  // navigations, which would hide the page path from the checks below.
+  const { url } = event;
 
   // The health probe reports whether PocketBase is responding, so it must not
   // depend on the token checks and search-token fetch below: those can wait for
