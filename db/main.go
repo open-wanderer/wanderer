@@ -26,7 +26,7 @@ import (
 	"pocketbase/routes"
 	"pocketbase/services/regions"
 
-	_ "pocketbase/migrations"
+	"pocketbase/migrations"
 	"pocketbase/util"
 )
 
@@ -63,6 +63,15 @@ func verifySettings() {
 }
 
 func main() {
+	checkPhotos, err := commands.PhotoMigrationCheckRequested(os.LookupEnv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if checkPhotos {
+		os.Exit(commands.RunPhotoMigrationCheck(context.Background(), pocketbase.New(), os.Args[1:], os.Stdout, os.Stderr))
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "plugin-worker" {
 		os.Exit(pluginsystem.RunPluginWorker(context.Background(), os.Stdin, os.Stdout, os.Stderr))
 	}
@@ -330,6 +339,19 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordValidate().BindFunc(util.SanitizeHTML())
 
 	app.OnServe().BindFunc(onBeforeServeHandler(client))
+	app.OnServe().BindFunc(func(event *core.ServeEvent) error {
+		ctx, cancel := context.WithCancel(context.Background())
+		app.OnTerminate().BindFunc(func(event *core.TerminateEvent) error {
+			cancel()
+			return event.Next()
+		})
+		go func() {
+			if err := migrations.RunPhotoMigrationCleanup(ctx, event.App); err != nil && ctx.Err() == nil {
+				event.App.Logger().Warn("photo migration cleanup requires retry", "error", err)
+			}
+		}()
+		return event.Next()
+	})
 
 	app.OnBootstrap().BindFunc(hooks.OnBootstrapHandler())
 }
@@ -361,6 +383,7 @@ func onBeforeServeHandler(client meilisearch.ServiceManager) func(se *core.Serve
 }
 
 func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
+	se.Router.BindFunc(routes.LegacyPhotoFileRedirect)
 	se.Router.GET("/health", routes.Health)
 	se.Router.GET("/trail/gpx-limit", routes.TrailGpxLimit)
 
