@@ -221,6 +221,28 @@ func processInstanceFollow(app core.App, followCollection *core.Collection, acto
 	return nil
 }
 
+// holdFollowIfBlocked parks a just stored follow as pending when the followee
+// blocks the follower by now. The lookup and the update share one transaction,
+// which the transaction of a block cannot interleave with: either the block was
+// committed first and is found here, or it commits afterwards and removes the
+// follow with the rest of the pair's follows. It reports whether the follow was
+// parked.
+func holdFollowIfBlocked(app core.App, follow *core.Record, followee, follower string) (bool, error) {
+	held := false
+	err := app.RunInTransaction(func(txApp core.App) error {
+		blocked, err := util.LookupBlock(txApp, followee, follower)
+		if err != nil || !blocked {
+			return err
+		}
+		held = true
+		// Raw SQL keeps record hooks out of the correction.
+		_, err = txApp.DB().NewQuery("UPDATE follows SET status = 'pending' WHERE id = {:id}").
+			Bind(dbx.Params{"id": follow.Id}).Execute()
+		return err
+	})
+	return held, err
+}
+
 // process incoming follow activity
 func ProcessFollowActivity(app core.App, actor *core.Record, activity pub.Activity) error {
 	origin := os.Getenv("ORIGIN")
@@ -249,43 +271,37 @@ func ProcessFollowActivity(app core.App, actor *core.Record, activity pub.Activi
 			return processInstanceFollow(app, followCollection, actor, object, activity)
 		}
 
-		// The block lookup and the insert share one transaction, which a block
-		// cannot interleave with: the block's own transaction removes the pair's
-		// follows, so a follow stored after its lookup would outlive the block.
-		// The Accept and the notification follow the commit.
-		held := false
-		err = app.RunInTransaction(func(txApp core.App) error {
-			blocked, err := util.LookupBlock(txApp, object.Id, actor.Id)
-			if err != nil {
-				return err
-			}
-			held = blocked
-
-			followRecord := core.NewRecord(followCollection)
-			followRecord.Set("follower", actor.Id)
-			followRecord.Set("followee", object.Id)
-			// Person actors are accepted automatically, a blocked actor's
-			// request is parked.
-			if blocked {
-				followRecord.Set("status", "pending")
-			} else {
-				followRecord.Set("status", "accepted")
-			}
-			if err := txApp.Save(followRecord); err != nil {
-				// Repeated requests for the same follow receive their own Accept.
-				if _, findErr := txApp.FindFirstRecordByFilter("follows", "follower={:follower} && followee={:followee}", dbx.Params{"follower": actor.Id, "followee": object.Id}); findErr != nil {
-					return err
-				}
-				repeated = true
-			}
-			return nil
-		})
+		blocked, err := util.LookupBlock(app, object.Id, actor.Id)
 		if err != nil {
 			return err
 		}
+
+		followRecord := core.NewRecord(followCollection)
+		followRecord.Set("follower", actor.Id)
+		followRecord.Set("followee", object.Id)
+		// Person actors are accepted automatically, a blocked actor's request
+		// is parked.
+		if blocked {
+			followRecord.Set("status", "pending")
+		} else {
+			followRecord.Set("status", "accepted")
+		}
+		if err := app.Save(followRecord); err != nil {
+			// Repeated requests for the same follow receive their own Accept.
+			if _, findErr := app.FindFirstRecordByFilter("follows", "follower={:follower} && followee={:followee}", dbx.Params{"follower": actor.Id, "followee": object.Id}); findErr != nil {
+				return err
+			}
+			repeated = true
+		} else if !blocked {
+			// A block created between the lookup and the insert has already
+			// removed the pair's follows, so this one would outlive it.
+			if blocked, err = holdFollowIfBlocked(app, followRecord, object.Id, actor.Id); err != nil {
+				return err
+			}
+		}
 		// A blocked actor's request gets no Accept, no Reject and no
 		// notification, so nothing tells the sender about the block.
-		if held {
+		if blocked {
 			return nil
 		}
 	} else {

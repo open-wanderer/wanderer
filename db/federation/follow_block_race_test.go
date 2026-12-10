@@ -60,8 +60,13 @@ func TestInboundFollowRacingABlockLeavesNoAcceptedFollow(t *testing.T) {
 		t.Fatalf("block: %v", err)
 	}
 
-	if row := lifecycleRow(t, app, remote.Id, person.Id); row != nil && row.GetString("status") == "accepted" {
-		t.Fatal("an accepted follow of the blocked actor survived the block")
+	// The block committed before the insert, so the follow is parked.
+	row := lifecycleRow(t, app, remote.Id, person.Id)
+	if row == nil || row.GetString("status") != "pending" {
+		t.Fatalf("want a pending follow of the blocked actor, got %v", row)
+	}
+	if n := activitiesOfType(t, app, "Accept"); n != 0 {
+		t.Fatalf("%d Accept activities were stored for a follow that was parked", n)
 	}
 	if n := activitiesOfType(t, app, "Reject"); n != 0 {
 		t.Fatalf("%d Reject activities were stored", n)
