@@ -1,5 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:maplibre/maplibre.dart';
 import 'package:wanderer/models/navigate_response.dart';
+
+/// How much of the route before a turn decides the direction it is approached
+/// from. Averaging over some metres keeps closely spaced shape points from
+/// making the direction jump.
+const double _kApproachWindowMeters = 10.0;
+
+/// Route length that must be covered before the approach may stop at the
+/// previous maneuver.
+const double _kApproachMinMeters = 3.0;
+
+/// Shorter than this there is no direction to speak of.
+const double _kApproachMinSpanMeters = 1.0;
 
 /// Maps a Valhalla maneuver type (0–38) to the closest Material icon.
 /// https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/#maneuver-types
@@ -62,4 +75,73 @@ IconData maneuverIcon(List<NavigateManeuver> maneuvers, int index) {
   }
   if (index == maneuvers.length - 1) return Icons.flag;
   return iconForManeuverType(maneuvers[index].type);
+}
+
+/// The direction, in degrees clockwise from north, in which the route runs into
+/// the shape point [index].
+///
+/// Measured from the point [_kApproachWindowMeters] of route before it. Once at
+/// least [_kApproachMinMeters] are covered, the walk back stops at [legStart],
+/// so a turn right before this one does not tilt the result. Null when there is
+/// no direction to give: the start of the route, or only repeated points.
+double? approachBearing(List<Geographic> shape, int index, {int legStart = 0}) {
+  if (shape.isEmpty || index <= 0 || index >= shape.length) return null;
+  final target = shape[index];
+
+  var from = target;
+  var covered = 0.0;
+  for (var i = index; i > 0; i--) {
+    if (i <= legStart && covered >= _kApproachMinMeters) break;
+    final near = shape[i];
+    final far = shape[i - 1];
+    final length = SphericalGreatCircle(far).distanceTo(near);
+    if (covered + length >= _kApproachWindowMeters) {
+      final t = (_kApproachWindowMeters - covered) / length;
+      from = Geographic(
+        lat: near.lat + (far.lat - near.lat) * t,
+        lon: near.lon + (far.lon - near.lon) * t,
+      );
+      covered = _kApproachWindowMeters;
+      break;
+    }
+    covered += length;
+    from = far;
+  }
+
+  if (SphericalGreatCircle(from).distanceTo(target) < _kApproachMinSpanMeters) {
+    return null;
+  }
+  return SphericalGreatCircle(from).initialBearingTo(target);
+}
+
+/// What the map shows for the maneuver at [index]: where, with which icon, and
+/// at which angle. [bearing] is null for icons that have no direction (the
+/// destination flag and the ferry) and when the route gives none.
+typedef NextActionBadge = ({Geographic point, IconData icon, double? bearing});
+
+/// The badge for the maneuver at [index], or null when the response has no
+/// maneuvers or no shape.
+NextActionBadge? nextActionBadge(NavigateResponse response, int index) {
+  final maneuvers = response.maneuvers;
+  final shape = response.shapeAsGeographic;
+  if (maneuvers.isEmpty || shape.isEmpty) return null;
+
+  final safeIndex = index.clamp(0, maneuvers.length - 1);
+  int shapeIndexOf(int maneuver) =>
+      maneuvers[maneuver].beginShapeIndex.clamp(0, shape.length - 1);
+
+  final shapeIndex = shapeIndexOf(safeIndex);
+  final icon = maneuverIcon(maneuvers, safeIndex);
+  final upright = icon == Icons.flag || icon == Icons.directions_boat;
+  return (
+    point: shape[shapeIndex],
+    icon: icon,
+    bearing: upright
+        ? null
+        : approachBearing(
+            shape,
+            shapeIndex,
+            legStart: safeIndex > 0 ? shapeIndexOf(safeIndex - 1) : 0,
+          ),
+  );
 }

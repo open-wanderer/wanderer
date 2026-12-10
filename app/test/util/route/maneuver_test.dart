@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:maplibre/maplibre.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/util/route/maneuver.dart';
 
@@ -100,4 +101,140 @@ void main() {
       expect(maneuverIcon(_route([0]), 1), Icons.navigation);
     });
   });
+
+  group('approachBearing', () {
+    double diff(double a, double b) {
+      final d = (a - b).abs() % 360;
+      return d > 180 ? 360 - d : d;
+    }
+
+    test('follows the direction of travel', () {
+      final north = [for (var i = 0; i <= 4; i++) _geo(i * 5.0, 0)];
+      final east = [for (var i = 0; i <= 4; i++) _geo(0, i * 5.0)];
+      final south = [for (var i = 0; i <= 4; i++) _geo(-i * 5.0, 0)];
+      expect(diff(approachBearing(north, 4)!, 0), lessThan(2));
+      expect(diff(approachBearing(east, 4)!, 90), lessThan(2));
+      expect(diff(approachBearing(south, 4)!, 180), lessThan(2));
+    });
+
+    test('walking south into a left turn approaches from the north', () {
+      final shape = _southThenEast();
+      expect(diff(approachBearing(shape, 12)!, 180), lessThan(2));
+    });
+
+    test('one long segment gives that segment bearing', () {
+      final shape = [_geo(0, 0), _geo(0, 300)];
+      expect(diff(approachBearing(shape, 1)!, 90), lessThan(2));
+    });
+
+    test('very short zigzag segments average out', () {
+      final shape = [
+        for (var i = 0; i < 20; i++) _geo(-0.5 * i, i.isEven ? 0.03 : -0.03),
+      ];
+      shape.add(
+        _geo(
+          shape.last.lat * _metersPerDegree,
+          shape.last.lon * _metersPerDegree + 0.5,
+        ),
+      );
+      expect(diff(approachBearing(shape, 20)!, 180), lessThan(10));
+    });
+
+    test('a repeated point at the turn changes nothing', () {
+      final plain = [_geo(0, 0), _geo(-5, 0), _geo(-10, 0)];
+      final repeated = [...plain, plain.last];
+      final a = approachBearing(plain, 2)!;
+      final b = approachBearing(repeated, 3)!;
+      expect(b.isNaN, isFalse);
+      expect(diff(a, b), lessThan(0.5));
+    });
+
+    test('a turn right before this one does not tilt the bearing', () {
+      final shape = [
+        for (var i = 0; i <= 30; i++) _geo(-10.0 * i, 0),
+        _geo(-300, 5),
+      ];
+      expect(diff(approachBearing(shape, 31, legStart: 30)!, 90), lessThan(2));
+    });
+
+    test('is null with nothing before the turn', () {
+      expect(approachBearing([_geo(0, 0), _geo(5, 0)], 0), isNull);
+      expect(approachBearing([_geo(0, 0), _geo(0, 0), _geo(0, 0)], 2), isNull);
+      expect(approachBearing(const [], 0), isNull);
+    });
+  });
+
+  group('nextActionBadge', () {
+    NavigateResponse response(List<NavigateManeuver> maneuvers) =>
+        NavigateResponse(
+          maneuvers: maneuvers,
+          shape: [
+            for (final p in _southThenEast()) [p.lat, p.lon],
+          ],
+        );
+
+    test('a left turn after walking south points south', () {
+      final r = response([_m(1, 0), _m(15, 12), _m(4, 17)]);
+      final badge = nextActionBadge(r, 1)!;
+      expect(badge.point, r.shapeAsGeographic[12]);
+      expect(badge.icon, Icons.turn_left);
+      expect((badge.bearing! - 180).abs(), lessThan(2));
+    });
+
+    test('the destination flag and a ferry have no direction', () {
+      final r = response([_m(1, 0), _m(28, 12), _m(0, 17)]);
+      expect(nextActionBadge(r, 1)!.icon, Icons.directions_boat);
+      expect(nextActionBadge(r, 1)!.bearing, isNull);
+      expect(nextActionBadge(r, 2)!.icon, Icons.flag);
+      expect(nextActionBadge(r, 2)!.bearing, isNull);
+    });
+
+    test('a fork points along the route', () {
+      final r = response([_m(1, 0), _m(22, 12), _m(4, 17)]);
+      final badge = nextActionBadge(r, 1)!;
+      expect(badge.icon, Icons.straight);
+      expect(badge.bearing, isNotNull);
+    });
+
+    test('a shape index past the end is clamped', () {
+      final r = response([_m(1, 0), _m(10, 999), _m(4, 999)]);
+      expect(nextActionBadge(r, 1)!.point, r.shapeAsGeographic.last);
+    });
+
+    test('an empty shape or no maneuvers give nothing', () {
+      expect(
+        nextActionBadge(
+          NavigateResponse(maneuvers: [_m(1), _m(4)], shape: const []),
+          1,
+        ),
+        isNull,
+      );
+      expect(
+        nextActionBadge(
+          NavigateResponse(
+            maneuvers: const [],
+            shape: [
+              [0, 0],
+            ],
+          ),
+          0,
+        ),
+        isNull,
+      );
+    });
+  });
 }
+
+/// Metres per degree on the sphere the route code measures on.
+const _metersPerDegree = 6371008.8 * 3.141592653589793 / 180;
+
+/// A point [north] / [east] metres from the origin, which sits on the equator
+/// so a degree of longitude is as long as one of latitude.
+Geographic _geo(double north, double east) =>
+    Geographic(lat: north / _metersPerDegree, lon: east / _metersPerDegree);
+
+/// 60 m south in 5 m steps (index 0-12), then 25 m east (index 13-17).
+List<Geographic> _southThenEast() => [
+  for (var i = 0; i <= 12; i++) _geo(-5.0 * i, 0),
+  for (var j = 1; j <= 5; j++) _geo(-60, 5.0 * j),
+];

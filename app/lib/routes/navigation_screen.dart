@@ -18,6 +18,7 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:objectbox/objectbox.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
+import 'package:wanderer/components/map/next_action_layer.dart';
 import 'package:wanderer/components/map/trail_layer.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/components/trail/waypoint_sheet.dart';
@@ -1461,6 +1462,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                             trail: trailAsync.value!,
                             selectedWaypoint: _selectedWaypoint,
                             onWaypointTap: _onWaypointSelected,
+                          ),
+                        if (!widget.isRecording && maneuvers.isNotEmpty)
+                          NextActionLayer(
+                            response: widget.response,
+                            index: nextActionIndex,
                           ),
                         _LocationMarkerLayer(
                           position: _currentPosition,
