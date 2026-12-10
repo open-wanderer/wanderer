@@ -57,6 +57,8 @@
                 await follows_create(profile.id);
             }
             await refreshAll();
+        } catch {
+            showError("error-updating-follow");
         } finally {
             busy = followLoading = false;
         }
@@ -158,6 +160,7 @@
         action="block-user"
         deny="block-cancel"
         initialFocus="deny"
+        danger
         onconfirm={blockUser}
         oncancel={focusTrigger}
     >

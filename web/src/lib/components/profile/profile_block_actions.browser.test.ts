@@ -6,6 +6,7 @@ import type { Block } from "#lib/models/block.ts";
 import type { Follow } from "#lib/models/follow.ts";
 import type { Profile } from "#lib/models/profile.ts";
 import { BlockLimitError, blocks_create } from "#lib/stores/block_store.ts";
+import { follows_create, follows_delete } from "#lib/stores/follow_store.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { unblockUser } from "#lib/util/block_util.ts";
 import { refreshAll } from "$app/navigation";
@@ -200,6 +201,14 @@ describe("block dialog", () => {
         expect(dialog(target).querySelectorAll("ul li")).toHaveLength(4);
     });
 
+    it("styles Block user as a destructive confirmation and leaves Don't block user neutral", async () => {
+        const target = mountActions();
+        await startBlock(target);
+        expect(dialogButton(target, "Block user").classList.contains("btn-danger")).toBe(true);
+        expect(dialogButton(target, "Block user").classList.contains("btn-primary")).toBe(false);
+        expect(dialogButton(target, "Don't block user").classList.contains("btn-secondary")).toBe(true);
+    });
+
     it("focuses Don't block user first", async () => {
         const target = mountActions();
         await startBlock(target);
@@ -283,6 +292,39 @@ describe("blocking", () => {
         expect(document.activeElement).toBe(trigger(target));
         await openMenu(target);
         expect(menuItem(target).textContent?.trim()).toBe("Block user");
+    });
+});
+
+describe("following", () => {
+    const followButton = (target: HTMLElement, name: string) =>
+        [...target.querySelectorAll("button")].find((b) => b.textContent?.trim() === name)!;
+
+    it("follows and reloads the page data without a toast", async () => {
+        const target = mountActions();
+        followButton(target, "Follow").click();
+        await settle();
+
+        expect(follows_create).toHaveBeenCalledExactlyOnceWith(profile.id);
+        expect(refreshAll).toHaveBeenCalledTimes(1);
+        expect(show_toast).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["follow", null, follows_create, "Follow"],
+        ["unfollow", { id: "fffffffffffffff", status: "accepted" } as Follow, follows_delete, "Following"],
+    ] as const)("shows the error toast and frees the button when %s fails", async (_, follow, request, label) => {
+        vi.mocked(request).mockRejectedValueOnce(new Error("boom"));
+        const target = mountActions({ follow });
+
+        followButton(target, label).click();
+        await settle();
+
+        expect(show_toast).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ type: "error", text: messages["error-updating-follow"] }),
+        );
+        expect(refreshAll).not.toHaveBeenCalled();
+        expect(followButton(target, label).disabled).toBe(false);
+        expect(trigger(target).disabled).toBe(false);
     });
 });
 
