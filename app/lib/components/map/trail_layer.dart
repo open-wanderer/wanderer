@@ -66,10 +66,15 @@ class TrailLayer {
   /// Call this from `onStyleLoaded` so the layers are re-added after every
   /// style swap (a theme toggle rebuilds the style and drops added
   /// layers/images).
+  ///
+  /// With [belowLayerId] each layer is inserted directly beneath that existing
+  /// layer instead of on top of the style, keeping the order casing, route,
+  /// arrows.
   Future<void> add(
     ml.StyleController style,
     Trail trail, {
     Color routeColor = kTrailRouteColor,
+    String? belowLayerId,
   }) async {
     final gpx = trail.expand?.gpx;
     if (gpx == null) return;
@@ -104,6 +109,7 @@ class TrailLayer {
         },
         paint: const <String, Object>{'line-color': '#ffffff', 'line-width': 9},
       ),
+      belowLayerId: belowLayerId,
     );
     await style.addLayer(
       ml.LineStyleLayer(
@@ -118,6 +124,7 @@ class TrailLayer {
           'line-width': 5,
         },
       ),
+      belowLayerId: belowLayerId,
     );
 
     if (!showArrows) return;
@@ -153,6 +160,7 @@ class TrailLayer {
           'symbol-spacing': _kArrowSpacing,
         },
       ),
+      belowLayerId: belowLayerId,
     );
   }
 

@@ -1295,4 +1295,10 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get clear_search_history_confirm => 'Remove all recent searches?';
+
+  @override
+  String get destination => 'Destination';
+
+  @override
+  String get show_track => 'Show track';
 }

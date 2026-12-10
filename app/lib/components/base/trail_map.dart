@@ -8,6 +8,7 @@ import 'package:wanderer/components/base/platform_view_pop_guard.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
 import 'package:wanderer/components/map/trail_layer.dart';
+import 'package:wanderer/components/map/trail_outline.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
@@ -73,7 +74,7 @@ class TrailMap extends ConsumerStatefulWidget {
 
 class _TrailMapState extends ConsumerState<TrailMap>
     with PlatformViewPopGuard<TrailMap> {
-  static const _trailLayer = TrailLayer();
+  final _trailOutline = TrailOutline();
 
   ml.MapController? _controller;
 
@@ -89,6 +90,14 @@ class _TrailMapState extends ConsumerState<TrailMap>
   /// see the build-site comment.
   ml.MapOptions? _mapOptions;
   bool? _mapOptionsDisabled;
+
+  @override
+  void initState() {
+    super.initState();
+    _trailOutline
+      ..setTrail(widget.trail)
+      ..setVisible(widget.showTrail);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -272,44 +281,30 @@ class _TrailMapState extends ConsumerState<TrailMap>
     );
   }
 
-  /// Runs the initial camera fit and (re)adds the trail track, buffered via
+  /// Runs the initial camera fit and binds the trail track, buffered via
   /// [_pendingStyle] if `onStyleLoaded` fires before `onMapCreated`.
   void _onStyleLoaded(ml.StyleController style) {
     _fitInitialCamera().ignore();
-    // Re-add track + arrows after every style load — setStyle drops them.
-    if (widget.showTrail && widget.trail.expand?.gpx != null) {
-      _trailLayer.add(style, widget.trail).ignore();
-    }
+    _trailOutline.attach(style);
   }
 
-  /// Reacts to [TrailMap.showTrail] flipping and to the trail's track being
-  /// replaced in place (e.g. after a route-planner edit) — `_onStyleLoaded`
-  /// only re-runs on a style swap, not a plain widget rebuild, so neither
-  /// case would otherwise reach the mounted native GL layer.
+  /// Passes [TrailMap.showTrail] flips and a trail replaced in place (e.g.
+  /// after a route-planner edit) on to the mounted native line, which a widget
+  /// rebuild alone does not reach.
   @override
   void didUpdateWidget(covariant TrailMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final style = _controller?.style;
-    if (style == null) return;
-
     if (oldWidget.showTrail != widget.showTrail) {
-      if (widget.showTrail && widget.trail.expand?.gpx != null) {
-        _trailLayer.add(style, widget.trail).ignore();
-      } else {
-        _trailLayer.remove(style).ignore();
-      }
-      return;
+      _trailOutline.setVisible(widget.showTrail);
     }
 
     // Identity compare: only a route edit produces a new Gpx instance;
     // unrelated trail edits keep the same gpx reference via copyWith.
-    if (widget.showTrail &&
-        !identical(oldWidget.trail.expand?.gpx, widget.trail.expand?.gpx)) {
-      _trailLayer.remove(style).then((_) {
-        if (widget.trail.expand?.gpx != null) {
-          _trailLayer.add(style, widget.trail).ignore();
-        }
-      }).ignore();
+    if (identical(oldWidget.trail.expand?.gpx, widget.trail.expand?.gpx)) {
+      return;
+    }
+    _trailOutline.setTrail(widget.trail);
+    if (widget.showTrail && oldWidget.showTrail && _controller?.style != null) {
       _fitInitialCamera().ignore();
     }
   }

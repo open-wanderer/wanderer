@@ -18,7 +18,9 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:objectbox/objectbox.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
+import 'package:wanderer/components/map/next_action_layer.dart';
 import 'package:wanderer/components/map/trail_layer.dart';
+import 'package:wanderer/components/map/trail_outline.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/components/trail/waypoint_sheet.dart';
 import 'package:wanderer/entities/active_navigation_entity.dart';
@@ -52,6 +54,7 @@ import 'package:wanderer/util/gpx/conversion.dart' show serializeGpxToXml;
 import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 import 'package:wanderer/util/geo/polyline.dart';
+import 'package:wanderer/util/route/maneuver.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
 import 'package:wanderer/util/route/track_position_matcher.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
@@ -142,7 +145,7 @@ class NavigationScreen extends ConsumerStatefulWidget {
 
 class _NavigationScreenState extends ConsumerState<NavigationScreen>
     with WidgetsBindingObserver, TickerProviderStateMixin {
-  static const _trailLayer = TrailLayer();
+  final _trailOutline = TrailOutline();
 
   late final TraceletPositionSource _positionSource;
   late final Stream<geo.Position> _positionStream;
@@ -363,14 +366,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// `onStyleLoaded` (the same race `TrailCollectionMap` guards against).
   ml.StyleController? _pendingStyle;
 
-  /// The style currently bound, held so a trail that resolves *after*
-  /// `onStyleLoaded` can still have its outline added.
+  /// The style currently bound; a style load that is superseded while it is
+  /// still setting up compares against it.
   ml.StyleController? _loadedStyle;
 
-  /// Whether the trail outline is on [_loadedStyle]. Reset on every style
-  /// load — a swap drops added sources and layers, and re-adding onto a style
-  /// that still has them would throw on the duplicate source id.
-  bool _trailLayerAdded = false;
+  /// Whether the planned trail line, its waypoints and the next-turn marker are
+  /// shown. Per session.
+  bool _showTrail = true;
 
   /// The last successfully-resolved (and possibly offline-rewritten) style
   /// JSON. Cached so a provider refresh (e.g. a theme toggle) never drops us
@@ -1230,25 +1232,6 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         });
   }
 
-  /// Adds the trail outline, if the trail is available and it is not already
-  /// on this style.
-  ///
-  /// `trailProvider` is read rather than awaited because on a warm open —
-  /// arriving from the trail screen — it already holds the trail. A session
-  /// resumed after a cold start has nothing warm, so the read returns null and
-  /// the outline never appeared at all: `_onStyleLoaded` runs once and never
-  /// retried. The listener in [build] covers that case by calling back here
-  /// when the trail lands.
-  Future<void> _addTrailOutline(ml.StyleController style) async {
-    if (_trailLayerAdded) return;
-    final trail = ref.read(trailProvider(widget.id)).value;
-    if (trail?.expand?.gpx == null) return;
-    // Claimed before the await so a style load and a late-arriving trail
-    // cannot both get past the guard and add a duplicate source.
-    _trailLayerAdded = true;
-    await _trailLayer.add(style, trail!);
-  }
-
   /// Re-arms everything that binds to the current native `Style` object:
   /// `setStyle` (used for theme swaps) drops added layers/sources, so this
   /// must run after every style load, not just once at `onMapCreated`. The
@@ -1256,10 +1239,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// native style layer), so it survives style swaps untouched.
   Future<void> _onStyleLoaded(ml.StyleController style) async {
     _loadedStyle = style;
-    _trailLayerAdded = false;
+    _trailOutline.detach();
+    // `trailProvider` is read rather than awaited: on a warm open it already
+    // holds the trail. A trail that resolves later reaches the outline through
+    // the listener in [build].
+    if (!widget.isRecording && widget.id.isNotEmpty) {
+      final trail = ref.read(trailProvider(widget.id)).value;
+      if (trail?.expand?.gpx != null) _trailOutline.setTrail(trail!);
+    }
+    var breadcrumbLayerAdded = false;
     try {
-      await _addTrailOutline(style);
-
       final breadcrumb = ref.read(_navProviderInstance).breadcrumb;
       // Two-source split: everything so far seeds the frozen source; the
       // tail source starts empty and takes the per-fix updates — see
@@ -1292,6 +1281,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           layout: breadcrumbLayout,
         ),
       );
+      breadcrumbLayerAdded = true;
       await style.addLayer(
         const ml.LineStyleLayer(
           id: 'breadcrumb-route-tail',
@@ -1303,6 +1293,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     } catch (e) {
       debugPrint('NavigationScreen: onStyleLoaded failed — $e');
     }
+    // After the breadcrumb, so the planned line always ends up beneath the
+    // recorded one.
+    if (!mounted || _loadedStyle != style) return;
+    _trailOutline.attach(
+      style,
+      belowLayerId: breadcrumbLayerAdded ? 'breadcrumb-route' : null,
+    );
   }
 
   @override
@@ -1316,19 +1313,12 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // time MapLibre requests them (confirmed on-device, no remount needed),
     // no separate region-change listener is required.
     // The trail can resolve after the style has loaded: a resumed session
-    // starts cold, with nothing having warmed `trailProvider`, so the read in
-    // [_addTrailOutline] finds nothing and the blue outline never appears.
-    // Add it when it lands instead of only at style-load time. Skipped while
+    // starts cold, with nothing having warmed `trailProvider`. Skipped while
     // recording, which has no trail id to resolve.
     if (!widget.isRecording && widget.id.isNotEmpty) {
       ref.listen(trailProvider(widget.id), (_, next) {
-        final style = _loadedStyle;
-        if (style == null || next.value?.expand?.gpx == null) return;
-        unawaited(
-          _addTrailOutline(style).catchError((Object e) {
-            debugPrint('NavigationScreen: failed to add trail outline — $e');
-          }),
-        );
+        final trail = next.value;
+        if (trail?.expand?.gpx != null) _trailOutline.setTrail(trail!);
       });
     }
 
@@ -1348,10 +1338,18 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // Deliberately NOT a whole-state watch: navigation state changes per GPS
     // fix and stats tick at 1 Hz — a whole-state watch rebuilt this entire
     // screen (map included) at ≥1 Hz for the whole session. The banner only
-    // needs the maneuver index; the stats sheet and pause button watch their
-    // own slices via scoped Consumers below.
-    final currentIndex = ref.watch(
-      _navProviderInstance.select((s) => s.currentManeuverIndex),
+    // needs whether the route is finished and which maneuver is next; its
+    // distance, the stats sheet and the pause button watch their own slices
+    // via scoped Consumers below.
+    final isArrived = ref.watch(
+      _navProviderInstance.select(
+        (s) =>
+            s.response.maneuvers.isNotEmpty &&
+            s.currentManeuverIndex >= s.response.maneuvers.length - 1,
+      ),
+    );
+    final nextActionIndex = ref.watch(
+      _navProviderInstance.select((s) => s.nextActionIndex),
     );
     final trailAsync = ref.watch(trailProvider(widget.id));
     // `.value`, not `.requireValue`: the latter throws while `logout()`
@@ -1377,8 +1375,6 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     final styleJson = _lastStyleJson;
 
     final maneuvers = widget.response.maneuvers;
-    final isArrived =
-        currentIndex >= maneuvers.length - 1 && maneuvers.isNotEmpty;
 
     return PopScope(
       canPop: false,
@@ -1449,11 +1445,18 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                         }
                       },
                       children: [
-                        if (trailAsync.value?.expand?.gpx != null)
+                        if (_showTrail && trailAsync.value?.expand?.gpx != null)
                           TrailMarkerLayer(
                             trail: trailAsync.value!,
                             selectedWaypoint: _selectedWaypoint,
                             onWaypointTap: _onWaypointSelected,
+                          ),
+                        if (_showTrail &&
+                            !widget.isRecording &&
+                            maneuvers.isNotEmpty)
+                          NextActionLayer(
+                            response: widget.response,
+                            index: nextActionIndex,
                           ),
                         _LocationMarkerLayer(
                           position: _currentPosition,
@@ -1530,6 +1533,31 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                                     disabledForegroundColor: Colors.grey,
                                   ),
                                 ),
+                                if (!widget.isRecording) ...[
+                                  const SizedBox(height: 8),
+                                  IconButton(
+                                    tooltip: localizations.show_track,
+                                    isSelected: _showTrail,
+                                    selectedIcon: const FaIcon(
+                                      FontAwesomeIcons.eye,
+                                    ),
+                                    icon: const FaIcon(
+                                      FontAwesomeIcons.eyeSlash,
+                                    ),
+                                    onPressed: () {
+                                      setState(() => _showTrail = !_showTrail);
+                                      _trailOutline.setVisible(_showTrail);
+                                    },
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: Theme.of(
+                                        context,
+                                      ).colorScheme.surface,
+                                      foregroundColor: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1546,7 +1574,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                           context,
                           localizations,
                           maneuvers,
-                          currentIndex,
+                          nextActionIndex,
                           isArrived,
                           unit,
                         ),
@@ -1619,39 +1647,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     });
   }
 
-  /// Maps a Valhalla maneuver type (0–38) to the closest Material icon.
-  /// https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/#maneuver-types
-  static IconData _iconForManeuverType(int type) => switch (type) {
-    1 || 2 || 3 => Icons.navigation, // start / start-right / start-left
-    4 || 5 || 6 => Icons.flag, // destination
-    7 || 8 => Icons.straight, // becomes / continue
-    9 => Icons.turn_slight_right,
-    10 => Icons.turn_right,
-    11 => Icons.turn_sharp_right,
-    12 => Icons.u_turn_right,
-    13 => Icons.u_turn_left,
-    14 => Icons.turn_sharp_left,
-    15 => Icons.turn_left,
-    16 => Icons.turn_slight_left,
-    17 || 22 => Icons.straight, // ramp straight / stay straight
-    18 ||
-    20 ||
-    23 => Icons.turn_slight_right, // ramp-right / exit-right / stay-right
-    19 ||
-    21 ||
-    24 => Icons.turn_slight_left, // ramp-left / exit-left / stay-left
-    26 || 27 => Icons.roundabout_right, // roundabout enter / exit
-    28 || 29 => Icons.directions_boat, // ferry
-    37 => Icons.turn_slight_right, // merge right
-    38 => Icons.turn_slight_left, // merge left
-    _ => Icons.navigation,
-  };
-
   Widget _buildBanner(
     BuildContext context,
     AppLocalizations localizations,
     List<NavigateManeuver> maneuvers,
-    int currentIndex,
+    int nextActionIndex,
     bool isArrived,
     String unit,
   ) {
@@ -1667,7 +1667,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                 context,
                 localizations,
                 maneuvers,
-                currentIndex,
+                nextActionIndex,
                 unit,
               ),
       ),
@@ -1678,14 +1678,19 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     BuildContext context,
     AppLocalizations localizations,
     List<NavigateManeuver> maneuvers,
-    int currentIndex,
+    int nextActionIndex,
     String unit,
   ) {
     if (maneuvers.isEmpty) {
       return const SizedBox.shrink();
     }
-    final safeIndex = currentIndex.clamp(0, maneuvers.length - 1);
+    final safeIndex = nextActionIndex.clamp(0, maneuvers.length - 1);
     final maneuver = maneuvers[safeIndex];
+    // Valhalla words the last maneuver as already arrived, which is not true
+    // until the end of the route is reached.
+    final instruction = safeIndex == maneuvers.length - 1
+        ? localizations.destination
+        : maneuver.instruction;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -1693,7 +1698,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         Padding(
           padding: const EdgeInsets.only(top: 2.0, right: 8.0),
           child: Icon(
-            _iconForManeuverType(maneuver.type),
+            maneuverIcon(maneuvers, safeIndex),
             color: Theme.of(context).colorScheme.onSurface,
             size: 24,
           ),
@@ -1704,17 +1709,31 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                maneuver.instruction,
+                instruction,
                 style: Theme.of(context).textTheme.titleLarge,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 4),
-              Text(
-                localizations.in_distance(
-                  formatDistance(maneuver.length * 1000, unit: unit),
-                ),
-                style: Theme.of(context).textTheme.bodyMedium,
+              // Its own Consumer: the distance changes with every fix, and
+              // only this line may rebuild for it.
+              Consumer(
+                builder: (context, ref, _) {
+                  final text = ref.watch(
+                    _navProviderInstance.select((s) {
+                      final meters = s.metersToNextAction;
+                      return meters == null
+                          ? ''
+                          : localizations.in_distance(
+                              formatDistance(meters, unit: unit),
+                            );
+                    }),
+                  );
+                  return Text(
+                    text.isEmpty ? ' ' : text,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  );
+                },
               ),
             ],
           ),

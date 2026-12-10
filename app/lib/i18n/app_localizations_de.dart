@@ -1308,4 +1308,10 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get clear_search_history_confirm =>
       'Alle letzten Suchanfragen entfernen?';
+
+  @override
+  String get destination => 'Destination';
+
+  @override
+  String get show_track => 'Show track';
 }
