@@ -1,4 +1,5 @@
 import type { Actor, ActorSearchResult } from '#lib/models/activitypub/actor.ts';
+import { blockedActorIds } from '#lib/server/block_filter.ts';
 import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
 import { isValidPubHandle, splitUsername } from '#lib/util/activitypub_util.ts';
 import { handleError } from '#lib/util/api_util.ts';
@@ -111,25 +112,31 @@ export async function GET(event: RequestEvent) {
             try {
                 const { actor } = await getActorResponseForHandle(event, q!);
 
-                const actorSearchResult = <ActorSearchResult>{
-                    id: actor.id,
-                    domain: actor.domain,
-                    is_local: actor.is_local,
-                    preferred_username: actor.preferred_username,
-                    username: actor.username,
-                    iri: actor.iri,
-                    icon: actor.icon
-                };
+                // The exact lookup does not go through the search index, so the
+                // viewer's blocks are applied here; a blocked actor falls
+                // through to the registry search, which leaves it out as well.
+                const blocked = (await blockedActorIds(event)).includes(actor.id ?? "");
+                if (!blocked) {
+                    const actorSearchResult = <ActorSearchResult>{
+                        id: actor.id,
+                        domain: actor.domain,
+                        is_local: actor.is_local,
+                        preferred_username: actor.preferred_username,
+                        username: actor.username,
+                        iri: actor.iri,
+                        icon: actor.icon
+                    };
 
-                return Response.json(<SearchResponse>{
-                    hits: [actorSearchResult],
-                    processingTimeMs: 0,
-                    query: q,
-                    estimatedTotalHits: 1,
-                    totalHits: 1,
-                    totalPages: 1,
-                    page: 1,
-                })
+                    return Response.json(<SearchResponse>{
+                        hits: [actorSearchResult],
+                        processingTimeMs: 0,
+                        query: q,
+                        estimatedTotalHits: 1,
+                        totalHits: 1,
+                        totalPages: 1,
+                        page: 1,
+                    })
+                }
             } catch (e) {
                 // Actor could not be found via the handle
                 // At least search our local registry
