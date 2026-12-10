@@ -1,0 +1,78 @@
+<script lang="ts">
+    import BlockedGate from "#lib/components/blocked_gate.svelte";
+    import type { Block } from "#lib/models/block.ts";
+    import type { Trail } from "#lib/models/trail.ts";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
+    import { trails_show } from "#lib/stores/trail_store.ts";
+    import { unblockUser } from "#lib/util/block_util.ts";
+    import type { Snippet } from "svelte";
+    import { _ } from "svelte-i18n";
+
+    interface Props {
+        trail: Trail;
+        // The viewer's block on the trail's author, if there is one.
+        block: Block | null | undefined;
+        handle: string;
+        id: string;
+        share?: string;
+        // `showBlocked` is the author the page revealed, to pass on when the
+        // content inside fetches more of the author's records.
+        children: Snippet<[{ trail: Trail; showBlocked: string | undefined }]>;
+    }
+
+    let { trail, block, handle, id, share, children }: Props = $props();
+
+    // Identifies the record and its block state. The revealed trail is only valid
+    // for the key it was fetched under, so navigating to another record, or an
+    // unblock, drops it without any explicit reset.
+    const recordKey = $derived(`${handle}/${trail.id}/${!!block}`);
+    let reveal: { key: string; trail: Trail } | undefined = $state();
+    const revealedTrail = $derived(
+        reveal?.key === recordKey ? reveal.trail : undefined,
+    );
+
+    async function revealTrail() {
+        const key = recordKey;
+        const revealed = await trails_show(id, handle, share, true, fetch, {
+            showBlocked: trail.author,
+        });
+        reveal = { key, trail: revealed };
+    }
+
+    async function unblock() {
+        try {
+            await unblockUser(block!, handle);
+        } catch {
+            show_toast({
+                type: "error",
+                icon: "close",
+                text: $_("error-unblocking-user"),
+            });
+        }
+    }
+</script>
+
+<!-- Nothing inside the gate is mounted before the reveal, so no map, chart or panel loads the blocked author's content. -->
+{#key recordKey}
+    <div
+        class={block
+            ? revealedTrail
+                ? "mx-4 mt-4"
+                : "mx-4 mt-16"
+            : "contents"}
+    >
+        <BlockedGate
+            blocked={!!block}
+            acct={handle}
+            kind="trail"
+            onunblock={unblock}
+            onreveal={revealTrail}
+            onhide={() => (reveal = undefined)}
+        >
+            {@render children({
+                trail: revealedTrail ?? trail,
+                showBlocked: revealedTrail?.author,
+            })}
+        </BlockedGate>
+    </div>
+{/key}

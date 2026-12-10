@@ -1,18 +1,24 @@
-import { trails_show } from "#lib/stores/trail_store.ts";
-import { remoteContentError } from "#lib/util/remote_content_error.ts";
-import { APIError } from "#lib/util/api_util.ts";
-import { error, type Load } from "@sveltejs/kit";
+import { loadTrailWithBlock } from "#lib/util/trail_block_load.ts";
+import { isHttpError, redirect, type Load } from "@sveltejs/kit";
 
-export const load: Load = async ({ params, fetch, url }) => {
+export const load: Load = async (event) => {
+    let loaded;
     try {
-        const trail = await trails_show(params.id!, params.handle, url.searchParams.get("share") ?? undefined, true, fetch)
-        return { trail };
+        loaded = await loadTrailWithBlock(event);
     } catch (e) {
-        if (e instanceof APIError) {
-            const { message, ...properties } = remoteContentError(e);
-            error(e.status, message, properties);
+        if (isHttpError(e)) {
+            throw e;
         }
         console.error(e);
-
+        return;
     }
+
+    // A print view has no notice of its own and a reveal ends with the page it
+    // was made on, so a blocked author's trail is printed from nowhere. The
+    // trail page shows the notice instead.
+    if (loaded.block) {
+        redirect(307, event.url.pathname.replace(/\/print\/?$/, "") + event.url.search);
+    }
+
+    return { trail: loaded.trail };
 };

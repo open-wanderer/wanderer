@@ -2,6 +2,7 @@
     import { page } from "$app/state";
     import MetaTags from "#lib/components/base/meta_tags.svelte";
     import MapWithElevationMaplibre from "#lib/components/trail/map_with_elevation_maplibre.svelte";
+    import TrailBlockGate from "#lib/components/trail/trail_block_gate.svelte";
     import TrailInfoPanel from "#lib/components/trail/trail_info_panel.svelte";
     import { getFileURL } from "#lib/util/file_util.ts";
     import * as M from "maplibre-gl";
@@ -12,12 +13,16 @@
     let { data } = $props();
 
     let trail = $state(untrack(() => data.trail));
+    let shownKey = untrack(() => `${data.trail.id}/${!!data.block}`);
 
-    // Client-side navigation to another trail reuses this component.
+    // Client-side navigation to another trail reuses this component, and an
+    // unblock turns the filtered trail into the unfiltered one. A reload of the
+    // same record keeps the trail the page already shows.
     $effect.pre(() => {
-        const next = data.trail;
-        if (next.id !== untrack(() => trail.id)) {
-            trail = next;
+        const key = `${data.trail.id}/${!!data.block}`;
+        if (key !== untrack(() => shownKey)) {
+            shownKey = key;
+            trail = data.trail;
         }
     });
 
@@ -49,23 +54,35 @@
     }}
 ></MetaTags>
 
-<main class="grid grid-cols-1 md:grid-cols-[458px_1fr] gap-x-1 gap-y-4">
-    {#key trail.id}
-        <div id="panel" class="hidden md:block">
-            <TrailInfoPanel handle={page.params.handle!} initTrail={trail} {markers}
-            ></TrailInfoPanel>
-        </div>
-        <div id="trail-details">
-            <MapWithElevationMaplibre
-                trails={[trail]}
-                waypoints={trail.expand?.waypoints_via_trail}
-                activeTrail={0}
-                bind:markers
-                showTerrain={true}
-            ></MapWithElevationMaplibre>
-        </div>
-    {/key}
-</main>
+<TrailBlockGate
+    {trail}
+    block={data.block}
+    handle={page.params.handle!}
+    id={page.params.id!}
+    share={page.url.searchParams.get("share") ?? undefined}
+>
+    {#snippet children({ trail: shown, showBlocked })}
+        <main class="grid grid-cols-1 md:grid-cols-[458px_1fr] gap-x-1 gap-y-4">
+            <div id="panel" class="hidden md:block">
+                <TrailInfoPanel
+                    handle={page.params.handle!}
+                    initTrail={shown}
+                    {showBlocked}
+                    {markers}
+                ></TrailInfoPanel>
+            </div>
+            <div id="trail-details">
+                <MapWithElevationMaplibre
+                    trails={[shown]}
+                    waypoints={shown.expand?.waypoints_via_trail}
+                    activeTrail={0}
+                    bind:markers
+                    showTerrain={true}
+                ></MapWithElevationMaplibre>
+            </div>
+        </main>
+    {/snippet}
+</TrailBlockGate>
 
 <style>
     #trail-details,
