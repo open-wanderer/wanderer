@@ -10,6 +10,8 @@
         deny?: string;
         alternative?: string;
         id?: string;
+        // Focus the deny button on open, so Enter on a destructive dialog does not confirm by accident.
+        initialFocus?: "deny";
         onconfirm?: () => void
         oncancel?: () => void
         onalternative?: () => void
@@ -25,6 +27,7 @@
         deny ="cancel",
         alternative,
         id = `confirm-modal-${uid}`,
+        initialFocus,
         onconfirm,
         oncancel,
         onalternative,
@@ -32,11 +35,15 @@
     }: Props = $props();
 
     let modal: Modal;
+    let denyButton: HTMLButtonElement | undefined;
     let closingFromAction = false;
 
     export function openModal() {
         closingFromAction = false;
         modal.openModal();
+        if (initialFocus === "deny") {
+            denyButton?.focus();
+        }
     }
 
     function handleModalClose() {
@@ -76,7 +83,7 @@
     {/snippet}
     {#snippet footer()}
         <div class="flex items-center gap-4">
-            <button class="btn-secondary" onclick={cancel}
+            <button class="btn-secondary" bind:this={denyButton} onclick={cancel}
                 >{$_(deny)}</button
             >
             {#if alternative}

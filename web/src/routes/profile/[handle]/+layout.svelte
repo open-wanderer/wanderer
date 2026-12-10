@@ -1,22 +1,29 @@
 <script lang="ts">
-    import { refreshAll } from "$app/navigation";
+    import { afterNavigate } from "$app/navigation";
     import { page } from "$app/state";
-    import Button from "#lib/components/base/button.svelte";
     import type { DropdownItem } from "#lib/components/base/dropdown.svelte";
+    import ProfileBlockActions from "#lib/components/profile/profile_block_actions.svelte";
     import ProfileShareModal from "#lib/components/profile/profile_share_modal.svelte";
-    import { follows_create, follows_delete } from "#lib/stores/follow_store.ts";
-    import { theme } from "#lib/stores/theme_store.ts";
-    import { currentUser } from "#lib/stores/user_store.ts";
+    import { provideProfileReveal } from "#lib/util/profile_reveal_context.ts";
     import { _ } from "svelte-i18n";
-    import errorDark from "#lib/assets/svgs/empty_states/error_dark.svg";
-    import errorLight from "#lib/assets/svgs/empty_states/error_light.svg";
     import MetaTags from "#lib/components/base/meta_tags.svelte";
 
     let { data, children } = $props();
 
     let profileShareModal: ProfileShareModal | undefined = $state();
 
-    let followLoading: boolean = $state(false);
+    // Whether the current tab shows the blocked user's content. It only lives
+    // for this visit: a navigation resets it and nothing is stored.
+    let revealed = $state(false);
+    provideProfileReveal((value) => (revealed = value));
+    afterNavigate(() => {
+        revealed = false;
+    });
+    $effect(() => {
+        if (!data.block) revealed = false;
+    });
+
+    const showDetails = $derived(!data.block || revealed);
 
     const profileLinks: DropdownItem[] = $derived([
         {
@@ -39,21 +46,6 @@
     let activeIndex = $derived(
         profileLinks.findIndex((l) => l.value === page.url.pathname),
     );
-
-    async function follow() {
-        if (!$currentUser) {
-            return;
-        }
-        followLoading = true;
-
-        if (data.follow) {
-            await follows_delete(data.follow);
-        } else {
-            await follows_create(data.profile.id);
-        }
-        await refreshAll();
-        followLoading = false;
-    }
 </script>
 
 <MetaTags
@@ -89,7 +81,11 @@
                     alt="avatar"
                 />
                 <div>
-                    <h4 class="text-2xl font-semibold col-start-2">
+                    <h4
+                        id="profile-name-heading"
+                        tabindex="-1"
+                        class="text-2xl font-semibold col-start-2"
+                    >
                         {data.profile.username ?? "?"}
                     </h4>
                     <p class="text-sm text-gray-500 mb-4 break-all">
@@ -98,63 +94,54 @@
                 </div>
             </div>
         {/if}
-        <div class="px-6 mb-4">
-            <p class="text-sm">
-                <span class="text-gray-500">{$_("joined")}:</span>
-                {new Date(data.profile.createdAt ?? "").toLocaleDateString(
-                    undefined,
-                    {
-                        month: "2-digit",
-                        day: "2-digit",
-                        year: "numeric",
-                        timeZone: "UTC",
-                    },
-                )}
-            </p>
-        </div>
+        {#if showDetails}
+            <div class="px-6 mb-4">
+                <p class="text-sm">
+                    <span class="text-gray-500">{$_("joined")}:</span>
+                    {new Date(data.profile.createdAt ?? "").toLocaleDateString(
+                        undefined,
+                        {
+                            month: "2-digit",
+                            day: "2-digit",
+                            year: "numeric",
+                            timeZone: "UTC",
+                        },
+                    )}
+                </p>
+            </div>
+        {/if}
         {#if data.profile.error}
             <p class="px-6 py-4 text-xs bg-red-200">
                 <span class="font-semibold">{data.profile.acct}</span> could not
                 be fetched from the remote server. Showing cached data.
             </p>
         {/if}
-        <hr class="mb-4 border-input-border" />
-        <div class="flex gap-x-6 items-center text-sm px-6">
-            <a
-                class:font-bold={page.url.pathname.endsWith("followers")}
-                href="/profile/{data.profile.acct}/users/followers"
-            >
-                <p class="font-semibold">{data.profile.followers}</p>
-                <p>{$_("followers")}</p>
-            </a>
-            <a
-                class:font-bold={page.url.pathname.endsWith("following")}
-                href="/profile/{data.profile.acct}/users/following"
-            >
-                <p class="font-semibold">{data.profile.following}</p>
-                <p>{$_("following")}</p>
-            </a>
-            {#if !data.isOwnProfile && data.user}
-                <div class="px-6 mt-2">
-                    <Button
-                        loading={followLoading}
-                        disabled={followLoading}
-                        primary={!data.follow}
-                        secondary={!!data.follow}
-                        icon={data.follow ? "check" : ""}
-                        onclick={() => follow()}
-                    >
-                        {#if data.follow}
-                            {data.follow.status == "accepted"
-                                ? $_("following")
-                                : $_("follow-request-pending")}
-                        {:else}
-                            {$_("follow")}
-                        {/if}
-                    </Button>
-                </div>
-            {/if}
-        </div>
+        <hr class="border-input-border" class:mb-4={showDetails} />
+        {#if showDetails}
+            <div class="flex gap-x-6 items-center text-sm px-6">
+                <a
+                    class:font-bold={page.url.pathname.endsWith("followers")}
+                    href="/profile/{data.profile.acct}/users/followers"
+                >
+                    <p class="font-semibold">{data.profile.followers}</p>
+                    <p>{$_("followers")}</p>
+                </a>
+                <a
+                    class:font-bold={page.url.pathname.endsWith("following")}
+                    href="/profile/{data.profile.acct}/users/following"
+                >
+                    <p class="font-semibold">{data.profile.following}</p>
+                    <p>{$_("following")}</p>
+                </a>
+            </div>
+        {/if}
+        <ProfileBlockActions
+            profile={data.profile}
+            follow={data.follow}
+            block={data.block}
+            user={data.user}
+            isOwnProfile={data.isOwnProfile}
+        />
 
         <hr class="mt-4 border-input-border" />
 

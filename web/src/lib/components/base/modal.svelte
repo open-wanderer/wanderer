@@ -110,7 +110,7 @@
         <div
             class="flex items-center justify-between p-4 md:p-5 border-b border-separator rounded-t"
         >
-            <h3 class="text-xl font-semibold">
+            <h3 class="text-xl font-semibold min-w-0 wrap-anywhere">
                 {title}
             </h3>
             <button
