@@ -370,7 +370,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// still setting up compares against it.
   ml.StyleController? _loadedStyle;
 
-  /// Whether the planned trail line and its waypoints are shown. Per session.
+  /// Whether the planned trail line, its waypoints and the next-turn marker are
+  /// shown. Per session.
   bool _showTrail = true;
 
   /// The last successfully-resolved (and possibly offline-rewritten) style
@@ -1450,7 +1451,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                             selectedWaypoint: _selectedWaypoint,
                             onWaypointTap: _onWaypointSelected,
                           ),
-                        if (!widget.isRecording && maneuvers.isNotEmpty)
+                        if (_showTrail &&
+                            !widget.isRecording &&
+                            maneuvers.isNotEmpty)
                           NextActionLayer(
                             response: widget.response,
                             index: nextActionIndex,

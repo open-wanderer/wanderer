@@ -2314,7 +2314,7 @@ abstract class AppLocalizations {
   /// **'Destination'**
   String get destination;
 
-  /// Label of an on/off button on the navigation map that shows or hides the line of the planned trail, not the track being recorded.
+  /// Label of an on/off button on the navigation map that shows or hides the planned trail with its markers, not the track being recorded.
   ///
   /// In en, this message translates to:
   /// **'Show track'**
