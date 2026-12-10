@@ -853,7 +853,7 @@
                         </div>
                     </div>
                 {:else if trail.description?.length}
-                    <article class="text-justify whitespace-pre-line text-sm">
+                    <article class="text-justify whitespace-pre-line text-sm wrap-anywhere">
                         {#if descriptionPreview.truncated && !fullDescription}
                             <div>{descriptionPreview.text}</div>
                             <button
