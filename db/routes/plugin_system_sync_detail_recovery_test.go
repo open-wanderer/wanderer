@@ -181,13 +181,13 @@ func TestPluginSyncRecoversFatalDetailBeforeImportAndDeduplicates(t *testing.T) 
 		}, nil
 	})
 
-	result, err := syncPluginInstance(t.Context(), f.app, nil, plugin, instance)
+	result, err := syncPluginInstance(t.Context(), f.app, nil, plugin, instance, nil)
 	if err != nil || result == nil || result.Imported != 3 || result.Skipped != 0 {
 		t.Fatalf("successful recovery: result=%#v, err=%v", result, err)
 	}
 	checkDetailRecoveryImports(t, f.app, "already", "later", "recover")
 	instance = f.stored(t, instance.Id)
-	result, err = syncPluginInstance(t.Context(), f.app, nil, plugin, instance)
+	result, err = syncPluginInstance(t.Context(), f.app, nil, plugin, instance, nil)
 	if err != nil || result == nil || result.Imported != 0 || result.Skipped != 3 {
 		t.Fatalf("rerun dedup: result=%#v, err=%v", result, err)
 	}
@@ -254,7 +254,7 @@ func TestPluginSyncResolvesFatalDetailGapsWhenSourceReappears(t *testing.T) {
 				}}, nil
 			})
 
-			result, err := syncPluginInstance(t.Context(), f.app, nil, plugin, instance)
+			result, err := syncPluginInstance(t.Context(), f.app, nil, plugin, instance, nil)
 			if failedDetails != 2*len(scenario.misses) || result == nil || result.Imported != 1 || result.Skipped != len(scenario.misses) {
 				t.Fatalf("failed details=%d, result=%#v, err=%v", failedDetails, result, err)
 			}
@@ -308,7 +308,7 @@ func TestPluginSyncKeepsBoundedReadmissionAfterFatalDetailForPersistedSource(t *
 		}}, nil
 	})
 
-	result, err := syncPluginInstance(t.Context(), f.app, nil, plugin, instance)
+	result, err := syncPluginInstance(t.Context(), f.app, nil, plugin, instance, nil)
 	if err != nil || result == nil || result.Imported != 1 || result.Skipped != 2 || opens != 3 || details != 3 {
 		t.Fatalf("sync of duplicate: result=%#v, opens=%d, detail calls=%d, err=%v", result, opens, details, err)
 	}
@@ -364,7 +364,7 @@ func TestPluginSyncBoundsFailedDetailRetriesAcrossPagesAndCapabilities(t *testin
 		}}, nil
 	})
 
-	result, err := syncPluginInstance(t.Context(), app, nil, plugin, instance)
+	result, err := syncPluginInstance(t.Context(), app, nil, plugin, instance, nil)
 	if !errors.Is(err, errPluginSyncIncomplete) || result == nil || result.Imported != 2 || result.Skipped != 4 {
 		t.Fatalf("incomplete sync: result=%#v, err=%v", result, err)
 	}
@@ -394,7 +394,7 @@ func TestPluginSyncBoundsFailedDetailRetriesAcrossPagesAndCapabilities(t *testin
 
 	healthy = true
 	clear(attempts)
-	result, err = syncPluginInstance(t.Context(), app, nil, plugin, stored)
+	result, err = syncPluginInstance(t.Context(), app, nil, plugin, stored, nil)
 	if err != nil || result == nil || result.Imported != 4 || result.Skipped != 2 {
 		t.Fatalf("follow-up sync did not fill the gaps: result=%#v, err=%v", result, err)
 	}
@@ -440,7 +440,7 @@ func TestPluginSyncDetailAdmissionFailureIsBoundedAndIncomplete(t *testing.T) {
 					return nil, detailRecoveryFatal
 				}}, nil
 			})
-			_, _, err := syncPluginInstanceLocked(t.Context(), app, nil, plugin, instance.Id)
+			_, _, err := syncPluginInstanceLocked(t.Context(), app, nil, plugin, instance.Id, nil)
 			if !errors.Is(err, errPluginSyncIncomplete) || opens != 2 || pluginsystem.InstanceBusy(instance.Id) {
 				t.Fatalf("admission failure: opens=%d, busy=%v, err=%v", opens, pluginsystem.InstanceBusy(instance.Id), err)
 			}
@@ -498,7 +498,7 @@ func TestPluginSyncDoesNotMaskLaterErrorAfterAFatalDetailGap(t *testing.T) {
 				ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
 				defer cancel()
 			}
-			_, err := syncPluginInstance(ctx, f.app, nil, plugin, instance)
+			_, err := syncPluginInstance(ctx, f.app, nil, plugin, instance, nil)
 			if opens != 3 || details != 2 {
 				t.Fatalf("did not reach the later failure after the missed detail: opens=%d, details=%d, err=%v", opens, details, err)
 			}
@@ -593,7 +593,7 @@ func TestPluginSyncFatalDetailRecoveryHonorsStopAndRestore(t *testing.T) {
 				}}, nil
 			})
 
-			result, err := syncPluginInstance(ctx, f.app, nil, plugin, instance)
+			result, err := syncPluginInstance(ctx, f.app, nil, plugin, instance, nil)
 			wantOpens, wantDetails := 2, 1
 			wantErr := errPluginInstanceSwitchedOff
 			switch phase {
@@ -654,7 +654,7 @@ func TestPluginSyncOrdinaryDetailFailuresStillSkipWithoutBackoff(t *testing.T) {
 			return detailRecoveryItem(input.Summary)
 		}}, nil
 	})
-	result, err := syncPluginInstance(t.Context(), f.app, nil, plugin, instance)
+	result, err := syncPluginInstance(t.Context(), f.app, nil, plugin, instance, nil)
 	if err != nil || opens != 1 || result == nil || result.Imported != 1 || result.Skipped != len(codes) {
 		t.Fatalf("ordinary detail error stopped or reopened sync: result=%#v, opens=%d, err=%v", result, opens, err)
 	}

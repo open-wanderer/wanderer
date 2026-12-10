@@ -149,7 +149,7 @@ type pluginSyncRequest struct {
 
 // PluginSystemSync starts a sync of one of the user's plugin instances in the
 // background and answers 202 without waiting for it.
-func PluginSystemSync(client meilisearch.ServiceManager) func(e *core.RequestEvent) error {
+func PluginSystemSync(client meilisearch.ServiceManager, announce func(*core.Record)) func(e *core.RequestEvent) error {
 	return func(e *core.RequestEvent) error {
 		if e.Auth == nil {
 			return apis.NewUnauthorizedError("authentication required", nil)
@@ -204,7 +204,7 @@ func PluginSystemSync(client meilisearch.ServiceManager) func(e *core.RequestEve
 			defer release()
 			ctx, cancel := context.WithTimeout(context.Background(), pluginSyncTimeout)
 			defer cancel()
-			result, skipped, err := syncFreshPluginInstance(ctx, app, client, plugin, instance.Id)
+			result, skipped, err := syncFreshPluginInstance(ctx, app, client, plugin, instance.Id, announce)
 			elapsed := time.Since(started).Round(time.Second).String()
 			switch {
 			case skipped || errors.Is(err, errPluginInstanceSwitchedOff):
