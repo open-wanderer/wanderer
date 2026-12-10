@@ -1156,6 +1156,12 @@ abstract class AppLocalizations {
   /// **'Snap the recorded path to the nearest roads and trails.'**
   String get follow_roads_description;
 
+  /// No description provided for @follow_roads_saved_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.'**
+  String get follow_roads_saved_description;
+
   /// No description provided for @recalculate_heights.
   ///
   /// In en, this message translates to:

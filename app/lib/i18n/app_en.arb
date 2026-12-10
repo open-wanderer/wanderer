@@ -327,6 +327,7 @@
   },
   "follow_roads": "Follow roads",
   "follow_roads_description": "Snap the recorded path to the nearest roads and trails.",
+  "follow_roads_saved_description": "Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.",
   "recalculate_heights": "Recalculate heights",
   "recalculate_heights_description": "Replace recorded GPS elevation with more accurate values from the map.",
   "track_transform_failed": "Couldn't adjust the track. Check your connection and try again.",

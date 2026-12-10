@@ -319,6 +319,7 @@
   },
   "follow_roads": "Straßen folgen",
   "follow_roads_description": "Passen Sie die aufgezeichnete Route an die nächstgelegenen Straßen und Wege an.",
+  "follow_roads_saved_description": "Richtet den gespeicherten Track an den nächsten Straßen und Wegen aus. Die Höhendaten werden durch Werte aus der Karte ersetzt.",
   "recalculate_heights": "Höhen neu berechnen",
   "recalculate_heights_description": "Ersetzen Sie die aufgezeichnete GPS-Höhe durch genauere Werte aus Kartendaten.",
   "save": "Speichern",

@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gpx/gpx.dart';
+import 'package:maplibre/maplibre.dart' show Geographic;
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/util/gpx/conversion.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/util/gpx/replace_elevations.dart';
@@ -141,6 +143,57 @@ Trail withTransformedTrack(
     expand: (trail.expand ?? const TrailExpand()).copyWith(
       gpx: track.gpx,
       gpxData: track.xml,
+    ),
+  );
+}
+
+/// Whether [track], snapped from a saved trail's track [saved], really follows
+/// roads and still has heights if [saved] had any.
+bool snapKeepsElevation(TransformedTrack track, {required Gpx? saved}) =>
+    track.followsRoads &&
+    (track.heightsRecalculated ||
+        !(saved?.allWaypoints.any((p) => p.ele != null) ?? false));
+
+/// Undoes [withTransformedTrack] on a saved trail: the track, the values
+/// derived from it and the waypoint distances go back to [saved], everything
+/// else edited since stays. The values are copied rather than measured again
+/// because the saved ones can differ from what the file yields.
+Trail withSavedTrack(Trail trail, {required Trail saved}) {
+  final savedWaypoints = {
+    for (final wp in saved.expand?.waypointsViaTrail ?? const <Waypoint>[])
+      wp.listKey: wp,
+  };
+
+  Waypoint restoreDistance(Waypoint wp) {
+    final before = savedWaypoints[wp.listKey];
+    if (before != null && before.lat == wp.lat && before.lon == wp.lon) {
+      return wp.copyWith(distanceFromStart: before.distanceFromStart);
+    }
+    final distance = saved.expand?.gpx?.distanceFromStartTo(
+      Geographic(lat: wp.lat, lon: wp.lon),
+    );
+    return distance == null ? wp : wp.copyWith(distanceFromStart: distance);
+  }
+
+  return trail.copyWith(
+    distance: saved.distance,
+    elevationGain: saved.elevationGain,
+    elevationLoss: saved.elevationLoss,
+    duration: saved.duration,
+    lat: saved.lat,
+    lon: saved.lon,
+    minLat: saved.minLat,
+    maxLat: saved.maxLat,
+    minLon: saved.minLon,
+    maxLon: saved.maxLon,
+    trackFollowsRoads: false,
+    trackHeightsRecalculated: false,
+    expand: (trail.expand ?? const TrailExpand()).copyWith(
+      gpx: saved.expand?.gpx,
+      gpxData: saved.expand?.gpxData,
+      waypointsViaTrail: trail.expand?.waypointsViaTrail
+          ?.map(restoreDistance)
+          .toList(),
     ),
   );
 }

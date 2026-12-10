@@ -610,6 +610,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Passen Sie die aufgezeichnete Route an die nächstgelegenen Straßen und Wege an.';
 
   @override
+  String get follow_roads_saved_description =>
+      'Richtet den gespeicherten Track an den nächsten Straßen und Wegen aus. Die Höhendaten werden durch Werte aus der Karte ersetzt.';
+
+  @override
   String get recalculate_heights => 'Höhen neu berechnen';
 
   @override

@@ -609,6 +609,10 @@ class AppLocalizationsCa extends AppLocalizations {
       'Ajusta el traçat enregistrat a les carreteres i camins més propers.';
 
   @override
+  String get follow_roads_saved_description =>
+      'Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.';
+
+  @override
   String get recalculate_heights => 'Recalcula les altituds';
 
   @override

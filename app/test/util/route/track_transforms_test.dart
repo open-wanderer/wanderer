@@ -102,4 +102,97 @@ void main() {
       expect(off.trackHeightsRecalculated, isFalse);
     });
   });
+
+  Gpx line(List<(double, double, double?)> points) => Gpx()
+    ..trks = [
+      Trk(
+        trksegs: [
+          Trkseg(
+            trkpts: [
+              for (final (lat, lon, ele) in points)
+                Wpt(lat: lat, lon: lon, ele: ele),
+            ],
+          ),
+        ],
+      ),
+    ];
+
+  group('snapKeepsElevation', () {
+    TransformedTrack snapped({required bool roads, required bool heights}) => (
+      gpx: Gpx(),
+      xml: '',
+      followsRoads: roads,
+      heightsRecalculated: heights,
+    );
+    final withEle = line([(47, 11, 500), (47.1, 11, 600)]);
+    final withoutEle = line([(47, 11, null), (47.1, 11, null)]);
+
+    test('refuses a snap that would drop the saved elevation', () {
+      final track = snapped(roads: true, heights: false);
+      expect(snapKeepsElevation(track, saved: withEle), isFalse);
+      expect(snapKeepsElevation(track, saved: withoutEle), isTrue);
+    });
+
+    test('needs the snap itself, not only new heights', () {
+      final track = snapped(roads: false, heights: true);
+      expect(snapKeepsElevation(track, saved: withEle), isFalse);
+    });
+  });
+
+  group('withSavedTrack', () {
+    Waypoint waypoint(String id, double distance) => Waypoint(
+      id: id,
+      lat: 47.0,
+      lon: 11.0,
+      distanceFromStart: distance,
+      created: DateTime(2026),
+      updated: DateTime(2026),
+    );
+
+    // Distance and elevation differ from what the file yields on purpose.
+    final saved = Trail(
+      id: 'trail-1',
+      name: 'Morning loop',
+      created: DateTime(2026),
+      updated: DateTime(2026),
+      distance: 1234,
+      elevationGain: 77,
+      expand: TrailExpand(
+        gpx: line([(47, 11, 500), (47.01, 11, 600)]),
+        gpxData: '<gpx>saved</gpx>',
+        waypointsViaTrail: [waypoint('wp-1', 42)],
+      ),
+    );
+
+    Trail snap(Trail trail) {
+      final gpx = line([(47, 11, 510), (47.02, 11, 620)]);
+      return withTransformedTrack(trail, (
+        gpx: gpx,
+        xml: '<gpx>snapped</gpx>',
+        followsRoads: true,
+        heightsRecalculated: true,
+      ), measured: trailFromGpx(gpx));
+    }
+
+    test('undoes a snap exactly, leaving no unsaved change', () {
+      final snapped = snap(saved);
+      final moved = snapped.copyWith(
+        expand: snapped.expand!.copyWith(
+          waypointsViaTrail: [waypoint('wp-1', 99)],
+        ),
+      );
+      expect(moved, isNot(saved));
+
+      expect(withSavedTrack(moved, saved: saved), saved);
+    });
+
+    test('keeps edits made while the snap was on', () {
+      final edited = snap(saved).copyWith(name: 'Evening loop');
+      final result = withSavedTrack(edited, saved: saved);
+
+      expect(result.name, 'Evening loop');
+      expect(result.distance, 1234);
+      expect(result.expand?.gpxData, '<gpx>saved</gpx>');
+    });
+  });
 }

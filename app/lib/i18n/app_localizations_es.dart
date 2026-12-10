@@ -605,6 +605,10 @@ class AppLocalizationsEs extends AppLocalizations {
       'Snap the recorded path to the nearest roads and trails.';
 
   @override
+  String get follow_roads_saved_description =>
+      'Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.';
+
+  @override
   String get recalculate_heights => 'Recalculate heights';
 
   @override
