@@ -44,7 +44,12 @@ class _ThrowingDrain extends PhotoMutationService {
 
   int calls = 0;
   @override
-  Future<PhotoMutationResult> drain(String actorId) async {
+  Future<PhotoMutationResult> drain(
+    String actorId, {
+    String? serverBaseUrl,
+    bool sweep = true,
+    bool Function()? isCurrent,
+  }) async {
     calls++;
     throw StateError('Photo journal unavailable');
   }

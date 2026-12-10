@@ -33,8 +33,8 @@ class OnlineStatus extends _$OnlineStatus {
   }
 
   /// Re-probes the backend directly (via [isBackendReachable]) and updates
-  /// [state] to match, returning the fresh result. Runs post-build, so
-  /// writing `state` here is always safe.
+  /// [state] to match, returning the fresh result. If the probe is superseded,
+  /// a UI caller gets the current known state instead of the stale result.
   ///
   /// No-ops while the api client still points at [kUnconfiguredApiHost]: the
   /// startup seed in `main.dart` fires before `Auth.build()` applies the real
@@ -42,10 +42,28 @@ class OnlineStatus extends _$OnlineStatus {
   /// report the app offline on every cold start. Leaving the optimistic default
   /// in place is correct — the interceptor settles the true status from auth's
   /// own traffic moments later.
-  Future<bool> refresh() async {
-    if (!ref.read(apiProvider.notifier).isConfigured) return state;
+  Future<bool> refresh() => _refresh(null);
+
+  /// A queue probe may outlive its owner even if the backend stays the same.
+  Future<bool> refreshScoped(bool Function() isCurrent) => _refresh(isCurrent);
+
+  Future<bool> _refresh(bool Function()? isCurrent) async {
+    final notifier = ref.read(apiProvider.notifier);
+    if (!notifier.isConfigured) return isCurrent == null && state;
     final api = ref.read(apiProvider);
-    final result = await isBackendReachable(api);
+    final base = api.options.baseUrl;
+    final epoch = notifier.sessionEpoch;
+    if (isCurrent?.call() == false) return false;
+    final result = await isBackendReachable(api, baseUrl: base);
+    if (!ref.mounted) return false;
+    if (!identical(ref.read(apiProvider), api) ||
+        api.options.baseUrl != base ||
+        notifier.sessionEpoch != epoch ||
+        isCurrent?.call() == false) {
+      // The live UI state still answers a plain refresh, but work scoped to
+      // the superseded request is no longer admitted.
+      return isCurrent == null && state;
+    }
     state = result;
     return result;
   }

@@ -107,97 +107,76 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   for (final location in ['trail', 'server waypoint', 'local waypoint']) {
-    test(
-      'DEFER-02 an empty server inventory still warns about a picked $location photo',
-      () async {
-        final h = OfflineTrailFixture();
-        const localId = 'local-10-1';
-        const key = 'local-11-1';
-        final onTrail = location == 'trail';
-        final serverWaypoint = location == 'server waypoint';
-        final dir = onTrail
-            ? unsyncedTrailPhotoDir(h.documents.path, account, localId)
-            : unsyncedWaypointPhotoDir(h.documents.path, account, localId, key);
-        final pick = File(path.join(dir, 'picked.jpg'))
-          ..parent.createSync(recursive: true)
-          ..writeAsBytesSync([7]);
-        final row = TrailEntity.fromModel(trailModel(trailRow(id: localId)))
-          ..owner = account
-          ..localId = localId
-          ..syncState = TrailSyncState.pending
-          ..localPhotos = [if (onTrail) pick.path];
-        if (!onTrail) {
-          row.waypoints.add(
-            WaypointEntity.fromModel(
-              Waypoint.fromJson(waypointRow(id: '')).copyWith(localKey: key),
-            )..localPhotos = [pick.path],
-          );
-        }
-        h.store.box<TrailEntity>().put(row);
-        writeServerTrailId(
+    test('DEFER-02 an empty server inventory still warns about a picked $location photo', () async {
+      final h = OfflineTrailFixture();
+      const localId = 'local-10-1';
+      const key = 'local-11-1';
+      final onTrail = location == 'trail';
+      final serverWaypoint = location == 'server waypoint';
+      final dir = onTrail
+          ? unsyncedTrailPhotoDir(h.documents.path, account, localId)
+          : unsyncedWaypointPhotoDir(h.documents.path, account, localId, key);
+      final pick = File(path.join(dir, 'picked.jpg'))
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync([7]);
+      final row = TrailEntity.fromModel(trailModel(trailRow(id: localId)))
+        ..owner = account
+        ..localId = localId
+        ..syncState = TrailSyncState.pending
+        ..localPhotos = [if (onTrail) pick.path];
+      if (!onTrail) {
+        row.waypoints.add(
+          WaypointEntity.fromModel(
+            Waypoint.fromJson(waypointRow(id: '')).copyWith(localKey: key),
+          )..localPhotos = [pick.path],
+        );
+      }
+      h.store.box<TrailEntity>().put(row);
+      writeServerTrailId(h.store, localId: localId, serverId: trailId, serverPhotoFilenames: []);
+      if (serverWaypoint) {
+        writeServerWaypointId(
           h.store,
           localId: localId,
-          serverId: trailId,
-          serverPhotoFilenames: [],
+          waypointLocalKey: key,
+          serverWaypointId: waypointId,
         );
-        if (serverWaypoint) {
-          writeServerWaypointId(
-            h.store,
-            localId: localId,
-            waypointLocalKey: key,
-            serverWaypointId: waypointId,
-          );
-        }
-        final online = trailRow(
-          name: 'Online title',
-          waypoints: [if (serverWaypoint) waypointRow()],
-        )..['author'] = 'actor-$account';
-        h.adapter.inventory(online);
-        final original = h.stored;
-        final previousPoint = original.waypoints.firstOrNull;
-        final files = h.files;
-        final p = _providers(h);
-        await p.container
-            .read(downloadingTrailIdsProvider.notifier)
-            .download(trailModel(online));
-        expect(h.adapter.requests.single.uri.path, trailPath);
-        expect(
-          h.adapter.requests.single.queryParameters['photoInventory'],
-          'required',
-        );
-        final toast = p.container.read(toastProvider).last;
-        expect(toast.type, ToastType.warning);
-        expect(toast.text, contains('Update the offline copy after syncing'));
-        expect(p.notifications.events.last, toast.text);
-        expect(
-          p.notifications.events,
-          isNot(contains('Saved for offline use')),
-        );
-        h.reopen();
-        final persisted = h.stored;
-        expect(persisted.obxId, original.obxId);
-        expect(persisted.savedByUserIds, [account]);
-        expect(persisted.name, original.name);
-        expect(persisted.owner, account);
-        expect(persisted.localId, localId);
-        expect(persisted.syncState, TrailSyncState.pending);
-        expect(persisted.photos, isEmpty);
-        expect(persisted.localPhotos, original.localPhotos);
-        expect(persisted.waypoints.map((w) => w.id), [
-          if (previousPoint != null) previousPoint.id,
-        ]);
-        if (previousPoint != null) {
-          expect(persisted.waypoints.single.obxId, previousPoint.obxId);
-          expect(
-            persisted.waypoints.single.localPhotos,
-            previousPoint.localPhotos,
-          );
-          expect(persisted.waypoints.single.photos, isEmpty);
-        }
-        expect(pick.readAsBytesSync(), [7]);
-        expect(h.files, files);
-      },
-    );
+      }
+      final online = trailRow(
+        name: 'Online title',
+        waypoints: [if (serverWaypoint) waypointRow()],
+      )..['author'] = 'actor-$account';
+      h.adapter.inventory(online);
+      final original = h.stored;
+      final previousPoint = original.waypoints.firstOrNull;
+      final files = h.files;
+      final p = _providers(h);
+      await p.container.read(downloadingTrailIdsProvider.notifier).download(trailModel(online));
+      expect(h.adapter.requests.single.uri.path, trailPath);
+      expect(h.adapter.requests.single.queryParameters['photoInventory'], 'required');
+      final toast = p.container.read(toastProvider).last;
+      expect(toast.type, ToastType.warning);
+      expect(toast.text, contains('Update the offline copy after syncing'));
+      expect(p.notifications.events.last, toast.text);
+      expect(p.notifications.events, isNot(contains('Saved for offline use')));
+      h.reopen();
+      final persisted = h.stored;
+      expect(persisted.obxId, original.obxId);
+      expect(persisted.savedByUserIds, [account]);
+      expect(persisted.name, original.name);
+      expect(persisted.owner, account);
+      expect(persisted.localId, localId);
+      expect(persisted.syncState, TrailSyncState.pending);
+      expect(persisted.photos, isEmpty);
+      expect(persisted.localPhotos, original.localPhotos);
+      expect(persisted.waypoints.map((w) => w.id), [if (previousPoint != null) previousPoint.id]);
+      if (previousPoint != null) {
+        expect(persisted.waypoints.single.obxId, previousPoint.obxId);
+        expect(persisted.waypoints.single.localPhotos, previousPoint.localPhotos);
+        expect(persisted.waypoints.single.photos, isEmpty);
+      }
+      expect(pick.readAsBytesSync(), [7]);
+      expect(h.files, files);
+    });
   }
 
   test('explicit update from a cached display shows a warning for kept and missing photos', () async {

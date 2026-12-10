@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,11 +16,18 @@ import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/services/asset_photo_client.dart';
 import 'package:wanderer/store/app_photo_paths.dart';
 import 'package:wanderer/store/current_account.dart';
+import 'package:wanderer/store/local_trail_store.dart';
 import 'package:wanderer/util/local/id.dart';
+
+/// Keep the row and its per-target journals on the same retry clock.
+final photoQueueClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
 
 final photoMutationServiceProvider = Provider<PhotoMutationService>((ref) {
   return PhotoMutationService(
     api: ref.watch(apiProvider),
+    now: ref.watch(photoQueueClockProvider),
     sessionEpoch: () =>
         ref.mounted ? ref.read(apiProvider.notifier).sessionEpoch : -1,
     currentAccountId: () =>
@@ -27,6 +35,35 @@ final photoMutationServiceProvider = Provider<PhotoMutationService>((ref) {
     onSessionInvalid: (error) async {
       if (ref.mounted)
         await ref.read(authProvider.notifier).signOutIfSessionInvalid(error);
+    },
+    hasQueuedTarget: (target, actor, base) {
+      final store = ref.read(objectBoxProvider);
+      final user = store.box<UserEntity>().getAll().firstOrNull;
+      if (user == null ||
+          user.actorId != actor ||
+          '${user.serverUrl.replaceAll(RegExp(r'/+$'), '')}/api/v1' != base)
+        return true;
+      return hasQueuedPhotoTarget(
+        store,
+        accountId: user.id,
+        kind: target.kind,
+        targetId: target.id,
+      );
+    },
+    onCancelledSources: (target, actor, base, paths) {
+      final store = ref.read(objectBoxProvider);
+      final user = store.box<UserEntity>().getAll().firstOrNull;
+      if (user == null ||
+          user.actorId != actor ||
+          '${user.serverUrl.replaceAll(RegExp(r'/+$'), '')}/api/v1' != base)
+        return;
+      removeQueuedPhotoSources(
+        store,
+        accountId: user.id,
+        kind: target.kind,
+        targetId: target.id,
+        paths: paths,
+      );
     },
     canSend: (base, actor) {
       if (!ref.mounted || ref.read(apiProvider).options.baseUrl != base)
@@ -42,7 +79,8 @@ final photoMutationServiceProvider = Provider<PhotoMutationService>((ref) {
           .build();
       final user = query.findFirst();
       query.close();
-      return user?.actorId == actor;
+      return user?.actorId == actor &&
+          '${user!.serverUrl.replaceAll(RegExp(r'/+$'), '')}/api/v1' == base;
     },
   );
 });
@@ -52,6 +90,10 @@ class PhotoMutationResult {
   final bool pending;
   final List<String> pendingPaths;
   final List<String> completedPaths;
+
+  /// Exact journal copy path -> confirmed Asset reference, excluding capture
+  /// sources and any upload subject to cancellation or deletion.
+  final Map<String, String> editorUploadReceipts;
   final String? coverPhoto;
 
   /// Managed path of a selected cover that still awaits upload in this job.
@@ -66,6 +108,7 @@ class PhotoMutationResult {
     required this.pending,
     this.pendingPaths = const [],
     this.completedPaths = const [],
+    this.editorUploadReceipts = const {},
     this.coverPhoto,
     this.pendingCoverPath,
     this.madeProgress = false,
@@ -76,7 +119,24 @@ class PhotoMutationResult {
   });
 }
 
-/// Durable Asset photo intents, with a separate lock and retry schedule per target.
+/// Exact row proof for an individual capture's route or waypoint write.
+class QueuedPhotoWrite {
+  const QueuedPhotoWrite({
+    required this.directory,
+    required this.isCurrent,
+    required this.currentSources,
+    required this.persistReceipt,
+    required this.retry,
+  });
+
+  final String directory;
+  final bool Function() isCurrent;
+  final List<String> Function() currentSources;
+  final bool Function(PhotoMutationResult) persistReceipt;
+  final bool retry;
+}
+
+/// Durable Asset intents, with a separate lock and retry schedule per target.
 class PhotoMutationService {
   final Dio api;
   final Future<Directory> Function() documentsDirectory;
@@ -91,6 +151,9 @@ class PhotoMutationService {
   static final _locks = <String, Future<void>>{};
   static final _scopeEpoch = <String, int>{};
   static final _closedScopes = <String>{};
+  static final _uploadRandom = Random.secure();
+  final bool Function(PhotoTarget, String actorId, String baseUrl)?
+  hasQueuedTarget;
 
   PhotoMutationService({
     required this.api,
@@ -100,6 +163,7 @@ class PhotoMutationService {
     this.currentAccountId,
     this.onSessionInvalid,
     this.onCancelledSources,
+    this.hasQueuedTarget,
     this.now = DateTime.now,
   });
 
@@ -131,6 +195,92 @@ class PhotoMutationService {
 
   String _scope(String base, String actor) =>
       base64Url.encode(utf8.encode('$base\n$actor')).replaceAll('=', '');
+
+  File _targetFile(
+    String docs,
+    PhotoTarget target,
+    String actor,
+    String base,
+  ) => File(
+    p.join(
+      docs,
+      'photo-mutations',
+      _scope(base, actor),
+      '${target.kind}-${recordIdDirSegment(target.id)}.json',
+    ),
+  );
+
+  Map<String, dynamic>? _snapshot(File file) {
+    try {
+      if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        return null;
+      }
+      final value = jsonDecode(file.readAsStringSync());
+      if (value is Map<String, dynamic> &&
+          value['kind'] is String &&
+          value['id'] is String &&
+          value['files'] is List &&
+          (value['files'] as List).every(
+            (entry) => entry is Map<String, dynamic>,
+          ) &&
+          value['removed'] is List) {
+        return value;
+      }
+    } on FileSystemException {
+      // The file may have been acknowledged since enumeration.
+    } on FormatException {
+      // A damaged journal isn't proof of due work or ownership.
+    }
+    return null;
+  }
+
+  bool _matches(
+    Map<String, dynamic> job,
+    PhotoTarget target,
+    String actor,
+    String base,
+  ) =>
+      job['base'] == base &&
+      job['actor'] == actor &&
+      job['kind'] == target.kind &&
+      job['id'] == target.id;
+
+  String? _queueSource(Map<String, dynamic> entry, String docs) {
+    final source = entry['source'];
+    if (source is! String) return null;
+    try {
+      final stored = storePhotoPath(docs, source);
+      if (p.split(stored).firstOrNull == 'unsynced')
+        return p.join(docs, stored);
+    } on ArgumentError {
+      // Standalone picker path, not a capture receipt.
+    }
+    return null;
+  }
+
+  bool _ownedEntry(Map<String, dynamic> entry, String docs, String directory) {
+    final source = _queueSource(entry, docs);
+    return source != null && p.isWithin(directory, source);
+  }
+
+  /// Called synchronously inside the retirement transaction. The journal is
+  /// atomically replaced; a live target writer may still publish a receipt.
+  bool hasCaptureReceipt(
+    PhotoTarget target, {
+    required String actorId,
+    required String base,
+    required String documents,
+    required String directory,
+  }) {
+    final file = _targetFile(documents, target, actorId, base);
+    if (_locks.containsKey(file.path)) return true;
+    final job = _snapshot(file);
+    return job != null &&
+        _matches(job, target, actorId, base) &&
+        _files(job).any((entry) => _ownedEntry(entry, documents, directory));
+  }
+
   String _hash(String value) {
     var hash = 2166136261, other = 0x9e3779b9;
     for (final unit in utf8.encode(value)) {
@@ -140,12 +290,24 @@ class PhotoMutationService {
     return '${hash.toRadixString(16).padLeft(8, '0')}${other.toRadixString(16).padLeft(8, '0')}';
   }
 
+  String _newUploadKey() => List.generate(
+    16,
+    (_) => _uploadRandom.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+
   List<Map<String, dynamic>> _files(Map<String, dynamic> job) =>
       (job['files'] as List).cast<Map<String, dynamic>>();
   bool _waiting(Map<String, dynamic> entry) =>
       entry['photo'] == null &&
       entry['rejected'] != true &&
       entry['cancelled'] != true;
+  bool _queueOwned(Map<String, dynamic> job) =>
+      job['queueOwned'] == true ||
+      _files(job).any(
+        (entry) =>
+            entry['source'] is String &&
+            p.split(entry['source'] as String).contains('unsynced'),
+      );
   bool _pending(Map<String, dynamic> job) =>
       _files(job).any(_waiting) ||
       (job['removed'] as List).isNotEmpty ||
@@ -159,14 +321,7 @@ class PhotoMutationService {
 
   Future<File> _file(PhotoTarget target, String actor, String base) async {
     final docs = (await documentsDirectory()).path;
-    return File(
-      p.join(
-        docs,
-        'photo-mutations',
-        _scope(base, actor),
-        '${target.kind}-${recordIdDirSegment(target.id)}.json',
-      ),
-    );
+    return _targetFile(docs, target, actor, base);
   }
 
   Future<List<File>> _jobs(String actor, String base) async {
@@ -175,15 +330,23 @@ class PhotoMutationService {
       actor,
       base,
     )).parent;
-    if (!await dir.exists()) return [];
+    if (!_exactScopeDirectory(dir)) return [];
     return [
-      await for (final entry in dir.list())
+      await for (final entry in dir.list(followLinks: false))
         if (entry is File && entry.path.endsWith('.json')) entry,
     ];
   }
 
+  // The platform's documents root may be an alias; do not traverse links at
+  // the journal root or from one journal scope to another.
+  bool _exactScopeDirectory(Directory scope) =>
+      FileSystemEntity.typeSync(scope.parent.path, followLinks: false) ==
+          FileSystemEntityType.directory &&
+      FileSystemEntity.typeSync(scope.path, followLinks: false) ==
+          FileSystemEntityType.directory;
+
   Future<void> _write(File file, Map<String, dynamic> job) async {
-    if (_closedScopes.contains(file.parent.path))
+    if (_closedScopes.contains(file.parent.path) && !_queueOwned(job))
       throw StateError('Photo scope removed');
     await file.parent.create(recursive: true);
     final temporary = File('${file.path}.tmp');
@@ -248,8 +411,19 @@ class PhotoMutationService {
       if ((entry['rejected'] == true || entry['cancelled'] == true) &&
           job['cover'] == 'pending:${entry['key']}')
         _cancelCover(job);
-      if (!_waiting(entry)) await _delete(entry['path'] as String?, docs);
+      if (_waiting(entry)) {
+        // Older journals predate keyed uploads. The write below must finish
+        // before _flush can send this newly assigned key.
+        entry['uploadKey'] ??= _newUploadKey();
+      } else {
+        await _delete(entry['path'] as String?, docs);
+      }
     }
+    job['queueOwned'] ??= _files(job).any(
+      (entry) =>
+          entry['source'] is String &&
+          p.split(entry['source'] as String).firstOrNull == 'unsynced',
+    );
     await _write(file, job);
     return job;
   }
@@ -278,14 +452,45 @@ class PhotoMutationService {
     bool replacePendingPhotos = false,
     bool existingPhotosAreAuthoritative = true,
     bool retryImmediately = true,
+    QueuedPhotoWrite? capture,
   }) async {
     final base = serverBaseUrl ?? api.options.baseUrl;
     final epoch = sessionEpoch?.call();
+    bool current() =>
+        sessionEpoch?.call() == epoch &&
+        (capture == null ||
+            (api.options.baseUrl == base && capture.isCurrent()));
     final file = await _file(target, actorId, base);
     return _locked(file, () async {
-      if (sessionEpoch?.call() != epoch)
-        throw StateError('Photo session changed');
+      if (!current()) throw StateError('Photo session changed');
       final docs = (await documentsDirectory()).path;
+      if (!current()) throw StateError('Photo session changed');
+      if (capture != null) {
+        final snapshot = _snapshot(file);
+        final sources = capture.currentSources();
+        if (file.existsSync() &&
+            (snapshot == null ||
+                !_matches(snapshot, target, actorId, base) ||
+                _files(snapshot).any((entry) {
+                  final source = _queueSource(entry, docs);
+                  return source != null &&
+                      !p.isWithin(capture.directory, source);
+                }))) {
+          // The target filename alone does not authorize consuming another
+          // capture's journal (or replacing an unrecognized receipt).
+          return PhotoMutationResult(
+            existingPhotos,
+            pending: sources.isNotEmpty,
+          );
+        }
+        if (sources.isEmpty &&
+            (snapshot == null ||
+                !_files(snapshot).any(
+                  (entry) => _ownedEntry(entry, docs, capture.directory),
+                ))) {
+          return PhotoMutationResult(existingPhotos, pending: false);
+        }
+      }
       final job =
           await _read(file, docs) ??
           <String, dynamic>{
@@ -298,7 +503,9 @@ class PhotoMutationService {
             'photos': <dynamic>[],
           };
       final previousRejections = job['rejectedCount'] as int? ?? 0;
-      if (!_pending(job) && existingPhotosAreAuthoritative) {
+      if (!_pending(job) &&
+          existingPhotosAreAuthoritative &&
+          !_queueOwned(job)) {
         job['photos'] = List<String>.of(existingPhotos);
         job['removed'] = <String>[];
         job['deleted'] = <String>[];
@@ -315,6 +522,31 @@ class PhotoMutationService {
             ),
           )
           .toList();
+      for (final source in cancelled) {
+        String storedSource;
+        try {
+          storedSource = storePhotoPath(docs, source);
+        } on ArgumentError {
+          continue;
+        }
+        if (p.split(storedSource).firstOrNull != 'unsynced' ||
+            files.any(
+              (entry) =>
+                  entry['source'] is String &&
+                  resolvePhotoPath(docs, entry['source'] as String) == source,
+            ))
+          continue;
+        final receipt = <String, dynamic>{
+          'key': _hash('cancelled:$storedSource'),
+          'source': storedSource,
+          'sourceKey': _hash(source),
+          'name': p.basename(source),
+          'cancelled': true,
+        };
+        files.add(receipt);
+        discarded.add(receipt);
+        job['queueOwned'] = true;
+      }
       for (final entry in discarded) {
         final photo = entry['photo'];
         if (photo is String && !(job['removed'] as List).contains(photo))
@@ -322,7 +554,11 @@ class PhotoMutationService {
       }
       if (discarded.any((entry) => job['cover'] == 'pending:${entry['key']}'))
         _cancelCover(job);
-      files.removeWhere(discarded.contains);
+      if (_queueOwned(job)) {
+        for (final entry in discarded) entry['cancelled'] = true;
+      } else {
+        files.removeWhere(discarded.contains);
+      }
       job['files'] = files;
       await _write(file, job);
       if (discarded.isNotEmpty)
@@ -344,7 +580,10 @@ class PhotoMutationService {
         ),
       );
       var nextFile = job['nextFile'] as int? ?? files.length;
-      for (final picked in newPhotos) {
+      // Re-read at admission, including after metadata has stamped the row.
+      // The previous path can still exist on disk without being selected.
+      for (final picked in capture?.currentSources() ?? newPhotos) {
+        if (!current()) throw StateError('Photo session changed');
         final source = resolvePhotoPath(docs, picked);
         if (files.any(
           (entry) =>
@@ -360,12 +599,22 @@ class PhotoMutationService {
         ))
           continue;
         final stat = await File(source).stat();
+        if (!current()) throw StateError('Photo session changed');
+        if (capture != null &&
+            (!p.isWithin(capture.directory, source) ||
+                !capture.currentSources().contains(picked) ||
+                files.any((entry) => _queueSource(entry, docs) == source))) {
+          continue;
+        }
         String? storedSource;
         try {
           storedSource = storePhotoPath(docs, source);
         } on ArgumentError {
           /* Picker cache. */
         }
+        if (storedSource != null &&
+            p.split(storedSource).firstOrNull == 'unsynced')
+          job['queueOwned'] = true;
         final key = _hash(
           '${storedSource ?? source}\n${stat.size}\n${stat.modified.microsecondsSinceEpoch}',
         );
@@ -379,6 +628,7 @@ class PhotoMutationService {
         );
         final entry = <String, dynamic>{
           'key': key,
+          'uploadKey': _newUploadKey(),
           'sourceKey': _hash(source),
           'path': path,
           'name': p.basename(source),
@@ -433,16 +683,34 @@ class PhotoMutationService {
       job['photos'] = photos;
       job['removed'] = removed;
       await _write(file, job);
-      if (retryImmediately) job.remove('nextAttempt');
+      final retryOwnedUploads =
+          capture != null &&
+          capture.retry &&
+          files.any(_waiting) &&
+          files
+              .where(_waiting)
+              .every((entry) => _ownedEntry(entry, docs, capture.directory));
       final result = await _flush(
         file,
         job,
         docs,
+        retryImmediately: capture == null && retryImmediately,
+        retryOwnedUploadsImmediately: retryOwnedUploads,
+        isCurrent: current,
         previousRejections: previousRejections,
         initialProgress:
             discarded.isNotEmpty ||
             (job['rejectedCount'] as int? ?? 0) > previousRejections,
       );
+      // No interleaving editor can replace this receipt between writing the
+      // exact DB acknowledgement and pruning this generation of the journal.
+      if (capture != null &&
+          !result.dropped &&
+          current() &&
+          capture.persistReceipt(result) &&
+          !result.pending) {
+        await _dropFile(file, job, docs);
+      }
       return result;
     });
   }
@@ -476,6 +744,69 @@ class PhotoMutationService {
                 .map((entry) => resolvePhotoPath(docs, entry['path'] as String))
                 .toList();
     });
+  }
+
+  /// An atomic, read-only snapshot for a still-mounted capture editor. Only
+  /// its known journal copy paths may use this as proof of delivery.
+  Map<String, String> confirmedEditorUploads(
+    PhotoTarget target, {
+    required String actorId,
+    required String serverBaseUrl,
+    required String documents,
+  }) {
+    final file = _targetFile(documents, target, actorId, serverBaseUrl);
+    if (_closedScopes.contains(file.parent.path) ||
+        !_exactScopeDirectory(file.parent)) {
+      return const {};
+    }
+    final job = _snapshot(file);
+    if (job == null || !_matches(job, target, actorId, serverBaseUrl)) {
+      return const {};
+    }
+    return _editorUploadReceipts(file, job, documents);
+  }
+
+  Map<String, String> _editorUploadReceipts(
+    File file,
+    Map<String, dynamic> job,
+    String documents,
+  ) {
+    if (job['photos'] is! List || job['kind'] != 'trail') return const {};
+    final current = (job['photos'] as List)
+        .whereType<String>()
+        .map(photoAssetId)
+        .nonNulls
+        .toSet();
+    if (current.isEmpty) return const {};
+    final entries = _files(job);
+    final excluded = [
+      ...(job['removed'] as List),
+      if (job['deleted'] is List) ...(job['deleted'] as List),
+      for (final entry in entries)
+        if (entry['cancelled'] == true ||
+            entry['rejected'] == true ||
+            _queueSource(entry, documents) != null)
+          entry['photo'],
+    ].whereType<String>().map(photoAssetId).nonNulls.toSet();
+    final prefix = 'trail-${job['id']}-';
+    final receipts = <String, String>{};
+    for (final entry in entries) {
+      final photo = entry['photo'], path = entry['path'];
+      if (photo is! String || path is! String) continue;
+      final id = photoAssetId(photo);
+      if (id == null || !current.contains(id) || excluded.contains(id))
+        continue;
+      try {
+        final copy = resolvePhotoPath(documents, path);
+        if (p.dirname(copy) == file.parent.path &&
+            p.basename(copy).startsWith(prefix)) {
+          receipts[copy] = photo;
+        }
+      } on ArgumentError {
+        // A damaged or migrated path isn't proof for this editor.
+      }
+    }
+    return receipts;
   }
 
   Future<bool> hasJob(
@@ -539,6 +870,7 @@ class PhotoMutationService {
     PhotoTarget target,
     String actorId, {
     String? serverBaseUrl,
+    bool queueReceiptsPersisted = false,
   }) async {
     final file = await _file(
       target,
@@ -548,7 +880,10 @@ class PhotoMutationService {
     await _locked(file, () async {
       final docs = (await documentsDirectory()).path;
       final job = await _read(file, docs);
-      if (job != null && !_pending(job)) await _dropFile(file, job, docs);
+      if (job != null &&
+          !_pending(job) &&
+          (queueReceiptsPersisted || !_queueOwned(job)))
+        await _dropFile(file, job, docs);
     });
   }
 
@@ -556,7 +891,12 @@ class PhotoMutationService {
     PhotoTarget target,
     String actorId, {
     String? serverBaseUrl,
-  }) => acknowledge(target, actorId, serverBaseUrl: serverBaseUrl);
+  }) => acknowledge(
+    target,
+    actorId,
+    serverBaseUrl: serverBaseUrl,
+    queueReceiptsPersisted: true,
+  );
   Future<void> dropScope(String actorId, {String? serverBaseUrl}) async {
     final base = serverBaseUrl ?? api.options.baseUrl;
     final dir = (await _file(
@@ -577,41 +917,127 @@ class PhotoMutationService {
               entry.value,
         ]);
         final docs = (await documentsDirectory()).path;
+        var retained = false;
         for (final file in await _jobs(actorId, base)) {
           final job = Map<String, dynamic>.from(
             jsonDecode(await file.readAsString()) as Map,
           );
-
+          if (_queueOwned(job)) {
+            retained = true;
+            continue;
+          }
           await _dropFile(file, job, docs);
         }
-        if (await dir.exists()) await dir.delete(recursive: true);
+        if (!retained && await dir.exists()) await dir.delete(recursive: true);
       } finally {
         _closedScopes.remove(dir.path);
       }
     }, allowClosed: true);
   }
 
-  Future<PhotoMutationResult> drain(String actorId) async {
-    final base = api.options.baseUrl;
+  bool _standalone(
+    Map<String, dynamic> job,
+    File file,
+    String docs,
+    String actor,
+    String base,
+  ) {
+    final kind = job['kind'] as String;
+    final id = job['id'] as String;
+    if (job['base'] != base ||
+        job['actor'] != actor ||
+        !const {'trail', 'waypoint', 'summit_log'}.contains(kind) ||
+        p.basename(file.path) != '$kind-$id.json') {
+      return false;
+    }
+    if (!_queueOwned(job)) return true;
+    final account = currentAccountId?.call();
+    if (account != null &&
+        _files(job).any((entry) {
+          final source = _queueSource(entry, docs);
+          return source != null &&
+              !p.isWithin(p.join(docs, 'unsynced', account), source);
+        })) {
+      return false;
+    }
+    return hasQueuedTarget?.call(PhotoTarget(kind, id), actor, base) == false;
+  }
+
+  bool _isDue(Map<String, dynamic> job) {
+    final deadline = job['nextAttempt'];
+    if (deadline == null) return true;
+    final due = deadline is String ? DateTime.tryParse(deadline) : null;
+    return due != null && !now().isBefore(due);
+  }
+
+  /// Does not repair, copy, migrate or rewrite a journal. The caller uses
+  /// this before deciding whether the session needs a reachability probe.
+  Future<({bool hasJournals, bool due})> scanStandalone(
+    String actorId, {
+    required String serverBaseUrl,
+  }) async {
+    final jobs = await _jobs(actorId, serverBaseUrl);
+    if (jobs.isEmpty) return (hasJournals: false, due: false);
+    final docs = (await documentsDirectory()).path;
+    final due = jobs.any((file) {
+      final job = _snapshot(file);
+      return job != null &&
+          _standalone(job, file, docs, actorId, serverBaseUrl) &&
+          _pending(job) &&
+          _isDue(job);
+    });
+    return (hasJournals: true, due: due);
+  }
+
+  Future<PhotoMutationResult> drain(
+    String actorId, {
+    String? serverBaseUrl,
+    bool sweep = true,
+    bool Function()? isCurrent,
+  }) async {
+    final base = serverBaseUrl ?? api.options.baseUrl;
+    final epoch = sessionEpoch?.call();
+    final account = currentAccountId?.call();
+    bool current() =>
+        api.options.baseUrl == base &&
+        sessionEpoch?.call() == epoch &&
+        currentAccountId?.call() == account &&
+        isCurrent?.call() != false;
     final jobs = await _jobs(actorId, base);
-    if (jobs.isEmpty) return const PhotoMutationResult([], pending: false);
+    if (jobs.isEmpty || !current())
+      return const PhotoMutationResult([], pending: false);
     var pending = false, progress = false;
     var rejected = 0;
     final completed = <String>[];
     for (final file in jobs) {
+      if (!current()) break;
       final result = await _locked(file, () async {
         final docs = (await documentsDirectory()).path;
+        if (!current()) return const PhotoMutationResult([], pending: false);
+        final snapshot = _snapshot(file);
+        if (snapshot == null ||
+            !_standalone(snapshot, file, docs, actorId, base))
+          return const PhotoMutationResult([], pending: false);
+        if (!_isDue(snapshot))
+          return const PhotoMutationResult([], pending: true);
         final job = await _read(file, docs);
-        return job == null
-            ? const PhotoMutationResult([], pending: false)
-            : await _flush(file, job, docs);
+        if (job == null) return const PhotoMutationResult([], pending: false);
+        final queued = _queueOwned(job);
+        if (!current() || !_standalone(job, file, docs, actorId, base))
+          return const PhotoMutationResult([], pending: false);
+        final result = await _flush(file, job, docs, isCurrent: current);
+        if (queued && !result.pending && current())
+          await _dropFile(file, job, docs);
+        return result;
       });
       pending |= result.pending;
       progress |= result.madeProgress;
       rejected += result.rejectedCount;
       completed.addAll(result.completedPaths);
     }
-    await sweepOrphanCopies(actorId, serverBaseUrl: base);
+    if (sweep && current()) {
+      await sweepOrphanCopies(actorId, serverBaseUrl: base, isCurrent: current);
+    }
     return PhotoMutationResult(
       [],
       pending: pending,
@@ -625,38 +1051,67 @@ class PhotoMutationService {
   Future<void> sweepOrphanCopies(
     String actorId, {
     String? serverBaseUrl,
+    bool Function()? isCurrent,
   }) async {
+    final base = serverBaseUrl ?? api.options.baseUrl;
+    final epoch = sessionEpoch?.call();
+    final account = currentAccountId?.call();
     final scope = (await _file(
       const PhotoTarget.trail('scope'),
       actorId,
-      serverBaseUrl ?? api.options.baseUrl,
+      base,
     )).parent;
+    bool current() =>
+        api.options.baseUrl == base &&
+        sessionEpoch?.call() == epoch &&
+        currentAccountId?.call() == account &&
+        isCurrent?.call() != false &&
+        !_closedScopes.contains(scope.path);
     await _locked(File(p.join(scope.path, '.copies')), () async {
-      if (_closedScopes.contains(scope.path)) return;
-      final jobs = await _jobs(actorId, serverBaseUrl ?? api.options.baseUrl);
-      if (!await scope.exists()) return;
+      if (!current() || !await scope.exists()) return;
       final docs = (await documentsDirectory()).path;
+      if (!current() || !_exactScopeDirectory(scope)) return;
+      final entries = scope.listSync(followLinks: false).whereType<File>();
+      final jobs = entries.where((file) => file.path.endsWith('.json'));
+      if (jobs.isEmpty) return;
       final reserved = <String>{};
       for (final file in jobs) {
-        Map<String, dynamic> job;
-        try {
-          job = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-        } on FileSystemException {
-          continue;
-        }
+        final job = _snapshot(file);
+        // If a journal cannot be read, its copy reservations are unknown.
+        if (job == null || job['base'] != base || job['actor'] != actorId)
+          return;
         for (final entry in _files(job)) {
-          if (_waiting(entry) && entry['path'] is String)
-            reserved.add(resolvePhotoPath(docs, entry['path'] as String));
+          if ((_waiting(entry) || entry['copying'] == true) &&
+              entry['path'] is String) {
+            try {
+              reserved.add(resolvePhotoPath(docs, entry['path'] as String));
+            } on ArgumentError {
+              return;
+            }
+          }
         }
       }
-      await for (final entry in scope.list()) {
-        if (entry is! File ||
-            entry.path.endsWith('.json') ||
-            entry.path.endsWith('.tmp'))
+      final managedCopy = RegExp(
+        r'^(trail|waypoint|summit_log)-[A-Za-z0-9_-]+-\d+-.+$',
+      );
+      for (final entry in entries) {
+        if (!current()) return;
+        if (entry.path.endsWith('.json') ||
+            entry.path.endsWith('.tmp') ||
+            (!entry.path.endsWith('.part') &&
+                !managedCopy.hasMatch(p.basename(entry.path))))
           continue;
         if (!reserved.contains(entry.path) &&
-            !reserved.contains(entry.path.replaceFirst(RegExp(r'\.part$'), '')))
-          await entry.delete();
+            !reserved.contains(
+              entry.path.replaceFirst(RegExp(r'\.part$'), ''),
+            )) {
+          try {
+            // No await between the live-scope/reservation check and deletion.
+            entry.deleteSync();
+          } on FileSystemException {
+            // Best effort; a concurrent ack may already have removed it.
+          }
+        }
       }
     });
   }
@@ -667,6 +1122,9 @@ class PhotoMutationService {
     String docs, {
     bool initialProgress = false,
     int? previousRejections,
+    bool retryImmediately = false,
+    bool retryOwnedUploadsImmediately = false,
+    bool Function()? isCurrent,
   }) async {
     final rejectionBaseline =
         previousRejections ?? (job['rejectedCount'] as int? ?? 0);
@@ -704,6 +1162,9 @@ class PhotoMutationService {
           .where((entry) => entry['source'] is String && !_waiting(entry))
           .map((entry) => resolvePhotoPath(docs, entry['source'] as String))
           .toList(),
+      editorUploadReceipts: dropped
+          ? const {}
+          : _editorUploadReceipts(file, job, docs),
       coverPhoto: job['resolvedCover'] as String?,
       pendingCoverPath: dropped ? null : pendingCoverPath(),
       nextAttemptAt: job['nextAttempt'] is String
@@ -718,7 +1179,17 @@ class PhotoMutationService {
     );
     if (!_pending(job)) return result();
     final due = job['nextAttempt'] as String?;
-    if (due != null && now().isBefore(DateTime.parse(due))) return result();
+    final checkDeadline =
+        !retryImmediately &&
+        (!retryOwnedUploadsImmediately ||
+            (job['removed'] as List).isNotEmpty ||
+            job['coverPending'] == true);
+    final beforeDeadline =
+        checkDeadline && due != null && now().isBefore(DateTime.parse(due));
+    if (beforeDeadline && !retryImmediately && !retryOwnedUploadsImmediately) {
+      return result();
+    }
+    final preserveEditorSlot = beforeDeadline && retryOwnedUploadsImmediately;
     final base = job['base'] as String;
     final epoch = sessionEpoch?.call(),
         scopeEpoch = _scopeEpoch[file.parent.path] ?? 0;
@@ -727,18 +1198,27 @@ class PhotoMutationService {
     bool sessionCurrent() =>
         api.options.baseUrl == base &&
         sessionEpoch?.call() == epoch &&
+        isCurrent?.call() != false &&
         canSend?.call(base, job['actor'] as String) != false;
     bool allowed() =>
         !authenticationLost &&
         !_closedScopes.contains(file.parent.path) &&
         (_scopeEpoch[file.parent.path] ?? 0) == scopeEpoch &&
         sessionCurrent();
+    Future<PhotoMutationResult> finish() async {
+      if (sessionError != null && sessionCurrent()) {
+        await onSessionInvalid?.call(sessionError!);
+      }
+      return result();
+    }
+
     if (!allowed()) return result();
     final target = PhotoTarget(job['kind'] as String, job['id'] as String);
     final client = AssetPhotoClient(api, baseUrl: base, canSend: allowed);
     Future<bool> failed(
       Object error, {
       Map<String, dynamic>? entry,
+      bool uploadKeyConflict = false,
       String? removal,
       bool cover = false,
     }) async {
@@ -802,7 +1282,7 @@ class PhotoMutationService {
         await _dropFile(file, job, docs);
         return true;
       }
-      if (entry != null && isPhotoFileRejection(error)) {
+      if (entry != null && (uploadKeyConflict || isPhotoFileRejection(error))) {
         entry['rejected'] = true;
         if (removal != null) (job['removed'] as List).remove(removal);
         if (cover) job['coverPending'] = false;
@@ -843,6 +1323,9 @@ class PhotoMutationService {
               .toList(),
           target,
           filenames: missing.map((entry) => entry['name'] as String).toList(),
+          uploadKeys: missing
+              .map((entry) => entry['uploadKey'] as String)
+              .toList(),
           onProgress: (count, uploaded) async {
             for (var i = 0; i < count; i++) {
               missing[i]['photo'] = uploaded[i];
@@ -857,11 +1340,49 @@ class PhotoMutationService {
         );
       } catch (error) {
         if (splitBatch(error)) continue;
-        final remaining = missing.where(_waiting).toList();
-        if (await failed(error, entry: remaining.firstOrNull))
+        final remaining = missing.where(_waiting).firstOrNull;
+        var uploadKeyConflict = false;
+        if (error is DioException &&
+            error.response?.statusCode == 409 &&
+            allowed()) {
+          final body = error.response?.data;
+          final form = error.requestOptions.data;
+          if (body is Map &&
+              body['code'] == 'upload_key_conflict' &&
+              form is FormData &&
+              remaining != null) {
+            final keys = [
+              for (final field in form.fields)
+                if (field.key == 'uploadKeys') field.value,
+            ];
+            final position = keys.indexOf(remaining['uploadKey'] as String);
+            if (position >= 0 && keys.length == form.files.length) {
+              uploadKeyConflict =
+                  keys.length == 1 ||
+                  _conflictFollowsPrefix(body['detail'], position);
+              if (!uploadKeyConflict) {
+                // Isolate a conflict with an inconsistent receipt rather
+                // than rejecting a guessed file. The keys stay unchanged.
+                batchLimit = 1;
+                continue;
+              }
+            }
+          }
+        }
+        if (await failed(
+          error,
+          entry: remaining,
+          uploadKeyConflict: uploadKeyConflict,
+        ))
           return result(dropped: true);
         if (transient) break;
       }
+    }
+    if (preserveEditorSlot) {
+      // Receipt progress is already durable. This early pass only admitted
+      // owned uploads, so neither success nor failure can spend, reset or
+      // postpone the shared slot still owed to the editor's remove/cover.
+      return finish();
     }
     // Removal and cover failures do not depend on an upload having succeeded.
     for (final removal in List<String>.from(job['removed'] as List)) {
@@ -940,15 +1461,14 @@ class PhotoMutationService {
       job['attempts'] = 0;
       job.remove('nextAttempt');
     }
-    if (!_closedScopes.contains(file.parent.path)) await _write(file, job);
+    if (!_closedScopes.contains(file.parent.path) && sessionCurrent()) {
+      await _write(file, job);
+    }
     // Persist the retry before ending the session and invalidating providers.
-    if (sessionError != null && sessionCurrent())
-      await onSessionInvalid?.call(sessionError!);
-    return result();
+    return finish();
   }
 
-  // Persisted intents may still reference pre-Asset filenames. Resolve them
-  // against the latest photo inventory without sending any legacy write.
+  // Resolve pre-Asset filename intents by reading the current inventory.
   Future<String?> _resolveAssetPhoto(
     Map<String, dynamic> job,
     PhotoTarget target,
@@ -992,6 +1512,20 @@ class PhotoMutationService {
       throw StateError('Photo assets unavailable');
     return match;
   }
+}
+
+bool _conflictFollowsPrefix(Object? detail, int position) {
+  if (detail == null) return position == 0;
+  if (detail is! Map) return false;
+  if (!(detail.containsKey('completedFileCount') ||
+      detail.containsKey('uploadedAssets')))
+    return position == 0;
+  final count = detail['completedFileCount'];
+  final assets = detail['uploadedAssets'];
+  return count is int &&
+      count == position &&
+      assets is List &&
+      assets.length == count;
 }
 
 bool isApiMissingTarget(Object error) {

@@ -323,6 +323,13 @@ void main() {
       final point = waypointRow(photos: [first])..['author'] = _waypointAuthor;
       final path = _legacyFile(h, waypointId, 'no-longer-present.jpg').path;
       final orphan = _legacyWaypoint(h, parent, point, [path]);
+      orphan.downloadedPhotos = [
+        p.relative(
+          _legacyFile(h, waypointId, 'gone-managed.jpg').path,
+          from: h.documents.path,
+        ),
+      ];
+      h.store.box<WaypointEntity>().put(orphan);
       h.store.box<TrailEntity>().remove(
         parent.obxId,
       ); // Older Remove Download behavior.

@@ -62,10 +62,20 @@ class _OfflineMedia {
           .where(_legacyName.hasMatch)
           .toSet();
 
-  String? visiblePath(String stored) => p.isAbsolute(stored) ? stored : null;
+  String storedPath(String path) => storePhotoPath(documents, path);
 
-  String? exactStoredPath(String stored) =>
-      p.isAbsolute(stored) && p.normalize(stored) == stored ? stored : null;
+  String? visiblePath(String stored) {
+    try {
+      return resolvePhotoPath(documents, stored);
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  String? exactStoredPath(String stored) {
+    if (p.normalize(stored) != stored) return null;
+    return p.isAbsolute(stored) ? stored : p.join(documents, stored);
+  }
 
   String? exactCachePath(String directory, String stored) {
     final path = exactStoredPath(stored);
@@ -90,13 +100,17 @@ class _OfflineMedia {
     String stored,
     Set<String> legacyNames,
   ) {
-    final path = exactCachePath(directory, stored);
-    if (path == null) return null;
+    final exact = exactCachePath(directory, stored);
+    final path = exact ?? visiblePath(stored);
+    if (path == null || p.dirname(path) != directory) return null;
     final basename = p.basename(path);
     // Before URL-hashed names, the downloader used the server filename.
     // Recognize those only from this waypoint's prior server refs, never by
     // guessing from an arbitrary basename or a path in a different root.
-    return _cachedName.hasMatch(basename) || legacyNames.contains(basename)
+    // Keep the existing portable reader for managed paths, but only exact
+    // current-root paths can be newly classified as legacy names or pruned.
+    return _cachedName.hasMatch(basename) ||
+            (exact != null && legacyNames.contains(basename))
         ? path
         : null;
   }

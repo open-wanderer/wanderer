@@ -186,6 +186,38 @@ void main() {
   }
 
   test(
+    'queued waypoint receipts remain until the database acknowledgement',
+    () async {
+      final root = '${directory.path}/unsynced/account/local-1-1';
+      Directory(root).createSync(recursive: true);
+      final source = photo.copySync('$root/queued.jpg');
+      final target = PhotoTarget.waypoint(waypoint().id);
+      Future<PhotoMutationResult> flush(bool persisted) => service.apply(
+        target: target,
+        actorId: actor,
+        capture: QueuedPhotoWrite(
+          directory: root,
+          isCurrent: () => true,
+          currentSources: () => [source.path],
+          retry: false,
+          persistReceipt: (receipt) {
+            expect(receipt.completedPaths, [source.path]);
+            return persisted;
+          },
+        ),
+      );
+      await flush(false);
+      expect(await jobs(), hasLength(1));
+      await flush(true);
+      expect(await jobs(), isEmpty);
+      expect(
+        requests.where((request) => request.uri.path.endsWith('/assets')),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
     'a server switch between child saves prevents the next child write',
     () async {
       observe = (options) {

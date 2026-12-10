@@ -304,6 +304,12 @@ abstract class AppLocalizations {
   /// **'Discard this trail and its changes?'**
   String get discard_trail_confirm;
 
+  /// Confirm leaving the editor for a saved route. Only unsaved edits are discarded, not the saved route.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard unsaved changes?'**
+  String get discard_unsaved_changes_confirm;
+
   /// No description provided for @card.
   ///
   /// In en, this message translates to:
@@ -1519,8 +1525,80 @@ abstract class AppLocalizations {
   /// No description provided for @trail_uploaded_reopen_to_edit.
   ///
   /// In en, this message translates to:
-  /// **'This trail finished uploading. Re-open it from your trails to keep editing.'**
+  /// **'This trail finished uploading. Reopen it from your trails to keep editing.'**
   String get trail_uploaded_reopen_to_edit;
+
+  /// No description provided for @trail_save_upload_in_progress.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was saved: this trail is being uploaded. Keep this editor open and tap Save again when the upload is no longer active.'**
+  String get trail_save_upload_in_progress;
+
+  /// No description provided for @trail_save_capture_changed.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was saved: the upload state changed during this save. Tap Save again to check the current state.'**
+  String get trail_save_capture_changed;
+
+  /// No description provided for @trail_save_pending_waypoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing saved. Pending waypoints can’t be edited or removed here. Discard these unsaved edits, reopen the route, and reapply the other changes.'**
+  String get trail_save_pending_waypoint;
+
+  /// No description provided for @trail_save_queued_photo.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing saved. Queued photo changes aren’t supported here. Discard and reapply just the other changes.'**
+  String get trail_save_queued_photo;
+
+  /// No description provided for @trail_save_unproven_capture.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was saved: this editor can no longer safely match the trail, waypoints, or photos. Check the current route and apply your changes there.'**
+  String get trail_save_unproven_capture;
+
+  /// No description provided for @trail_save_scope_changed.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was saved: your sign-in changed. Open the route from the current account to edit it.'**
+  String get trail_save_scope_changed;
+
+  /// No description provided for @trail_save_outcome_unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Save not confirmed. Check the route on the server’s web app before retrying.'**
+  String get trail_save_outcome_unknown;
+
+  /// No description provided for @trail_save_followup_outcome_partial.
+  ///
+  /// In en, this message translates to:
+  /// **'Route details saved. This editor couldn’t confirm photo or waypoint changes. Check the server’s web app.'**
+  String get trail_save_followup_outcome_partial;
+
+  /// No description provided for @trail_save_photo_cleanup_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Route changes saved. Local photo cleanup couldn’t finish.'**
+  String get trail_save_photo_cleanup_failed;
+
+  /// No description provided for @trail_save_waypoint_outcome_partial.
+  ///
+  /// In en, this message translates to:
+  /// **'Route details saved, but waypoint changes weren’t confirmed. Check the route in the server’s web app before editing again.'**
+  String get trail_save_waypoint_outcome_partial;
+
+  /// No description provided for @trail_save_waypoint_outcome_needs_review.
+  ///
+  /// In en, this message translates to:
+  /// **'No further saves are possible in this editor. Close it and check the route and waypoints in the server’s web interface before reopening the route or applying further edits.'**
+  String get trail_save_waypoint_outcome_needs_review;
+
+  /// No description provided for @trail_save_missing_photo.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was saved: a selected photo couldn’t be read or copied. Choose it again or remove it and retry.'**
+  String get trail_save_missing_photo;
 
   /// No description provided for @some_waypoints_failed_to_save.
   ///

@@ -33,7 +33,7 @@ final class WaypointSaveProvider
   WaypointSave create() => WaypointSave();
 }
 
-String _$waypointSaveHash() => r'870daa62c84478b570605c61edf8850070a296f5';
+String _$waypointSaveHash() => r'1d910b6c21b1ff15f94c0bb8a84641a2ae12a999';
 
 abstract class _$WaypointSave extends $AsyncNotifier<void> {
   FutureOr<void> build();

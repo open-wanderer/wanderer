@@ -70,9 +70,8 @@ void main() {
       final body = codeOnly.substring(start, end);
 
       expect(
-        RegExp(
-          r'if \(entity == null\) return LocalRowDeleteOutcome\.noMatch;',
-        ).hasMatch(body),
+        RegExp(r'if \(entity == null\) return LocalRowDeleteOutcome\.noMatch;')
+            .hasMatch(body),
         isTrue,
         reason:
             'The entity == null (no-match) path must report noMatch so the '
@@ -134,8 +133,7 @@ void main() {
       expect(
         guardIdx < removeIdx,
         isTrue,
-        reason:
-            'A guard checked after the removal is no guard at all.',
+        reason: 'A guard checked after the removal is no guard at all.',
       );
     });
   });
@@ -220,15 +218,17 @@ void main() {
       );
     });
 
-    test('trail_create_screen.dart wires waypointsAreAuthoritative to '
-        '!result.hadWaypointFailures', () {
+    test('the save trigger does not prune for failures or withheld pending waypoints', () {
       final codeOnly = readCodeOnly('lib/routes/trail_create_screen.dart');
 
       expect(
-        codeOnly.contains(
-          'waypointsAreAuthoritative: !result.hadWaypointFailures',
+        codeOnly,
+        matches(
+          RegExp(
+            r'waypointsAreAuthoritative:\s*!result\.hadWaypointFailures\s*&&'
+            r'\s*\(captureEdit\?\.pending\.isEmpty \?\? true\)',
+          ),
         ),
-        isTrue,
         reason:
             'Without this, the save trigger silently prunes from a '
             'known-incomplete waypoint list on any failed waypoint '
@@ -239,9 +239,8 @@ void main() {
     test('trail_provider.dart (the fetch trigger) does not pass '
         'waypointsAreAuthoritative -- it must stay on the authoritative '
         'default or server-side deletes stop propagating', () {
-      final source = File(
-        'lib/provider/trail/trail_provider.dart',
-      ).readAsStringSync();
+      final source = File('lib/provider/trail/trail_provider.dart')
+          .readAsStringSync();
 
       expect(
         source.contains('waypointsAreAuthoritative'),
