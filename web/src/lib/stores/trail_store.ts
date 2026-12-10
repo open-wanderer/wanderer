@@ -335,12 +335,13 @@ export async function trails_search_map_data(
     return { mapTrails, clusters: clusterFeatureCollection };
 }
 
-export async function trails_show(id: string, handle?: string, share?: string, loadGPX?: boolean, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+export async function trails_show(id: string, handle?: string, share?: string, loadGPX?: boolean, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, opts?: { showBlocked?: boolean }) {
 
     const r = await f(`/api/v1/trail/${id}?` + new URLSearchParams({
         expand: "category,subcategory,subcategory.category,waypoints_via_trail,summit_logs_via_trail,summit_logs_via_trail.author,trail_share_via_trail.actor,trail_like_via_trail,tags,author",
         ...(handle ? { handle } : {}),
-        ...(share ? { share } : {})
+        ...(share ? { share } : {}),
+        ...(opts?.showBlocked ? { show_blocked: "1" } : {})
     }), {
         method: 'GET',
     })

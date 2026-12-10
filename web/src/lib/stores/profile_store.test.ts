@@ -1,5 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
-import { profile_follows_index, profile_stats_index } from "./profile_store";
+import { get } from "svelte/store";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { comments, comments_index } from "./comment_store";
+import { list, lists_show } from "./list_store";
+import {
+    profile_feed_index,
+    profile_follows_index,
+    profile_lists_index,
+    profile_stats_index,
+    profile_trails_index,
+} from "./profile_store";
+import { trail, trails_show } from "./trail_store";
 
 describe("profile statistics requests", () => {
     it("bypasses browser caches because the response depends on authentication", async () => {
@@ -61,5 +71,122 @@ describe("profile follows requests", () => {
 
         expect(followers.items.map((a) => a.id)).toEqual(["followers-2"]);
         expect(followers.next).toBe("https://remote.example/followers?page=3");
+    });
+});
+
+describe("reveal option on the blocked-state loaders", () => {
+    const blockedId = "aaaaaaaaaaaaaaa";
+
+    function respondWith(body: unknown) {
+        return vi.fn(
+            async (_url: RequestInfo | URL, _config?: RequestInit): Promise<Response> =>
+                new Response(JSON.stringify(body), {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" },
+                }),
+        );
+    }
+
+    const searchBody = { page: 1, totalPages: 1, hits: [] };
+    const trailFilter = { q: "", sort: "created", sortOrder: "-" } as never;
+    const listFilter = { q: "", sort: "created", sortOrder: "-" } as never;
+    const summitFilter = { category: [], subcategory: [] } as never;
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it("profile trails and lists put the blocked actor id on the POST URL and keep the body", async () => {
+        const plainTrails = respondWith(searchBody);
+        const revealedTrails = respondWith(searchBody);
+        await profile_trails_index("@hiker", trailFilter, 1, 5, plainTrails);
+        await profile_trails_index("@hiker", trailFilter, 1, 5, revealedTrails, { showBlocked: blockedId });
+
+        expect(plainTrails.mock.calls[0][0]).toBe("/api/v1/profile/@hiker/trails");
+        expect(revealedTrails.mock.calls[0][0]).toBe(`/api/v1/profile/@hiker/trails?show_blocked=${blockedId}`);
+        expect(revealedTrails.mock.calls[0][1]).toEqual(plainTrails.mock.calls[0][1]);
+        expect(revealedTrails.mock.calls[0][1]?.headers).toEqual({ "Content-Type": "application/json" });
+
+        const plainLists = respondWith(searchBody);
+        const revealedLists = respondWith(searchBody);
+        await profile_lists_index("@hiker", listFilter, 1, 5, plainLists);
+        await profile_lists_index("@hiker", listFilter, 1, 5, revealedLists, { showBlocked: blockedId });
+
+        expect(plainLists.mock.calls[0][0]).toBe("/api/v1/profile/@hiker/lists");
+        expect(revealedLists.mock.calls[0][0]).toBe(`/api/v1/profile/@hiker/lists?show_blocked=${blockedId}`);
+        expect(revealedLists.mock.calls[0][1]).toEqual(plainLists.mock.calls[0][1]);
+    });
+
+    it("profile feed and stats add show_blocked=1 only when asked", async () => {
+        const plainFeed = respondWith({ items: [] });
+        const revealedFeed = respondWith({ items: [] });
+        await profile_feed_index("@hiker", 1, 10, plainFeed);
+        await profile_feed_index("@hiker", 1, 10, revealedFeed, { showBlocked: true });
+
+        const plainFeedParams = new URL(String(plainFeed.mock.calls[0][0]), "http://x").searchParams;
+        const revealedFeedParams = new URL(String(revealedFeed.mock.calls[0][0]), "http://x").searchParams;
+        expect(plainFeedParams.has("show_blocked")).toBe(false);
+        expect(revealedFeedParams.get("show_blocked")).toBe("1");
+        revealedFeedParams.delete("show_blocked");
+        expect(revealedFeedParams.toString()).toBe(plainFeedParams.toString());
+
+        const plainStats = respondWith([]);
+        const revealedStats = respondWith([]);
+        await profile_stats_index("@hiker", summitFilter, plainStats);
+        await profile_stats_index("@hiker", summitFilter, revealedStats, { showBlocked: true });
+
+        const plainStatsParams = new URL(String(plainStats.mock.calls[0][0]), "http://x").searchParams;
+        const revealedStatsParams = new URL(String(revealedStats.mock.calls[0][0]), "http://x").searchParams;
+        expect(plainStatsParams.has("show_blocked")).toBe(false);
+        expect(revealedStatsParams.get("show_blocked")).toBe("1");
+        revealedStatsParams.delete("show_blocked");
+        expect(revealedStatsParams.toString()).toBe(plainStatsParams.toString());
+    });
+
+    it("trails_show adds show_blocked=1 only when asked and does not keep it in the trail store", async () => {
+        const plain = respondWith({ id: "t", expand: {} });
+        const revealed = respondWith({ id: "t", expand: {} });
+        await trails_show("t", undefined, undefined, false, plain);
+        const shown = await trails_show("t", undefined, undefined, false, revealed, { showBlocked: true });
+
+        const plainParams = new URL(String(plain.mock.calls[0][0]), "http://x").searchParams;
+        const revealedParams = new URL(String(revealed.mock.calls[0][0]), "http://x").searchParams;
+        expect(plainParams.has("show_blocked")).toBe(false);
+        expect(revealedParams.get("show_blocked")).toBe("1");
+        revealedParams.delete("show_blocked");
+        expect(revealedParams.toString()).toBe(plainParams.toString());
+        expect(JSON.stringify(get(trail))).not.toContain("show_blocked");
+        expect(JSON.stringify(shown)).not.toContain("show_blocked");
+    });
+
+    it("lists_show adds show_blocked=1 only when asked and does not keep it in the list store", async () => {
+        const plain = respondWith({ id: "l", expand: {} });
+        const revealed = respondWith({ id: "l", expand: {} });
+        await lists_show("l", undefined, plain);
+        await lists_show("l", undefined, revealed, { showBlocked: true });
+
+        const plainParams = new URL(String(plain.mock.calls[0][0]), "http://x").searchParams;
+        const revealedParams = new URL(String(revealed.mock.calls[0][0]), "http://x").searchParams;
+        expect(plainParams.has("show_blocked")).toBe(false);
+        expect(revealedParams.get("show_blocked")).toBe("1");
+        revealedParams.delete("show_blocked");
+        expect(revealedParams.toString()).toBe(plainParams.toString());
+        expect(JSON.stringify(get(list))).not.toContain("show_blocked");
+    });
+
+    it("comments_index adds show_blocked=1 only when asked and does not keep it in the comments store", async () => {
+        const fetchMock = respondWith({ items: [{ id: "c" }] });
+        vi.stubGlobal("fetch", fetchMock);
+
+        await comments_index("t");
+        await comments_index("t", { showBlocked: true });
+
+        const plainParams = new URL(String(fetchMock.mock.calls[0][0]), "http://x").searchParams;
+        const revealedParams = new URL(String(fetchMock.mock.calls[1][0]), "http://x").searchParams;
+        expect(plainParams.has("show_blocked")).toBe(false);
+        expect(revealedParams.get("show_blocked")).toBe("1");
+        revealedParams.delete("show_blocked");
+        expect(revealedParams.toString()).toBe(plainParams.toString());
+        expect(JSON.stringify(get(comments))).not.toContain("show_blocked");
     });
 });

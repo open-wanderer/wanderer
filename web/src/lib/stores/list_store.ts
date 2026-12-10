@@ -86,11 +86,12 @@ export async function lists_search_filter(filter: ListFilter, page: number = 1, 
     return { items: result, ...fetchedLists };
 }
 
-export async function lists_show(id: string, handle?: string, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+export async function lists_show(id: string, handle?: string, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, opts?: { showBlocked?: boolean }) {
 
     const r = await f(`/api/v1/list/${id}?` + new URLSearchParams({
         expand: "author,trails,trails.author,trails.category,trails.subcategory,trails.subcategory.category,trails.tags,list_share_via_list.actor",
-        ...(handle ? { handle } : {})
+        ...(handle ? { handle } : {}),
+        ...(opts?.showBlocked ? { show_blocked: "1" } : {})
     }), {
         method: 'GET',
     })

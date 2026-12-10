@@ -13,6 +13,10 @@ import type { StatisticActivity } from "#lib/models/statistic_activity.ts";
 
 let feed: FeedItem[] = []
 
+function revealQuery(blockedActorId?: string) {
+    return blockedActorId ? "?" + new URLSearchParams({ show_blocked: blockedActorId }) : "";
+}
+
 export async function profile_show(handle: string, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
     let r = await f('/api/v1/profile/' + handle, {
         method: 'GET',
@@ -27,8 +31,9 @@ export async function profile_show(handle: string, f: (url: RequestInfo | URL, c
 
 }
 
-export async function profile_lists_index(handle: string, filter: ListFilter, page: number = 1, perPage: number = 6, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
-    let r = await f(`/api/v1/profile/${handle}/lists`, {
+// `showBlocked` is the actor id of a blocked author whose results the page reveals; it only exists on this request.
+export async function profile_lists_index(handle: string, filter: ListFilter, page: number = 1, perPage: number = 6, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, opts?: { showBlocked?: string }) {
+    let r = await f(`/api/v1/profile/${handle}/lists${revealQuery(opts?.showBlocked)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -59,11 +64,12 @@ export async function profile_lists_index(handle: string, filter: ListFilter, pa
 }
 
 
-export async function profile_feed_index(handle: string, page: number, perPage: number = 10, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+export async function profile_feed_index(handle: string, page: number, perPage: number = 10, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, opts?: { showBlocked?: boolean }) {
     let r = await f(`/api/v1/profile/${handle}/feed?` + new URLSearchParams({
         page: page.toString(),
         perPage: perPage.toString(),
-        sort: '-created'
+        sort: '-created',
+        ...(opts?.showBlocked ? { show_blocked: "1" } : {})
     }), {
         method: 'GET',
     })
@@ -82,8 +88,8 @@ export async function profile_feed_index(handle: string, page: number, perPage: 
 
 }
 
-export async function profile_trails_index(handle: string, filter: TrailFilter, page: number = 1, perPage: number = 1, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
-    let r = await f(`/api/v1/profile/${handle}/trails`, {
+export async function profile_trails_index(handle: string, filter: TrailFilter, page: number = 1, perPage: number = 1, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, opts?: { showBlocked?: string }) {
+    let r = await f(`/api/v1/profile/${handle}/trails${revealQuery(opts?.showBlocked)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -114,7 +120,7 @@ export async function profile_trails_index(handle: string, filter: TrailFilter, 
 
 }
 
-export async function profile_stats_index(handle: string, filter: SummitLogFilter, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+export async function profile_stats_index(handle: string, filter: SummitLogFilter, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, opts?: { showBlocked?: boolean }) {
     const searchParams = new URLSearchParams({
         expand: "trail.category,trail.subcategory,trail.subcategory.category,author",
         sort: "+date",
@@ -130,6 +136,9 @@ export async function profile_stats_index(handle: string, filter: SummitLogFilte
     }
     if ((filter.subcategory?.length ?? 0) > 0) {
         searchParams.set("subcategory", filter.subcategory!.join(","));
+    }
+    if (opts?.showBlocked) {
+        searchParams.set("show_blocked", "1");
     }
 
     const r = await f(`/api/v1/profile/${handle}/stats?` + searchParams, {
