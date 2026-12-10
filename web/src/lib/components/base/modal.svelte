@@ -45,10 +45,12 @@
 
 <script lang="ts">
     import { onDestroy, type Snippet } from "svelte";
+    import { _ } from "svelte-i18n";
 
     interface Props {
         id: string;
         title: string;
+        describedby?: string;
         size?: string;
         children?: Snippet<[any]>;
         content?: Snippet;
@@ -56,9 +58,12 @@
         onclose?: () => void;
     }
 
+    const uid = $props.id();
+
     let {
         id,
         title,
+        describedby,
         size = "max-w-2xl",
         children,
         content,
@@ -67,6 +72,7 @@
     }: Props = $props();
 
     let dialog: HTMLDialogElement | undefined;
+    let titleElement: HTMLHeadingElement | undefined;
     let lockedDialog: HTMLDialogElement | undefined;
 
     export function openModal() {
@@ -86,6 +92,10 @@
         releaseScrollLock(dialog);
     }
 
+    export function focusTitle() {
+        titleElement?.focus();
+    }
+
     function handleClose(event: Event) {
         const closedDialog = event.currentTarget as HTMLDialogElement;
         // A queued close event can arrive after this dialog has been reopened.
@@ -101,6 +111,8 @@
     {id}
     bind:this={dialog}
     tabindex="-1"
+    aria-labelledby="{uid}-title"
+    aria-describedby={describedby}
     onclose={handleClose}
     class="{size} max-h-full rounded-xl text-content"
 >
@@ -110,7 +122,12 @@
         <div
             class="flex items-center justify-between p-4 md:p-5 border-b border-separator rounded-t"
         >
-            <h3 class="text-xl font-semibold min-w-0 wrap-anywhere">
+            <h3
+                id="{uid}-title"
+                class="text-xl font-semibold min-w-0 wrap-anywhere focus:outline-none"
+                tabindex="-1"
+                bind:this={titleElement}
+            >
                 {title}
             </h3>
             <button
@@ -119,7 +136,7 @@
                 onclick={closeModal}
             >
                 <i class="fa fa-close"></i>
-                <span class="sr-only">Close modal</span>
+                <span class="sr-only">{$_("close")}</span>
             </button>
         </div>
         <!-- Modal body -->
