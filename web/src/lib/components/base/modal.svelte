@@ -51,6 +51,8 @@
         id: string;
         title: string;
         describedby?: string;
+        // While set, Escape and the close button leave the dialog open.
+        locked?: boolean;
         size?: string;
         children?: Snippet<[any]>;
         content?: Snippet;
@@ -64,6 +66,7 @@
         id,
         title,
         describedby,
+        locked = false,
         size = "max-w-2xl",
         children,
         content,
@@ -96,6 +99,10 @@
         titleElement?.focus();
     }
 
+    function handleCancel(event: Event) {
+        if (locked) event.preventDefault();
+    }
+
     function handleClose(event: Event) {
         const closedDialog = event.currentTarget as HTMLDialogElement;
         // A queued close event can arrive after this dialog has been reopened.
@@ -113,6 +120,7 @@
     tabindex="-1"
     aria-labelledby="{uid}-title"
     aria-describedby={describedby}
+    oncancel={handleCancel}
     onclose={handleClose}
     class="{size} max-h-full rounded-xl text-content"
 >
@@ -133,6 +141,7 @@
             <button
                 type="button"
                 class="rounded-full btn-icon"
+                disabled={locked}
                 onclick={closeModal}
             >
                 <i class="fa fa-close"></i>

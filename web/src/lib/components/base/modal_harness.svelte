@@ -3,6 +3,7 @@
         openModal: () => void;
         focusTitle: () => void;
         setTitle: (title: string) => void;
+        setLocked: (locked: boolean) => void;
     }
 </script>
 
@@ -15,6 +16,7 @@
         id?: string;
         title?: string;
         describedby?: string;
+        locked?: boolean;
         onclose?: () => void;
     }
 
@@ -22,11 +24,13 @@
 
     let modal: Modal | undefined = $state();
     let title = $state(untrack(() => props.title ?? "Title"));
+    let locked = $state(untrack(() => props.locked ?? false));
 
     const api = untrack(() => props.api);
     api.openModal = () => modal?.openModal();
     api.focusTitle = () => modal?.focusTitle();
     api.setTitle = (value) => (title = value);
+    api.setLocked = (value) => (locked = value);
 </script>
 
 <Modal
@@ -34,6 +38,7 @@
     id={props.id ?? "harness"}
     {title}
     describedby={props.describedby}
+    {locked}
     onclose={props.onclose}
 >
     {#snippet content()}

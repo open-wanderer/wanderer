@@ -119,3 +119,25 @@ describe("Modal close button", () => {
         expect(onclose).toHaveBeenCalledTimes(2);
     });
 });
+
+describe("Modal locked", () => {
+    it("cancels Escape and disables the close button only while locked", () => {
+        const { api, dialog } = mountModal({ locked: true });
+        api.openModal();
+        const button = dialog.querySelector<HTMLButtonElement>("button.btn-icon")!;
+
+        const escape = new Event("cancel", { cancelable: true });
+        dialog.dispatchEvent(escape);
+
+        expect(escape.defaultPrevented).toBe(true);
+        expect(button.disabled).toBe(true);
+
+        api.setLocked(false);
+        flushSync();
+        const free = new Event("cancel", { cancelable: true });
+        dialog.dispatchEvent(free);
+
+        expect(free.defaultPrevented).toBe(false);
+        expect(button.disabled).toBe(false);
+    });
+});

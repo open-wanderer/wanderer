@@ -3,9 +3,13 @@
     import Button from "#lib/components/base/button.svelte";
     import Modal from "#lib/components/base/modal.svelte";
     import Textarea from "#lib/components/base/textarea.svelte";
+    import BlockEffects from "#lib/components/block/block_effects.svelte";
+    import { MAX_BLOCKS } from "#lib/models/block.ts";
     import { MAX_REPORT_COMMENT, type ReportCategory, type ReportKind } from "#lib/models/report.ts";
+    import { runBlock } from "#lib/stores/block_dialog_store.svelte.ts";
     import type { ReportTarget } from "#lib/stores/report_dialog_store.svelte.ts";
     import { ReportError, reports_create, type ReportErrorCode } from "#lib/stores/report_store.ts";
+    import { finishBlock, showBlockError } from "#lib/util/block_util.ts";
     import { onDestroy, onMount, tick, untrack } from "svelte";
     import { _ } from "svelte-i18n";
     import ReportCategoryGroup from "./report_category_group.svelte";
@@ -14,7 +18,7 @@
 
     interface Props {
         target: ReportTarget;
-        onclose?: () => void;
+        onclose?: (options?: { restoreFocus?: boolean }) => void;
     }
 
     let { target, onclose }: Props = $props();
@@ -28,6 +32,8 @@
     const commentHintId = `${uid}-comment-hint`;
     const commentErrorId = `${uid}-comment-error`;
     const counterId = `${uid}-counter`;
+    const blockId = `${uid}-block`;
+    const doneId = `${uid}-done`;
     const alertId = `${uid}-alert`;
     const COUNTER_FROM = 100;
 
@@ -71,8 +77,12 @@
     let failure = $state("");
     let failureCode: ReportErrorCode | "" = $state("");
     let sending = $state(false);
+    let blocking = $state(false);
+    let blockLimitReached = $state(false);
     let request: AbortController | undefined;
     let closed = false;
+    // Set when a block ends the dialog, since the surface that shows the block takes focus itself.
+    let restoreFocus = true;
 
     let remaining = $derived(MAX_REPORT_COMMENT - comment.length);
     let describedBy = $derived(
@@ -173,10 +183,42 @@
         modal?.focusTitle();
     }
 
+    async function blockAuthor() {
+        if (blocking) return;
+        const current = target;
+        clearFailure();
+        blocking = true;
+        const result = await runBlock(current.authorId);
+        blocking = false;
+
+        if (result.outcome === "busy") return;
+        if (result.outcome === "blocked") {
+            if (!closed) {
+                restoreFocus = false;
+                modal?.closeModal();
+            }
+            await tick();
+            await finishBlock(result.block, current.acct, current.onblocked);
+            return;
+        }
+
+        // A dialog that was dismissed meanwhile has no place left for the message.
+        if (closed) {
+            showBlockError(result.outcome);
+            return;
+        }
+        blockLimitReached = result.outcome === "limit";
+        failure = $_(result.outcome === "limit" ? "error-blocking-user-limit" : "error-blocking-user", {
+            values: { limit: MAX_BLOCKS },
+        });
+        await tick();
+        if (!closed) document.getElementById(blockLimitReached ? doneId : blockId)?.focus();
+    }
+
     function handleClose() {
         closed = true;
         request?.abort();
-        onclose?.();
+        onclose?.({ restoreFocus });
     }
 </script>
 
@@ -185,6 +227,7 @@
     id="{uid}-report-dialog"
     title={stage === "sent" ? $_("report-sent-title") : $_(titles[target.kind])}
     describedby={stage === "sent" ? leadId : targetId}
+    locked={blocking}
     size="w-[calc(100%-2rem)] max-w-xl"
     onclose={handleClose}
 >
@@ -194,7 +237,20 @@
                 <p>{$_("report-sent-lead")}</p>
             {/if}
         </div>
-        {#if stage === "form"}
+        {#if stage === "sent"}
+            {#if !target.authorBlocked}
+                <div
+                    class="{failure
+                        ? 'max-h-[calc(100dvh-18rem)]'
+                        : 'max-h-[calc(100dvh-14rem)]'} overflow-y-auto space-y-4"
+                >
+                    <p class="wrap-anywhere">
+                        {$_("report-sent-block-lead", { values: { acct: target.acct } })}
+                    </p>
+                    <BlockEffects />
+                </div>
+            {/if}
+        {:else}
             <form id={formId} novalidate aria-busy={sending} onsubmit={submit}>
                 <fieldset disabled={sending} class="min-w-0">
                     <!-- A footer message makes the dialog taller; the body gives that room back so
@@ -293,8 +349,10 @@
                 </p>
             {/if}
         </div>
-        <div role="status" class="sr-only">{sending ? $_("report-sending") : ""}</div>
-        <div class="flex flex-wrap items-center gap-4">
+        <div role="status" class="sr-only">
+            {sending ? $_("report-sending") : blocking ? $_("report-blocking") : ""}
+        </div>
+        <div class="flex flex-wrap items-center gap-4" aria-busy={blocking}>
             {#if stage === "form"}
                 <button type="button" class="btn-secondary min-h-10" onclick={closeModal}>
                     {$_("cancel")}
@@ -303,9 +361,28 @@
                     {$_("report-send")}
                 </Button>
             {:else}
-                <button type="button" class="btn-primary min-h-10" onclick={closeModal}>
+                <button
+                    id={doneId}
+                    type="button"
+                    class="btn-primary min-h-10"
+                    disabled={blocking}
+                    onclick={closeModal}
+                >
                     {$_("done")}
                 </button>
+                {#if !target.authorBlocked}
+                    <Button
+                        id={blockId}
+                        type="button"
+                        secondary
+                        extraClasses="min-h-10"
+                        loading={blocking}
+                        disabled={blockLimitReached}
+                        onclick={blockAuthor}
+                    >
+                        {$_("block-user")}
+                    </Button>
+                {/if}
             {/if}
         </div>
     {/snippet}

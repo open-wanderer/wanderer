@@ -2,6 +2,9 @@ import { flushSync, mount, tick, unmount } from "svelte";
 import { addMessages, init } from "svelte-i18n";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "#lib/i18n/locales/en.json";
+import type { Block } from "#lib/models/block.ts";
+import { show_toast } from "#lib/stores/toast_store.svelte.ts";
+import { blockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
 import { closeReport, openReport, type ReportTarget } from "#lib/stores/report_dialog_store.svelte.ts";
 import ReportHost from "./report_host.svelte";
 
@@ -19,6 +22,7 @@ vi.mock("$app/state", () => ({
     page: { params: {}, url: new URL("https://wanderer.test/trail/view/@bob@wanderer.test/ttttttttttttttt") },
 }));
 vi.mock("heic2any", () => ({ default: convert }));
+vi.mock("#lib/stores/toast_store.svelte.ts", () => ({ show_toast: vi.fn() }));
 
 const base: Omit<ReportTarget, "returnFocus"> = {
     kind: "trail",
@@ -50,10 +54,13 @@ beforeEach(() => {
     URL.revokeObjectURL = vi.fn();
     navigation.handlers.length = 0;
     convert.mockReset();
+    vi.mocked(show_toast).mockReset();
 });
 
 afterEach(async () => {
     closeReport();
+    // A request that never answered would otherwise keep the next test's block busy.
+    blockDialog.pendingActorId = null;
     await Promise.all(mounted.splice(0).map((component) => unmount(component)));
     document.body.replaceChildren();
     vi.unstubAllGlobals();
@@ -740,5 +747,335 @@ describe("refusals", () => {
 
         expect(dialog().contains(document.querySelector('[role="alert"]'))).toBe(true);
         expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    });
+});
+
+describe("Report sent stage", () => {
+    const row = { id: "bbbbbbbbbbbbbbb", blocker: "ccccccccccccccc", blocked: base.authorId } as Block;
+    const isBlock = (url: RequestInfo | URL) => String(url).includes("/api/v1/block");
+
+    function routedFetch(blockAnswer: () => Response | Promise<Response> = () => Response.json(row)) {
+        const fetch = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) =>
+            isBlock(url) ? blockAnswer() : Response.json({ id: "r" }),
+        );
+        vi.stubGlobal("fetch", fetch);
+        return {
+            fetch,
+            blockRequests: () => fetch.mock.calls.filter(([url]) => isBlock(url)),
+        };
+    }
+
+    async function openSent(extra: Partial<ReportTarget> = {}) {
+        await openDialog(extra);
+        await fillAndSend();
+        expect(title()).toBe("Report sent");
+    }
+
+    const blockButton = () => buttonNamed("Block user");
+    // The answer body is read through streams, which ticks alone do not wait for.
+    async function requestEnded() {
+        await vi.waitFor(() => expect(blockDialog.pendingActorId).toBeNull());
+        await settle();
+    }
+    async function pressBlock() {
+        blockButton().click();
+        await settle();
+        await requestEnded();
+    }
+    const footerButtons = () =>
+        [...dialog().querySelectorAll<HTMLButtonElement>(".border-t button")].map((b) => b.textContent?.trim());
+    const busyFooter = () => dialog().querySelector('[aria-busy="true"]');
+
+    it("says the report is done first, then offers the block with its four effects", async () => {
+        routedFetch();
+        await openSent();
+
+        const parts = [
+            dialog().querySelector('[role="status"]')!,
+            [...dialog().querySelectorAll("p")].find((p) => p.textContent?.includes("You can also block bob@wanderer.test."))!,
+            dialog().querySelector("ul")!,
+        ];
+        expect(parts[0].textContent).toContain("The admins of this server will review your report.");
+        expect(parts[1].textContent?.trim()).toBe("You can also block bob@wanderer.test. Blocking has these effects:");
+        expect([...parts[2].querySelectorAll("li")].map((li) => li.textContent?.trim())).toEqual([
+            messages["block-effect-hidden"],
+            messages["block-effect-follows"],
+            messages["block-effect-shares"],
+            messages["block-effect-private"],
+        ]);
+        for (let i = 1; i < parts.length; i++) {
+            expect(parts[i - 1].compareDocumentPosition(parts[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        }
+        expect(footerButtons()).toEqual(["Done", "Block user"]);
+        expect(buttonNamed("Done").classList.contains("btn-primary")).toBe(true);
+        expect(blockButton().classList.contains("btn-secondary")).toBe(true);
+        expect(document.activeElement).toBe(dialog().querySelector("h3"));
+    });
+
+    it("sends no block request until Block user is pressed", async () => {
+        const { blockRequests } = routedFetch();
+        await openSent();
+        await settle();
+
+        expect(blockRequests()).toHaveLength(0);
+
+        buttonNamed("Done").click();
+        await settle();
+        expect(blockRequests()).toHaveLength(0);
+    });
+
+    it("leaves out the offer and Block user when the author is already blocked", async () => {
+        routedFetch();
+        await openSent({ authorBlocked: true });
+
+        expect(dialog().querySelector("ul")).toBeNull();
+        expect(dialog().textContent).not.toContain("You can also block");
+        expect(dialog().querySelector('[role="status"]')!.textContent).toContain("will review your report");
+        expect(footerButtons()).toEqual(["Done"]);
+    });
+
+    it("lets a long handle break inside the offer and keeps the list in a scroll area that follows a footer message", async () => {
+        routedFetch(() => Response.json({ message: "boom" }, { status: 500 }));
+        await openSent({ acct: `${"a".repeat(90)}@wanderer.test` });
+
+        const offer = [...dialog().querySelectorAll("p")].find((p) => p.textContent?.includes("You can also block"))!;
+        expect(offer.classList.contains("wrap-anywhere")).toBe(true);
+        const scroller = offer.parentElement!;
+        expect(scroller.className).toContain("overflow-y-auto");
+        expect(scroller.className).toContain("max-h-[calc(100dvh-14rem)]");
+        expect(scroller.contains(blockButton())).toBe(false);
+
+        await pressBlock();
+
+        expect(scroller.className).toContain("max-h-[calc(100dvh-18rem)]");
+    });
+
+    it("renders markup in the handle as text", async () => {
+        routedFetch();
+        await openSent({ acct: '<img src=x onerror="window.__pwned = 1">@a.test' });
+
+        expect(dialog().querySelector("img")).toBeNull();
+        expect(dialog().textContent).toContain("<img src=x");
+    });
+
+    describe("while the request runs", () => {
+        function pendingBlock() {
+            let resolve!: (response: Response) => void;
+            const answer = new Promise<Response>((res) => (resolve = res));
+            return { ...routedFetch(() => answer), resolve };
+        }
+
+        it("shows loading, disables Done, marks the footer busy and announces Blocking user", async () => {
+            const { blockRequests } = pendingBlock();
+            await openSent();
+
+            blockButton().click();
+            await settle();
+
+            expect(blockRequests()).toHaveLength(1);
+            expect(blockButton().disabled).toBe(true);
+            expect(blockButton().querySelector(".spinner")).not.toBeNull();
+            expect(buttonNamed("Done").disabled).toBe(true);
+            expect(busyFooter()).not.toBeNull();
+            const announced = [...dialog().querySelectorAll('[role="status"]')].map((el) => el.textContent?.trim());
+            expect(announced).toContain("Blocking user");
+        });
+
+        it("sends one request however often it is pressed", async () => {
+            const { blockRequests } = pendingBlock();
+            await openSent();
+
+            blockButton().click();
+            blockButton().click();
+            await settle();
+            blockButton().click();
+            await settle();
+
+            expect(blockRequests()).toHaveLength(1);
+        });
+
+        it("ignores Escape and the close button", async () => {
+            pendingBlock();
+            await openSent();
+            blockButton().click();
+            await settle();
+
+            const escape = new Event("cancel", { cancelable: true });
+            dialog().dispatchEvent(escape);
+            const close = dialog().querySelector<HTMLButtonElement>("button.btn-icon")!;
+            close.click();
+            await settle();
+
+            expect(escape.defaultPrevented).toBe(true);
+            expect(close.disabled).toBe(true);
+            expect(document.querySelector("dialog[open]")).not.toBeNull();
+        });
+    });
+
+    describe("when the block succeeds", () => {
+        it("closes first, then runs the surface's step once with the block row, without a toast", async () => {
+            const seen: string[] = [];
+            routedFetch();
+            const onblocked = vi.fn((_block: Block) => {
+                seen.push(document.querySelector("dialog[open]") ? "dialog open" : "dialog closed");
+            });
+            await openSent({ onblocked });
+
+            await pressBlock();
+
+            expect(onblocked).toHaveBeenCalledExactlyOnceWith(row);
+            expect(seen).toEqual(["dialog closed"]);
+            expect(document.querySelector("dialog")).toBeNull();
+            expect(show_toast).not.toHaveBeenCalled();
+        });
+
+        it("does not give focus to the opener, which the surface owns", async () => {
+            routedFetch();
+            const opener = document.createElement("button");
+            document.body.append(opener);
+            document.body.insertAdjacentHTML("beforeend", '<h2 id="notice" tabindex="-1">Notice</h2>');
+            // The refresh behind a block answers late; it must be the last to set focus.
+            const step = vi.fn(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 10));
+                document.getElementById("notice")?.focus();
+            });
+            await openSent({ returnFocus: opener, onblocked: step });
+
+            await pressBlock();
+            expect(document.activeElement).not.toBe(opener);
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            await settle();
+
+            expect(step).toHaveBeenCalledTimes(1);
+            expect(document.activeElement).toBe(document.getElementById("notice"));
+        });
+
+        it("shows the blocked toast when the surface passes no step", async () => {
+            routedFetch();
+            await openSent();
+
+            await pressBlock();
+
+            expect(show_toast).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    type: "success",
+                    text: messages["user-blocked"].replace("{acct}", "bob@wanderer.test"),
+                }),
+                5000,
+            );
+        });
+
+        it("ends as a success when the block already exists", async () => {
+            routedFetch(() => Response.json({ ...row, id: "existing0000000" }));
+            const onblocked = vi.fn();
+            await openSent({ onblocked });
+
+            await pressBlock();
+
+            expect(onblocked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "existing0000000" }));
+        });
+
+        it("still runs the step when the dialog was dismissed meanwhile", async () => {
+            let answer!: (response: Response) => void;
+            routedFetch(() => new Promise<Response>((resolve) => (answer = resolve)));
+            const onblocked = vi.fn();
+            await openSent({ onblocked });
+            blockButton().click();
+            await settle();
+
+            dialog().close();
+            await settle();
+            answer(Response.json(row));
+            await requestEnded();
+
+            expect(onblocked).toHaveBeenCalledExactlyOnceWith(row);
+        });
+    });
+
+    describe("when the block fails", () => {
+        it("shows the error inside the dialog, frees both buttons and focuses Block user, with no toast", async () => {
+            routedFetch(() => Response.json({ message: "boom" }, { status: 500 }));
+            const onblocked = vi.fn();
+            await openSent({ onblocked });
+
+            await pressBlock();
+
+            expect(alertText()).toBe(messages["error-blocking-user"]);
+            expect(blockButton().disabled).toBe(false);
+            expect(buttonNamed("Done").disabled).toBe(false);
+            expect(document.activeElement).toBe(blockButton());
+            expect(busyFooter()).toBeNull();
+            expect(show_toast).not.toHaveBeenCalled();
+            expect(onblocked).not.toHaveBeenCalled();
+        });
+
+        it("allows another try that succeeds", async () => {
+            let calls = 0;
+            const { blockRequests } = routedFetch(() =>
+                ++calls === 1 ? Response.json({ message: "boom" }, { status: 500 }) : Response.json(row),
+            );
+            const onblocked = vi.fn();
+            await openSent({ onblocked });
+
+            await pressBlock();
+            await pressBlock();
+
+            expect(blockRequests()).toHaveLength(2);
+            expect(onblocked).toHaveBeenCalledTimes(1);
+        });
+
+        it("names the cap with its limit, disables Block user and focuses Done, with no toast", async () => {
+            routedFetch(() => Response.json({ data: { blocked: { code: "block_limit" } } }, { status: 400 }));
+            await openSent();
+
+            await pressBlock();
+
+            expect(alertText()).toContain("2,000");
+            expect(alertText()).toContain("Unblock someone before blocking another.");
+            expect(blockButton().disabled).toBe(true);
+            expect(buttonNamed("Done").disabled).toBe(false);
+            expect(document.activeElement).toBe(buttonNamed("Done"));
+            expect(show_toast).not.toHaveBeenCalled();
+        });
+
+        it("tells the user by toast when the dialog was dismissed meanwhile", async () => {
+            let answer!: (response: Response) => void;
+            routedFetch(() => new Promise<Response>((resolve) => (answer = resolve)));
+            await openSent();
+            blockButton().click();
+            await settle();
+
+            dialog().close();
+            await settle();
+            answer(Response.json({ message: "boom" }, { status: 500 }));
+            await requestEnded();
+
+            expect(show_toast).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ type: "error", text: messages["error-blocking-user"] }),
+            );
+        });
+    });
+
+    describe("when the user just finishes", () => {
+        it.each([
+            ["Done", () => buttonNamed("Done").click()],
+            ["the close button", () => dialog().querySelector<HTMLButtonElement>("button.btn-icon")!.click()],
+            ["Escape", () => dialog().close()],
+        ])("closes on %s, returns focus to the opener and runs nothing", async (_name, leave) => {
+            const { blockRequests } = routedFetch();
+            const opener = document.createElement("button");
+            document.body.append(opener);
+            const onblocked = vi.fn();
+            await openSent({ returnFocus: opener, onblocked });
+
+            leave();
+            await settle();
+
+            expect(document.querySelector("dialog")).toBeNull();
+            expect(document.activeElement).toBe(opener);
+            expect(onblocked).not.toHaveBeenCalled();
+            expect(blockRequests()).toHaveLength(0);
+            expect(show_toast).not.toHaveBeenCalled();
+        });
     });
 });
