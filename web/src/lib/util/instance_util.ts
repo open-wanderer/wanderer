@@ -17,6 +17,16 @@ export function instanceText(
     );
 }
 
+/** Empty without the untranslated text, so clearing that hides every language. */
+export function announcementText(
+    instance: InstanceSettings | undefined,
+    locale: string | null | undefined,
+): string {
+    return instance?.announcement?.trim()
+        ? instanceText(instance, "announcement", locale)
+        : "";
+}
+
 /** Changes with the announcement, so a dismissed banner returns for new text. */
 export function announcementId(instance: InstanceSettings | undefined): string {
     const texts = [

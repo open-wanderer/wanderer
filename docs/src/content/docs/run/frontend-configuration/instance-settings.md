@@ -27,7 +27,7 @@ Every field is optional. An empty field keeps the default. Everything you enter 
 
 The banner supports Markdown emphasis and links, for example `Maintenance on **Sunday**. [Details](https://example.org)`.
 
-Visitors can dismiss the banner. It stays hidden in their browser until you change the text. To remove it for everyone, clear the field.
+Visitors can dismiss the banner. It stays hidden in their browser until you change the text. To remove it for everyone, clear the field. This also hides its translations, so you can keep them for the next time.
 
 ## Translations
 

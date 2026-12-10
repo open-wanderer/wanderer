@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { announcementId, instanceText } from "./instance_util.ts";
+import { announcementId, announcementText, instanceText } from "./instance_util.ts";
 
 describe("instanceText", () => {
     const instance = {
@@ -20,6 +20,22 @@ describe("instanceText", () => {
         const malformed = { translations: { de: { intro: 3 } } } as any;
         expect(instanceText(malformed, "intro", "de")).toBe("");
         expect(instanceText({ translations: null }, "intro", "de")).toBe("");
+    });
+});
+
+describe("announcementText", () => {
+    const translations = { de: { announcement: "Wartung" } };
+
+    it("shows the translation while the untranslated text is set", () => {
+        const instance = { announcement: "Maintenance", translations };
+        expect(announcementText(instance, "de")).toBe("Wartung");
+        expect(announcementText(instance, "fr")).toBe("Maintenance");
+    });
+
+    it("hides every language once the untranslated text is cleared", () => {
+        expect(announcementText({ announcement: " ", translations }, "de")).toBe("");
+        expect(announcementText({ translations }, "de")).toBe("");
+        expect(announcementText(undefined, "de")).toBe("");
     });
 });
 

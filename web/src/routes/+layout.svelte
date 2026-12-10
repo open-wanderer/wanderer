@@ -34,6 +34,11 @@
     let { data, children }: Props = $props();
 
     beforeNavigate((n) => {
+        // The server checks full page loads. The target may also be a page that
+        // wanderer does not serve, such as an imprint on the same host.
+        if (n.willUnload) {
+            return;
+        }
         if (!$currentUser && isRouteProtected(n.to?.url)) {
             n.cancel();
             goto("/login?r=" + n.to?.url?.pathname);

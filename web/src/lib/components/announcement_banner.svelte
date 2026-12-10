@@ -3,7 +3,7 @@
     import {
         ANNOUNCEMENT_COOKIE,
         announcementId,
-        instanceText,
+        announcementText,
     } from "#lib/util/instance_util.ts";
     import { sanitizeHTML } from "#lib/util/sanitize_html.ts";
     import { marked } from "marked";
@@ -20,7 +20,7 @@
     let { instance, dismissed }: Props = $props();
 
     const id = $derived(announcementId(instance));
-    const text = $derived(instanceText(instance, "announcement", $locale));
+    const text = $derived(announcementText(instance, $locale));
     let dismissedId = $state(untrack(() => dismissed));
 
     function dismiss() {
