@@ -1,14 +1,21 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/filesystem"
 )
 
 // reportSnapshot reports an object as a and returns the stored snapshot, both
@@ -309,4 +316,344 @@ func TestReportSnapshotOnlyRequiredFields(t *testing.T) {
 			t.Errorf("%s = %#v, want %#v", key, snapshot[key], want)
 		}
 	}
+}
+
+func reportGPXFile(t *testing.T, name string, data []byte) *filesystem.File {
+	t.Helper()
+	file, err := filesystem.NewFileFromBytes(data, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func reportSum(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func reportGPXOf(t *testing.T, snapshot map[string]any) any {
+	t.Helper()
+	files, _ := snapshot["files"].(map[string]any)
+	return files["gpx"]
+}
+
+func TestReportSnapshotGPX(t *testing.T) {
+	w := newReportWorld(t)
+	data := []byte("<gpx><trk><name>hash me</name></trk></gpx>")
+	trail := w.f.save("trails", map[string]any{"name": "With a file", "author": w.b.Id, "public": true,
+		"gpx": reportGPXFile(t, "track.gpx", data)})
+	log := w.f.save("summit_logs", map[string]any{"trail": trail.Id, "author": w.b.Id, "text": "with a file",
+		"gpx": reportGPXFile(t, "walked.gpx", data)})
+	if trail.GetString("gpx") == "" || log.GetString("gpx") == "" {
+		t.Fatal("the file was not stored")
+	}
+
+	for kind, item := range map[string]*core.Record{"trail": trail, "summit_log": log} {
+		snapshot, _ := w.reportSnapshot(kind, item, "spam")
+		want := map[string]any{"name": item.GetString("gpx"), "size": float64(len(data)), "sha256": reportSum(data)}
+		if got := reportGPXOf(t, snapshot); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: gpx = %v, want %v", kind, got, want)
+		}
+	}
+
+	t.Run("a file that is gone", func(t *testing.T) {
+		gone := w.f.save("trails", map[string]any{"name": "Lost", "author": w.b.Id, "public": true,
+			"gpx": reportGPXFile(t, "lost.gpx", data)})
+		fsys, err := w.f.app.NewFilesystem()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer fsys.Close()
+		if err := fsys.Delete(gone.BaseFilesPath() + "/" + gone.GetString("gpx")); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, _ := w.reportSnapshot("trail", gone, "spam")
+		want := map[string]any{"name": gone.GetString("gpx"), "missing": true}
+		if got := reportGPXOf(t, snapshot); !reflect.DeepEqual(got, want) {
+			t.Errorf("gpx = %v, want %v", got, want)
+		}
+		if snapshot["name"] != "Lost" {
+			t.Errorf("snapshot = %v", snapshot)
+		}
+	})
+}
+
+func TestReportSnapshotSurvives(t *testing.T) {
+	w := newReportWorld(t)
+	token := w.api.token(w.a)
+	first := []byte("<gpx>first version</gpx>")
+	trail := w.f.save("trails", map[string]any{"name": "Ridge walk", "description": "<p>Original text</p>", "author": w.b.Id,
+		"public": true, "gpx": reportGPXFile(t, "one.gpx", first)})
+	w.f.save("waypoints", map[string]any{"trail": trail.Id, "author": w.b.Id, "name": "Spring", "distance_from_start": 500})
+	comment := w.f.save("comments", map[string]any{"trail": trail.Id, "author": w.b.Id, "text": "Original comment"})
+	log := w.f.save("summit_logs", map[string]any{"trail": trail.Id, "author": w.b.Id, "text": "Original log"})
+	originalGPX := trail.GetString("gpx")
+
+	for kind, item := range map[string]*core.Record{"trail": trail, "comment": comment, "summit_log": log} {
+		if status, body := w.send(token, "", kind, item.Id, "spam"); status != http.StatusOK {
+			t.Fatalf("%s = %d: %s", kind, status, body)
+		}
+	}
+	type stored struct{ ID, IRI, Snapshot string }
+	read := func() map[string]stored {
+		t.Helper()
+		out := map[string]stored{}
+		for _, row := range w.reportRows() {
+			out[row.GetString("target_kind")] = stored{row.GetString("target_id"), row.GetString("target_iri"), row.GetString("snapshot")}
+		}
+		if len(out) != 3 {
+			t.Fatalf("%d reports, want 3", len(out))
+		}
+		return out
+	}
+	before := read()
+	if !strings.Contains(before["trail"].Snapshot, "Original text") || !strings.Contains(before["trail"].Snapshot, reportSum(first)) ||
+		!strings.Contains(before["comment"].Snapshot, "Original comment") || !strings.Contains(before["summit_log"].Snapshot, "Original log") {
+		t.Fatalf("the snapshots lack the original content: %v", before)
+	}
+	if !strings.Contains(before["trail"].Snapshot, originalGPX) {
+		t.Fatalf("the snapshot lacks the file name %s", originalGPX)
+	}
+
+	steps := []struct {
+		name string
+		do   func() error
+	}{
+		{"description changed", func() error {
+			trail.Set("description", "<p>Edited text</p>")
+			return w.f.app.Save(trail)
+		}},
+		{"gpx replaced", func() error {
+			trail.Set("gpx", reportGPXFile(t, "two.gpx", []byte("<gpx>second version</gpx>")))
+			return w.f.app.Save(trail)
+		}},
+		{"comment edited", func() error {
+			comment.Set("text", "Edited comment")
+			return w.f.app.Save(comment)
+		}},
+		{"summit log deleted", func() error { return w.f.app.Delete(log) }},
+		{"trail deleted", func() error { return w.f.app.Delete(trail) }},
+	}
+	for _, step := range steps {
+		if err := step.do(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if got := read(); !reflect.DeepEqual(got, before) {
+			t.Errorf("after %q the reports changed:\n%v\n%v", step.name, before, got)
+		}
+	}
+	if _, err := w.f.app.FindRecordById("trails", trail.Id); err == nil {
+		t.Error("the trail still exists")
+	}
+
+	t.Run("parallel edit", func(t *testing.T) {
+		const trails = 10
+		type version struct{ name, description, gpx, sum string }
+		versionOne := func(i int) []byte { return []byte(fmt.Sprintf("<gpx>trail %d version one</gpx>", i)) }
+		versionTwo := func(i int) []byte { return []byte(fmt.Sprintf("<gpx>trail %d version two, a little longer</gpx>", i)) }
+
+		ids := make([]string, trails)
+		one := make([]version, trails)
+		two := make([]version, trails)
+		for i := range trails {
+			record := w.f.save("trails", map[string]any{"name": fmt.Sprintf("trail %d v1", i), "description": fmt.Sprintf("<p>%d v1</p>", i),
+				"author": w.b.Id, "public": true, "gpx": reportGPXFile(t, "v1.gpx", versionOne(i))})
+			ids[i] = record.Id
+			one[i] = version{record.GetString("name"), record.GetString("description"), record.GetString("gpx"), reportSum(versionOne(i))}
+		}
+
+		type result struct {
+			status int
+			body   []byte
+			err    error
+		}
+		for i := range trails {
+			replacement := reportGPXFile(t, "v2.gpx", versionTwo(i))
+			start := make(chan struct{})
+			reported, saved := make(chan result, 1), make(chan result, 1)
+			go func() {
+				<-start
+				status, body := w.send(token, "", "trail", ids[i], "other")
+				reported <- result{status: status, body: body}
+			}()
+			go func() {
+				<-start
+				record, err := w.f.app.FindRecordById("trails", ids[i])
+				if err == nil {
+					record.Set("name", fmt.Sprintf("trail %d v2", i))
+					record.Set("description", fmt.Sprintf("<p>%d v2</p>", i))
+					record.Set("gpx", replacement)
+					err = w.f.app.Save(record)
+				}
+				saved <- result{err: err}
+			}()
+			close(start)
+			if r := <-reported; r.status != http.StatusOK {
+				t.Fatalf("trail %d: report = %d: %s", i, r.status, r.body)
+			}
+			if r := <-saved; r.err != nil {
+				t.Fatalf("trail %d: save: %v", i, r.err)
+			}
+			updated, err := w.f.app.FindRecordById("trails", ids[i])
+			if err != nil {
+				t.Fatal(err)
+			}
+			two[i] = version{updated.GetString("name"), updated.GetString("description"), updated.GetString("gpx"), reportSum(versionTwo(i))}
+		}
+
+		versions := map[string]int{}
+		for i := range trails {
+			rows, err := w.f.app.FindRecordsByFilter("reports", "target_id = {:id}", "", 5, 0, dbx.Params{"id": ids[i]})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("trail %d: %d reports, %v", i, len(rows), err)
+			}
+			raw := rows[0].GetString("snapshot")
+			snapshot := reportSnapshotOf(t, rows[0])
+			gpx, _ := reportGPXOf(t, snapshot).(map[string]any)
+			var current, other version
+			switch snapshot["name"] {
+			case one[i].name:
+				current, other = one[i], two[i]
+				versions["one"]++
+			case two[i].name:
+				current, other = two[i], one[i]
+				versions["two"]++
+			default:
+				t.Fatalf("trail %d: name %v", i, snapshot["name"])
+			}
+			if snapshot["description"] != current.description {
+				t.Errorf("trail %d: name and description are of different versions: %v", i, snapshot)
+			}
+			switch {
+			case gpx == nil || gpx["name"] != current.gpx:
+				t.Errorf("trail %d: gpx = %v, want the file %s", i, gpx, current.gpx)
+			case gpx["missing"] == true && current.gpx == two[i].gpx:
+				t.Errorf("trail %d: the new file is marked missing", i)
+			case gpx["missing"] != true && gpx["sha256"] != current.sum:
+				t.Errorf("trail %d: hash %v does not belong to the version of the text", i, gpx["sha256"])
+			}
+			reportNotIn(t, raw, other.name, other.sum)
+
+			record, err := w.f.app.FindRecordById("trails", ids[i])
+			if err != nil {
+				t.Fatal(err)
+			}
+			record.Set("name", fmt.Sprintf("trail %d v3", i))
+			record.Set("description", "<p>v3</p>")
+			record.Set("gpx", reportGPXFile(t, "v3.gpx", []byte("<gpx>third</gpx>")))
+			if err := w.f.app.Save(record); err != nil {
+				t.Fatal(err)
+			}
+			after, err := w.f.app.FindRecordById("reports", rows[0].Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after.GetString("snapshot") != raw {
+				t.Errorf("trail %d: the snapshot changed after a third version", i)
+			}
+		}
+		t.Logf("snapshots of version one: %d, of version two: %d", versions["one"], versions["two"])
+	})
+}
+
+func TestReportSnapshotWorstCase(t *testing.T) {
+	w := newReportWorld(t)
+
+	// A less-than sign takes six bytes of JSON.
+	heavy := func(n int) string { return strings.Repeat("<", n) }
+	tags := make([]string, 60)
+	for i := range tags {
+		tags[i] = w.f.save("tags", map[string]any{"name": heavy(1000) + fmt.Sprint(i)}).Id
+	}
+	photos := make([]string, 99)
+	for i := range photos {
+		photos[i] = fmt.Sprintf("photo_%03d_abcdefghij1234567890.jpg", i)
+	}
+	trail := w.f.save("trails", map[string]any{"name": heavy(5000), "description": heavy(10000), "location": heavy(5000),
+		"author": w.b.Id, "public": true, "tags": tags, "photos": photos, "federated_category_name": heavy(5000)})
+	for i := range 150 {
+		w.f.save("waypoints", map[string]any{"trail": trail.Id, "author": w.b.Id, "name": heavy(1000),
+			"description": heavy(1000), "lat": 47.0, "lon": 10.0, "distance_from_start": i})
+	}
+
+	snapshot, raw := w.reportSnapshot("trail", trail, "spam")
+	if len(raw) >= 1<<20 {
+		t.Errorf("stored snapshot has %d bytes, limit %d", len(raw), 1<<20)
+	}
+	if snapshot["waypoint_count"] != float64(150) || len(snapshot["waypoints"].([]any)) != 100 || len(snapshot["tags"].([]any)) != 50 {
+		t.Errorf("waypoint_count %v, waypoints %d, tags %d", snapshot["waypoint_count"], len(snapshot["waypoints"].([]any)), len(snapshot["tags"].([]any)))
+	}
+	truncated := reportStrings(t, snapshot["truncated"])
+	for _, path := range []string{"waypoints", "tags", "waypoints.0.name", "category"} {
+		if !slices.Contains(truncated, path) {
+			t.Errorf("truncated lacks %q: %v", path, truncated)
+		}
+	}
+	t.Logf("trail snapshot: %d bytes", len(raw))
+
+	t.Run("a list with 400 trails", func(t *testing.T) {
+		ids := make([]string, 400)
+		for i := range ids {
+			iri := ""
+			if i == 0 {
+				iri = "https://remote.example/" + strings.Repeat("p", 600)
+			}
+			ids[i] = w.f.save("trails", map[string]any{"name": heavy(5000), "author": w.b.Id, "public": true, "iri": iri}).Id
+		}
+		list := w.f.save("lists", map[string]any{"name": heavy(5000), "description": heavy(10000), "author": w.b.Id, "public": true, "trails": ids})
+		got, raw := w.reportSnapshot("list", list, "spam")
+		if len(raw) >= 1<<20 {
+			t.Errorf("stored snapshot has %d bytes", len(raw))
+		}
+		entries := got["trails"].([]any)
+		if got["trail_count"] != float64(400) || len(entries) != 100 || !slices.Contains(reportStrings(t, got["truncated"]), "trails") {
+			t.Errorf("trail_count %v, trails %d, truncated %v", got["trail_count"], len(entries), got["truncated"])
+		}
+		if first := entries[0].(map[string]any); first["iri"] != "" {
+			t.Errorf("a long address is left empty, got %v", first["iri"])
+		}
+		t.Logf("list snapshot: %d bytes", len(raw))
+	})
+
+	t.Run("a profile with a long bio", func(t *testing.T) {
+		settings, err := w.f.app.FindFirstRecordByData("settings", "user", w.c.GetString("user"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings.Set("bio", heavy(10000))
+		if err := w.f.app.SaveNoValidate(settings); err != nil {
+			t.Fatal(err)
+		}
+		got, raw := w.reportSnapshot("actor", w.c, "spam")
+		if len(raw) >= 1<<20 || utf8.RuneCountInString(got["summary"].(string)) != 10000 {
+			t.Errorf("stored snapshot has %d bytes, summary %d characters", len(raw), utf8.RuneCountInString(got["summary"].(string)))
+		}
+	})
+
+	t.Run("the limit of the column holds", func(t *testing.T) {
+		collection, err := w.f.app.FindCollectionByNameOrId("reports")
+		if err != nil {
+			t.Fatal(err)
+		}
+		report := core.NewRecord(collection)
+		report.Load(map[string]any{"target_kind": "trail", "target_id": trail.Id, "target_iri": "https://example.com/x", "category": "other",
+			"comment": "x", "status": "open", "snapshot": map[string]any{"text": strings.Repeat("a", 1<<20+10)}})
+		if err := w.f.app.Save(report); err == nil {
+			t.Error("a snapshot above the limit was saved")
+		}
+	})
+
+	t.Run("a cut ends on a whole code point", func(t *testing.T) {
+		cut := w.f.save("trails", map[string]any{"name": "cut", "author": w.b.Id, "public": true})
+		w.f.save("waypoints", map[string]any{"trail": cut.Id, "author": w.b.Id, "name": strings.Repeat("a", 199) + "\U0001F600\U0001F600"})
+		got, _ := w.reportSnapshot("trail", cut, "spam")
+		name := got["waypoints"].([]any)[0].(map[string]any)["name"].(string)
+		if !utf8.ValidString(name) || utf8.RuneCountInString(name) != 200 || strings.Count(name, "\U0001F600") != 1 || !strings.HasSuffix(name, "\U0001F600") {
+			t.Errorf("name = %q", name)
+		}
+		if !slices.Contains(reportStrings(t, got["truncated"]), "waypoints.0.name") {
+			t.Errorf("truncated = %v", got["truncated"])
+		}
+	})
 }
