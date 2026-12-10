@@ -1135,6 +1135,35 @@
  *           type: string
  *           description: Trail ID (15 chars)
  *
+ *     Block:
+ *       type: object
+ *       required:
+ *         - id
+ *         - blocker
+ *         - blocked
+ *       properties:
+ *         id:
+ *           type: string
+ *           description: Block ID (15 chars)
+ *         blocker:
+ *           type: string
+ *           description: Actor ID of the user who blocks (15 chars)
+ *         blocked:
+ *           type: string
+ *           description: Actor ID of the blocked actor (15 chars)
+ *         created:
+ *           type: string
+ *           format: date-time
+ *
+ *     BlockInput:
+ *       type: object
+ *       required:
+ *         - blocked
+ *       properties:
+ *         blocked:
+ *           type: string
+ *           description: Actor ID to block (15 chars)
+ *
  *     Follow:
  *       type: object
  *       required:
