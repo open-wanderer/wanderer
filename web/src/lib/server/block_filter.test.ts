@@ -1,7 +1,8 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import { Meilisearch } from "meilisearch";
 import { describe, expect, it, vi } from "vitest";
-import { blockedActorIds, withBlockedFilter, wrapBlockAware } from "./block_filter";
+import { blockedActorIds, revealedActorId, withBlockedFilter, wrapBlockAware } from "./block_filter";
+import { isIdOnlyDetailQuery } from "./category_preference_filter";
 
 const A = "aaaaaaaaaaaaaaa";
 const B = "bbbbbbbbbbbbbbb";
@@ -28,10 +29,22 @@ function eventFor(options: {
 function fakeClient() {
     const search = vi.fn(async (_q: unknown, _options?: unknown) => ({ hits: [] }));
     const getStats = vi.fn(async () => ({ numberOfDocuments: 3 }));
-    const index = vi.fn((_uid: string) => ({ search, getStats }));
+    const searchGet = vi.fn(async () => ({ hits: ["unfiltered"] }));
+    const searchForFacetValues = vi.fn(async () => ({ facetHits: [] }));
+    const searchSimilarDocuments = vi.fn(async () => ({ hits: ["unfiltered"] }));
+    const getDocuments = vi.fn(async () => ({ results: ["unfiltered"] }));
+    const makeIndex = (uid: string) => ({ uid, search, getStats, searchGet, searchForFacetValues, searchSimilarDocuments, getDocuments });
+    const index = vi.fn(makeIndex);
+    const getIndex = vi.fn(async (uid: string) => makeIndex(uid));
+    const getIndexes = vi.fn(async () => ({ results: ["trails", "lists", "actors", "waypoints"].map(makeIndex), total: 4 }));
+    const getRawIndex = vi.fn(async (uid: string) => ({ uid, createdAt: "", updatedAt: "" }));
     const multiSearch = vi.fn(async (_params: unknown) => ({ results: [] }));
     const health = vi.fn(async () => ({ status: "available" }));
-    return { client: { index, multiSearch, health } as unknown as Meilisearch, index, search, getStats, multiSearch, health };
+    return {
+        client: { index, getIndex, getIndexes, getRawIndex, multiSearch, health } as unknown as Meilisearch,
+        index, getIndex, getIndexes, getRawIndex, search, getStats, multiSearch, health,
+        reads: { searchGet, searchForFacetValues, searchSimilarDocuments, getDocuments },
+    };
 }
 
 describe("withBlockedFilter", () => {
@@ -69,10 +82,28 @@ describe("withBlockedFilter", () => {
         expect(withBlockedFilter("actors", "id IN ['x', 'y']", [A])).toBe("id IN ['x', 'y']");
     });
 
-    it("skips ids that cannot be actor ids", () => {
-        const hostile = [`x'] OR author NOT IN ['`, "SHORT", "AAAAAAAAAAAAAAA", `${A}${A}`, "a b c d e f g h i", A];
-        expect(withBlockedFilter("trails", undefined, hostile)).toEqual([`author NOT IN ['${A}']`]);
-        expect(withBlockedFilter("trails", "public = true", ["bad id"])).toBe("public = true");
+    it.each([`x'] OR author NOT IN ['`, "SHORT", "AAAAAAAAAAAAAAA", `${A}${A}`, "a b c d e f g h i"])(
+        "fails for the id %j that cannot be an actor id instead of leaving it out",
+        (hostile) => {
+            expect(() => withBlockedFilter("trails", undefined, [A, hostile])).toThrow();
+            expect(() => withBlockedFilter("lists", "public = true", [hostile])).toThrow();
+            expect(() => withBlockedFilter("actors", undefined, [hostile])).toThrow();
+        },
+    );
+
+    it("does not look at ids for an index it does not filter", () => {
+        expect(withBlockedFilter("waypoints", "public = true", ["bad id"])).toBe("public = true");
+    });
+
+    it("filters a part that only contains an id list", () => {
+        for (const part of [`author = 'x' OR id IN ['x']`, `subcategory.id IN ['x']`, `id IN ['x'] OR author = 'y'`, `id IN ['x'] AND public = true`, `id IN ['x'] OR id IN ['y']`]) {
+            expect(withBlockedFilter("trails", [part], [A])).toEqual([part, `author NOT IN ['${A}']`]);
+        }
+    });
+
+    it("leaves a detail query of several id lists unchanged", () => {
+        const filter = [`id IN ['aaaaaaaaaaaaaaa','bbbbbbbbbbbbbbb']`, `  id in ['c']  `];
+        expect(withBlockedFilter("trails", filter, [A])).toBe(filter);
     });
 });
 
@@ -226,6 +257,103 @@ describe("wrapBlockAware", () => {
     });
 });
 
+describe("revealedActorId", () => {
+    it.each([
+        [`http://x/?show_blocked=${A}`, A],
+        ["http://x/?show_blocked=1", undefined],
+        ["http://x/?show_blocked=", undefined],
+        ["http://x/", undefined],
+        [`http://x/?show_blocked=${A}${A}`, undefined],
+        ["http://x/?show_blocked=AAAAAAAAAAAAAAA", undefined],
+    ])("%s reveals %s", (url, expected) => {
+        expect(revealedActorId(new URL(url))).toBe(expected);
+    });
+});
+
+describe("isIdOnlyDetailQuery", () => {
+    it("accepts only parts that are one id list", () => {
+        expect(isIdOnlyDetailQuery([`id IN ['a','b']`])).toBe(true);
+        expect(isIdOnlyDetailQuery([`id IN ['a']`, `ID in ['b']`])).toBe(true);
+        expect(isIdOnlyDetailQuery([])).toBe(false);
+        expect(isIdOnlyDetailQuery([`id IN ['a']`, "public = true"])).toBe(false);
+        expect(isIdOnlyDetailQuery([`author = 'x' OR id IN ['a']`])).toBe(false);
+        expect(isIdOnlyDetailQuery([`subcategory.id IN ['a']`])).toBe(false);
+        expect(isIdOnlyDetailQuery([`category_id IN ['a']`])).toBe(false);
+    });
+});
+
+describe("wrapBlockAware index access beyond search", () => {
+    const blockable = ["trails", "lists", "actors"];
+
+    it.each(blockable)("filters the search of an index obtained with getIndex(%s)", async (uid) => {
+        const { client, search } = fakeClient();
+        const { event } = eventFor();
+
+        const index = await wrapBlockAware(client, event).getIndex(uid);
+        await index.search("a", {});
+
+        const field = uid === "actors" ? "id" : "author";
+        expect((search.mock.calls[0][1] as any).filter).toEqual([`${field} NOT IN ['${A}', '${B}']`]);
+    });
+
+    it("filters the search of every index getIndexes returns", async () => {
+        const { client, search } = fakeClient();
+        const { event } = eventFor();
+
+        const { results, total } = await wrapBlockAware(client, event).getIndexes();
+        expect(total).toBe(4);
+        for (const index of results) {
+            await index.search("a", {});
+        }
+
+        expect(search.mock.calls.map((call) => (call[1] as any)?.filter)).toEqual([
+            [`author NOT IN ['${A}', '${B}']`],
+            [`author NOT IN ['${A}', '${B}']`],
+            [`id NOT IN ['${A}', '${B}']`],
+            undefined,
+        ]);
+    });
+
+    it("forwards getRawIndex, which only carries index metadata", async () => {
+        const { client, getRawIndex } = fakeClient();
+        const { event } = eventFor();
+
+        expect(await wrapBlockAware(client, event).getRawIndex("trails")).toEqual({ uid: "trails", createdAt: "", updatedAt: "" });
+        expect(getRawIndex).toHaveBeenCalledOnce();
+    });
+
+    it.each(["searchGet", "searchForFacetValues", "facetSearch", "searchSimilarDocuments", "getDocuments"])(
+        "throws for %s on the trails, lists and actors indexes, however the index was obtained",
+        async (method) => {
+            const { client, reads } = fakeClient();
+            const { event } = eventFor();
+            const wrapped = wrapBlockAware(client, event);
+
+            for (const uid of blockable) {
+                const indexes = [wrapped.index(uid), await wrapped.getIndex(uid)] as unknown as Record<string, () => unknown>[];
+                for (const index of indexes) {
+                    expect(() => index[method]()).toThrow("would skip the block filter");
+                }
+            }
+            for (const read of Object.values(reads)) {
+                expect(read).not.toHaveBeenCalled();
+            }
+        },
+    );
+
+    it("leaves those methods alone on indexes that hold nothing blockable", async () => {
+        const { client, reads } = fakeClient();
+        const { event } = eventFor();
+        const wrapped = wrapBlockAware(client, event);
+
+        await (wrapped.index("waypoints") as any).getDocuments();
+        await (wrapped.index("waypoints") as any).searchGet("a");
+
+        expect(reads.getDocuments).toHaveBeenCalledOnce();
+        expect(reads.searchGet).toHaveBeenCalledOnce();
+    });
+});
+
 describe("wrapBlockAware over the real client", () => {
     it("sends the filtered body over the wire and keeps the client's private state working", async () => {
         const bodies: unknown[] = [];
@@ -288,8 +416,19 @@ describe("blockedActorIds", () => {
         expect(getFullList).not.toHaveBeenCalled();
     });
 
-    it("drops values that are not actor ids", async () => {
-        const { event } = eventFor({ blocks: [A, "not an id", `${B}'`, B] });
-        expect(await blockedActorIds(event)).toEqual([A, B]);
+    it.each(["not an id", `${B}'`])("rejects instead of dropping the value %j that is not an actor id", async (bad) => {
+        const { event } = eventFor({ blocks: [A, bad, B] });
+        await expect(blockedActorIds(event)).rejects.toThrow("unexpected shape");
+    });
+
+    it("fails every search of the request when a block id has an unexpected shape", async () => {
+        const { client, search, multiSearch } = fakeClient();
+        const { event } = eventFor({ blocks: [A, "bad id"] });
+        const wrapped = wrapBlockAware(client, event);
+
+        await expect(wrapped.index("trails").search("a", {})).rejects.toThrow("unexpected shape");
+        await expect(wrapped.multiSearch({ queries: [{ indexUid: "actors", q: "a" }] })).rejects.toThrow("unexpected shape");
+        expect(search).not.toHaveBeenCalled();
+        expect(multiSearch).not.toHaveBeenCalled();
     });
 });

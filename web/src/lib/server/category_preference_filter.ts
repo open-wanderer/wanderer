@@ -30,8 +30,13 @@ export function meiliFilterParts(filter: unknown): string[] {
     return [];
 }
 
+// A detail query asks for records by id and nothing else. The whole part has
+// to be one `id IN [...]` list: a part that merely contains one, such as
+// `author = x OR id IN [...]` or `subcategory.id IN [...]`, is an ordinary filter.
+const ID_LIST = /^\s*id\s+IN\s*\[[^\]]*\]\s*$/i;
+
 export function isIdOnlyDetailQuery(parts: string[]) {
-    return parts.length > 0 && parts.every((part) => /\bid\s+IN\b/i.test(part));
+    return parts.length > 0 && parts.every((part) => ID_LIST.test(part));
 }
 
 async function userCategoryPreferences(event: RequestEvent) {
