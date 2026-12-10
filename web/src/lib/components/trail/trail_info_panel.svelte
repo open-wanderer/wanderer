@@ -39,7 +39,7 @@
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import * as M from "maplibre-gl";
     import "photoswipe/style.css";
-    import { onMount, untrack } from "svelte";
+    import { onMount, tick, untrack } from "svelte";
     import { _, locale } from "svelte-i18n";
     import Button from "../base/button.svelte";
     import Chip from "../base/chip.svelte";
@@ -66,7 +66,8 @@
     import SkeletonTable from "../base/skeleton_table.svelte";
     import ConfirmModal from "../confirm_modal.svelte";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
-    import { announceBlocked } from "#lib/util/block_util.ts";
+    import { announceBlocked, focusUnblockedRecord } from "#lib/util/block_util.ts";
+    import { nextFocusId } from "#lib/util/next_focus.ts";
     import LikeButton from "./like_button.svelte";
     import Editor from "../base/editor.svelte";
     import {
@@ -200,9 +201,91 @@
         );
     }
 
+    let panel: HTMLElement | undefined = $state();
+
+    function requestSummitLogs() {
+        return summit_logs_index(
+            { trail: trail.iri ? trail.iri : trail.id, category: [] },
+            handle,
+        );
+    }
+
+    function handleOfActor(actorId: string): string {
+        const known: Array<{ author?: string; expand?: { author?: unknown } }> = [
+            trail,
+            ...$comments,
+            ...$summitLogs,
+        ];
+        const record = known.find(
+            (candidate) => candidate.author === actorId && candidate.expand?.author,
+        );
+        try {
+            return record ? handleFromRecordWithIRI(record) : "";
+        } catch {
+            return "";
+        }
+    }
+
+    function focusAfterBlock(
+        tab: number,
+        before: string[],
+        opener: string | undefined,
+    ) {
+        const rows = tab === 2 ? $comments : tab === 0 ? $summitLogs : [];
+        const id = opener
+            ? nextFocusId(
+                  before,
+                  rows.map((row) => row.id!),
+                  opener,
+              )
+            : null;
+        const attribute = tab === 2 ? "data-comment-id" : "data-log-id";
+        const row = id
+            ? panel?.querySelector<HTMLElement>(`[${attribute}="${id}"]`)
+            : null;
+        const links = row?.querySelectorAll<HTMLElement>('a[href^="/profile/"]');
+        const candidates = [
+            row?.querySelector<HTMLElement>('[aria-haspopup="menu"]'),
+            links?.item(links.length - 1),
+            opener
+                ? panel?.querySelectorAll<HTMLElement>("#tabs button.tab")[tab]
+                : document.querySelector<HTMLElement>("[data-record-title]"),
+        ];
+        for (const candidate of candidates) {
+            candidate?.focus();
+            if (candidate && document.activeElement === candidate) return;
+        }
+        focusUnblockedRecord();
+    }
+
+    // Blocking anybody removes everything of theirs from the thread that is
+    // open. The old rows stay until the reload answers, and the rows of the
+    // blocked author are filtered locally in any case.
     async function handleBlocked(block: Block, opener?: string) {
         if (await onblocked?.(block)) return;
-        announceBlocked(handleFromRecordWithIRI(trail));
+
+        const actorId = block.blocked;
+        const acct = handleOfActor(actorId);
+        const tab = activeTab;
+        const before = (tab === 2 ? $comments : tab === 0 ? $summitLogs : []).map(
+            (row) => row.id!,
+        );
+
+        try {
+            if (tab === 2) {
+                await comments_index(trail.id!, { showBlocked });
+            } else if (tab === 0) {
+                await requestSummitLogs();
+            }
+        } catch {
+            // The local filter below covers a reload that failed.
+        }
+        comments.update((list) => list.filter((c) => c.author !== actorId));
+        summitLogs.update((list) => list.filter((l) => l.author !== actorId));
+
+        announceBlocked(acct);
+        await tick();
+        focusAfterBlock(tab, before, opener);
     }
 
     async function fetchComments() {
@@ -284,9 +367,8 @@
 
     async function fetchSummitLog() {
         summitLogsLoading = true;
-        const trailId = trail.iri ? trail.iri : trail.id;
         try {
-            await summit_logs_index({ trail: trailId, category: [] }, handle);
+            await requestSummitLogs();
         } catch (e) {
             show_toast({
                 type: "error",
@@ -830,7 +912,7 @@
             {/if}
         </section>
     </div>
-    <section class="trail-info-panel-content px-8">
+    <section class="trail-info-panel-content px-8" bind:this={panel}>
         <div
             class="grid grid-cols-1 my-4 gap-8"
             class:xl:grid-cols-[1fr_18rem]={mode == "overview"}
