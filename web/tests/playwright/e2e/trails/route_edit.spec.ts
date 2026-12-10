@@ -32,10 +32,15 @@ async function openEditor(page: Page, id: string) {
     await page.getByRole('button', { name: 'Edit route' }).click();
 }
 
-async function save(page: Page) {
-    const response = page.waitForResponse(r => r.url().includes('/api/v1/trail/form/'));
-    await page.getByRole('button', { name: 'Save Trail' }).click();
+async function save(page: Page, id: string) {
+    const savedToast = page.getByRole('status').getByText('Trail saved successfully', { exact: true });
+    await expect(savedToast).toHaveCount(0);
+    const response = page.waitForResponse(r =>
+        new URL(r.url()).pathname === `/api/v1/trail/form/${id}` && r.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save Trail', exact: true }).click();
     expect((await response).status()).toBe(200);
+    await expect(savedToast).toBeVisible();
 }
 
 for (const selectedGrade of [undefined, 'difficult']) {
@@ -53,7 +58,7 @@ for (const selectedGrade of [undefined, 'difficult']) {
             await page.getByRole('dialog').getByRole('button', { name: 'Reset route' }).click();
             await page.locator('#fileInput').setInputFiles({ name: 'other.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx('Other', 48, 3)) });
             await expect(page.getByRole('button', { name: 'Stop editing' })).toBeVisible();
-            await save(page);
+            await save(page, id);
 
             const after = await stored(page, id);
             expect(after.lat).toBe(48);
@@ -62,7 +67,12 @@ for (const selectedGrade of [undefined, 'difficult']) {
             expect(after.gpx).not.toBe(before.gpx);
             expect(after.difficulty).toBe(selectedGrade ?? 'moderate');
         } finally {
-            await expect.soft(await page.request.delete(`/api/v1/trail/${id}`)).toBeOK();
+            // Leave the editor before deleting the record and its files.
+            try {
+                await page.goto('about:blank');
+            } finally {
+                await expect.soft(await page.request.delete(`/api/v1/trail/${id}`)).toBeOK();
+            }
         }
     });
 }
@@ -86,7 +96,7 @@ test('reversing moves the start and clears the moving time', async ({ page }) =>
     await openEditor(page, id);
 
     await page.getByRole('button', { name: 'Reverse trail direction' }).click();
-    await save(page);
+    await save(page, id);
 
     const after = await stored(page, id);
     expect(after.lat).toBeCloseTo(47.005, 6);
@@ -99,7 +109,7 @@ test('undoing a reversal brings the moving time back', async ({ page }) => {
 
     await page.getByRole('button', { name: 'Reverse trail direction' }).click();
     await page.getByRole('button', { name: 'undo route action' }).click();
-    await save(page);
+    await save(page, id);
 
     const after = await stored(page, id);
     expect(after.lat).toBe(47);
@@ -119,7 +129,7 @@ test('cropping moves the start and clears the moving time', async ({ page }) => 
     await openEditor(page, id);
 
     await crop(page, 30);
-    await save(page);
+    await save(page, id);
 
     const after = await stored(page, id);
     expect(after.lat).toBeGreaterThan(47);
@@ -132,7 +142,7 @@ test('cropping from 0% keeps the first point', async ({ page }) => {
     await openEditor(page, id);
 
     await crop(page, 0);
-    await save(page);
+    await save(page, id);
 
     const after = await stored(page, id);
     expect(after.lat).toBe(47);
@@ -145,7 +155,7 @@ test('undoing a crop brings the moving time back', async ({ page }) => {
 
     await crop(page, 30);
     await page.getByRole('button', { name: 'undo route action' }).click();
-    await save(page);
+    await save(page, id);
 
     const after = await stored(page, id);
     expect(after.lat).toBe(47);

@@ -103,23 +103,65 @@ describe("upload of a file with positions", () => {
         </trkseg></trk></gpx>`;
         const file = new File([gpxData], "upload.gpx", { type: "application/gpx+xml" });
         const { event, index } = request([], { file, difficulty, force: true });
+
+        const entries = [
+            "waypoints_via_trail", "waypoints_via_trail.waypoint_assets_via_waypoint.asset",
+            "summit_logs_via_trail", "summit_logs_via_trail.summit_log_assets_via_summit_log.asset",
+        ];
+        const withExpand = (path: string, fields: string[]) =>
+            `${path}?${new URLSearchParams({ expand: fields.join(",") })}`;
+        const savedPath = "/api/v1/trail/created";
+        const saveRequests = [
+            ["PUT", withExpand("/api/v1/trail/form", [
+                "category", "subcategory", "subcategory.category", "trail_assets_via_trail.asset",
+                ...entries, "trail_share_via_trail", "tags",
+            ])],
+            ["GET", withExpand(savedPath, [
+                "category", "trail_assets_via_trail.asset", ...entries, "trail_share_via_trail", "tags",
+            ])],
+            ["PATCH", `${savedPath}/thumbnail`],
+            ["GET", withExpand(savedPath, [
+                "category", "subcategory", "subcategory.category", ...entries, "summit_logs_via_trail.author",
+                "trail_share_via_trail.actor", "trail_like_via_trail", "tags", "author", "trail_assets_via_trail.asset",
+            ])],
+        ] as const;
+        let nextSaveRequest = 0;
+        let requestedHeight = false;
+        let submitted: FormData | undefined;
         const fetch = vi.mocked(event.fetch).mockImplementation(async (url, init) => {
-            if (url === "/api/v1/valhalla/height") return Response.json({ height: [] });
-            if (String(url).startsWith("/api/v1/trail/form?") && init?.method === "PUT" && init.body instanceof FormData) {
-                return Response.json({
-                    id: "created", name: init.body.get("name"), difficulty: init.body.get("difficulty"),
-                });
+            const method = init?.method ?? "GET";
+            if (method === "POST" && url === "/api/v1/valhalla/height" && !requestedHeight && nextSaveRequest === 0) {
+                requestedHeight = true;
+                return Response.json({ height: [] });
             }
-            throw new Error(`Unexpected request to ${url}`);
+            const next = saveRequests[nextSaveRequest];
+            if (!next || method !== next[0] || url !== next[1]) {
+                throw new Error(`Unexpected request: ${method} ${url}`);
+            }
+            nextSaveRequest++;
+
+            if (method === "PUT") {
+                if (!(init?.body instanceof FormData)) throw new Error("Expected a multipart trail write");
+                submitted = init.body;
+            }
+            if (method === "PATCH") {
+                if (typeof init?.body !== "string") throw new Error("Expected a JSON thumbnail update");
+                expect(JSON.parse(init.body)).toEqual({ asset: null });
+                return Response.json({ acknowledged: true });
+            }
+            if (!submitted) throw new Error("Expected a stored trail before reading it");
+            return Response.json({
+                id: "created", name: submitted.get("name"), difficulty: submitted.get("difficulty"), expand: {},
+            });
         });
 
         const response = await PUT(event);
 
         expect(response.status).toBe(200);
         expect(await response.json()).toMatchObject({ id: "created", name: "New upload", difficulty: expected });
-        expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/v1\/trail\/form\?/), {
-            method: "PUT", body: expect.any(FormData),
-        });
+        expect(submitted?.getAll("difficulty")).toEqual([expected]);
+        expect(nextSaveRequest).toBe(saveRequests.length);
+        expect(fetch).toHaveBeenCalledTimes(saveRequests.length + Number(requestedHeight));
         expect(index).not.toHaveBeenCalled();
     });
 

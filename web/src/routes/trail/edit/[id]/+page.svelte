@@ -21,7 +21,7 @@
     import GPX from "#lib/models/gpx/gpx.ts";
     import type { List } from "#lib/models/list.ts";
     import { SummitLog } from "#lib/models/summit_log.ts";
-    import { Trail, hasDuplicatePhotos } from "#lib/models/trail.ts";
+    import { Trail } from "#lib/models/trail.ts";
     import type { RoutingOptions, ValhallaAnchor } from "#lib/models/valhalla.ts";
     import type { OverpassPopupActionFactory } from "#lib/vendor/maplibre-layer-manager/overpass-layer.ts";
     import { type OverpassPopupAction } from "#lib/util/maplibre_util.ts";
@@ -36,6 +36,7 @@
         trail,
         trails_create,
         trails_update,
+        shownTrailPhotos,
     } from "#lib/stores/trail_store.ts";
     import {
         valhallaStore,
@@ -69,6 +70,7 @@
     import { getCoordinateAtDistance, hasCropInterpolationBasis } from "#lib/models/gpx/crop.ts";
     import { routeToStoredGpx, splitTrackSegmentsAtAnchors, storedDurationMs } from "#lib/util/gpx_segment_util.ts";
 
+    import { beforeNavigate } from "$app/navigation";
     import { page } from "$app/state";
     import emptyStateTrailDark from "#lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
     import emptyStateTrailLight from "#lib/assets/svgs/empty_states/empty_state_trail_light.svg";
@@ -105,7 +107,10 @@
         renderValhallaAnchorMarker,
         valhallaAnchorTitle,
     } from "#lib/util/valhalla_anchor_util.ts";
-    import { extractDevicePhotoExif } from "#lib/util/exif_util.ts";
+    import { prepareWaypointDevicePhotos, DEVICE_PHOTO_ACCEPT } from "#lib/util/waypoint_device_photo_util.ts";
+    import { markAssetFileMetadata } from "#lib/stores/asset_store.ts";
+    import { APIError } from "#lib/util/api_util.ts";
+    import PhotoConversionProgress from "#lib/components/photo/photo_conversion_progress.svelte";
     import { MAX_PHOTO_SIZE_BYTES, MAX_WAYPOINT_PHOTOS } from "#lib/util/photo_limits.ts";
     import {
         haversineCumulatedDistanceWgs84,
@@ -118,9 +123,12 @@
         completionDateValue,
         copyTrailEditorValues,
         initialTrailFormValues,
+        preserveExistingWaypointDistances,
+        sameTrailEditorFields,
+        snapshotTrailEditorFields,
     } from "#lib/util/trail_editor_util.ts";
     import * as M from "maplibre-gl";
-    import { onMount, untrack } from "svelte";
+    import { onDestroy, onMount, untrack } from "svelte";
     import { _, locale } from "svelte-i18n";
     import { backInOut } from "svelte/easing";
     import { fly } from "svelte/transition";
@@ -161,6 +169,18 @@
     let editingBasicInfo: boolean = $state(false);
 
     let photoFiles: File[] = $state([]);
+    let photoPicker: PhotoPicker | undefined;
+    let trailForm: HTMLFormElement;
+    const editorAddress = untrack(() => page.url.pathname + page.url.search);
+    let editorGeneration = 0;
+    let editorDestroyed = false;
+    let editorNeedsReload = false;
+    let routeRevision = 0;
+
+    beforeNavigate(({ from, to }) => {
+        if (from?.url.pathname !== to?.url.pathname || from?.url.search !== to?.url.search) editorGeneration++;
+    });
+    onDestroy(() => { editorDestroyed = true; });
 
     let gpxFile: File | Blob | null = null;
     const manualDifficulty: NonNullable<Trail["difficulty"]> | "" = untrack(
@@ -221,18 +241,11 @@
     // $effect below.
     let cropPanelOpen = $state(false);
 
-    const PhotoCloneSourceSchema = z.object({
-        id: z.string(),
-        collectionId: z.string().optional(),
-        collectionName: z.string().optional(),
-        photos: z.array(z.string()).default([]),
-    });
-
     const ClientSummitLogCreateSchema = SummitLogCreateSchema.extend({
         photos: z.array(z.string()).optional(),
         _photos: z.array(z.instanceof(File)).optional(),
         _gpx: z.instanceof(Blob).optional().nullable(),
-        _duplicatePhotoSource: PhotoCloneSourceSchema.optional(),
+        _assetLinks: z.array(z.string()).optional(),
         expand: z
             .object({
                 gpx_data: z.string().optional(),
@@ -243,25 +256,14 @@
     const ClientWaypointCreateSchema = WaypointCreateSchema.extend({
         photos: z.array(z.string()).optional(),
         _photos: z.array(z.instanceof(File)).optional(),
-        _duplicatePhotoSource: PhotoCloneSourceSchema.optional(),
+        _assetLinks: z.array(z.string()).optional(),
     });
-
-    type PhotoCloneSource = z.infer<typeof PhotoCloneSourceSchema>;
-    type PhotoCloneTarget = {
-        _duplicatePhotoSource?: PhotoCloneSource;
-        _photos?: File[];
-    };
-    type PhotoCloneEntry = [string, File[]];
-    type DuplicateLegacyPhotoClones = {
-        trailPhotos: File[];
-        waypointPhotosById: Map<string, File[]>;
-        summitLogPhotosById: Map<string, File[]>;
-    };
 
     const ClientTrailCreateSchema = TrailCreateSchema.extend({
         // The shared schema already accepts blank. Keep "" in the editor form type
         // so multipart serialization can send it explicitly to clear the grade.
         difficulty: z.literal("").or(TrailCreateSchema.shape.difficulty),
+        _assetLinks: z.array(z.string()).optional(),
         photos: z.array(z.string()).optional(),
         expand: z
             .object({
@@ -290,7 +292,7 @@
     let routeSegments = $state<TrackSegment[]>([]);
 
     let savedAtLeastOnce = $state(false);
-    let duplicateLegacyPhotosPromise: Promise<DuplicateLegacyPhotoClones> | undefined;
+    let waypointPhotoProgress: { file: string; current: number; total: number } | undefined = $state();
 
     let tagItems: ComboboxItem[] = $state([]);
 
@@ -308,6 +310,17 @@
                 $locale,
             )[0]?.id ?? data.categories[0]?.id ?? ""
         );
+    }
+
+    function requiresTrailEditorReload(id?: string) {
+        if (editorNeedsReload || page.url.pathname + page.url.search !== editorAddress) return true;
+        const routeId = page.params.id;
+        return (routeId !== "new" || savedAtLeastOnce) &&
+            (!id || $trail.id !== id || (routeId !== "new" && routeId !== id));
+    }
+
+    function showTrailSaveNoWrite(text: string) {
+        show_toast({ type: "error", icon: "close", text }, 10000);
     }
 
     const {
@@ -329,6 +342,11 @@
             // Felte only fills $errors, and not every field shows its error.
             () => ({
                 onSubmitError: ({ errors }) => {
+                    if (editorDestroyed || loading) return;
+                    if (requiresTrailEditorReload($formData.id)) {
+                        showTrailSaveNoWrite($_("trail-save-editor-reload-required"));
+                        return;
+                    }
                     show_toast({
                         type: "error",
                         icon: "close",
@@ -338,82 +356,170 @@
             }),
         ],
         onSubmit: async (form) => {
+            if (loading || editorDestroyed || !trailForm?.isConnected) return;
+            if (requiresTrailEditorReload(form.id)) {
+                showTrailSaveNoWrite($_("trail-save-editor-reload-required"));
+                return;
+            }
             loading = true;
+            const picker = photoPicker;
+            const generation = editorGeneration;
+            const htmlForm = trailForm;
+            const isCurrentEditor = () => !editorDestroyed && htmlForm.isConnected && editorGeneration === generation &&
+                page.url.pathname + page.url.search === editorAddress;
+            let photoBatch: File[] | undefined;
+            let batchSize = 0;
+            let saveStarted = false;
+            let updateBaseline: Trail | undefined;
+            let publishedResult = false;
+            let routeChangedDuringWrite: (() => boolean) | undefined;
+            let previouslySavedWaypointIds: (string | undefined)[] = [];
+            const publishIfCurrent = (model: Trail) => {
+                if (!isCurrentEditor()) return;
+                publishedResult = true;
+                trail.set(model);
+            };
+            const fieldsWithCurrentRoute = (model: Trail) => {
+                const fields = copyTrailEditorValues(model);
+                if (!routeChangedDuringWrite?.()) return fields;
+                // The write used an earlier route; keep its acknowledged IDs
+                // and attachments, but don't undo a newer edit's metrics.
+                const current = $formData;
+                preserveExistingWaypointDistances(
+                    fields.expand?.waypoints_via_trail,
+                    current.expand?.waypoints_via_trail,
+                    previouslySavedWaypointIds,
+                );
+                const start = valhallaStore.route.flatten().at(0);
+                return {
+                    ...fields,
+                    lat: start?.$.lat ?? current.lat,
+                    lon: start?.$.lon ?? current.lon,
+                    distance: current.distance,
+                    duration: current.duration,
+                    moving_duration: current.moving_duration,
+                    elevation_gain: current.elevation_gain,
+                    elevation_loss: current.elevation_loss,
+                    expand: { ...fields.expand, gpx_data: current.expand?.gpx_data },
+                };
+            };
             try {
-                const htmlForm = document.getElementById(
-                    "trail-form",
-                ) as HTMLFormElement;
-                const formData = new FormData(htmlForm);
-                if (!formData.get("public")) {
+                if (!isCurrentEditor()) return;
+                const creating = page.params.id === "new" && !savedAtLeastOnce;
+                const originalTrail = $trail;
+                const route = valhallaStore.route;
+                const revision = routeRevision;
+                const originalGpxFile = gpxFile;
+                const submittedFields = picker && snapshotTrailEditorFields(form as Trail);
+                form = copyTrailEditorValues(form);
+
+                // Felte captured the statistics at submit. Take the matching
+                // track, start point and other live form inputs before waiting.
+                const publicField = new FormData(htmlForm).get("public");
+                if (!publicField) {
                     form.public = false;
                 }
                 form.photos = (form.photos ?? []).filter(
                     (p) => !p.startsWith("data:image/svg+xml;base64"),
                 );
-                Object.assign(
-                    form,
-                    await prepareDuplicateLegacyPhotos(form as Trail),
-                );
-
-                form.expand!.gpx_data = routeToStoredGpx(valhallaStore.route);
-                if (
-                    form.expand!.gpx_data &&
-                    (overwriteGPX || (isNewTrail && !savedAtLeastOnce && !gpxFile && routeHasTrackPoints()))
-                ) {
-                    gpxFile = new Blob([form.expand!.gpx_data], {
-                        type: "text/xml",
-                    });
-                }
 
                 // A crop, reverse or deleted leg moves the start of the route.
-                const startPoint = valhallaStore.route.flatten().at(0);
+                const startPoint = route.flatten().at(0);
                 if (startPoint) {
                     form.lat = startPoint.$.lat;
                     form.lon = startPoint.$.lon;
                 }
+                const storedGpx = routeToStoredGpx(route);
+                form.expand!.gpx_data = storedGpx;
+                const submissionGpx = storedGpx && (overwriteGPX || (creating && !originalGpxFile && startPoint))
+                    ? new Blob([storedGpx], { type: "text/xml" }) : originalGpxFile;
 
-                if (page.params.id === "new" && !savedAtLeastOnce) {
-                    const createdTrail = await trails_create(
-                        form as Trail,
-                        photoFiles,
-                        gpxFile,
-                    );
-                    setFields({
-                        ...copyTrailEditorValues(createdTrail),
-                        completed_at: completionDateValue(createdTrail.completed_at),
-                    });
-                    trail.set(createdTrail);
-                } else {
-                    const updatedTrail = await trails_update(
-                        $trail,
-                        form as Trail,
-                        photoFiles,
-                        gpxFile,
-                    );
-                    setFields({
-                        ...copyTrailEditorValues(updatedTrail),
-                        completed_at: completionDateValue(updatedTrail.completed_at),
-                    });
+                const failedPhotos = picker ? await picker.beginSave() : [];
+                if (!isCurrentEditor()) return;
+                if (requiresTrailEditorReload(form.id)) {
+                    showTrailSaveNoWrite($_("trail-save-editor-reload-required"));
+                    return;
                 }
-                photoFiles = [];
+                if (failedPhotos.length) {
+                    showTrailSaveNoWrite($_("trail-save-photo-preparation-failed", { values: { files: failedPhotos.join(", ") } }));
+                    return;
+                }
+                if (revision !== routeRevision || route !== valhallaStore.route || originalGpxFile !== gpxFile) {
+                    showTrailSaveNoWrite($_("trail-save-route-changed-during-photo-preparation"));
+                    return;
+                }
+                if (submittedFields && (!sameTrailEditorFields(submittedFields, snapshotTrailEditorFields($formData as Trail)) ||
+                    new FormData(htmlForm).get("public") !== publicField)) {
+                    showTrailSaveNoWrite($_("trail-save-form-changed-during-photo-preparation"));
+                    return;
+                }
+                photoBatch = [...photoFiles];
+                batchSize = photoBatch.length;
+                // Store retries mutate their baseline as they acknowledge work.
+                // Only publish that private attempt state to the same editor.
+                updateBaseline = creating ? undefined : copyTrailEditorValues(originalTrail);
+                previouslySavedWaypointIds = updateBaseline?.expand?.waypoints_via_trail?.map((point) => point.id) ?? [];
+                gpxFile = submissionGpx;
+                routeChangedDuringWrite = () =>
+                    revision !== routeRevision || route !== valhallaStore.route || submissionGpx !== gpxFile;
+                saveStarted = true;
 
-                savedAtLeastOnce = true;
-                savedPublic = !!form.public;
-                startPublic = !!form.public;
+                const saved = updateBaseline
+                    ? await trails_update(updateBaseline, form as Trail, photoBatch, submissionGpx, undefined, true, publishIfCurrent)
+                    : await trails_create(form as Trail, photoBatch, submissionGpx, undefined, undefined, publishIfCurrent);
+                if (isCurrentEditor()) {
+                    setFields({
+                        ...fieldsWithCurrentRoute(saved),
+                        completed_at: completionDateValue(saved.completed_at),
+                    });
+                    if (creating) trail.set(saved);
+                    savedAtLeastOnce = true;
+                    savedPublic = !!form.public;
+                    startPublic = !!form.public;
+                }
                 show_toast({
                     type: "success",
                     icon: "check",
                     text: $_("trail-saved-successfully"),
                 });
             } catch (e) {
+                if (isCurrentEditor()) {
+                    const savedTrail = e instanceof APIError ? e.detail?.savedTrail as Trail | undefined : undefined;
+                    if (savedTrail?.id) {
+                        form.id = savedTrail.id;
+                        $formData.id = savedTrail.id;
+                        trail.set(savedTrail);
+                        savedAtLeastOnce = true;
+                    } else if (updateBaseline && !publishedResult) {
+                        trail.set(updateBaseline);
+                    }
+                    form.photos = shownTrailPhotos(form as Trail);
+                    setFields(fieldsWithCurrentRoute(form as Trail));
+                } else if (!saveStarted) {
+                    return;
+                }
                 console.error(e);
 
+                const assetError = e instanceof APIError && e.detail?.importError instanceof APIError
+                    ? e.detail.importError : e;
                 show_toast({
                     type: "error",
                     icon: "close",
-                    text: $_("error-saving-trail"),
+                    text: assetError instanceof APIError && assetError.detail?.completedAttachments?.rejectedFile
+                        ? $_("photo-upload-not-replayed") : $_("error-saving-trail"),
                 });
             } finally {
+                // The store removes a prefix from its private batch: confirmed
+                // files (and any separately reported terminal key conflict).
+                if (isCurrentEditor()) {
+                    if (photoBatch && photoBatch.length < batchSize) {
+                        photoFiles.splice(0, batchSize - photoBatch.length);
+                    }
+                } else if (saveStarted) {
+                    // A reused instance must not retry an unreconciled attempt.
+                    editorNeedsReload = true;
+                }
+                picker?.endSave();
                 loading = false;
             }
         },
@@ -476,9 +582,6 @@
             }
         }
 
-        void prepareDuplicateLegacyPhotos($formData as Trail, {
-            syncFormData: true,
-        });
     });
 
     function fitCurrentRoute() {
@@ -727,7 +830,7 @@
         );
     }
 
-    async function saveWaypoint(savedWaypoint: Waypoint) {
+    async function saveWaypoint(savedWaypoint: Waypoint, isCurrent: () => boolean) {
         const editedWaypointIndex =
             $formData.expand!.waypoints_via_trail?.findIndex(
                 (s) => s.id == savedWaypoint.id,
@@ -738,7 +841,10 @@
             return true;
         }
 
-        const matchingWaypoint = await findMergeableWaypoint(savedWaypoint);
+        const matchingWaypoint = await findMergeableWaypoint(savedWaypoint, isCurrent);
+        // The lookup itself doesn't save anything. Don't accept the old
+        // draft or open the merge prompt if its dialog was dismissed.
+        if (!isCurrent()) return false;
         if (matchingWaypoint) {
             pendingWaypointMerge = {
                 incoming: savedWaypoint,
@@ -753,7 +859,7 @@
         return true;
     }
 
-    async function findMergeableWaypoint(savedWaypoint: Waypoint) {
+    async function findMergeableWaypoint(savedWaypoint: Waypoint, isCurrent: () => boolean) {
         const existingWaypoints = getExistingWaypointClusterInputs();
 
         if (!existingWaypoints.length) {
@@ -787,6 +893,7 @@
                 (wp) => wp.id === matchingCluster.waypoint,
             );
         } catch (e) {
+            if (!isCurrent()) return;
             show_toast(
                 {
                     type: "error",
@@ -1695,6 +1802,7 @@
     }
 
     function updateTrailWithRouteData(movingDuration?: number) {
+        routeRevision++;
         cropPreview = null;
         overwriteGPX = true;
         routeSegments = [...(valhallaStore.route.trk?.at(0)?.trkseg ?? [])];
@@ -1745,220 +1853,6 @@
         const t: Trail = JSON.parse(JSON.stringify($formData));
         t.expand!.gpx = valhallaStore.route;
         mapTrail = [t];
-    }
-
-    function routeHasTrackPoints() {
-        return valhallaStore.route.flatten().length > 0;
-    }
-
-    async function prepareDuplicateLegacyPhotos(
-        target: Trail,
-        options: { syncFormData?: boolean } = {},
-    ) {
-        if (
-            !isNewTrail ||
-            savedAtLeastOnce ||
-            !hasDuplicatePhotos(data.duplicateOptions) ||
-            !data.duplicateSourceTrail
-        ) {
-            return target;
-        }
-        duplicateLegacyPhotosPromise ??= cloneDuplicateLegacyPhotos(target);
-        const clonedPhotos = await duplicateLegacyPhotosPromise;
-        appendDuplicateTrailPhotoFiles(clonedPhotos.trailPhotos);
-
-        if (options.syncFormData) {
-            formData.set(
-                applyDuplicateLegacyPhotoClones(
-                    $formData as Trail,
-                    clonedPhotos,
-                ),
-            );
-        }
-
-        return applyDuplicateLegacyPhotoClones(target, clonedPhotos);
-    }
-
-    async function cloneDuplicateLegacyPhotos(
-        target: Trail,
-    ): Promise<DuplicateLegacyPhotoClones> {
-        const duplicateSourceTrail = data.duplicateSourceTrail;
-        if (!duplicateSourceTrail) {
-            return emptyDuplicateLegacyPhotoClones();
-        }
-
-        const [trailPhotos, waypointEntries, summitLogEntries] =
-            await Promise.all([
-                data.duplicateOptions?.trailPhotos
-                    ? clonePhotoFiles(photoCloneSourceFromRecord(duplicateSourceTrail))
-                    : Promise.resolve([]),
-                data.duplicateOptions?.waypointPhotos
-                    ? clonePhotoFilesByTargetId(
-                          target.expand?.waypoints_via_trail ?? [],
-                      )
-                    : Promise.resolve([]),
-                data.duplicateOptions?.summitLogPhotos
-                    ? clonePhotoFilesByTargetId(
-                          target.expand?.summit_logs_via_trail ?? [],
-                      )
-                    : Promise.resolve([]),
-            ]);
-
-        return {
-            trailPhotos,
-            waypointPhotosById: new Map(waypointEntries),
-            summitLogPhotosById: new Map(summitLogEntries),
-        };
-    }
-
-    function emptyDuplicateLegacyPhotoClones(): DuplicateLegacyPhotoClones {
-        return {
-            trailPhotos: [],
-            waypointPhotosById: new Map(),
-            summitLogPhotosById: new Map(),
-        };
-    }
-
-    function appendDuplicateTrailPhotoFiles(clonedPhotos: File[]) {
-        const missingPhotos = clonedPhotos.filter(
-            (photo) => !photoFiles.includes(photo),
-        );
-        if (missingPhotos.length) {
-            photoFiles = [...photoFiles, ...missingPhotos];
-        }
-    }
-
-    async function clonePhotoFilesByTargetId(
-        targets: ({ id?: string } & PhotoCloneTarget)[],
-    ): Promise<PhotoCloneEntry[]> {
-        const entries = await Promise.all(
-            targets.map(async (target) => {
-                const clonedPhotos = await clonePhotoFiles(
-                    target._duplicatePhotoSource,
-                );
-                if (!target.id || !clonedPhotos.length) {
-                    return undefined;
-                }
-                return [target.id, clonedPhotos] as PhotoCloneEntry;
-            }),
-        );
-
-        return entries.filter((entry): entry is PhotoCloneEntry =>
-            Boolean(entry),
-        );
-    }
-
-    function applyDuplicateLegacyPhotoClones(
-        target: Trail,
-        clonedPhotos: DuplicateLegacyPhotoClones,
-    ): Trail {
-        return {
-            ...target,
-            expand: {
-                ...target.expand,
-                waypoints_via_trail: mergeDuplicatePhotoClones(
-                    target.expand?.waypoints_via_trail ?? [],
-                    clonedPhotos.waypointPhotosById,
-                ),
-                summit_logs_via_trail: mergeDuplicatePhotoClones(
-                    target.expand?.summit_logs_via_trail ?? [],
-                    clonedPhotos.summitLogPhotosById,
-                ),
-            },
-        };
-    }
-
-    function mergeDuplicatePhotoClones<T extends { id?: string } & PhotoCloneTarget>(
-        targets: T[],
-        clonedPhotosById: Map<string, File[]>,
-    ): T[] {
-        return targets.map((target) =>
-            withMergedDuplicatePhotos(
-                target,
-                target.id ? clonedPhotosById.get(target.id) : undefined,
-            ),
-        );
-    }
-
-    function withMergedDuplicatePhotos<T extends PhotoCloneTarget>(
-        target: T,
-        clonedPhotos?: File[],
-    ): T {
-        if (!clonedPhotos?.length) {
-            return target;
-        }
-        const existingPhotos = target._photos ?? [];
-        const missingPhotos = clonedPhotos.filter(
-            (photo) => !existingPhotos.includes(photo),
-        );
-        if (!missingPhotos.length) {
-            return target;
-        }
-
-        return {
-            ...target,
-            _photos: [...existingPhotos, ...missingPhotos],
-        };
-    }
-
-    async function clonePhotoFiles(source?: PhotoCloneSource): Promise<File[]> {
-        if (!source?.photos.length) {
-            return [];
-        }
-
-        const files: File[] = [];
-        for (const photo of source.photos) {
-            try {
-                const response = await fetch(photoCloneURL(source, photo));
-                if (!response.ok) {
-                    console.warn(`Unable to clone photo ${photo}: ${response.status}`);
-                    continue;
-                }
-                const blob = await response.blob();
-                files.push(
-                    new File([blob], photoCloneFileName(photo), {
-                        type: blob.type || "application/octet-stream",
-                    }),
-                );
-            } catch (error) {
-                console.warn(`Unable to clone photo ${photo}`, error);
-            }
-        }
-        return files;
-    }
-
-    function photoCloneSourceFromRecord(record: {
-        id?: string;
-        collectionId?: string;
-        collectionName?: string;
-        photos?: string[];
-    }): PhotoCloneSource | undefined {
-        if (!record.id || !record.photos?.length) {
-            return undefined;
-        }
-        return {
-            id: record.id,
-            collectionId: record.collectionId,
-            collectionName: record.collectionName,
-            photos: record.photos,
-        };
-    }
-
-    function photoCloneURL(source: PhotoCloneSource, photo: string) {
-        if (photo.startsWith("http://") || photo.startsWith("https://")) {
-            return photo;
-        }
-        const collection = source.collectionId ?? source.collectionName;
-        if (!collection) {
-            throw new Error("Unable to clone photo without collection");
-        }
-        return `/api/v1/files/${collection}/${source.id}/${photo}`;
-    }
-
-    function photoCloneFileName(photo: string) {
-        return decodeURIComponent(
-            photo.split("?")[0].split("/").pop() || "photo",
-        );
     }
 
     function handleSearchClick(item: SearchItem) {
@@ -2117,35 +2011,26 @@
             }, 10000);
         };
 
-        for (const [index, file] of Array.from(files).entries()) {
-            if (file.size > MAX_PHOTO_SIZE_BYTES) {
-                skippedPhotos++;
-                continue;
-            }
-            const { coordinates, fileType } = await extractDevicePhotoExif(file);
-            // These EXIF-bearing formats are accepted by waypoints.photos.
-            const supported = ["jpeg", "png", "webp"].includes(fileType ?? "");
-            const coords: GPXCoord | undefined = coordinates && supported ? {
-                id: index.toString(),
-                latitude: coordinates.lat,
-                longitude: coordinates.lon,
-                time: coordinates.time,
-                file,
-            } : undefined;
-
-            if (!coords) {
-                show_toast(
-                    {
-                        type: "warning",
-                        icon: "warning",
-                        text: `${file.name}: ${$_("no-gps-data-in-image")}`,
-                    },
-                    10000,
-                );
-                continue;
-            }
-
-            photoCoords.push(coords);
+        if (waypointPhotoProgress) return;
+        const deviceFiles = Array.from(files);
+        const supportedFiles = deviceFiles.filter((file) => {
+            if (file.size <= MAX_PHOTO_SIZE_BYTES) return true;
+            skippedPhotos++;
+            return false;
+        });
+        const preparedPhotos = await prepareWaypointDevicePhotos(supportedFiles, (file, reason) => {
+            const text = reason === "unsupported"
+                ? $_("device-photo-file-type-not-supported", { values: { file: file.name } })
+                : reason === "conversion"
+                    ? $_("photo-conversion-failed", { values: { file: file.name } })
+                    : `${file.name}: ${$_("no-gps-data-in-image")}`;
+            show_toast({ type: reason === "missing_gps" ? "warning" : "error", icon: "warning", text }, 10000);
+        }, (file, current, total) => { waypointPhotoProgress = { file: file.name, current, total }; })
+            .finally(() => { waypointPhotoProgress = undefined; });
+        for (const prepared of preparedPhotos) {
+            const { coordinates } = prepared;
+            photoCoords.push({ id: deviceFiles.indexOf(supportedFiles[prepared.index]).toString(), latitude: coordinates.lat, longitude: coordinates.lon,
+                time: coordinates.time, file: markAssetFileMetadata(prepared.file, prepared.metadata) });
         }
 
         if (!photoCoords.length) {
@@ -2299,6 +2184,7 @@
 <main class="grid grid-cols-1 md:grid-cols-[400px_1fr]">
     <form
         id="trail-form"
+        bind:this={trailForm}
         class="overflow-y-auto overflow-x-hidden flex flex-col gap-4 px-8 order-1 md:order-0 mt-8 md:mt-0"
         use:form
     >
@@ -2588,16 +2474,19 @@
         <input
             type="file"
             id="waypoint-photo-input"
-            accept="image/*"
+            accept={DEVICE_PHOTO_ACCEPT}
             multiple={true}
             style="display: none;"
             onchange={() => handleWaypointPhotoSelection()}
         />
+        <PhotoConversionProgress progress={waypointPhotoProgress} />
         <hr class="border-separator" />
         <h3 class="text-xl font-semibold">{$_("photos")}</h3>
         <PhotoPicker
             id="trail"
+            trailEditor
             parent={$formData}
+            bind:this={photoPicker}
             bind:photos={() => $formData.photos ?? [], (value) => $formData.photos = value}
             bind:thumbnail={$formData.thumbnail}
             bind:photoFiles
