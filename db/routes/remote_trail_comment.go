@@ -12,6 +12,7 @@ import (
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/search"
 )
 
 func RemoteTrailCommentsList(e *core.RequestEvent) error {
@@ -46,44 +47,47 @@ func RemoteTrailCommentsList(e *core.RequestEvent) error {
 		_ = syncRemoteComments(e, trail)
 	}
 
-	// 1. Calculate Offset
-	offset := (page - 1) * perPage
-
-	// 2. Fetch the records using FindRecordsByFilter
-	records, err := e.App.FindRecordsByFilter(
-		"comments",
-		"trail = {:trailId}",
-		sort,
-		perPage,
-		offset,
-		dbx.Params{"trailId": trail.Id},
-	)
-	if err != nil {
-		return err
-	}
-
 	reqInfo, err := e.RequestInfo()
 	if err != nil {
 		return err
 	}
 
-	filteredRecords := []*core.Record{}
-	for _, record := range records {
-		canAccess, _ := e.App.CanAccessRecord(record, reqInfo, record.Collection().ListRule)
-		if canAccess {
-			filteredRecords = append(filteredRecords, record)
-		}
-	}
-
-	// 3. Get total count for pagination metadata
-	var totalItems int
-	err = e.App.DB().
-		Select("count(*)").
-		From("comments").
-		Where(dbx.HashExp{"trail": trail.Id}).
-		Row(&totalItems)
+	collection, err := e.App.FindCachedCollectionByNameOrId("comments")
 	if err != nil {
 		return err
+	}
+	if collection.ListRule == nil && !reqInfo.HasSuperuserAuth() {
+		return e.ForbiddenError("Only superusers can perform this action.", nil)
+	}
+
+	// The viewer's list rule runs in SQL, as in the records API, so a page
+	// holds perPage comments the viewer may see and the total counts only
+	// those. Filtering after paging would let comments the viewer's blocks
+	// hide fill whole pages.
+	query := e.App.RecordQuery(collection).
+		WithContext(e.Request.Context()).
+		AndWhere(dbx.HashExp{collection.Name + ".trail": trail.Id})
+	resolver := core.NewRecordFieldResolver(e.App, collection, reqInfo, true)
+	if !reqInfo.HasSuperuserAuth() && *collection.ListRule != "" {
+		expr, err := search.FilterData(*collection.ListRule).BuildExpr(resolver)
+		if err != nil {
+			return err
+		}
+		query.AndWhere(expr)
+	}
+	resolver.SetAllowHiddenFields(reqInfo.HasSuperuserAuth())
+
+	filteredRecords := []*core.Record{}
+	result, err := search.NewProvider(resolver).
+		Query(query).
+		CountCol("_rowid_").
+		ParseAndExec(url.Values{
+			"page":    {strconv.Itoa(page)},
+			"perPage": {strconv.Itoa(perPage)},
+			"sort":    {sort},
+		}.Encode(), &filteredRecords)
+	if err != nil {
+		return e.BadRequestError("", err)
 	}
 
 	// 4. Apply view rules to every requested relation, including nested expands.
@@ -93,10 +97,10 @@ func RemoteTrailCommentsList(e *core.RequestEvent) error {
 
 	// 5. Manually construct the response object
 	return e.JSON(http.StatusOK, map[string]any{
-		"page":       page,
-		"perPage":    perPage,
-		"totalItems": totalItems,
-		"totalPages": (totalItems + perPage - 1) / perPage,
+		"page":       result.Page,
+		"perPage":    result.PerPage,
+		"totalItems": result.TotalItems,
+		"totalPages": result.TotalPages,
 		"items":      filteredRecords,
 	})
 }
