@@ -5,8 +5,8 @@
     import Textarea from "#lib/components/base/textarea.svelte";
     import { MAX_REPORT_COMMENT, type ReportCategory, type ReportKind } from "#lib/models/report.ts";
     import type { ReportTarget } from "#lib/stores/report_dialog_store.svelte.ts";
-    import { reports_create } from "#lib/stores/report_store.ts";
-    import { onDestroy, onMount, tick } from "svelte";
+    import { ReportError, reports_create, type ReportErrorCode } from "#lib/stores/report_store.ts";
+    import { onDestroy, onMount, tick, untrack } from "svelte";
     import { _ } from "svelte-i18n";
     import ReportCategoryGroup from "./report_category_group.svelte";
     import ReportImageField from "./report_image_field.svelte";
@@ -28,6 +28,7 @@
     const commentHintId = `${uid}-comment-hint`;
     const commentErrorId = `${uid}-comment-error`;
     const counterId = `${uid}-counter`;
+    const alertId = `${uid}-alert`;
     const COUNTER_FROM = 100;
 
     const titles: Record<ReportKind, string> = {
@@ -38,8 +39,26 @@
         actor: "report-profile",
     };
 
+    // Where each refusal is shown and what receives focus afterwards. The send
+    // button is disabled while the request runs, so focus is set once it is enabled again.
+    const refusals: Record<
+        ReportErrorCode,
+        { key: string; place: "footer" | "comment" | "image"; focus: "send" | "category" | "comment" | "image" }
+    > = {
+        duplicate: { key: "report-error-duplicate", place: "footer", focus: "category" },
+        rate_limited: { key: "report-error-rate-limited", place: "footer", focus: "send" },
+        unavailable: { key: "report-error-unavailable", place: "footer", focus: "send" },
+        own_content: { key: "report-error-own", place: "footer", focus: "send" },
+        generic: { key: "report-error-generic", place: "footer", focus: "send" },
+        comment_long: { key: "report-error-comment-long", place: "comment", focus: "comment" },
+        comment_required: { key: "report-error-comment-required", place: "comment", focus: "comment" },
+        image_type: { key: "report-error-image-type", place: "image", focus: "image" },
+        image_size: { key: "report-error-image-size", place: "image", focus: "image" },
+    };
+
     let modal: Modal | undefined = $state();
     let categoryGroup: ReportCategoryGroup | undefined = $state();
+    let imageField: ReportImageField | undefined = $state();
 
     let stage: "form" | "sent" = $state("form");
     let category: ReportCategory | "" = $state("");
@@ -48,7 +67,9 @@
     let converting = $state(false);
     let categoryError = $state("");
     let commentError = $state("");
+    let imageError = $state("");
     let failure = $state("");
+    let failureCode: ReportErrorCode | "" = $state("");
     let sending = $state(false);
     let request: AbortController | undefined;
     let closed = false;
@@ -77,16 +98,42 @@
         comment;
         commentError = "";
     });
+    $effect(() => {
+        image;
+        imageError = "";
+    });
+    // A duplicate stays until another category is chosen or the next send.
+    $effect(() => {
+        category;
+        untrack(() => {
+            if (failureCode === "duplicate") clearFailure();
+        });
+    });
 
-    function focusSend() {
-        document.getElementById(sendId)?.focus();
+    function clearFailure() {
+        failure = "";
+        failureCode = "";
     }
 
-    async function fail() {
-        failure = $_("report-error-generic");
+    async function refuse(cause: unknown) {
+        const code = cause instanceof ReportError && Object.hasOwn(refusals, cause.code) ? cause.code : "generic";
+        const { key, place, focus } = refusals[code];
+        const message = $_(key, { values: { limit: MAX_REPORT_COMMENT } });
+
+        if (place === "comment") commentError = message;
+        else if (place === "image") imageError = message;
+        else {
+            failure = message;
+            failureCode = code;
+        }
         sending = false;
         await tick();
-        focusSend();
+        if (closed) return;
+
+        if (focus === "category") categoryGroup?.focusFirst();
+        else if (focus === "comment") document.getElementById(commentId)?.focus();
+        else if (focus === "image") imageField?.focus();
+        else document.getElementById(sendId)?.focus();
     }
 
     async function submit(event: SubmitEvent) {
@@ -105,7 +152,8 @@
             return;
         }
 
-        failure = "";
+        clearFailure();
+        imageError = "";
         sending = true;
         const current = (request = new AbortController());
         try {
@@ -113,9 +161,9 @@
                 { kind: target.kind, id: target.id, category: chosen, comment, image },
                 { share: page.url.searchParams.get("share") ?? undefined, signal: current.signal },
             );
-        } catch {
+        } catch (cause) {
             if (current.signal.aborted || closed) return;
-            await fail();
+            await refuse(cause);
             return;
         }
         if (current.signal.aborted || closed) return;
@@ -170,6 +218,7 @@
                             bind:value={category}
                             error={categoryError}
                             disabled={sending}
+                            describedby={failureCode === "duplicate" ? alertId : undefined}
                         />
                         <div>
                             <label for={commentId} class="block text-base font-semibold">
@@ -216,7 +265,13 @@
                                 </p>
                             </div>
                         </div>
-                        <ReportImageField bind:file={image} bind:converting disabled={sending} />
+                        <ReportImageField
+                            bind:this={imageField}
+                            bind:file={image}
+                            bind:converting
+                            error={imageError}
+                            disabled={sending}
+                        />
                         <ReportRecipient />
                     </div>
                 </fieldset>
@@ -224,7 +279,7 @@
         {/if}
     {/snippet}
     {#snippet footer({ closeModal })}
-        <div role="alert" class="text-sm text-red-600 dark:text-red-400" class:mb-4={failure}>
+        <div id={alertId} role="alert" class="text-sm text-red-600 dark:text-red-400" class:mb-4={failure}>
             {#if failure}
                 <p class="flex items-start gap-1">
                     <i class="fa fa-circle-exclamation mt-1" aria-hidden="true"></i>

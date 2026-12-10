@@ -508,3 +508,222 @@ describe("leaving", () => {
         expect(textarea().value).toBe("");
     });
 });
+
+describe("refusals", () => {
+    const refusal = (data: object, status = 400) => () => Response.json({ status, message: "refused", data }, { status });
+
+    const cases = [
+        {
+            code: "duplicate",
+            response: refusal({ report: { code: "report_duplicate" } }),
+            message: "You already reported this in this category. If something else applies, choose a different category.",
+            place: "footer",
+            focus: () => radios().find((radio) => radio.checked),
+        },
+        {
+            code: "rate_limited",
+            response: refusal({ report: { code: "report_rate_limited" } }),
+            message: "You sent too many reports. Try again later.",
+            place: "footer",
+            focus: () => sendButton(),
+        },
+        {
+            code: "unavailable",
+            response: refusal({ report: { code: "target_unavailable" } }),
+            message: "This item is no longer available, so it can't be reported.",
+            place: "footer",
+            focus: () => sendButton(),
+        },
+        {
+            code: "own_content",
+            response: refusal({ report: { code: "own_content" } }),
+            message: "You can't report your own content.",
+            place: "footer",
+            focus: () => sendButton(),
+        },
+        {
+            code: "generic (500)",
+            response: () => Response.json({ message: "boom" }, { status: 500 }),
+            message: "Your report could not be sent. Please try again.",
+            place: "footer",
+            focus: () => sendButton(),
+        },
+        {
+            code: "generic (answer without JSON)",
+            response: () => new Response("<html>bad gateway</html>", { status: 400 }),
+            message: "Your report could not be sent. Please try again.",
+            place: "footer",
+            focus: () => sendButton(),
+        },
+        {
+            code: "generic (unknown code)",
+            response: refusal({ report: { code: "something_new" } }),
+            message: "Your report could not be sent. Please try again.",
+            place: "footer",
+            focus: () => sendButton(),
+        },
+        {
+            code: "comment_long",
+            response: refusal({ comment: { code: "validation_max_text_constraint" } }),
+            message: "The comment is too long. Use at most 1,000 characters.",
+            place: "comment",
+            focus: () => textarea(),
+        },
+        {
+            code: "comment_required",
+            response: refusal({ comment: { code: "validation_required" } }),
+            message: "Write a comment so the admins know what is wrong.",
+            place: "comment",
+            focus: () => textarea(),
+        },
+        {
+            code: "image_type",
+            response: refusal({ attachment: { code: "validation_invalid_mime_type" } }),
+            message: "This image format is not supported. Use JPEG, PNG or WebP.",
+            place: "image",
+            focus: () => buttonNamed("Remove image"),
+        },
+        {
+            code: "image_size",
+            response: refusal({ attachment: { code: "validation_file_size_limit" } }),
+            message: "The image is larger than 10 MB. Choose a smaller one.",
+            place: "image",
+            focus: () => buttonNamed("Remove image"),
+        },
+    ];
+
+    async function openFilled() {
+        await openDialog();
+        chooseCategory("Harassment");
+        write("Keep this text");
+        await pickImage(new File(["x"], "keep.png", { type: "image/png" }));
+    }
+
+    function placeOf(message: string) {
+        return {
+            inAlert: alertText().includes(message),
+            inComment: dialog().querySelector("[id$='-comment-error']")!.textContent!.includes(message),
+            inImage: dialog().querySelector("[role=group]")!.textContent!.includes(message),
+        };
+    }
+
+    it.each(cases)("shows $code in its place and focuses the next step", async ({ response, message, place, focus }) => {
+        stubFetch(response);
+        await openFilled();
+
+        await send();
+        await vi.waitFor(() => expect(sendButton().disabled).toBe(false));
+        await settle();
+
+        expect(placeOf(message)).toEqual({
+            inAlert: place === "footer",
+            inComment: place === "comment",
+            inImage: place === "image",
+        });
+        expect(focus()).toBeDefined();
+        expect(document.activeElement).toBe(focus());
+    });
+
+    it.each(cases)("keeps the input after $code and sends the same values again", async ({ response }) => {
+        const fetch = stubFetch(response);
+        await openFilled();
+
+        await send();
+        await vi.waitFor(() => expect(sendButton().disabled).toBe(false));
+
+        expect(title()).toBe("Report trail");
+        expect(textarea().value).toBe("Keep this text");
+        expect(radios().find((radio) => radio.checked)?.value).toBe("harassment");
+        expect(dialog().textContent).toContain("keep.png");
+        expect(textarea().disabled).toBe(false);
+        expect(radios().every((radio) => !radio.matches(":disabled"))).toBe(true);
+        expect(buttonNamed("Remove image").disabled).toBe(false);
+        expect(dialog().querySelectorAll('[role="alert"] p').length).toBeLessThanOrEqual(1);
+
+        await send();
+        expect(fetch).toHaveBeenCalledTimes(2);
+        const [first, second] = fetch.mock.calls.map(([, init]) => Object.fromEntries(init!.body as FormData));
+        expect({ ...second, attachment: (second.attachment as File).name }).toEqual({
+            ...first,
+            attachment: (first.attachment as File).name,
+        });
+    });
+
+    it("shows generic for a rejected fetch", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+        await openFilled();
+
+        await send();
+        await vi.waitFor(() => expect(alertText()).toContain("Your report could not be sent. Please try again."));
+        await vi.waitFor(() => expect(document.activeElement).toBe(sendButton()));
+    });
+
+    it("describes the category group by the duplicate message and drops it when the category changes", async () => {
+        stubFetch(refusal({ report: { code: "report_duplicate" } }));
+        await openFilled();
+        await send();
+        await vi.waitFor(() => expect(alertText()).toContain("You already reported this"));
+
+        const alert = dialog().querySelector('[role="alert"]')!;
+        const fieldset = dialog().querySelector("fieldset fieldset")!;
+        expect(fieldset.getAttribute("aria-describedby")).toContain(alert.id);
+
+        chooseCategory("Spam");
+        expect(alertText()).toBe("");
+        expect(fieldset.getAttribute("aria-describedby")).toBeNull();
+    });
+
+    it("keeps a footer message when something else than the category changes", async () => {
+        stubFetch(refusal({ report: { code: "report_rate_limited" } }));
+        await openFilled();
+        await send();
+        await vi.waitFor(() => expect(alertText()).toContain("too many reports"));
+
+        write("changed");
+
+        expect(alertText()).toContain("too many reports");
+    });
+
+    it("clears the footer when a new send starts, before the request answers", async () => {
+        const answers = [refusal({ report: { code: "report_rate_limited" } })];
+        const unanswered: Array<(response: Response) => void> = [];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => {
+                const next = answers.shift();
+                if (next) return next();
+                return new Promise<Response>((resolve) => unanswered.push(resolve));
+            }),
+        );
+        await openFilled();
+        await send();
+        await vi.waitFor(() => expect(alertText()).toContain("too many reports"));
+
+        await send();
+
+        expect(unanswered).toHaveLength(1);
+        expect(alertText()).toBe("");
+        expect(sendButton().disabled).toBe(true);
+    });
+
+    it("clears an image message when the image is removed", async () => {
+        stubFetch(refusal({ attachment: { code: "validation_file_size_limit" } }));
+        await openFilled();
+        await send();
+        await vi.waitFor(() => expect(dialog().querySelector("[role=group]")!.textContent).toContain("larger than 10 MB"));
+
+        buttonNamed("Remove image").click();
+        await settle();
+
+        expect(dialog().querySelector("[role=group]")!.textContent).not.toContain("larger than 10 MB");
+    });
+
+    it("shows no toast, only the message inside the dialog", async () => {
+        stubFetch(refusal({ report: { code: "report_duplicate" } }));
+        await openFilled();
+        await send();
+
+        expect(dialog().contains(document.querySelector('[role="alert"]'))).toBe(true);
+        expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    });
+});
