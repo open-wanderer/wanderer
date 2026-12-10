@@ -408,7 +408,7 @@ async function createTrailWithAssets(trail: Trail, photos: File[], gpx: File | B
 
     const formData = objectToFormData(
         { ...trail, difficulty: trail.difficulty ?? "" },
-        ["photos", "expand", "_assetLinks"],
+        ["photos", "expand", "_assetLinks", "thumbnail"],
     )
 
     if (gpx) {
@@ -738,7 +738,7 @@ async function updateTrailWithAssets(oldTrail: Trail, newTrail: Trail, photos: F
         newTrail.tags = newTrail.tags.filter(t => t != tag.id);
     }
 
-    const formData = objectToFormData(newTrail, ["expand", "photos", "_assetLinks", ...(exclude ?? [])])
+    const formData = objectToFormData(newTrail, ["expand", "photos", "_assetLinks", "thumbnail", ...(exclude ?? [])])
 
     if (gpx) {
         formData.append("gpx", gpx);
