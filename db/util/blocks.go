@@ -51,7 +51,7 @@ func EitherBlocks(app core.App, a, b string) bool {
 // BlockedActorIDs returns the actors the blocker blocks, oldest block first.
 func BlockedActorIDs(app core.App, blocker string) ([]string, error) {
 	ids := []string{}
-	err := app.DB().NewQuery("SELECT blocked FROM blocks WHERE blocker = {:b} ORDER BY created, id").
+	err := app.DB().NewQuery("SELECT blocked FROM blocks WHERE blocker = {:b} ORDER BY created, rowid").
 		Bind(dbx.Params{"b": blocker}).Column(&ids)
 	return ids, err
 }
@@ -104,36 +104,43 @@ func stringsToAny(values []string) []any {
 // a remote actor or when the actor or user is already gone: cascading deletes
 // fire this after the deleted record has disappeared, and relations are not
 // foreign keys, so an upsert for a deleted user would leave an orphan row.
+//
+// The read and the write run in one transaction, which the single database
+// writer serializes: two rebuilds for the same blocker cannot interleave, so
+// the last one to write has also read last. Inside an existing transaction the
+// rebuild joins it.
 func RebuildBlockedActors(app core.App, blockerActorID string) error {
-	actor, err := app.FindRecordById("activitypub_actors", blockerActorID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	} else if err != nil {
+	return app.RunInTransaction(func(txApp core.App) error {
+		actor, err := txApp.FindRecordById("activitypub_actors", blockerActorID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		userID := actor.GetString("user")
+		if userID == "" {
+			return nil
+		}
+		if _, err := txApp.FindRecordById("users", userID); errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		ids, err := BlockedActorIDs(txApp, blockerActorID)
+		if err != nil {
+			return err
+		}
+		// Raw SQL keeps record hooks out of a cache write.
+		_, err = txApp.DB().NewQuery(`
+			INSERT INTO user_blocked_actors (id, user, actors) VALUES ({:id}, {:u}, {:v})
+			ON CONFLICT(user) DO UPDATE SET actors = excluded.actors
+		`).Bind(dbx.Params{
+			"id": security.RandomStringWithAlphabet(core.DefaultIdLength, core.DefaultIdAlphabet),
+			"u":  userID,
+			"v":  strings.Join(ids, ","),
+		}).Execute()
 		return err
-	}
-	userID := actor.GetString("user")
-	if userID == "" {
-		return nil
-	}
-	if _, err := app.FindRecordById("users", userID); errors.Is(err, sql.ErrNoRows) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	ids, err := BlockedActorIDs(app, blockerActorID)
-	if err != nil {
-		return err
-	}
-	// Raw SQL keeps record hooks out of a cache write.
-	_, err = app.DB().NewQuery(`
-		INSERT INTO user_blocked_actors (id, user, actors) VALUES ({:id}, {:u}, {:v})
-		ON CONFLICT(user) DO UPDATE SET actors = excluded.actors
-	`).Bind(dbx.Params{
-		"id": security.RandomStringWithAlphabet(core.DefaultIdLength, core.DefaultIdAlphabet),
-		"u":  userID,
-		"v":  strings.Join(ids, ","),
-	}).Execute()
-	return err
+	})
 }
 
 // ApplyBlockSideEffects removes what the blocker's block has to sever between
