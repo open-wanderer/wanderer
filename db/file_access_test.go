@@ -105,13 +105,19 @@ func TestFileDownloadsFollowTheRecordViewRule(t *testing.T) {
 		t.Helper()
 		for name, path := range files.records {
 			t.Run(name, func(t *testing.T) {
-				cache := check(t, path+query, actor, want).Get("Cache-Control")
-				wantCache := "no-store"
+				header := check(t, path+query, actor, want)
 				if want == http.StatusOK {
-					wantCache = "private, max-age=3600"
+					if cache := header.Get("Cache-Control"); cache != "private, max-age=3600" {
+						t.Errorf("Cache-Control = %q; want private, max-age=3600", cache)
+					}
+					return
 				}
-				if cache != wantCache {
-					t.Errorf("Cache-Control = %q; want %q", cache, wantCache)
+				// A refused file answers like a file the record does not have.
+				missing := check(t, path+"-missing"+query, actor, http.StatusNotFound)
+				for _, name := range []string{"Cache-Control", "Vary", "X-Frame-Options", "Content-Type"} {
+					if got, want := header.Values(name), missing.Values(name); strings.Join(got, ",") != strings.Join(want, ",") {
+						t.Errorf("%s = %q; a missing file has %q", name, got, want)
+					}
 				}
 			})
 		}
