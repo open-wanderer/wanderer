@@ -82,6 +82,8 @@
         mode?: "overview" | "map" | "list";
         markers?: M.Marker[];
         activeTab?: number;
+        /** Fetch comments of blocked authors too; set only while the page shows revealed content. */
+        showBlocked?: boolean;
         onback?: () => void;
     }
 
@@ -91,6 +93,7 @@
         mode = "map",
         markers = [],
         activeTab = 0,
+        showBlocked = false,
         onback,
     }: Props = $props();
 
@@ -192,7 +195,7 @@
     async function fetchComments() {
         commentsLoading = true;
         try {
-            await comments_index(trail.id!);
+            await comments_index(trail.id!, { showBlocked });
         } catch (e) {
             show_toast({
                 type: "error",

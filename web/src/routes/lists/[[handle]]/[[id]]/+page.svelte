@@ -3,6 +3,7 @@
     import { page } from "$app/state";
     import type { DropdownItem } from "#lib/components/base/dropdown.svelte";
     import SkeletonCard from "#lib/components/base/skeleton_card.svelte";
+    import BlockedGate from "#lib/components/blocked_gate.svelte";
     import ConfirmModal from "#lib/components/confirm_modal.svelte";
     import EmptyStateSearch from "#lib/components/empty_states/empty_state_search.svelte";
     import ListCard from "#lib/components/list/list_card.svelte";
@@ -18,8 +19,10 @@
         lists_search_filter,
         lists_show,
     } from "#lib/stores/list_store.ts";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { trails_show } from "#lib/stores/trail_store.ts";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
+    import { unblockUser } from "#lib/util/block_util.ts";
     import * as M from "maplibre-gl";
 
     import { onMount, tick, untrack } from "svelte";
@@ -40,7 +43,7 @@
     let filter: ListFilter = $state(page.data.filter);
 
     let listsFullWidth = $state(true);
-    let resultsElement: HTMLDivElement;
+    let resultsElement: HTMLDivElement | undefined = $state();
     let map: M.Map | undefined = $state();
     let mapWithElevation: MapWithElevationMaplibre | undefined = $state();
     let markers: M.Marker[] = $state([]);
@@ -51,6 +54,71 @@
         ),
     );
     let selectedTrail: Trail | null = $state(null);
+
+    // A direct link to a record whose author the viewer blocked shows a notice
+    // instead of the page. The revealed list lives only here and is tied to the
+    // record it was fetched for, so it cannot outlive a navigation or an unblock.
+    const directLink = $derived(!!(page.params.handle && page.params.id));
+    const blocked = $derived(directLink && !!data.block);
+    const gateKey = $derived(
+        blocked ? `${page.params.handle}/${page.params.id}` : "",
+    );
+    let reveal: { key: string; list: List } | undefined = $state();
+    const revealedList = $derived(
+        blocked && reveal?.key === gateKey ? reveal.list : undefined,
+    );
+
+    // Trails by the blocked author inside a revealed list are fetched with the
+    // reveal as well; trails by anyone else are fetched normally.
+    function trailRevealed(trail: Trail) {
+        return !!revealedList && trail.author === revealedList.author;
+    }
+
+    async function revealList() {
+        const key = gateKey;
+        const list = await lists_show(
+            page.params.id!,
+            page.params.handle,
+            fetch,
+            { showBlocked: true },
+        );
+        reveal = { key, list };
+        selectedList = list;
+        selectedTrail = null;
+    }
+
+    function hideList() {
+        reveal = undefined;
+        selectedList = data.lists.items[0] ?? null;
+        selectedTrail = null;
+    }
+
+    async function unblockAuthor() {
+        try {
+            await unblockUser(data.block!, page.params.handle!);
+        } catch {
+            show_toast({
+                type: "error",
+                icon: "close",
+                text: $_("error-unblocking-user"),
+            });
+        }
+    }
+
+    // After an unblock the page data is the unfiltered record again.
+    let wasBlocked = untrack(() => blocked);
+    $effect(() => {
+        const isBlocked = blocked;
+        if (isBlocked === wasBlocked) return;
+        wasBlocked = isBlocked;
+        untrack(() => {
+            reveal = undefined;
+            if (directLink) {
+                selectedList = data.lists.items[0] ?? null;
+                selectedTrail = null;
+            }
+        });
+    });
 
     let loading: boolean = $state(true);
     let loadingNextPage: boolean = $state(false);
@@ -76,15 +144,24 @@
             loadAllListsOnNextBack = true;
         }
         loading = false;
+        return () => {
+            ++searchRevision;
+            searchController?.abort();
+        };
+    });
+
+    // The results element is not mounted while the blocked notice is shown, so
+    // the layout observers follow it instead of the page mount.
+    $effect(() => {
+        const results = resultsElement;
+        if (!results) return;
         resizeLayout();
         const searchSize = new ResizeObserver(resizeLayout);
-        const search = resultsElement.closest("main")?.querySelector("[data-search-root]");
+        const search = results.closest("main")?.querySelector("[data-search-root]");
         if (search) searchSize.observe(search);
         window.addEventListener("resize", resizeLayout);
         window.visualViewport?.addEventListener("resize", resizeLayout);
         return () => {
-            ++searchRevision;
-            searchController?.abort();
             searchSize.disconnect();
             window.removeEventListener("resize", resizeLayout);
             window.visualViewport?.removeEventListener("resize", resizeLayout);
@@ -166,6 +243,8 @@
             handleFromRecordWithIRI(trail),
             undefined,
             true,
+            fetch,
+            { showBlocked: trailRevealed(trail) },
         );
         selectedTrail = fullTrail;
 
@@ -247,6 +326,18 @@
 </svelte:head>
 <main class="lists-layout grid grid-cols-1 items-start gap-3 max-w-7xl" class:full-width={listsFullWidth}>
     <ListSearchBar bind:filter wide={listsFullWidth} onwidthtoggle={toggleWidth} onapply={() => updateFilter()} />
+    {#key gateKey}
+    <div
+        class={blocked ? (revealedList ? "mx-4 mt-4" : "mx-4 mt-16") : "contents"}
+    >
+    <BlockedGate
+        {blocked}
+        acct={page.params.handle ?? ""}
+        kind="list"
+        onunblock={unblockAuthor}
+        onreveal={revealList}
+        onhide={hideList}
+    >
     <div class="list-results" aria-busy={!selectedList && !selectedTrail && (loading || refreshing)} bind:this={resultsElement}>
         <div class="list-list order-1 md:order-none" class:selected-list={Boolean(selectedList)}>
             <div
@@ -286,6 +377,7 @@
                 {:else if selectedList && selectedTrail}
                     <TrailInfoPanel
                         initTrail={selectedTrail}
+                        showBlocked={trailRevealed(selectedTrail)}
                         mode="list"
                         onback={back}
                         {markers}
@@ -323,6 +415,9 @@
         <ListShareModal bind:this={listShareModal} list={selectedList}
         ></ListShareModal>
     {/if}
+    </BlockedGate>
+    </div>
+    {/key}
 </main>
 
 <style>
