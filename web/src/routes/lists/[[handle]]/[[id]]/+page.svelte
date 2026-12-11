@@ -12,6 +12,7 @@
     import ListShareModal from "#lib/components/list/list_share_modal.svelte";
     import MapWithElevationMaplibre from "#lib/components/trail/map_with_elevation_maplibre.svelte";
     import TrailInfoPanel from "#lib/components/trail/trail_info_panel.svelte";
+    import type { Block } from "#lib/models/block.ts";
     import { List, type ListFilter } from "#lib/models/list.ts";
     import type { Trail } from "#lib/models/trail.ts";
     import {
@@ -22,7 +23,8 @@
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { trails_show } from "#lib/stores/trail_store.ts";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
-    import { focusUnblockedRecord, unblockUser } from "#lib/util/block_util.ts";
+    import { announceBlocked, focusUnblockedRecord, unblockUser } from "#lib/util/block_util.ts";
+    import { listBlockOutcome } from "#lib/util/list_block.ts";
     import * as M from "maplibre-gl";
 
     import { onMount, tick, untrack } from "svelte";
@@ -59,7 +61,32 @@
     // instead of the page. The revealed list lives only here and is tied to the
     // record it was fetched for, so it cannot outlive a navigation or an unblock.
     const directLink = $derived(!!(page.params.handle && page.params.id));
-    const blocked = $derived(directLink && !!data.block);
+    const pageList = $derived(data.lists.items[0]);
+
+    // A block made on this page stands in for the one the page data does not
+    // have yet. Reloading would not show the notice: a list that was only
+    // shared with the viewer is gone once its author is blocked.
+    let madeHere: { listId: string | undefined; block: Block } | undefined = $state();
+    const activeBlock = $derived(
+        data.block ??
+            (directLink && madeHere && madeHere.listId === pageList?.id
+                ? madeHere.block
+                : undefined),
+    );
+    $effect.pre(() => {
+        if (
+            madeHere &&
+            (data.block || !directLink || madeHere.listId !== pageList?.id)
+        ) {
+            madeHere = undefined;
+        }
+    });
+
+    const blocked = $derived(directLink && !!activeBlock);
+    // The list the page data names is the one the notice and its actions belong to.
+    const atOwnAddress = $derived(
+        directLink && !!selectedList && selectedList.id === pageList?.id,
+    );
     const gateKey = $derived(
         blocked ? `${page.params.handle}/${page.params.id}` : "",
     );
@@ -80,7 +107,7 @@
             page.params.id!,
             page.params.handle,
             fetch,
-            { showBlocked: data.block!.blocked },
+            { showBlocked: activeBlock!.blocked },
         );
         reveal = { key, list };
         selectedList = list;
@@ -95,7 +122,7 @@
 
     async function unblockAuthor() {
         try {
-            await unblockUser(data.block!, page.params.handle!);
+            await unblockUser(activeBlock!, page.params.handle!);
         } catch {
             show_toast({
                 type: "error",
@@ -104,6 +131,7 @@
             });
             return;
         }
+        madeHere = undefined;
         await focusUnblockedRecord();
     }
 
@@ -118,6 +146,15 @@
             if (directLink) {
                 selectedList = data.lists.items[0] ?? null;
                 selectedTrail = null;
+            } else if (!isBlocked) {
+                // The route left the blocked list for the overview, which the page
+                // data holds; the blocked list must not stay selected or listed.
+                selectedList = null;
+                selectedTrail = null;
+                lists = data.lists.items;
+                pagination.page = data.lists.page;
+                pagination.totalPages = data.lists.totalPages;
+                loadAllListsOnNextBack = false;
             }
         });
     });
@@ -220,6 +257,72 @@
         );
         selectedList = fullList;
         document.getElementById("list-container")?.scrollTo({ top: 0 });
+    }
+
+    function acctOf(record: List | Trail): string {
+        try {
+            return handleFromRecordWithIRI(record);
+        } catch {
+            return "";
+        }
+    }
+
+    function focusBlockedNotice() {
+        document.querySelector<HTMLElement>("[data-blocked-notice] h2")?.focus();
+    }
+
+    async function leaveList(list: List) {
+        selectedList = null;
+        selectedTrail = null;
+        map?.flyTo({ animate: true, zoom: 1, center: [0, 0] });
+        announceBlocked(acctOf(list));
+        await tick();
+        // A card is no control; it only becomes focusable when a list was left.
+        const card = document.querySelector<HTMLElement>(".list-list-item");
+        card?.setAttribute("tabindex", "-1");
+        (card ?? document.querySelector<HTMLElement>("main"))?.focus();
+        loadAllListsOnNextBack = false;
+        await updateFilter(false);
+    }
+
+    // Everything after the author of the open list was blocked, from the list's
+    // own menu or from the menu of a trail inside it.
+    async function handleListAuthorBlocked(
+        block: Block,
+        list: List,
+        outcome: "notice" | "open-address" | "leave-list" | "stay",
+    ) {
+        loadAllListsOnNextBack = true;
+        lists = lists.filter((l) => l.author !== block.blocked);
+        if (outcome === "notice") {
+            madeHere = { listId: list.id, block };
+            await tick();
+            focusBlockedNotice();
+        } else if (outcome === "open-address") {
+            await goto(`/lists/${acctOf(list)}/${list.id}`, { reset: false });
+            await tick();
+            focusBlockedNotice();
+        } else if (outcome === "leave-list") {
+            await leaveList(list);
+        } else {
+            announceBlocked(acctOf(list));
+        }
+    }
+
+    async function handleListBlocked(block: Block) {
+        const list = selectedList;
+        if (!list) return;
+        const outcome = listBlockOutcome({
+            blockedId: block.blocked,
+            listAuthor: list.author,
+            listPublic: list.public,
+            atOwnAddress,
+        });
+        await handleListAuthorBlocked(
+            block,
+            list,
+            outcome === "leave-trail" ? "stay" : outcome,
+        );
     }
 
     async function back() {
@@ -375,6 +478,9 @@
                         onmouseleave={(data) => unHighlightTrail(data.trail)}
                         onchange={(item) => handleDropdownClick(item)}
                         onclick={(data) => selectTrail(data.trail)}
+                        authorBlocked={!!revealedList}
+                        onblocked={handleListBlocked}
+                        onunblock={revealedList ? unblockAuthor : undefined}
                     ></ListPanel>
                 {:else if selectedList && selectedTrail}
                     <TrailInfoPanel

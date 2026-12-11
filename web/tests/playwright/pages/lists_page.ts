@@ -33,7 +33,7 @@ export class ListsPage {
     // Only match the main avatar image (first img with aspect-square class in each list item)
     this.listItemsImage = page.locator('.list-list-item img.aspect-square');
 
-    this.dropdownButton = page.getByLabel('Open dropdown');
+    this.dropdownButton = page.getByLabel('Open actions menu');
 
     this.confirmModal = page.locator("dialog[open]").filter({
       has: page.locator('button[name="delete"]')
