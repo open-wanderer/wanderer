@@ -208,6 +208,24 @@ describe("the menu of somebody else's list", () => {
     });
 });
 
+describe("the trail count", () => {
+    const heading = (target: HTMLElement) => target.querySelector("h5")?.textContent?.replace(/\s+/g, " ").trim();
+
+    it("counts the trails the list shows, not the ids it stores", () => {
+        const hidden = { ...list, trails: [trail.id, "hhhhhhhhhhhhhhh"] } as unknown as List;
+        expect(heading(mountPanel({}, hidden))).toBe("1 Trail");
+    });
+
+    it("counts none for a list whose trails are all hidden", () => {
+        const empty = {
+            ...list,
+            trails: [trail.id],
+            expand: { ...list.expand, trails: [] },
+        } as unknown as List;
+        expect(heading(mountPanel({}, empty))).toBe("0 Trails");
+    });
+});
+
 describe("choosing an entry", () => {
     it("opens the report dialog for the list with the author's handle", async () => {
         const target = mountPanel();

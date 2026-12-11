@@ -53,6 +53,9 @@
 
     let triggerButton: HTMLButtonElement | undefined = $state();
 
+    // The trails the list shows; the stored ids also name trails of blocked authors.
+    let trailCount = $derived(list.expand?.trails?.length ?? list.trails?.length ?? 0);
+
     let cumulativeDistance = $derived(
         list.expand?.trails?.reduce((s, b) => s + b.distance!, 0),
     );
@@ -280,8 +283,8 @@
         </div>
     {/if}
     <h5 class="text-xl font-semibold my-4">
-        {list.trails?.length ?? 0}
-        {$_("trail", { values: { n: list.trails?.length ?? 0 } })}
+        {trailCount}
+        {$_("trail", { values: { n: trailCount } })}
     </h5>
     <div class="space-y-2">
         {#each list.expand?.trails ?? [] as trail, i}
