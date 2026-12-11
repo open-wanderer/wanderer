@@ -25,7 +25,6 @@ import 'package:wanderer/components/trail/trail_list_item.dart';
 import 'package:wanderer/components/trail/trail_quick_filter_bar.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/global_search_models.dart';
-import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/map_style_sources_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/profile/profile_provider.dart';
@@ -310,20 +309,10 @@ class _ProfileTrailMapViewState extends ConsumerState<_ProfileTrailMapView>
     });
   }
 
-  /// Re-probes connectivity, and if it's back, invalidates the keepAlive
-  /// providers `TrailCollectionMap` depends on and re-runs the last bounds
-  /// search.
-  Future<void> _retryOnline() async {
-    final online = await ref.read(onlineStatusProvider.notifier).refresh();
-    if (!online) return;
-
-    ref.invalidate(mapStyleSourcesProvider);
-    ref.invalidate(mapStyleJsonProvider);
-
-    _controller = null;
-    _styleLoaded = false;
-    _initialFitDone = false;
-  }
+  /// Looks for the server again; the listener on [onlineStatusProvider] in
+  /// [build] brings the map back once it is found.
+  Future<void> _retryOnline() =>
+      ref.read(onlineStatusProvider.notifier).refresh();
 
   /// Offline stand-in for the trail-results list inside the draggable sheet.
   /// Identical to `map_screen.dart`'s equivalent except for the bottom
@@ -473,6 +462,18 @@ class _ProfileTrailMapViewState extends ConsumerState<_ProfileTrailMapView>
       next,
     ) {
       if (next.hasValue) _maybeFitAndSearch();
+    });
+
+    // The offline state replaced the map, so the map that comes back is a new
+    // one: it has to load its style, fit and search again.
+    ref.listen(onlineStatusProvider, (previous, online) {
+      if (previous != false || !online) return;
+      unawaited(
+        loadMapStyleSources(read: ref.read, invalidate: ref.invalidate),
+      );
+      _controller = null;
+      _styleLoaded = false;
+      _initialFitDone = false;
     });
 
     // Swap the native cluster source's data in place on every new result —
