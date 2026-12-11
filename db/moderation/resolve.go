@@ -28,13 +28,67 @@ var actions = []string{ActionDismissed, ActionDeleted, ActionTombstoned, ActionS
 // created column as text.
 const storedTimeLayout = "2006-01-02 15:04:05.000Z"
 
+// Target names an object that was reported.
+type Target struct{ Kind, IRI string }
+
+// pairsPerStatement bounds the number of objects one statement names.
+const pairsPerStatement = 200
+
 // ResolveOpenForTarget closes every open report of one object and returns how
 // many it closed. Closing nothing is not an error.
 func ResolveOpenForTarget(app core.App, kind, iri, action string) (int64, error) {
+	return ResolveOpenForTargets(app, []Target{{kind, iri}}, action)
+}
+
+// ResolveOpenForTargets closes every open report of the objects, all at once
+// and with one time and one action, and returns how many it closed.
+func ResolveOpenForTargets(app core.App, targets []Target, action string) (int64, error) {
 	if !slices.Contains(actions, action) {
 		return 0, fmt.Errorf("unknown action %q", action)
 	}
-	return closeOpen(app.DB(), kind, iri, action, "")
+	now := types.NowDateTime().String()
+	var closed int64
+	err := app.RunInTransaction(func(txApp core.App) error {
+		for start := 0; start < len(targets); start += pairsPerStatement {
+			chunk := make([]target, 0, pairsPerStatement)
+			for _, key := range targets[start:min(start+pairsPerStatement, len(targets))] {
+				chunk = append(chunk, target{key.Kind, key.IRI})
+			}
+			pairs, params := valuesOf(chunk)
+			params["now"], params["action"] = now, action
+			result, err := txApp.DB().NewQuery(`UPDATE reports SET status = 'resolved', resolved_at = {:now}, action = {:action}
+				WHERE status = 'open' AND (target_kind, target_iri) IN (VALUES ` + pairs + `)`).Bind(params).Execute()
+			if err != nil {
+				return err
+			}
+			count, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			closed += count
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return closed, nil
+}
+
+// ResolveOpenForActor closes every open report whose object belongs to the
+// actor, the profile and everything they posted included, and returns how many
+// it closed.
+func ResolveOpenForActor(app core.App, actorID, action string) (int64, error) {
+	if !slices.Contains(actions, action) {
+		return 0, fmt.Errorf("unknown action %q", action)
+	}
+	result, err := app.DB().NewQuery(`UPDATE reports SET status = 'resolved', resolved_at = {:now}, action = {:action}
+		WHERE status = 'open' AND target_actor = {:actor}`).
+		Bind(dbx.Params{"now": types.NowDateTime().String(), "action": action, "actor": actorID}).Execute()
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 // Dismiss closes the open reports of one object that were created at or before
