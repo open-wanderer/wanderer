@@ -612,7 +612,7 @@ describe("a trail of somebody else opened inside a list", () => {
         expect(refreshAll).not.toHaveBeenCalled();
     });
 
-    it("keeps the trail on screen until the list has arrived", async () => {
+    it("closes the trail and drops the author's trails before the list has arrived", async () => {
         seedMixed();
         const target = await mountPage("/lists");
         await openMixed(target);
@@ -623,16 +623,20 @@ describe("a trail of somebody else opened inside a list", () => {
         const pending = panel.props!.onblocked(row(CAT));
         await settle();
 
-        expect(trailPanel(target)).not.toBeNull();
-        expect(blockedToasts()).toHaveLength(0);
+        expect(trailPanel(target)).toBeNull();
+        expect(target.textContent).toContain("Trail t0000000000001b");
+        expect(target.textContent).not.toContain("Trail t0000000000004c");
+        expect(blockedToasts()).toHaveLength(1);
+        expect(document.activeElement).toBe(listTitle(target));
 
         release();
         await pending;
         await settle();
 
-        expect(trailPanel(target)).toBeNull();
+        expect(target.textContent).toContain("Trail t0000000000001b");
         expect(target.textContent).not.toContain("Trail t0000000000004c");
         expect(blockedToasts()).toHaveLength(1);
+        expect(document.activeElement).toBe(listTitle(target));
     });
 
     it("passes the list author as the reveal when the list was revealed", async () => {
@@ -698,8 +702,6 @@ describe("a trail of somebody else opened inside a list", () => {
 
         server.blocked.add(CAT);
         const pending = panel.props!.onblocked(row(CAT));
-        await settle();
-        panel.props!.onback();
         await settle();
         target.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click();
         await settle();
