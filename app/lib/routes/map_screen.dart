@@ -14,7 +14,6 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/async_loader.dart';
 import 'package:wanderer/components/base/trail_collection_map.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
-import 'package:wanderer/components/base/wanderer_offline_state.dart';
 import 'package:wanderer/components/map/cluster_layer.dart';
 import 'package:wanderer/components/map/center_on_location_button.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
@@ -31,8 +30,6 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/foreground_position_stream_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_camera_provider.dart';
-import 'package:wanderer/provider/map_style_json_provider.dart';
-import 'package:wanderer/provider/map_style_sources_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/settings_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
@@ -164,27 +161,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
               nativeDuration: const Duration(milliseconds: 750),
             )
             .then((_) {
-              if (!mounted) return;
-              final controller = _controller;
-              if (controller == null) return;
-              final bounds = controller.getVisibleRegion();
-              final zoom = controller.getCamera().zoom;
-              ref
-                  .read(
-                    mapClusterSearchProvider(
-                      authorId: null,
-                      filterId: 'map',
-                    ).notifier,
-                  )
-                  .searchInBounds(bounds, zoom);
-              ref
-                  .read(
-                    mapTrailSearchProvider(
-                      authorId: null,
-                      filterId: 'map',
-                    ).notifier,
-                  )
-                  .searchInBounds(bounds);
+              if (mounted) _searchVisibleArea();
             });
       }, onError: (_) {});
     }
@@ -205,27 +182,25 @@ class _MapScreenState extends ConsumerState<MapScreen>
             nativeDuration: const Duration(milliseconds: 750),
           )
           .then((_) {
-            if (!mounted) return;
-            final bounds = controller.getVisibleRegion();
-            final zoom = controller.getCamera().zoom;
-            ref
-                .read(
-                  mapClusterSearchProvider(
-                    authorId: null,
-                    filterId: 'map',
-                  ).notifier,
-                )
-                .searchInBounds(bounds, zoom);
-            ref
-                .read(
-                  mapTrailSearchProvider(
-                    authorId: null,
-                    filterId: 'map',
-                  ).notifier,
-                )
-                .searchInBounds(bounds);
+            if (mounted) _searchVisibleArea();
           });
     }
+  }
+
+  /// Searches trails and clusters in the area the map currently shows.
+  void _searchVisibleArea() {
+    final controller = _controller;
+    if (controller == null) return;
+    final bounds = controller.getVisibleRegion();
+    final zoom = controller.getCamera().zoom;
+    ref
+        .read(
+          mapClusterSearchProvider(authorId: null, filterId: 'map').notifier,
+        )
+        .searchInBounds(bounds, zoom);
+    ref
+        .read(mapTrailSearchProvider(authorId: null, filterId: 'map').notifier)
+        .searchInBounds(bounds);
   }
 
   void _onSheetSizeChanged() {
@@ -282,46 +257,23 @@ class _MapScreenState extends ConsumerState<MapScreen>
       _selectedLocation = null;
     });
 
-    ref.read(trailPolylineProvider(trailId).future).then((polyline) {
-      if (!mounted || _selectedTrail?.id != trailId) return;
-      if (polyline != null) {
-        _controller?.fitBoundsKeepingRotation(
-          bounds: ml.LngLatBounds.fromPoints(polyline),
-          padding: const EdgeInsets.fromLTRB(40, 56, 40, 248),
-          nativeDuration: const Duration(milliseconds: 750),
-        );
-      }
-      setState(() => _selectedPolyline = polyline);
-    });
+    ref
+        .read(trailPolylineProvider(trailId).future)
+        .then((polyline) {
+          if (!mounted || _selectedTrail?.id != trailId) return;
+          if (polyline != null) {
+            _controller?.fitBoundsKeepingRotation(
+              bounds: ml.LngLatBounds.fromPoints(polyline),
+              padding: const EdgeInsets.fromLTRB(40, 56, 40, 248),
+              nativeDuration: const Duration(milliseconds: 750),
+            );
+          }
+          setState(() => _selectedPolyline = polyline);
+        })
+        // The selection stays, without a line.
+        .ignore();
   }
 
-  /// Re-probes connectivity, and if it's back, invalidates the keepAlive
-  /// providers `TrailCollectionMap` depends on (they cache their offline
-  /// error otherwise) and re-runs the last bounds search so the sheet
-  /// repopulates without an app restart.
-  Future<void> _retryOnline() async {
-    final online = await ref.read(onlineStatusProvider.notifier).refresh();
-    if (!online) return;
-
-    ref.invalidate(mapStyleSourcesProvider);
-    ref.invalidate(mapStyleJsonProvider);
-
-    // TrailCollectionMap (and its native controller) was torn out of the
-    // tree while offline, so `_controller` is a stale/disposed reference —
-    // calling native methods on it here would hit a disposed platform
-    // channel. Clear it and reset the initial-search flag so the fresh
-    // onMapCreated/onStyleLoaded cycle (fired when the map remounts now
-    // that isOnline flips true) re-runs the bounds search itself.
-    _controller = null;
-    _initialSearchDone = false;
-  }
-
-  /// Offline stand-in for the trail-results list inside the draggable sheet.
-  ///
-  /// MUST attach [scrollController] and stay scrollable: the sheet drives its
-  /// drag from the attached scroll position, so a non-scrollable child (which
-  /// is what `AsyncLoader` substitutes on error — a bare `WandererError`) leaves
-  /// the sheet frozen as well as showing a raw exception. Carries no retry CTA
   /// The result sheet's no-matches state — extracted from the sheet list so
   /// the list itself could become a `ListView.builder` (see the search-sheet
   /// AsyncLoader below).
@@ -348,7 +300,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
   }
 
-  /// because the map takeover behind it already owns that affordance.
+  /// Offline stand-in for the trail-results list inside the draggable sheet.
+  ///
+  /// MUST attach [scrollController] and stay scrollable: the sheet drives its
+  /// drag from the attached scroll position, so a non-scrollable child (which
+  /// is what `AsyncLoader` substitutes on error — a bare `WandererError`) leaves
+  /// the sheet frozen as well as showing a raw exception. Carries no retry CTA:
+  /// the map and the searches recover by themselves when the connection
+  /// returns.
   Widget _buildSheetOfflineState(ScrollController scrollController) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
@@ -430,6 +389,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
       fallbackZoom = _kPointZoom;
     }
 
+    ref.listen(onlineStatusProvider, (previous, online) {
+      if (previous == false && online) _searchVisibleArea();
+    });
+
     // Swap the native cluster source's data in place on every new
     // mapClusterSearchProvider result — never remove and re-add the source.
     ref.listen(mapClusterSearchProvider(authorId: null, filterId: 'map'), (
@@ -498,217 +461,165 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
     return Stack(
       children: [
-        if (!isOnline)
-          Container(
-            color: Theme.of(context).colorScheme.surface,
-            child: WandererOfflineState(
-              title: AppLocalizations.of(context)!.offline_title,
-              body: AppLocalizations.of(context)!.offline_map_body,
-              retryLabel: AppLocalizations.of(context)!.offline_try_again,
-              onRetry: _retryOnline,
-            ),
-          )
-        else
-          // Offstage, not removed: the native map and its camera stay alive,
-          // so shrinking the sheet (including the Map button's instant
-          // collapse) shows it again without a remount and style load.
-          ValueListenableBuilder<bool>(
-            valueListenable: _mapCovered,
-            builder: (context, covered, child) =>
-                Offstage(offstage: covered, child: child),
-            child: TrailCollectionMap(
-              initCenter:
-                  widget.initialCenter ?? savedCamera?.center ?? fallbackCenter,
-              initZoom: widget.initialZoom ?? savedCamera?.zoom ?? fallbackZoom,
-              onMapCreated: (controller) => _controller = controller,
-              onStyleLoaded: (style) async {
-                // Fail soft on a malformed/oversized cluster response — never
-                // crash the map.
-                try {
-                  final data =
-                      ref
-                          .read(
-                            mapClusterSearchProvider(
-                              authorId: null,
-                              filterId: 'map',
-                            ),
-                          )
-                          .value ??
-                      const {
-                        'type': 'FeatureCollection',
-                        'features': <Object>[],
-                      };
-                  await addClusterLayers(style, jsonEncode(data));
-                } catch (e) {
-                  debugPrint('map_screen: failed to add cluster layers — $e');
-                }
-
-                // Initial-load search trigger — fires once per widget lifetime,
-                // not on every theme-swap style reload.
-                if (!_initialSearchDone) {
-                  _initialSearchDone = true;
-                  final controller = _controller;
-                  if (controller != null) {
-                    final bounds = controller.getVisibleRegion();
-                    final zoom = controller.getCamera().zoom;
+        // Offstage, not removed: the native map and its camera stay alive,
+        // so shrinking the sheet (including the Map button's instant
+        // collapse) shows it again without a remount and style load.
+        ValueListenableBuilder<bool>(
+          valueListenable: _mapCovered,
+          builder: (context, covered, child) =>
+              Offstage(offstage: covered, child: child),
+          child: TrailCollectionMap(
+            initCenter:
+                widget.initialCenter ?? savedCamera?.center ?? fallbackCenter,
+            initZoom: widget.initialZoom ?? savedCamera?.zoom ?? fallbackZoom,
+            reloadOnReconnect: true,
+            onMapCreated: (controller) => _controller = controller,
+            onStyleLoaded: (style) async {
+              // Fail soft on a malformed/oversized cluster response — never
+              // crash the map.
+              try {
+                final data =
                     ref
                         .read(
                           mapClusterSearchProvider(
                             authorId: null,
                             filterId: 'map',
-                          ).notifier,
+                          ),
                         )
-                        .searchInBounds(bounds, zoom);
-                    ref
-                        .read(
-                          mapTrailSearchProvider(
-                            authorId: null,
-                            filterId: 'map',
-                          ).notifier,
-                        )
-                        .searchInBounds(bounds);
-                  }
-                }
-              },
-              onMapEvent: (event) {
-                if (event is ml.MapEventStartMoveCamera &&
-                    event.reason == ml.CameraChangeReason.apiGesture) {
-                  _searchAreaController.forward();
+                        .value ??
+                    const {'type': 'FeatureCollection', 'features': <Object>[]};
+                await addClusterLayers(style, jsonEncode(data));
+              } catch (e) {
+                debugPrint('map_screen: failed to add cluster layers — $e');
+              }
+
+              // Initial-load search trigger — fires once per widget lifetime,
+              // not on every theme-swap style reload.
+              if (!_initialSearchDone) {
+                _initialSearchDone = true;
+                _searchVisibleArea();
+              }
+            },
+            onMapEvent: (event) {
+              if (event is ml.MapEventStartMoveCamera &&
+                  event.reason == ml.CameraChangeReason.apiGesture) {
+                _searchAreaController.forward();
+                return;
+              }
+
+              if (event is ml.MapEventClick) {
+                final controller = _controller;
+                if (controller == null) return;
+
+                // Only the native `clusters` circle layer needs
+                // featuresAtPoint — unclustered points are WidgetLayer markers
+                // that handle their own onTap directly.
+                final clusterHits = controller.featuresAtPoint(
+                  event.screenPoint,
+                  layerIds: const ['clusters'],
+                );
+                if (clusterHits.isNotEmpty) {
+                  final currentZoom = controller.getCamera().zoom;
+                  controller
+                      .animateCamera(
+                        center: event.point,
+                        zoom: currentZoom + 2,
+                        nativeDuration: const Duration(milliseconds: 400),
+                      )
+                      .then((_) {
+                        if (mounted) _searchVisibleArea();
+                      });
                   return;
                 }
 
-                if (event is ml.MapEventClick) {
-                  final controller = _controller;
-                  if (controller == null) return;
-
-                  // Only the native `clusters` circle layer needs
-                  // featuresAtPoint — unclustered points are WidgetLayer markers
-                  // that handle their own onTap directly.
-                  final clusterHits = controller.featuresAtPoint(
-                    event.screenPoint,
-                    layerIds: const ['clusters'],
-                  );
-                  if (clusterHits.isNotEmpty) {
-                    final currentZoom = controller.getCamera().zoom;
-                    controller
-                        .animateCamera(
-                          center: event.point,
-                          zoom: currentZoom + 2,
-                          nativeDuration: const Duration(milliseconds: 400),
-                        )
-                        .then((_) {
-                          if (!mounted) return;
-                          final bounds = controller.getVisibleRegion();
-                          final zoom = controller.getCamera().zoom;
-                          ref
-                              .read(
-                                mapClusterSearchProvider(
-                                  authorId: null,
-                                  filterId: 'map',
-                                ).notifier,
-                              )
-                              .searchInBounds(bounds, zoom);
-                          ref
-                              .read(
-                                mapTrailSearchProvider(
-                                  authorId: null,
-                                  filterId: 'map',
-                                ).notifier,
-                              )
-                              .searchInBounds(bounds);
-                        });
-                    return;
+                // Background tap (not on a cluster or a marker widget). With
+                // a trail selected it only deselects, so dismissing the trail
+                // panel doesn't immediately open the location panel in its
+                // place; otherwise it drops (or moves) the location marker.
+                if (_selectedTrail != null) {
+                  if (_sheetController.isAttached) {
+                    _sheetController.animateTo(
+                      sheetMediumsize,
+                      curve: Curves.easeOut,
+                      duration: const Duration(milliseconds: 300),
+                    );
                   }
-
-                  // Background tap (not on a cluster or a marker widget). With
-                  // a trail selected it only deselects, so dismissing the trail
-                  // panel doesn't immediately open the location panel in its
-                  // place; otherwise it drops (or moves) the location marker.
-                  if (_selectedTrail != null) {
-                    if (_sheetController.isAttached) {
-                      _sheetController.animateTo(
-                        sheetMediumsize,
-                        curve: Curves.easeOut,
-                        duration: const Duration(milliseconds: 300),
-                      );
-                    }
-                    setState(() {
-                      _selectedTrail = null;
-                      _selectedPolyline = null;
-                    });
-                    return;
-                  }
-                  setState(() => _selectedLocation = event.point);
+                  setState(() {
+                    _selectedTrail = null;
+                    _selectedPolyline = null;
+                  });
                   return;
                 }
+                setState(() => _selectedLocation = event.point);
+                return;
+              }
 
-                if (event is ml.MapEventCameraIdle) {
-                  final camera = _controller?.getCamera();
-                  if (camera != null) {
-                    ref
-                        .read(mapCameraProvider.notifier)
-                        .save(camera.center, camera.zoom);
-                  }
+              if (event is ml.MapEventCameraIdle) {
+                final camera = _controller?.getCamera();
+                if (camera != null) {
+                  ref
+                      .read(mapCameraProvider.notifier)
+                      .save(camera.center, camera.zoom);
                 }
-              },
-              layers: _selectedPolyline != null
-                  ? trailPolylineLayers([
-                      ml.Feature<ml.LineString>(
-                        geometry: ml.LineString.from(_selectedPolyline!),
+              }
+            },
+            layers: _selectedPolyline != null
+                ? trailPolylineLayers([
+                    ml.Feature<ml.LineString>(
+                      geometry: ml.LineString.from(_selectedPolyline!),
+                    ),
+                  ])
+                : null,
+            children: [
+              if (unclusteredMarkers.isNotEmpty)
+                ml.WidgetLayer(
+                  allowInteraction: true,
+                  markers: unclusteredMarkers,
+                ),
+              if (_selectedLocation != null)
+                ml.WidgetLayer(
+                  markers: [
+                    ml.Marker(
+                      point: _selectedLocation!,
+                      size: const Size(32, 40),
+                      // Pin tip, not its center, sits on the tapped point.
+                      alignment: Alignment.bottomCenter,
+                      child: FaIcon(
+                        FontAwesomeIcons.locationDot,
+                        size: 36,
+                        color: Theme.of(context).brightness == Brightness.light
+                            ? Theme.of(context).primaryColor
+                            : Theme.of(context).colorScheme.onSurface,
                       ),
-                    ])
-                  : null,
-              children: [
-                if (unclusteredMarkers.isNotEmpty)
-                  ml.WidgetLayer(
-                    allowInteraction: true,
-                    markers: unclusteredMarkers,
-                  ),
-                if (_selectedLocation != null)
-                  ml.WidgetLayer(
-                    markers: [
-                      ml.Marker(
-                        point: _selectedLocation!,
-                        size: const Size(32, 40),
-                        // Pin tip, not its center, sits on the tapped point.
-                        alignment: Alignment.bottomCenter,
-                        child: FaIcon(
-                          FontAwesomeIcons.locationDot,
-                          size: 36,
-                          color:
-                              Theme.of(context).brightness == Brightness.light
-                              ? Theme.of(context).primaryColor
-                              : Theme.of(context).colorScheme.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                const LocationMarkerLayer(),
-                // Clears the search bar below the status bar.
-                Positioned(
-                  top: MediaQuery.paddingOf(context).top + 76,
-                  right: 8,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: const [
-                      WandererMapCompass(hideIfRotatedNorth: true),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                const WandererMapScalebar(
-                  alignment: Alignment.topLeft,
-                  padding: EdgeInsets.only(left: 24, top: 112),
+              const LocationMarkerLayer(),
+              // Clears the search bar below the status bar.
+              Positioned(
+                top: MediaQuery.paddingOf(context).top + 76,
+                right: 8,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: const [
+                    WandererMapCompass(hideIfRotatedNorth: true),
+                  ],
                 ),
-                WandererAttribution(
-                  alignment: Alignment.bottomLeft,
-                  padding: EdgeInsets.only(
-                    left: 10,
-                    bottom: kBottomNavigationBarHeight + 45,
-                  ),
+              ),
+              const WandererMapScalebar(
+                alignment: Alignment.topLeft,
+                padding: EdgeInsets.only(left: 24, top: 112),
+              ),
+              WandererAttribution(
+                alignment: Alignment.bottomLeft,
+                padding: EdgeInsets.only(
+                  left: 10,
+                  bottom: kBottomNavigationBarHeight + 45,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
+        ),
 
         // Rides up with the sheet as it drags from min to medium size, then
         // holds still at that height and gets covered as the sheet expands
@@ -754,26 +665,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     child: FilledButton.icon(
                       onPressed: () {
                         _searchAreaController.reverse();
-                        final controller = _controller;
-                        if (controller == null) return;
-                        final bounds = controller.getVisibleRegion();
-                        final zoom = controller.getCamera().zoom;
-                        ref
-                            .read(
-                              mapClusterSearchProvider(
-                                authorId: null,
-                                filterId: 'map',
-                              ).notifier,
-                            )
-                            .searchInBounds(bounds, zoom);
-                        ref
-                            .read(
-                              mapTrailSearchProvider(
-                                authorId: null,
-                                filterId: 'map',
-                              ).notifier,
-                            )
-                            .searchInBounds(bounds);
+                        _searchVisibleArea();
                       },
                       icon: const FaIcon(
                         FontAwesomeIcons.mapLocationDot,
@@ -833,10 +725,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   // Keyed on connectivity alone, deliberately NOT on
                   // `searchResultAsync.hasError`: `mapTrailSearchProvider` is
                   // keepAlive, so returning to this screen offline after an
-                  // online visit replays the previous results with no error set —
-                  // stale trails for a viewport whose map has been replaced by the
-                  // offline takeover. This also matches the takeover above and
-                  // list_screen, both of which gate on connectivity alone.
+                  // online visit replays the previous results with no error set
+                  // — stale trails of an earlier search. This also matches
+                  // list_screen, which gates on connectivity alone.
                   child: !isOnline
                       ? _buildSheetOfflineState(scrollController)
                       : AsyncLoader(

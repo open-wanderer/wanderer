@@ -5,16 +5,19 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/base/platform_view_pop_guard.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
+import 'package:wanderer/provider/map_style_sources_provider.dart';
+import 'package:wanderer/provider/online_status_provider.dart';
+import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 
 /// A lightweight, trail-agnostic native MapLibre GL map host.
 ///
 /// Renders the basemap from [mapStyleJsonProvider] and swaps light/dark
 /// styles live via [ml.MapController.setStyle] (mirrors `TrailMap`'s
-/// style-swap pattern), but carries none of `TrailMap`'s single-trail or
-/// offline surface: no `Trail` param, no offline style rewrite, no
-/// bounds-fit-on-init. Bounds/camera work stays imperative in each caller's
-/// `onStyleLoaded` — this host only exposes the seams (`layers`, `children`,
-/// `onStyleLoaded`, `onMapEvent`, `onMapCreated`) callers build on.
+/// style-swap pattern), but carries none of `TrailMap`'s single-trail
+/// surface: no `Trail` param, no bounds-fit-on-init. Bounds/camera work stays
+/// imperative in each caller's `onStyleLoaded` — this host only exposes the
+/// seams (`layers`, `children`, `onStyleLoaded`, `onMapEvent`, `onMapCreated`)
+/// callers build on.
 ///
 /// Used by `list_detail_map_screen.dart`, `list_detail_screen.dart`'s
 /// `_ListMap`, and `map_screen.dart` — screens that render N trails
@@ -40,6 +43,14 @@ class TrailCollectionMap extends ConsumerStatefulWidget {
   final List<ml.Layer>? layers;
   final List<Widget>? children;
 
+  /// Reloads the style when the connection returns, so that tiles which failed
+  /// meanwhile are requested again. The camera stays where it is.
+  ///
+  /// A style load drops every layer added at runtime and calls
+  /// [onStyleLoaded] again. Leave this off for a caller that adds its layers
+  /// only once.
+  final bool reloadOnReconnect;
+
   const TrailCollectionMap({
     super.key,
     this.initCenter,
@@ -51,6 +62,7 @@ class TrailCollectionMap extends ConsumerStatefulWidget {
     this.onMapEvent,
     this.layers,
     this.children,
+    this.reloadOnReconnect = false,
   });
 
   @override
@@ -68,11 +80,19 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
   /// `fitBounds`) would silently no-op on a still-null controller otherwise.
   ml.StyleController? _pendingStyle;
 
-  /// The last successfully-resolved style JSON. Cached so a provider refresh
-  /// (e.g. a theme toggle) never drops us back to the loading state and
-  /// remounts the map — the live swap goes through [ml.MapController.setStyle]
-  /// instead (mirrors `TrailMap`'s approach).
+  /// The style from [mapStyleJsonProvider] that is on the map, without the
+  /// bounds [_worldBounds] may add. Cached so a provider refresh (e.g. a theme
+  /// toggle) never drops us back to the loading state and remounts the map —
+  /// the live swap goes through [ml.MapController.setStyle] instead (mirrors
+  /// `TrailMap`'s approach).
   String? _lastStyleJson;
+
+  /// Whether the style on the map is the [withWorldBounds] variant of
+  /// [_lastStyleJson]. Flips on every reload, so each reload differs from the
+  /// style it replaces.
+  bool _worldBounds = false;
+
+  bool _reloading = false;
 
   /// Cached [ml.MapOptions] + the `disabled` value it was built for --
   /// see the build-site comment.
@@ -84,6 +104,12 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
     // Live style swap: when the style JSON changes (theme toggle), swap the
     // style in place on the already-mounted map — no remount, no flash.
     ref.listen(mapStyleJsonProvider, (_, _) => _swapStyle());
+
+    ref.listen(onlineStatusProvider, (previous, online) {
+      if (widget.reloadOnReconnect && previous == false && online) {
+        _reloadStyle();
+      }
+    });
 
     final baseAsync = ref.watch(mapStyleJsonProvider);
     final baseJson = baseAsync.value;
@@ -97,8 +123,13 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
       return ColoredBox(color: Theme.of(context).colorScheme.surface);
     }
 
-    _lastStyleJson = baseJson;
+    _lastStyleJson ??= baseJson;
     return _buildMap(context, baseJson);
+  }
+
+  void _setStyle(ml.MapController controller) {
+    final json = _lastStyleJson!;
+    controller.setStyle(_worldBounds ? withWorldBounds(json) : json);
   }
 
   void _swapStyle() {
@@ -107,7 +138,30 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
     final json = ref.read(mapStyleJsonProvider).value;
     if (json != null && json != _lastStyleJson) {
       _lastStyleJson = json;
-      controller.setStyle(json);
+      _setStyle(controller);
+    }
+  }
+
+  Future<void> _reloadStyle() async {
+    final controller = _controller;
+    if (controller == null || _reloading) return;
+    _reloading = true;
+    try {
+      // The proxy needs the server's tile addresses, or the reloaded tiles
+      // would fail again.
+      if (ref.read(mapStyleSourcesProvider).value == null) {
+        ref.invalidate(mapStyleSourcesProvider);
+        try {
+          await ref
+              .read(mapStyleSourcesProvider.future)
+              .timeout(const Duration(seconds: 10));
+        } catch (_) {}
+      }
+      if (!mounted || _controller != controller) return;
+      _worldBounds = !_worldBounds;
+      _setStyle(controller);
+    } finally {
+      _reloading = false;
     }
   }
 
@@ -144,6 +198,7 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
       options: _mapOptions!,
       onMapCreated: (controller) {
         _controller = controller;
+        _worldBounds = false;
         widget.onMapCreated?.call(controller);
         final pending = _pendingStyle;
         if (pending != null) {

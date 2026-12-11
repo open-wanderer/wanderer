@@ -312,7 +312,7 @@ class _ProfileTrailMapViewState extends ConsumerState<_ProfileTrailMapView>
 
   /// Re-probes connectivity, and if it's back, invalidates the keepAlive
   /// providers `TrailCollectionMap` depends on and re-runs the last bounds
-  /// search — copied verbatim from `map_screen.dart`'s `_retryOnline`.
+  /// search.
   Future<void> _retryOnline() async {
     final online = await ref.read(onlineStatusProvider.notifier).refresh();
     if (!online) return;

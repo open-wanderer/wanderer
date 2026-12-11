@@ -6,6 +6,7 @@ import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -76,10 +77,11 @@ class MapTrailSearch extends _$MapTrailSearch {
     // The debounce timer is cancelled on dispose, but a search already past
     // it can still be awaiting the filter or the user when that happens.
     if (!ref.mounted) return;
+    if (!ref.read(onlineStatusProvider)) return;
     final api = ref.read(apiProvider);
 
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
+    final result = await AsyncValue.guard(() async {
       final filterText = filter.toFilterText(
         actor: user?.actorId ?? "",
         includeGeo: false,
@@ -121,5 +123,9 @@ class MapTrailSearch extends _$MapTrailSearch {
       final List<dynamic> hits = response.data['hits'] ?? [];
       return hits.map((json) => TrailSearchResult.fromJson(json)).toList();
     });
+    // A search that failed because the connection dropped keeps the loading
+    // state; the search after the reconnect replaces it.
+    if (result.hasError && !ref.read(onlineStatusProvider)) return;
+    state = result;
   }
 }
