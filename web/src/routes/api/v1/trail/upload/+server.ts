@@ -103,16 +103,6 @@ export async function PUT(event: RequestEvent) {
             trail.difficulty = difficulty;
         }
 
-        const activityType = parseResult.gpx.trk?.find((track) => track.type?.trim())?.type;
-        if (activityType && !trail.category) {
-            try {
-                trail.category = categoryForActivityType(activityType, await categories_index(event.fetch))?.id;
-            } catch (e: any) {
-                // The trail is still worth saving without a category.
-                console.warn("Could not load categories to match the GPX type", e);
-            }
-        }
-
         const ignoreDuplicates = data.get("ignoreDuplicates") === "true"
         if (!ignoreDuplicates) {
             let duplicate: TrailSearchResult | null = null;
@@ -123,6 +113,17 @@ export async function PUT(event: RequestEvent) {
             }
             if (duplicate !== null) {
                 throw new ClientResponseError({ status: 400, response: { message: `Duplicate trail`, id: duplicate.id, name: duplicate.name, domain: `${duplicate.author_name}${duplicate.domain ? '@' + duplicate.domain : ''}` }, })
+            }
+        }
+
+        // After the duplicate check, so rejected duplicates do not load the categories.
+        const activityType = gpxActivityType(parseResult.gpx);
+        if (activityType && !trail.category) {
+            try {
+                trail.category = categoryForActivityType(activityType, await categories_index(event.fetch))?.id;
+            } catch (e: any) {
+                // The trail is still worth saving without a category.
+                console.warn("Could not load categories to match the GPX type", e);
             }
         }
 
@@ -166,6 +167,19 @@ export async function PUT(event: RequestEvent) {
     } catch (e: any) {
         return handleError(e)
     }
+}
+
+// The first track type that is plain text. A <type> with attributes, a
+// repeated <type> or one with child elements is parsed as an object or array:
+// such a file is not valid GPX, so it just gets no category.
+function gpxActivityType(gpx: GPX): string | undefined {
+    for (const track of gpx.trk ?? []) {
+        const type: unknown = track.type;
+        if (typeof type === "string" && type.trim()) {
+            return type;
+        }
+    }
+    return undefined;
 }
 
 async function findDuplicate(ms: Meilisearch, t1: Trail) {

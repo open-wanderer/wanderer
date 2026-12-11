@@ -123,49 +123,93 @@ describe("upload of a file with positions", () => {
         expect(index).not.toHaveBeenCalled();
     });
 
-    it.each([
-        { label: "lower case", type: "running", expected: "cat-running" },
-        { label: "a different case", type: "RUNNING", expected: "cat-running" },
-        { label: "snake case", type: "trail_running", expected: "cat-trail-running" },
-        { label: "surrounding whitespace", type: "  hiking ", expected: "cat-hiking" },
-        { label: "a short name", type: "mtb", expected: "cat-mtb" },
-        { label: "a translated name", type: "Wandern", expected: "cat-hiking" },
-        { label: "an unknown activity", type: "sailing", expected: "" },
-    ])("sets the category from the GPX type when it is $label", async ({ type, expected }) => {
+    // The categories a default install seeds (db/util/category_defaults.go), with a few translations.
+    const defaultCategories = [
+        { id: "cat-hiking", name: "Hiking", translations: { de: { name: "Wandern" }, en: { name: "Hiking" } } },
+        { id: "cat-walking", name: "Walking" },
+        { id: "cat-running", name: "Running" },
+        { id: "cat-climbing", name: "Climbing" },
+        { id: "cat-skiing", name: "Skiing" },
+        { id: "cat-canoeing", name: "Canoeing" },
+        { id: "cat-biking", name: "Biking", translations: { de: { name: "Radfahren" } } },
+        { id: "cat-other", name: "Other" },
+    ];
+
+    async function uploadWithTrack(track: string, categories: unknown[] = defaultCategories, hits: unknown[] = []) {
         const { fromUpload, gpx2trail } = await vi.importActual<typeof import("#lib/util/gpx_util.ts")>("#lib/util/gpx_util.ts");
         const { trails_create } = await vi.importActual<typeof import("#lib/stores/trail_store.ts")>("#lib/stores/trail_store.ts");
         external.fromUpload.mockImplementation(fromUpload);
         external.gpx2trail.mockImplementation(gpx2trail);
         external.trails_create.mockImplementation(trails_create);
 
-        const gpxData = `<gpx><trk><name>Morning run</name><type>${type}</type><trkseg>
+        const gpxData = `<gpx><trk><name>Morning run</name>${track}<trkseg>
             <trkpt lat="0" lon="8"><ele>10</ele></trkpt><trkpt lat="0" lon="8.01"><ele>20</ele></trkpt>
         </trkseg></trk></gpx>`;
         const file = new File([gpxData], "upload.gpx", { type: "application/gpx+xml" });
-        const { event } = request([], { file, force: true });
+        const { event } = request(hits, { file, force: hits.length === 0 });
         const fetch = vi.mocked(event.fetch).mockImplementation(async (url, init) => {
             if (url === "/api/v1/valhalla/height") return Response.json({ height: [] });
-            if (String(url).startsWith("/api/v1/category?")) {
-                return Response.json({
-                    items: [
-                        { id: "cat-hiking", name: "Hiking", translations: { de: { name: "Wandern" } } },
-                        { id: "cat-mtb", name: "Mountain biking", short_name: "MTB" },
-                        { id: "cat-running", name: "Running" },
-                        { id: "cat-trail-running", name: "Trail running" },
-                    ],
-                });
-            }
+            if (String(url).startsWith("/api/v1/category?")) return Response.json({ items: categories });
             if (String(url).startsWith("/api/v1/trail/form?") && init?.method === "PUT" && init.body instanceof FormData) {
                 return Response.json({ id: "created", category: init.body.get("category") ?? "" });
             }
             throw new Error(`Unexpected request to ${url}`);
         });
+        const categoryRequested = () => fetch.mock.calls.some(([url]) => String(url).startsWith("/api/v1/category?"));
+        return { response: await PUT(event), categoryRequested };
+    }
 
-        const response = await PUT(event);
+    it.each([
+        { label: "lower case", type: "running", expected: "cat-running" },
+        { label: "a different case", type: "RUNNING", expected: "cat-running" },
+        { label: "surrounding whitespace", type: "  hiking ", expected: "cat-hiking" },
+        { label: "a translated name", type: "Wandern", expected: "cat-hiking" },
+        { label: "Gadgetbridge's cycling", type: "cycling", expected: "cat-biking" },
+        { label: "Gadgetbridge's mountain_bike", type: "mountain_bike", expected: "cat-biking" },
+        { label: "Gadgetbridge's gravel_bike", type: "gravel_bike", expected: "cat-biking" },
+        { label: "road_biking", type: "road_biking", expected: "cat-biking" },
+        { label: "mtb", type: "mtb", expected: "cat-biking" },
+        { label: "trail_running", type: "trail_running", expected: "cat-running" },
+        { label: "Strava's Run", type: "Run", expected: "cat-running" },
+        { label: "Strava's Ride", type: "Ride", expected: "cat-biking" },
+        { label: "Strava's Hike", type: "Hike", expected: "cat-hiking" },
+        { label: "an unknown activity", type: "sailing", expected: "" },
+    ])("sets the category from the GPX type when it is $label", async ({ type, expected }) => {
+        const { response, categoryRequested } = await uploadWithTrack(`<type>${type}</type>`);
 
         expect(response.status).toBe(200);
         expect(await response.json()).toMatchObject({ id: "created", category: expected });
-        expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/v1\/category\?/), expect.anything());
+        expect(categoryRequested()).toBe(true);
+    });
+
+    it("prefers an instance's own category over the alias", async () => {
+        const categories = [...defaultCategories, { id: "cat-cycling", name: "Cycling" }];
+
+        const { response } = await uploadWithTrack("<type>cycling</type>", categories);
+
+        expect(await response.json()).toMatchObject({ category: "cat-cycling" });
+    });
+
+    it.each([
+        { label: "an attribute", track: `<type lang="en">running</type>` },
+        { label: "two type elements", track: "<type>running</type><type>hiking</type>" },
+        { label: "a nested element", track: "<type><name>running</name></type>" },
+    ])("still uploads, without a category, when the type has $label", async ({ track }) => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+        const { response } = await uploadWithTrack(track);
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ id: "created", category: "" });
+        warn.mockRestore();
+    });
+
+    it("does not load categories for a rejected duplicate", async () => {
+        const { response, categoryRequested } = await uploadWithTrack("<type>running</type>", defaultCategories, [duplicate]);
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ message: "Duplicate trail" });
+        expect(categoryRequested()).toBe(false);
     });
 
     it("does not look up categories when the GPX has no type", async () => {
