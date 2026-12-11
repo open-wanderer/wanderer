@@ -67,6 +67,9 @@ class ArchiveTestServer {
   /// the given start, total or ETag in place of the real ones.
   ({int? start, int? total, String? etag})? forcedPartial;
 
+  /// JSON bodies to answer other paths with, keyed by path.
+  final Map<String, String> jsonRoutes = {};
+
   /// Every request received so far, oldest first.
   final List<RecordedRequest> requests = [];
 
@@ -104,6 +107,12 @@ class ArchiveTestServer {
   }
 
   Future<void> _answer(HttpRequest request, HttpResponse response) async {
+    final json = jsonRoutes[request.uri.path];
+    if (json != null) {
+      response.headers.contentType = ContentType.json;
+      response.write(json);
+      return response.close();
+    }
     if (request.uri.path != route) {
       response.statusCode = HttpStatus.notFound;
       return response.close();

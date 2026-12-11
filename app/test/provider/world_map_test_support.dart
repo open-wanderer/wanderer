@@ -75,8 +75,12 @@ class TestAuth extends Auth {
 }
 
 /// Polls [done] on the real clock until it holds.
-Future<void> until(bool Function() done, String what) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 20));
+Future<void> until(
+  bool Function() done,
+  String what, {
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final deadline = DateTime.now().add(timeout);
   while (!done()) {
     if (DateTime.now().isAfter(deadline)) fail('Timed out waiting for $what');
     await Future<void>.delayed(const Duration(milliseconds: 20));
