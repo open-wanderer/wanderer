@@ -287,6 +287,29 @@ func TestModerationCaseCompare(t *testing.T) {
 		}
 	})
 
+	t.Run("the picture of a reporter", func(t *testing.T) {
+		trail := c.f.save("trails", map[string]any{"name": "Pictured", "author": b.Id, "public": true})
+		c.report(c.a, "trail", trail, "other")
+		iri := trail.GetString("iri")
+		id := c.load("trail", iri).Reports[0].ID
+		if report := c.load("trail", iri).Reports[0]; report.Attachment != nil || report.AttachmentDropped {
+			t.Errorf("report = %+v, want no picture", report)
+		}
+		if _, err := c.f.app.DB().NewQuery("UPDATE reports SET attachment = 'proof_abc.png' WHERE id = {:id}").Bind(dbx.Params{"id": id}).Execute(); err != nil {
+			t.Fatal(err)
+		}
+		want := &moderation.File{Collection: "reports", Record: id, File: "proof_abc.png"}
+		if report := c.load("trail", iri).Reports[0]; !reflect.DeepEqual(report.Attachment, want) {
+			t.Errorf("attachment = %+v, want %+v", report.Attachment, want)
+		}
+		if _, err := c.f.app.DB().NewQuery("UPDATE reports SET attachment_dropped = 1 WHERE id = {:id}").Bind(dbx.Params{"id": id}).Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if report := c.load("trail", iri).Reports[0]; report.Attachment != nil || !report.AttachmentDropped {
+			t.Errorf("report = %+v, want no picture and a note that it was dropped", report)
+		}
+	})
+
 	t.Run("a report without a reporter is compared like any other", func(t *testing.T) {
 		trail := c.f.save("trails", map[string]any{"name": "Anonymous", "author": b.Id, "public": true, "description": "<p>before</p>"})
 		c.report(c.a, "trail", trail, "other")
