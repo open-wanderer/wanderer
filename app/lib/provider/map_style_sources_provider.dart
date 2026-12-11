@@ -32,3 +32,23 @@ class MapStyleSourcesNotifier extends _$MapStyleSourcesNotifier {
     }
   }
 }
+
+/// The sources, asked for again first when an earlier request left none (the
+/// provider keeps its error for the whole session). Null when there are none
+/// after [wait]. [read] and [invalidate] are those of a `Ref` or a
+/// `WidgetRef`.
+Future<MapStyleSources?> loadMapStyleSources({
+  required T Function<T>(ProviderListenable<T> provider) read,
+  required void Function(ProviderOrFamily provider) invalidate,
+  Duration wait = const Duration(seconds: 10),
+}) async {
+  final current = read(mapStyleSourcesProvider);
+  if (current.value == null && !current.isLoading) {
+    invalidate(mapStyleSourcesProvider);
+  }
+  try {
+    return await read(mapStyleSourcesProvider.future).timeout(wait);
+  } catch (_) {
+    return null;
+  }
+}

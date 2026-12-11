@@ -42,7 +42,7 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
     // any exception both exit via the outer `finally` first.
     final regionFutures = <Future<void>>[];
     ProviderSubscription? aggregateSub;
-    Future<void>? glyphCacheWarm;
+    Future<bool>? glyphCacheWarm;
     // Set once the trail's own download resolves so
     // the deferred aggregate success below (fired after all region futures
     // settle) knows whether the trail side actually succeeded.
@@ -105,11 +105,12 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
       final toastNotifier = ref.read(toastProvider.notifier);
 
       // Trail download is a second, independent trigger for the shared
-      // app-wide glyph/sprite cache warm. Fire it concurrently with the trail
-      // download and await it separately (below) so a glyph-cache failure never
-      // fails or corrupts the trail entity write. Idempotent + keepAlive → a
-      // no-op if the map was already opened first.
-      glyphCacheWarm = ref.read(glyphSpriteCacheProvider.future);
+      // app-wide glyph/sprite cache warm, started by the user and so also over
+      // mobile data. Fire it concurrently with the trail download and await it
+      // separately (below) so a glyph-cache failure never fails or corrupts the
+      // trail entity write. It waits for a pass that is already running and
+      // ends at once when the set is complete.
+      glyphCacheWarm = ref.read(glyphSpriteCacheProvider.notifier).warm();
 
       toastNotifier.add(
         ToastMessage(

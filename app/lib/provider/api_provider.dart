@@ -55,6 +55,10 @@ class Api extends _$Api {
   /// on the same instance and a `late final` reassignment would throw.
   CancelToken _sessionCancelToken = CancelToken();
 
+  /// The token a request without its own carries, for work that needs a token
+  /// of its own and must still end on sign-out.
+  CancelToken get sessionCancelToken => _sessionCancelToken;
+
   @override
   Dio build() {
     final cookieJar = ref.watch(cookieJarProvider);

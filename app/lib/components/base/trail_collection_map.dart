@@ -149,14 +149,7 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
     try {
       // The proxy needs the server's tile addresses, or the reloaded tiles
       // would fail again.
-      if (ref.read(mapStyleSourcesProvider).value == null) {
-        ref.invalidate(mapStyleSourcesProvider);
-        try {
-          await ref
-              .read(mapStyleSourcesProvider.future)
-              .timeout(const Duration(seconds: 10));
-        } catch (_) {}
-      }
+      await loadMapStyleSources(read: ref.read, invalidate: ref.invalidate);
       if (!mounted || _controller != controller) return;
       _worldBounds = !_worldBounds;
       _setStyle(controller);
