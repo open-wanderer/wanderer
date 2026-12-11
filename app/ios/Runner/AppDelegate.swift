@@ -53,7 +53,8 @@ final class NetworkStateChannel: NSObject, FlutterStreamHandler {
       return ["network": "", "unmeteredWifi": false]
     }
     let unmeteredWifi =
-      !path.isExpensive && !path.isConstrained && !path.usesInterfaceType(.cellular)
+      !path.isExpensive && !path.isConstrained
+      && (path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
     return [
       "network": path.availableInterfaces.first?.name ?? "unknown",
       "unmeteredWifi": unmeteredWifi,
