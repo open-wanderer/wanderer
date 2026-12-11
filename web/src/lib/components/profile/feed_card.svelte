@@ -264,7 +264,7 @@
             >
                 {#snippet toggle({ toggleMenu: openDropdown, isOpen })}
                     <button
-                        class="btn-icon h-10"
+                        class="btn-icon h-10!"
                         onclick={openDropdown}
                         aria-label={$_("more-actions")}
                         aria-haspopup="menu"

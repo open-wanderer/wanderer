@@ -175,7 +175,7 @@ describe("the card", () => {
         const target = mountCard();
         const button = trigger(target)!;
 
-        expect(button.classList.contains("h-10")).toBe(true);
+        expect(button.classList.contains("h-10!")).toBe(true);
         expect(button.getAttribute("aria-haspopup")).toBe("menu");
         expect(button.getAttribute("aria-expanded")).toBe("false");
         button.click();
