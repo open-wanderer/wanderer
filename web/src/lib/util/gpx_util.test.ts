@@ -435,6 +435,17 @@ describe("fromFile", () => {
         expect(gpxData).toBe(multiLegGpx);
     });
 
+    it("stores the routes as tracks when the file's tracks have no usable point", async () => {
+        const content = `<gpx><rte><rtept lat="1" lon="1"/><rtept lat="2" lon="2"/></rte><trk/>` +
+            `<trk><trkseg/></trk></gpx>`;
+
+        const { gpxData } = await fromFile(new Blob([content]));
+
+        const stored = GPX.parse(gpxData);
+        expect(stored.rte).toBeUndefined();
+        expect(coordinates(stored)).toEqual([[[[1, 1], [2, 2]]]]);
+    });
+
     it("keeps a file with both a route and a track as uploaded", async () => {
         const content = `<gpx><rte><rtept lat="1" lon="1"/><rtept lat="2" lon="2"/></rte>` +
             `<trk><trkseg><trkpt lat="3" lon="3"/><trkpt lat="4" lon="4"/></trkseg></trk></gpx>`;

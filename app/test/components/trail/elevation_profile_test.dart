@@ -269,6 +269,23 @@ void main() {
     });
   });
 
+  group('buildRawTrackPoints on a route-only file', () {
+    test('returns one entry per usable route point with an elevation', () {
+      final gpx = parseGpxSafely(
+        '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><rte>'
+        '<rtept lat="46.499"><ele>1990</ele></rtept>'
+        '<rtept lat="46.5" lon="10.5"><ele>2000</ele></rtept>'
+        '<rtept lat="46.501" lon="10.5"/>'
+        '<rtept lat="46.502" lon="10.5"><ele>2020</ele></rtept>'
+        '</rte></gpx>',
+      );
+
+      final raw = buildRawTrackPoints(gpx);
+
+      expect(raw.map((p) => p.elevationM), [2000, 2020]);
+    });
+  });
+
   group('elevationAtDistance', () {
     List<TrackPoint> twoPoints() => [
       TrackPoint(

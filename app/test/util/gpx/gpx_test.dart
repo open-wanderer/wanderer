@@ -172,4 +172,57 @@ void main() {
       },
     );
   });
+
+  group('allWaypoints / allPoints / getBounds follow the measured tracks', () {
+    const routeOnly =
+        '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">'
+        '<rte><name>A</name>'
+        '<rtept lat="46.499"/>'
+        '<rtept lat="46.5" lon="10.5"/>'
+        '<rtept lat="46.501" lon="10.5"/></rte>'
+        '<rte><name>B</name>'
+        '<rtept lat="46.502" lon="10.5"/>'
+        '<rtept lat="46.503" lon="10.5"/></rte></gpx>';
+
+    test('a route-only file draws the usable route points in order', () {
+      final gpx = parseGpxSafely(routeOnly);
+
+      expect(gpx.allWaypoints.map((p) => p.lat), [
+        46.5,
+        46.501,
+        46.502,
+        46.503,
+      ]);
+      expect(gpx.allPoints, hasLength(4));
+      final bounds = gpx.getBounds()!;
+      expect(bounds.latitudeSouth, 46.5);
+      expect(bounds.latitudeNorth, 46.503);
+      expect(
+        gpx.distanceFromStartTo(const Geographic(lat: 46.5015, lon: 10.5)),
+        isNotNull,
+      );
+    });
+
+    test('a file with a track draws the track points only', () {
+      final gpx = parseGpxSafely(
+        '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">'
+        '<rte><rtept lat="-33.85" lon="151.2"/><rtept lat="-33.86" lon="151.2"/></rte>'
+        '<trk><trkseg><trkpt lat="47.0" lon="11.0"/><trkpt lat="47.1" lon="11.1"/>'
+        '</trkseg></trk></gpx>',
+      );
+
+      expect(gpx.allPoints.map((p) => p.lat), [47.0, 47.1]);
+    });
+
+    test('an empty track beside a positioned route draws the route', () {
+      final gpx = parseGpxSafely(
+        '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">'
+        '<rte><rtept lat="46.5" lon="10.5"/><rtept lat="46.6" lon="10.5"/></rte>'
+        '<trk></trk></gpx>',
+      );
+
+      expect(gpx.allPoints, hasLength(2));
+      expect(gpx.getBounds(), isNotNull);
+    });
+  });
 }
