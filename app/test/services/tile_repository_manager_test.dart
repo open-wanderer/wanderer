@@ -184,7 +184,7 @@ void main() {
     });
   });
 
-  group('resolveRegionForTile', () {
+  group('resolveRegionsForTile', () {
     // A tile bbox inside every region built below.
     const tileBounds = LngLatBounds(
       longitudeWest: 4,
@@ -226,9 +226,9 @@ void main() {
           localFilePath: '/abs/small.pmtiles',
         );
 
-      final winner = resolveRegionForTile([big, small], tileBounds, dem: false);
+      final winner = resolveRegionsForTile([big, small], tileBounds, dem: false);
 
-      expect(winner?.path, 'small');
+      expect(winner.first.path, 'small');
     });
 
     test('a region overlapping the tile with a null package target is not a candidate', () {
@@ -240,9 +240,9 @@ void main() {
             );
 
       final winner =
-          resolveRegionForTile([noPackage, withPackage], tileBounds, dem: false);
+          resolveRegionsForTile([noPackage, withPackage], tileBounds, dem: false);
 
-      expect(winner?.path, 'with-package');
+      expect(winner.first.path, 'with-package');
     });
 
     test('equal-area overlapping candidates: most-recent downloadedAtUtc wins', () {
@@ -257,9 +257,9 @@ void main() {
           downloadedAtUtc: DateTime.utc(2026, 6, 1),
         );
 
-      final winner = resolveRegionForTile([older, newer], tileBounds, dem: false);
+      final winner = resolveRegionsForTile([older, newer], tileBounds, dem: false);
 
-      expect(winner?.path, 'newer');
+      expect(winner.first.path, 'newer');
     });
 
     test('equal-area tie: a null downloadedAtUtc sorts as epoch-zero and loses', () {
@@ -273,9 +273,9 @@ void main() {
           downloadedAtUtc: DateTime.utc(2020, 1, 1),
         );
 
-      final winner = resolveRegionForTile([undated, dated], tileBounds, dem: false);
+      final winner = resolveRegionsForTile([undated, dated], tileBounds, dem: false);
 
-      expect(winner?.path, 'dated');
+      expect(winner.first.path, 'dated');
     });
 
     test('dem:true resolves against demPackage; a vector-only region is not a DEM candidate', () {
@@ -289,9 +289,9 @@ void main() {
         );
 
       final winner =
-          resolveRegionForTile([vectorOnly, demRegion], tileBounds, dem: true);
+          resolveRegionsForTile([vectorOnly, demRegion], tileBounds, dem: true);
 
-      expect(winner?.path, 'dem-region');
+      expect(winner.first.path, 'dem-region');
     });
 
     test('dem:false resolves against vectorPackage; a DEM-only region is not a vector candidate', () {
@@ -300,21 +300,81 @@ void main() {
           localFilePath: '/abs/dem-only.pmtiles',
         );
 
-      final winner = resolveRegionForTile([demOnly], tileBounds, dem: false);
+      final winner = resolveRegionsForTile([demOnly], tileBounds, dem: false);
 
-      expect(winner, isNull);
+      expect(winner, isEmpty);
     });
 
-    test('no overlapping downloaded region -> returns null', () {
+    test('no overlapping downloaded region -> returns an empty list', () {
       final r = region(id: 'r')
         ..vectorPackage.target = DownloadedTilePackageEntity(
           localFilePath: '/abs/r.pmtiles',
         );
 
       final winner =
-          resolveRegionForTile([r], outsideTileBounds, dem: false);
+          resolveRegionsForTile([r], outsideTileBounds, dem: false);
 
-      expect(winner, isNull);
+      expect(winner, isEmpty);
+    });
+
+    test('no region at all -> empty list', () {
+      expect(resolveRegionsForTile([], tileBounds, dem: false), isEmpty);
+    });
+
+    test('every overlapping region is returned, smallest area first', () {
+      RegionEntity sized(String id, double half) => region(
+        id: id,
+        minLon: 5 - half,
+        minLat: 5 - half,
+        maxLon: 5 + half,
+        maxLat: 5 + half,
+      )..vectorPackage.target = DownloadedTilePackageEntity(
+        localFilePath: '/abs/$id.pmtiles',
+      );
+
+      final ordered = resolveRegionsForTile(
+        [sized('huge', 40), sized('tiny', 2), sized('mid', 10)],
+        tileBounds,
+        dem: false,
+      );
+
+      expect(ordered.map((r) => r.path), ['tiny', 'mid', 'huge']);
+    });
+
+    test('equal area and date: the path decides, for both input orders', () {
+      RegionEntity dated(String id) => region(id: id)
+        ..vectorPackage.target = DownloadedTilePackageEntity(
+          localFilePath: '/abs/$id.pmtiles',
+          downloadedAtUtc: DateTime.utc(2026, 3, 1),
+        );
+      final a = dated('a');
+      final b = dated('b');
+
+      expect(
+        resolveRegionsForTile([a, b], tileBounds, dem: false).map((r) => r.path),
+        ['a', 'b'],
+      );
+      expect(
+        resolveRegionsForTile([b, a], tileBounds, dem: false).map((r) => r.path),
+        ['a', 'b'],
+      );
+    });
+
+    test('a region that only touches the tile edge is in the list', () {
+      final touching = region(id: 'touching')
+        ..vectorPackage.target = DownloadedTilePackageEntity(
+          localFilePath: '/abs/touching.pmtiles',
+        );
+      const edgeTile = LngLatBounds(
+        longitudeWest: 10,
+        longitudeEast: 12,
+        latitudeSouth: 4,
+        latitudeNorth: 6,
+      );
+
+      final ordered = resolveRegionsForTile([touching], edgeTile, dem: false);
+
+      expect(ordered.map((r) => r.path), ['touching']);
     });
   });
 }

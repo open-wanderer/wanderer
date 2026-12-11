@@ -29,9 +29,9 @@ import 'package:wanderer/util/region/map_cache_path.dart';
 const String kDemTileJsonUrl = 'https://tiles.mapterhorn.com/tilejson.json';
 
 /// Loopback-only `HttpServer` serving four route families: vector/DEM tiles
-/// from a downloaded region's `.pmtiles` archive (vector tiles up to zoom 6
-/// also from the world archive), and glyphs/sprites from the shared
-/// `map_cache`.
+/// from the `.pmtiles` archives of the downloaded regions that overlap the
+/// tile (vector tiles up to zoom 6 also from the world archive), and
+/// glyphs/sprites from the shared `map_cache`.
 ///
 /// Tiles are never reverse-proxied — their per-pan volume must stay off the
 /// root isolate, so a coverage miss answers 302/503 and lets MapLibre fetch
@@ -43,7 +43,7 @@ const String kDemTileJsonUrl = 'https://tiles.mapterhorn.com/tilejson.json';
 /// adding and removing per-region `pmtiles://` sources as the camera moves.
 /// That incremental reconcile used to desync its tracking sets under
 /// overlapping camera-idle events; here there is nothing left to race, because
-/// each request resolves its own region via [resolveRegionForTile].
+/// each request resolves its own regions via [resolveRegionsForTile].
 ///
 /// Binds `InternetAddress.loopbackIPv4` on a port drawn once at install from
 /// the IANA dynamic range and persisted (`tile_proxy_identity.dart`) —
@@ -250,17 +250,18 @@ class TileProxyServer {
   }
 
   /// Routes four families under `/<secret>/…`: `vector/{z}/{x}/{y}.pbf` and
-  /// `dem/{z}/{x}/{y}.png` (a region archive first, for vector tiles up to
-  /// zoom 6 then the world archive, otherwise redirect-or-503), plus
-  /// `glyphs/{fontstack}/{range}.pbf` and `sprite/<fileName>` (local-first,
-  /// reverse-proxied with write-through on a miss).
+  /// `dem/{z}/{x}/{y}.png` (every overlapping region archive, smallest first,
+  /// for vector tiles up to zoom 6 then the world archive, otherwise
+  /// redirect-or-503), plus `glyphs/{fontstack}/{range}.pbf` and
+  /// `sprite/<fileName>` (local-first, reverse-proxied with write-through on a
+  /// miss).
   ///
   /// 404/400 is reserved for requests that can never succeed: empty path,
   /// wrong secret, unknown route shape, out-of-range z/x/y, or a
   /// non-whitelisted fontstack or filename. Every retryable miss — uncovered
   /// tile, region with no package path, vanished archive, tile absent from
-  /// every archive that could hold it, uncached asset with no known upstream — goes to
-  /// [_redirectOrUnavailable] instead.
+  /// every archive that could hold it, uncached asset with no known upstream —
+  /// goes to [_redirectOrUnavailable] instead.
   Future<void> _handle(HttpRequest request) async {
     final segments = request.uri.pathSegments;
     if (segments.isEmpty) {
@@ -302,43 +303,12 @@ class TileProxyServer {
       // Computed once and reused by every retryable-miss branch below.
       final target = _upstreamRedirectTargetFor(kind, z: z, x: x, y: y);
 
-      final tileBounds = tileToBounds(z, x, y);
-      // resolveRegionForTile is @visibleForTesting so its pure shape stays
-      // testable without a live Store; this handler is its one production
-      // caller.
-      // ignore: invalid_use_of_visible_for_testing_member
-      final region = resolveRegionForTile(
-        _regions(),
-        LngLatBounds(
-          longitudeWest: tileBounds.west,
-          longitudeEast: tileBounds.east,
-          latitudeSouth: tileBounds.south,
-          latitudeNorth: tileBounds.north,
-        ),
-        dem: kind == 'dem',
-      );
-
-      // Archive path comes ONLY from the winning region's own localFilePath,
-      // validated at write time — never assembled from the request path. That
-      // is what eliminates traversal structurally.
-      final localFilePath = region == null
-          ? null
-          : kind == 'dem'
-          ? region.demPackage.target?.localFilePath
-          : region.vectorPackage.target?.localFilePath;
       final tileId = ZXY(z, x, y).toTileId();
 
-      // A region archive that is gone mid-session or lacks the tile is the
-      // same retryable outcome as no coverage.
-      if (localFilePath != null) {
-        final served = await _readTile(localFilePath, tileId);
-        if (served != null) return _sendTile(request, served);
-      }
-
-      // The world archive covers every vector tile up to its top zoom that no
-      // region archive answered. Higher zooms are never taken from it.
-      if (kind == 'vector' && z <= worldArchiveMaxZoom) {
-        final served = await _readTile(_worldArchivePath, tileId);
+      // The first archive that has the tile answers; an archive that is gone
+      // mid-session, damaged or lacks the tile hands over to the next one.
+      for (final archivePath in _archivesFor(kind, z, x, y)) {
+        final served = await _readTile(archivePath, tileId);
         if (served != null) return _sendTile(request, served);
       }
 
@@ -356,6 +326,39 @@ class TileProxyServer {
 
     request.response.statusCode = HttpStatus.notFound;
     return request.response.close();
+  }
+
+  /// The archives that may hold tile [z]/[x]/[y] of [kind], in the order they
+  /// are asked: every overlapping region, smallest first, then the world
+  /// archive for vector tiles up to its top zoom. Evaluated lazily, so an
+  /// archive is only opened once the ones before it missed.
+  ///
+  /// Paths come ONLY from the regions' own `localFilePath`, validated at write
+  /// time, and the fixed world path — never from the request path. That is
+  /// what eliminates traversal structurally.
+  Iterable<String> _archivesFor(String kind, int z, int x, int y) sync* {
+    final dem = kind == 'dem';
+    final bounds = tileToBounds(z, x, y);
+    // resolveRegionsForTile is @visibleForTesting so its pure shape stays
+    // testable without a live Store; this is its one production caller.
+    // ignore: invalid_use_of_visible_for_testing_member
+    final regions = resolveRegionsForTile(
+      _regions(),
+      LngLatBounds(
+        longitudeWest: bounds.west,
+        longitudeEast: bounds.east,
+        latitudeSouth: bounds.south,
+        latitudeNorth: bounds.north,
+      ),
+      dem: dem,
+    );
+    for (final region in regions) {
+      final path = dem
+          ? region.demPackage.target?.localFilePath
+          : region.vectorPackage.target?.localFilePath;
+      if (path != null) yield path;
+    }
+    if (!dem && z <= worldArchiveMaxZoom) yield _worldArchivePath;
   }
 
   /// Reads one tile from the archive at [archivePath], decompressed. `null`
