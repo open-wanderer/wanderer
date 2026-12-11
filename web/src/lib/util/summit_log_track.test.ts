@@ -55,6 +55,15 @@ describe('summitLogMapTrail', () => {
     expect(trail.lon).toBe(8.5);
   });
 
+  it('starts at the first usable point of the first track that has one', () => {
+    const log = new SummitLog('2026-11-01', { id: 'abcdefghijklmno' });
+    const leadingEmpty = `<?xml version="1.0"?><gpx version="1.1" creator="t"><trk><trkseg></trkseg></trk><trk><trkseg><trkpt lat="47.5"></trkpt><trkpt lat="47.6" lon="8.6"></trkpt></trkseg></trk></gpx>`;
+    const trail = summitLogMapTrail(log, { gpx_data: leadingEmpty });
+
+    expect(trail.lat).toBe(47.6);
+    expect(trail.lon).toBe(8.6);
+  });
+
   it('sets neither a line nor a start for GPX text that does not parse', () => {
     const log = new SummitLog('2026-11-01', { id: 'abcdefghijklmno' });
     const trail = summitLogMapTrail(log, { gpx_data: 'not gpx' });

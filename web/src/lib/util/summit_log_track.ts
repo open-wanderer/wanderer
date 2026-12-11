@@ -1,4 +1,5 @@
 import GPX from "#lib/models/gpx/gpx.ts";
+import { hasUsablePosition } from "#lib/models/gpx/waypoint.ts";
 import { Trail } from "#lib/models/trail.ts";
 import type { SummitLog } from "#lib/models/summit_log.ts";
 import { trackStart, type DisplayRoute } from "#lib/util/track_util.ts";
@@ -25,7 +26,9 @@ export function summitLogMapTrail(log: SummitLog, route: DisplayRoute): Trail {
       // parse throws on a body that is not GPX.
       const gpx = GPX.parse(route.gpx_data);
       gpx.convertRoutesToTracks();
-      const first = gpx.trk?.at(0)?.trkseg?.at(0)?.trkpt?.at(0);
+      const first = gpx.firstTrackWithPositions()?.trkseg
+        ?.flatMap((segment) => segment.trkpt ?? [])
+        .find(hasUsablePosition);
       mapTrail.expand!.gpx_data = route.gpx_data;
       if (first?.$.lat !== undefined && first.$.lon !== undefined) {
         mapTrail.lat = first.$.lat;
