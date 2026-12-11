@@ -108,6 +108,8 @@ const fixturesWithElevation = new Set([
     "17-route-only-promotion",
     "18-mixed-rte-trk",
     "19-descent-out-and-back",
+    "20-empty-trk-route-fallback",
+    "21-leading-empty-trk",
 ]);
 
 describe("routeMetricFacts against the corpus", () => {
