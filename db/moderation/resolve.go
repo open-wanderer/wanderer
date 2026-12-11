@@ -59,6 +59,15 @@ func Dismiss(app core.App, kind, iri, seenUntil string) (resolved, stillOpen int
 	return resolved, stillOpen, nil
 }
 
+// CountOpenForActor returns how many open reports name the actor as the author
+// of their object, the profile and everything they posted included.
+func CountOpenForActor(app core.App, actorID string) (int64, error) {
+	var count int64
+	err := app.DB().NewQuery("SELECT COUNT(*) FROM reports WHERE status = 'open' AND target_actor = {:actor}").
+		Bind(dbx.Params{"actor": actorID}).Row(&count)
+	return count, err
+}
+
 // closeOpen closes the open reports of one object with the given action, only
 // those created at or before createdUntil when that is not empty.
 func closeOpen(db dbx.Builder, kind, iri, action, createdUntil string) (int64, error) {
