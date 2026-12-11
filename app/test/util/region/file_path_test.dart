@@ -88,6 +88,15 @@ void main() {
     });
   });
 
+  group('worldArchivePath', () {
+    test('builds a root-rooted world.pmtiles path outside regions/', () {
+      final path = worldArchivePath(root);
+      expect(path, p.join(root, 'world', 'world.pmtiles'));
+      expect(p.isWithin(root, path), isTrue);
+      expect(p.isWithin(p.join(root, 'regions'), path), isFalse);
+    });
+  });
+
   group('regionDemPath', () {
     test('builds a root-rooted dem.pmtiles path under the same region dir', () {
       final path = regionDemPath(root, regionPath);

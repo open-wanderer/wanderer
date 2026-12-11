@@ -9,6 +9,8 @@ import java.security.KeyStore
 import org.maplibre.android.MapLibre
 
 class MainActivity : FlutterActivity() {
+    private var networkState: NetworkStateChannel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -47,6 +49,18 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+
+        networkState = NetworkStateChannel(
+            applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
+    }
+
+    // The system callback must not outlive the engine that listens to it.
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        networkState?.stop()
+        networkState = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun readUserCaCertificates(): List<ByteArray> {

@@ -23,6 +23,7 @@ import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
+import 'package:wanderer/provider/world_map_download_provider.dart';
 import 'package:wanderer/services/tile_proxy_server.dart';
 import 'package:wanderer/services/user_ca_trust.dart';
 import 'package:wanderer/util/image_cache.dart';
@@ -237,6 +238,9 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) => _maybeResume());
     }, fireImmediately: true);
 
+    // Reading the notifier is what starts it listening to auth and network.
+    ref.read(worldMapDownloadProvider.notifier);
+
     // Inbound share intents: while running (stream) and cold-start (initial).
     _shareSub = ReceiveSharingIntent.instance.getMediaStream().listen((files) {
       if (files.isEmpty) return;
@@ -259,6 +263,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      ref.read(worldMapDownloadProvider.notifier).resume();
       unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
     }
   }
