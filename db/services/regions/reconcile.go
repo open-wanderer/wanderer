@@ -111,18 +111,27 @@ func removeInterruptedBuilds(app core.App) {
 	}
 }
 
-// WarnIfExtractorMissing logs a warning at startup when a region is enabled but
-// the pmtiles CLI that builds its archives is not on PATH. The Docker image
-// ships it; native installs have to provide it themselves, and without it every
-// build fails.
+// WarnIfExtractorMissing logs a warning at startup when an archive is due to be
+// built, the world archive or one of an enabled region, but the pmtiles CLI
+// that builds it is not on PATH. The Docker image ships it; native installs have
+// to provide it themselves, and without it every build fails.
 func WarnIfExtractorMissing(app core.App) {
-	if _, err := exec.LookPath("pmtiles"); err != nil {
-		enabled, countErr := app.CountRecords("regions", dbx.HashExp{"kind": "leaf", "enabled": true})
-		if countErr != nil || enabled == 0 {
-			return
-		}
-		app.Logger().Warn("pmtiles is not on PATH; offline region archives cannot be built until it is installed", "error", err)
+	_, err := exec.LookPath("pmtiles")
+	if err == nil || !extractorNeeded(app) {
+		return
 	}
+	app.Logger().Warn("pmtiles is not on PATH; offline map archives cannot be built until it is installed", "error", err)
+}
+
+// extractorNeeded reports whether a build pass would run pmtiles: the world
+// archive is due, or a region is enabled. The world archive is checked first
+// because it needs no database.
+func extractorNeeded(app core.App) bool {
+	if worldArchiveNeeded(app) {
+		return true
+	}
+	enabled, err := app.CountRecords("regions", dbx.HashExp{"kind": "leaf", "enabled": true})
+	return err == nil && enabled > 0
 }
 
 // archiveFileExists reports whether a regular file exists at path.

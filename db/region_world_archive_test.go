@@ -173,3 +173,54 @@ func TestWorldArchiveIsBuiltAtStartAndServedToSignedInUsers(t *testing.T) {
 		t.Errorf("temporary build file left behind: %v", err)
 	}
 }
+
+func writeWorldArchiveFile(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(worldArchiveStandInBytes), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorldArchiveIsNotServedWhileUnfinished(t *testing.T) {
+	f := newWorldArchiveFixture(t)
+	writeWorldArchiveFile(t, regions.WorldArchivePath(f.app)+".building")
+
+	for _, signedIn := range []bool{true, false} {
+		want := http.StatusNotFound
+		if !signedIn {
+			want = http.StatusUnauthorized
+		}
+		if got := f.world(signedIn, nil).Code; got != want {
+			t.Errorf("signed in = %v: status %d, want %d", signedIn, got, want)
+		}
+	}
+}
+
+func TestWorldArchiveIsServedWithTheBuildSwitchedOff(t *testing.T) {
+	f := newWorldArchiveFixture(t)
+	t.Setenv("REGION_ARCHIVE_WORLD", "false")
+	writeWorldArchiveFile(t, regions.WorldArchivePath(f.app))
+
+	response := f.world(true, nil)
+
+	if response.Code != http.StatusOK || response.Body.String() != worldArchiveStandInBytes {
+		t.Errorf("status %d, body %q, want 200 and the archive", response.Code, response.Body.String())
+	}
+	if _, err := os.Stat(regions.WorldArchivePath(f.app)); err != nil {
+		t.Errorf("the archive was removed: %v", err)
+	}
+}
+
+func TestWorldArchiveIsNotARegion(t *testing.T) {
+	f := newWorldArchiveFixture(t)
+	writeWorldArchiveFile(t, regions.WorldArchivePath(f.app))
+
+	for _, path := range []string{"/regions/_world/download", "/regions/_world/download-dem"} {
+		if got := f.request(http.MethodGet, path, true, nil).Code; got != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", path, got)
+		}
+	}
+}
