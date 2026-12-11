@@ -241,7 +241,7 @@
             {#if !target.authorBlocked}
                 <div
                     class="{failure
-                        ? 'max-h-[calc(100dvh-18rem)]'
+                        ? 'max-h-[calc(100dvh-24rem)]'
                         : 'max-h-[calc(100dvh-14rem)]'} overflow-y-auto space-y-4"
                 >
                     <p class="wrap-anywhere">
@@ -257,7 +257,7 @@
                          header and buttons stay inside the window. -->
                     <div
                         class="{failure
-                            ? 'max-h-[calc(100dvh-18rem)]'
+                            ? 'max-h-[calc(100dvh-24rem)]'
                             : 'max-h-[calc(100dvh-14rem)]'} overflow-y-auto px-1 -mx-1 py-1 -my-1 space-y-4"
                     >
                         <div

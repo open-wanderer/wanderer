@@ -257,7 +257,7 @@ describe("form layout", () => {
         await send();
         await vi.waitFor(() => expect(alertText()).not.toBe(""));
 
-        expect(scroller().className).toContain("max-h-[calc(100dvh-18rem)]");
+        expect(scroller().className).toContain("max-h-[calc(100dvh-24rem)]");
         expect(scroller().className).not.toContain("max-h-[calc(100dvh-14rem)]");
     });
 
@@ -847,7 +847,7 @@ describe("Report sent stage", () => {
 
         await pressBlock();
 
-        expect(scroller.className).toContain("max-h-[calc(100dvh-18rem)]");
+        expect(scroller.className).toContain("max-h-[calc(100dvh-24rem)]");
     });
 
     it("renders markup in the handle as text", async () => {
