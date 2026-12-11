@@ -20,6 +20,7 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/provider/device_network_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
@@ -157,6 +158,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   // closed alongside `_authSub` in [dispose].
   bool _syncDrainColdStartKicked = false;
   ProviderSubscription? _onlineStatusSub;
+  ProviderSubscription? _deviceNetworkSub;
 
   StreamSubscription<List<SharedMediaFile>>? _shareSub;
 
@@ -196,6 +198,20 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     ) {
       if (prev == false && next == true) {
         unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
+      }
+    });
+
+    // Also while online: a lost connection that no request has noticed must
+    // turn the status, or its return goes unnoticed as well. The first event
+    // after the start is the baseline, not a change.
+    _deviceNetworkSub = ref.listenManual<NetworkState?>(deviceNetworkProvider, (
+      NetworkState? prev,
+      NetworkState? next,
+    ) {
+      if (prev != null && next != null) {
+        unawaited(
+          ref.read(onlineStatusProvider.notifier).recheckAfterNetworkChange(),
+        );
       }
     });
 
@@ -273,6 +289,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _authSub?.close();
     _onlineStatusSub?.close();
+    _deviceNetworkSub?.close();
     _shareSub?.cancel();
     _detachResumeRouteWaiter();
     super.dispose();

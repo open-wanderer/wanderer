@@ -113,7 +113,8 @@ class Api extends _$Api {
             final notifier = ref.read(onlineStatusProvider.notifier);
             if (isConnectionFailure(err)) {
               notifier.markOffline();
-            } else {
+            } else if (err.type != DioExceptionType.cancel) {
+              // A request the app aborted itself says nothing either way.
               notifier.markOnline();
             }
           }

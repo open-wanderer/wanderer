@@ -40,7 +40,7 @@ final class ApiProvider extends $NotifierProvider<Api, Dio> {
   }
 }
 
-String _$apiHash() => r'2f2098465335d6a66cc43e82ce98080354a2b48d';
+String _$apiHash() => r'de832a71dac2620961aeed387191bfd7e3d5f26b';
 
 abstract class _$Api extends $Notifier<Dio> {
   Dio build();

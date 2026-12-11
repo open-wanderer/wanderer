@@ -555,6 +555,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
               }
 
               if (event is ml.MapEventCameraIdle) {
+                ref.read(onlineStatusProvider.notifier).recheckAfterMapMoved();
                 final camera = _controller?.getCamera();
                 if (camera != null) {
                   ref

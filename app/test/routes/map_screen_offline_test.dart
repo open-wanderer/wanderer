@@ -35,6 +35,7 @@ import '../components/map/fake_map_platform.dart';
 
 const _clusters = '/api/v1/search/trails/cluster';
 const _trails = '/api/v1/search/trails';
+const _health = '/api/v1/health';
 
 /// The server behind the map tab: answers every endpoint it touches and keeps
 /// a log of the requests.
@@ -306,5 +307,28 @@ void main() {
     expect(trails.hasError, isFalse);
     expect(clusters.hasError, isFalse);
     expect(find.text(tab.l10n.offline_title), findsOneWidget);
+  });
+
+  testWidgets('offline, a map that stops moving checks the server once, and '
+      'finding it brings the map back', (tester) async {
+    final tab = await _open(tester);
+    await tab.goOffline();
+    await tab.settle();
+
+    tab.map.emit(const ml.MapEventCameraIdle());
+    await tab.settle();
+
+    expect(tab.backend.count(_health), 1);
+    expect(tab.map.styles, hasLength(1));
+    expect(find.text(tab.l10n.offline_title), findsNothing);
+  });
+
+  testWidgets('online, a map that stops moving checks nothing', (tester) async {
+    final tab = await _open(tester);
+
+    tab.map.emit(const ml.MapEventCameraIdle());
+    await tab.settle();
+
+    expect(tab.backend.count(_health), 0);
   });
 }

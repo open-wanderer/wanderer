@@ -20,6 +20,8 @@ typedef NetworkState = ({String network, bool unmeteredWifi});
 
 /// The current default network, or null until the platform has reported one.
 /// Null means unknown and is never treated as unmetered Wi-Fi.
+///
+/// Says nothing about reachability: `onlineStatusProvider` does.
 @Riverpod(keepAlive: true)
 class DeviceNetwork extends _$DeviceNetwork {
   @override

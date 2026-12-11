@@ -10,16 +10,22 @@ part of 'device_network_provider.dart';
 // ignore_for_file: type=lint, type=warning
 /// The current default network, or null until the platform has reported one.
 /// Null means unknown and is never treated as unmetered Wi-Fi.
+///
+/// Says nothing about reachability: `onlineStatusProvider` does.
 
 @ProviderFor(DeviceNetwork)
 final deviceNetworkProvider = DeviceNetworkProvider._();
 
 /// The current default network, or null until the platform has reported one.
 /// Null means unknown and is never treated as unmetered Wi-Fi.
+///
+/// Says nothing about reachability: `onlineStatusProvider` does.
 final class DeviceNetworkProvider
     extends $NotifierProvider<DeviceNetwork, NetworkState?> {
   /// The current default network, or null until the platform has reported one.
   /// Null means unknown and is never treated as unmetered Wi-Fi.
+  ///
+  /// Says nothing about reachability: `onlineStatusProvider` does.
   DeviceNetworkProvider._()
     : super(
         from: null,
@@ -51,6 +57,8 @@ String _$deviceNetworkHash() => r'896d8ca551bdc2323040168f72b306fe5d1c31d3';
 
 /// The current default network, or null until the platform has reported one.
 /// Null means unknown and is never treated as unmetered Wi-Fi.
+///
+/// Says nothing about reachability: `onlineStatusProvider` does.
 
 abstract class _$DeviceNetwork extends $Notifier<NetworkState?> {
   NetworkState? build();
