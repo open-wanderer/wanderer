@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Moderation · Wanderer</title>
+  <link rel="icon" href="/_/images/favicon.png">
+
+  <!-- Sync: theme + accent color before first paint to avoid flash -->
+  <script src="/federation/assets/federation_theme.js"></script>
+  <link rel="stylesheet" href="/federation/assets/federation.css">
+  <link rel="stylesheet" href="/moderation/assets/moderation.css">
+
+  <!-- App script first: its alpine:init listener must exist before Alpine starts -->
+  <script defer src="/moderation/assets/moderation_app.js"></script>
+  <script defer src="/federation/assets/vendor/alpine-csp-3.17.4.min.js"></script>
+</head>
+
+<body x-data="moderationApp">
+
+  <!-- ── Header ──────────────────────────────────────────── -->
+  <header class="app-header">
+    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path
+        d="M282.194 510.676C411.274 497.557 512 388.542 512 256C512 114.615 397.385 0 256 0C114.615 0 0 114.615 0 256C0 352.324 53.199 436.222 131.818 479.917C180.739 464.052 227.195 443.583 237.5 421C244.301 406.097 233.287 391.002 223.456 377.528C216.971 368.639 211 360.456 211 353.5C211 320.569 300.5 310 300.5 310H331.5C331.5 310 248.5 320.5 252.5 353.5C253.84 364.557 262.721 373.406 272.808 383.458C282.974 393.588 294.364 404.939 300.5 421C315.277 459.681 289.253 500.629 282.194 510.676Z"
+        fill="white" />
+      <path
+        d="M131.818 479.917C180.739 464.052 227.195 443.583 237.5 421C244.301 406.097 233.287 391.002 223.456 377.528C216.971 368.639 211 360.456 211 353.5C211 320.569 300.5 310 300.5 310H331.5C331.5 310 248.5 320.5 252.5 353.5C253.84 364.557 262.721 373.406 272.808 383.458C282.974 393.588 294.364 404.939 300.5 421C315.277 459.681 289.253 500.629 282.194 510.676C273.582 511.552 264.843 512 256 512C210.939 512 168.597 500.358 131.818 479.917Z"
+        fill="#242734" />
+      <path
+        d="M348.212 206.014C349.872 203.329 354.021 203.329 355.681 206.014L416.362 304.207C418.022 306.893 415.947 310.25 412.628 310.25H291.265C287.945 310.25 285.871 306.893 287.531 304.207L348.212 206.014Z"
+        fill="#242734" />
+      <path
+        d="M164.723 183.276C166.612 180.005 171.334 180.005 173.223 183.276L242.282 302.889C244.17 306.161 241.809 310.25 238.032 310.25H99.9145C96.137 310.25 93.776 306.161 95.6648 302.889L164.723 183.276Z"
+        fill="#242734" />
+      <path
+        d="M266.25 155C268.56 151 274.333 151 276.643 155L361.08 301.25C363.389 305.25 360.503 310.25 355.884 310.25H187.009C182.39 310.25 179.503 305.25 181.813 301.25L266.25 155Z"
+        fill="#242734" />
+      <path
+        d="M148.413 115.398C139.829 115.398 132.87 126.079 132.87 139.255H163.957C163.957 126.079 156.998 115.398 148.413 115.398Z"
+        fill="#242734" />
+      <path
+        d="M123.11 115.398C108.138 115.398 96 126.079 96 139.255H150.221C150.221 126.079 138.083 115.398 123.11 115.398Z"
+        fill="#242734" />
+      <path d="M134.316 106C125.532 106 118.411 115.386 118.411 126.965H150.221C150.221 115.386 143.1 106 134.316 106Z"
+        fill="#242734" />
+      <path d="M276 67C264.402 67 255 79.9837 255 96H297C297 79.9837 287.598 67 276 67Z" fill="#242734" />
+      <path d="M250 79C237.85 79 228 86.6112 228 96H272C272 86.6112 262.15 79 250 79Z" fill="#242734" />
+      <path d="M255 63C245.611 63 238 72.402 238 84H272C272 72.402 264.389 63 255 63Z" fill="#242734" />
+      <path d="M396.5 139C387.94 139 381 147.954 381 159H412C412 147.954 405.06 139 396.5 139Z" fill="#242734" />
+      <path d="M365 138C352.85 138 343 147.402 343 159H387C387 147.402 377.15 138 365 138Z" fill="#242734" />
+      <path d="M377 127C364.297 127 354 136.402 354 148H400C400 136.402 389.703 127 377 127Z" fill="#242734" />
+      <path
+        d="M113.567 421.162C113.567 419.505 114.91 418.162 116.567 418.162H123.285C124.942 418.162 126.285 419.505 126.285 421.162V425.76C126.285 427.417 124.942 428.76 123.285 428.76H116.567C114.91 428.76 113.567 427.417 113.567 425.76V421.162Z"
+        fill="#242734" />
+      <path
+        d="M117.379 394.3C118.857 393.079 120.994 393.079 122.473 394.3L144.391 412.402C147.282 414.79 145.594 419.487 141.844 419.487H98.008C94.258 419.487 92.5695 414.79 95.4607 412.402L117.379 394.3Z"
+        fill="#242734" />
+      <path
+        d="M117.172 382.093C118.715 380.627 121.136 380.627 122.68 382.093L142.519 400.927C145.14 403.416 143.379 407.828 139.765 407.828H100.086C96.4722 407.828 94.7112 403.416 97.3322 400.927L117.172 382.093Z"
+        fill="#242734" />
+      <path
+        d="M116.856 370.436C118.455 368.521 121.397 368.521 122.996 370.436L139.007 389.606C141.182 392.211 139.33 396.17 135.937 396.17H103.915C100.521 396.17 98.6693 392.211 100.845 389.606L116.856 370.436Z"
+        fill="#242734" />
+      <path
+        d="M347.567 397.162C347.567 395.505 348.91 394.162 350.567 394.162H357.285C358.942 394.162 360.285 395.505 360.285 397.162V401.76C360.285 403.417 358.942 404.76 357.285 404.76H350.567C348.91 404.76 347.567 403.417 347.567 401.76V397.162Z"
+        fill="#242734" />
+      <path
+        d="M351.379 370.3C352.857 369.079 354.994 369.079 356.473 370.3L378.391 388.402C381.282 390.79 379.594 395.487 375.844 395.487H332.008C328.258 395.487 326.569 390.79 329.461 388.402L351.379 370.3Z"
+        fill="#242734" />
+      <path
+        d="M351.172 358.093C352.715 356.627 355.136 356.627 356.68 358.093L376.519 376.927C379.14 379.416 377.379 383.828 373.765 383.828H334.086C330.472 383.828 328.711 379.416 331.332 376.927L351.172 358.093Z"
+        fill="#242734" />
+      <path
+        d="M350.856 346.436C352.455 344.521 355.397 344.521 356.996 346.436L373.007 365.606C375.182 368.211 373.33 372.17 369.937 372.17H337.915C334.521 372.17 332.669 368.211 334.845 365.606L350.856 346.436Z"
+        fill="#242734" />
+    </svg>
+    <div class="header-sep"></div>
+    <span class="header-label">Moderation</span>
+    <div class="header-spacer"></div>
+    <span class="header-email" x-text="email" x-show="email"></span>
+    <button type="button" @click="closeWindow()" class="header-link btn-header">
+      <i class="ri-arrow-left-line" aria-hidden="true"></i>
+      Back to dashboard
+    </button>
+  </header>
+
+  <div class="sr-only" role="status" x-text="liveStatus"></div>
+
+  <!-- ── Login prompt ──────────────────────────────────── -->
+  <div x-show="!authenticated" class="login-wrap">
+    <div class="login-card">
+      <i class="ri-shield-keyhole-line login-icon" aria-hidden="true"></i>
+      <h2 x-text="loginTitle"></h2>
+      <p x-text="loginText"></p>
+      <a href="/_/" class="btn btn-primary btn-full">
+        Log in at admin panel
+      </a>
+      <p class="login-note" x-text="loginNote"></p>
+    </div>
+  </div>
+
+  <!-- ── Main content ──────────────────────────────────── -->
+  <main x-show="authenticated" x-cloak>
+    <div class="page-wrap">
+
+      <div class="page-title">
+        <h1>
+          <i class="ri-flag-line" aria-hidden="true"></i>
+          Reports
+        </h1>
+        <button type="button" class="btn btn-outline" @click="refresh()" :disabled="loading">
+          <i class="ri-refresh-line" :class="loading ? 'spin-on' : ''" aria-hidden="true"></i>
+          Refresh
+        </button>
+      </div>
+
+      <nav class="views" aria-label="Views">
+        <button type="button" class="view-tab" @click="showView('open')"
+          :aria-current="view === 'open' ? 'page' : null">
+          Open
+          <span class="count-badge" x-show="openTotal !== null" x-text="openTotal"></span>
+        </button>
+        <button type="button" class="view-tab" @click="showView('resolved')"
+          :aria-current="view === 'resolved' ? 'page' : null">
+          Resolved
+        </button>
+      </nav>
+
+      <!-- ── Queue ──────────────────────────────────────── -->
+      <section x-show="screen === 'list'" aria-label="Cases">
+        <p class="sort-note" x-text="sortNote"></p>
+        <div class="card">
+          <div class="state-cell" x-show="loading && queue.items.length === 0">
+            <span class="spinner spinner-accent spinner-lg" aria-hidden="true"></span>
+            <span class="sr-only">Loading cases</span>
+          </div>
+
+          <div class="state-cell" x-show="loadError && !loading">
+            <i class="ri-error-warning-line state-icon" aria-hidden="true"></i>
+            <p class="state-title">Could not load the cases</p>
+            <p>The server could not be reached or answered with an error. Check the connection and try again.</p>
+            <button type="button" class="btn btn-outline" @click="refresh()">Try again</button>
+          </div>
+
+          <div class="state-cell" x-show="queueEmpty">
+            <i class="ri-check-line state-icon" aria-hidden="true"></i>
+            <p class="state-title" x-text="emptyTitle"></p>
+            <p x-text="emptyText"></p>
+          </div>
+
+          <ul class="queue-list" x-show="queue.items.length > 0">
+            <template x-for="row in queue.items" :key="rowKey(row)">
+              <li>
+                <button type="button" class="queue-row" @click="openCase(row)">
+                  <span class="row-main">
+                    <span class="row-title">
+                      <span class="badge badge-grey" x-text="typeLabel(row.kind)"></span>
+                      <span class="row-name" :class="row.title ? '' : 'muted'" x-text="rowTitle(row)"></span>
+                    </span>
+                    <span class="row-meta">
+                      <span x-show="row.author" x-text="byLine(row.author)"></span>
+                      <span class="badge badge-blue" x-show="row.author && row.author.is_local">Local</span>
+                      <span class="badge badge-grey" x-show="row.author && !row.author.is_local">Remote</span>
+                    </span>
+                    <span class="row-line">
+                      <span x-text="reportsLine(row)"></span>
+                      <span class="row-age" x-text="rowAge(row)"></span>
+                    </span>
+                  </span>
+                  <i class="ri-arrow-right-s-line row-chevron" aria-hidden="true"></i>
+                </button>
+              </li>
+            </template>
+          </ul>
+
+          <div class="table-footer pager" x-show="pagerVisible">
+            <span class="tabular" x-text="pagerText"></span>
+            <span class="pager-buttons">
+              <button type="button" class="btn btn-outline btn-sm" @click="previousPage()" :disabled="offset === 0">Previous</button>
+              <button type="button" class="btn btn-outline btn-sm" @click="nextPage()" :disabled="!hasNextPage">Next</button>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Case ───────────────────────────────────────── -->
+      <section x-show="screen === 'case'" class="case" aria-label="Case">
+        <div>
+          <button type="button" class="btn btn-outline btn-sm" @click="backToList()">
+            <i class="ri-arrow-left-line" aria-hidden="true"></i>
+            <span x-text="backLabel"></span>
+          </button>
+        </div>
+
+        <div class="state-cell card" x-show="loading && !current && !caseGone">
+          <span class="spinner spinner-accent spinner-lg" aria-hidden="true"></span>
+          <span class="sr-only">Loading case</span>
+        </div>
+
+        <div class="state-cell card" x-show="loadError && !loading && !current && !caseGone">
+          <i class="ri-error-warning-line state-icon" aria-hidden="true"></i>
+          <p class="state-title">Could not load the case</p>
+          <p>The server could not be reached or answered with an error. Check the connection and try again.</p>
+          <button type="button" class="btn btn-outline" @click="refresh()">Try again</button>
+        </div>
+
+        <div class="state-cell card" x-show="caseGone">
+          <i class="ri-error-warning-line state-icon" aria-hidden="true"></i>
+          <p class="state-title">This case no longer exists.</p>
+          <p>Its reports may have been removed together with an account.</p>
+          <button type="button" class="btn btn-outline" @click="backToList()" x-text="backLabel"></button>
+        </div>
+
+        <template x-if="current">
+          <div class="case">
+            <div class="case-head">
+              <h2 class="case-title" tabindex="-1" x-ref="title" x-text="caseTitle"></h2>
+              <div class="case-meta">
+                <span x-show="current.author" x-text="byLine(current.author)"></span>
+                <span class="badge badge-blue" x-show="current.author && current.author.is_local">Local</span>
+                <span class="badge badge-grey" x-show="current.author && !current.author.is_local">Remote</span>
+              </div>
+              <div class="result" role="status" tabindex="-1" x-ref="result">
+                <div class="callout" x-show="result">
+                  <i class="ri-check-line" aria-hidden="true"></i>
+                  <div>
+                    <p x-text="result"></p>
+                    <p x-show="newReports > 0">
+                      <span x-text="newReportsText"></span>
+                      <button type="button" class="link-button" @click="showNewReports()">Show new reports</button>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-body">
+                <h3 class="block-title" x-text="reportsHeading"></h3>
+                <template x-for="(report, index) in current.reports" :key="report.id">
+                  <article class="report" :aria-labelledby="reportTitleId(report)">
+                    <div class="report-head">
+                      <h4 :id="reportTitleId(report)" x-text="reportTitle(index)"></h4>
+                      <span class="badge badge-grey" x-text="categoryLabel(report.category)"></span>
+                      <span x-text="reporterLine(report)"></span>
+                      <time class="report-time" :datetime="report.created" x-text="fullTime(report.created)"></time>
+                      <span class="badge badge-grey report-status" x-text="statusLabel(report)"></span>
+                    </div>
+                    <p class="quote" x-text="report.comment"></p>
+                  </article>
+                </template>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-body">
+                <h3 class="block-title" id="actions-title" tabindex="-1">Actions</h3>
+                <div role="alert">
+                  <p class="error-msg" x-show="actionError">
+                    <i class="ri-error-warning-line" aria-hidden="true"></i>
+                    <span x-text="actionError"></span>
+                  </p>
+                </div>
+                <div class="action-row-grid" x-show="current.open_count > 0">
+                  <button type="button" class="btn btn-primary" aria-describedby="resolve-sentence"
+                    @click="resolve()" :disabled="resolving">
+                    <span class="spinner" x-show="resolving" aria-hidden="true"></span>
+                    Resolve without action
+                  </button>
+                  <p id="resolve-sentence" x-text="resolveSentence"></p>
+                </div>
+                <p x-show="current.open_count === 0">No open reports. Everything on this case is resolved.</p>
+              </div>
+            </div>
+          </div>
+        </template>
+      </section>
+
+    </div>
+  </main>
+
+</body>
+
+</html>

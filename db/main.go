@@ -407,6 +407,8 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 		FS:   routes.FederationExtFS(),
 	})
 
+	routes.RegisterModeration(se)
+
 	// Custom PocketBase admin extension: a standalone, superuser-gated page
 	// at a distinct top-level path (NOT nested under /regions below, which
 	// is bound to apis.RequireAuth() for any logged-in user). Auth is enforced

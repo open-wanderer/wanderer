@@ -35,6 +35,11 @@ var reportPathKinds = map[string]string{
 	"actor":      "actor",
 }
 
+// ActorHandle is the @user@host form of an actor, the way reports store it.
+func ActorHandle(actor *core.Record) string {
+	return reportActorHandle(actor)
+}
+
 func reportRefusal(code, message string) error {
 	return validation.Errors{"report": validation.NewError(code, message)}
 }
