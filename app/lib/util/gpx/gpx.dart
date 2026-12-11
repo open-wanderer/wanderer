@@ -66,7 +66,7 @@ Gpx buildGpxFromPoints(List<Wpt> points) {
 // trail_panel.dart) now call computeTrailMetrics.
 extension GpxMappingUtils on Gpx {
   /// The points of the tracks the metrics measure: the `<trk>` points or, in a
-  /// file with no `<trk>`, the usable points of its routes. The map, elevation
+  /// file where no `<trk>` has a usable point, the usable points of its routes. The map, elevation
   /// profile, bounds, navigation and download therefore draw the same track
   /// the numbers describe.
   List<Wpt> get allWaypoints {

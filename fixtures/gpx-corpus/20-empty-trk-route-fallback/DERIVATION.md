@@ -1,25 +1,24 @@
 # Derivation: 20-empty-trk-route-fallback
 
-The file has two `<rte>` elements (the first with a positionless leading point, the second on another continent) followed by a childless `<trk></trk>`. Any `<trk>` element, even an empty one, means the file is measured from its tracks only.
+The file has three `<rte>` elements followed by two `<trk>` elements. The first track is childless; the second has a name and one empty `<trkseg>`. No track has a usable point, so the file is measured from its routes, one segment per route.
+
+The first route, `Empty Leading Route`, has a name and no point. It adds no point, no distance, no elevation and no time. The other two routes carry exactly the six usable points of fixture 17, with the same elevations and times, and the same positionless first point (`lat="47.1000"`, no `lon`, 23:59 the day before), which is dropped before anything is measured.
 
 ## Metrics
 
-The empty track holds no segment and no point, so there is nothing to measure:
+The measured points, their order, elevations and times are those of fixture 17, so every metric is the value derived there:
 
-- distance, elevationGain, elevationLoss: `0`. The route heights (1990 to 2020) and positions play no part.
-- durationMs: `0`. The route times play no part.
-- pointCount: `0`.
-- Bounding box and centroid: no point exists, so no finite value exists. They are written as `null`, because JSON cannot carry the infinite and NaN sentinels the measurers use for "no points".
+- distance: `558.314502163481` (five hops, the hop from the end of the second route into the third counted).
+- elevationGain `20`, elevationLoss `24` (the same defer-then-publish trace).
+- durationMs: 120 s for each point-carrying route, `240000`. The empty route contributes 0, and the gap between routes is not counted.
+- pointCount: `6`.
+- Bounding box: minLat 47.1, maxLat 47.102, minLon 11.2, maxLon 11.2015. Centroid: 47.101, 11.20075.
 
 ## Name, start point and date
 
-- trail.name: nothing carries a `<metadata><name>` and the first track is unnamed, so the name falls through to the first route, `Route Lends Its Name`. The second route plays no part.
-- trail.lat/lon: the first track has no segment, so the start is the first usable point of the first route. The leading point `lat="46.4990"` has no `lon`, so it is skipped. The start is 46.5, 10.5.
-- trail.date: `null`, because no track point carries a time.
+- trail.name: no `<metadata><name>`, and no track has a usable point, so the name comes from the first route with a usable point, `Route Lends Its Name`. Neither `Empty Leading Route` nor `Empty Named Track` is used.
+- trail.lat/lon: the first usable point of the measured routes: 47.1, 11.2.
+- trail.date: `2024-05-01`, from the first and last time of the first route with a usable point (08:00 and 08:02). The positionless point's 23:59 time was dropped with it.
 - trail.description: null. No waypoints.
-
-## Trail block
-
-distance, elevationGain, elevationLoss and duration are the metrics above, all `0`. The trail bounds are `null`, because the bounding box is not finite.
 
 No expected value came from executing the implementation under test.

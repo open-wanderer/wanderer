@@ -45,7 +45,7 @@ export async function gpx2trail(gpxString: string, fallbackName?: string, correc
     // Easy is a manual-editor default, not a rating inferred from the file.
     trail.difficulty = undefined;
 
-    trail.name = gpx.metadata?.name || gpx.trk?.at(0)?.name || gpx.rte?.at(0)?.name || fallbackName || `trail-${new Date().toISOString()}`;
+    trail.name = gpx.metadata?.name || gpx.firstTrackWithPositions()?.name || gpx.firstRouteWithPositions()?.name || fallbackName || `trail-${new Date().toISOString()}`;
 
     trail.description = gpx.metadata?.desc;
 
@@ -65,11 +65,12 @@ export async function gpx2trail(gpxString: string, fallbackName?: string, correc
 
     const totals = gpx.features
 
-    const firstSegment = gpx.trk?.at(0)?.trkseg?.at(0);
+    const firstTrack = gpx.firstTrackWithPositions();
+    const firstSegment = firstTrack?.trkseg?.at(0);
     const trackPoints = firstSegment?.trkpt
-    const routePoints = gpx.rte?.at(0)?.rtept?.filter(hasUsablePosition);
+    const routePoints = gpx.firstRouteWithPositions()?.rtept?.filter(hasUsablePosition);
 
-    const startPoint = trackPoints?.at(0) ?? routePoints?.at(0);
+    const startPoint = firstTrack?.trkseg?.flatMap(segment => segment.trkpt ?? []).find(hasUsablePosition) ?? routePoints?.at(0);
     if (startPoint) {
         trail.lat = startPoint.$.lat
         trail.lon = startPoint.$.lon
@@ -224,8 +225,14 @@ export async function fromUpload(file: File | Blob) {
 }
 
 // A cheap check on the raw text, so that ordinary track files are not parsed twice.
-function isRouteOnlyGPX(content: string) {
-    return /<(?:[\w.-]+:)?rte[\s>]/.test(content) && !/<(?:[\w.-]+:)?trk[\s>]/.test(content);
+function hasRouteElement(content: string) {
+    return /<(?:[\w.-]+:)?rte[\s>]/.test(content);
+}
+
+/** The parsed file with its routes promoted to tracks, or undefined when nothing was promoted. */
+function routesConvertedToTracks(content: string): GPX | undefined {
+    const gpx = GPX.parse(content);
+    return gpx.convertRoutesToTracks() ? gpx : undefined;
 }
 
 export async function fromFile(file: File | Blob) {
@@ -266,21 +273,21 @@ export async function fromFile(file: File | Blob) {
         gpxFile = new Blob([gpxData], {
             type: "application/gpx+xml",
         });
-    } else if (isRouteOnlyGPX(fileContent)) {
-        assertGpxWithinServerLimits(fileContent);
-        // GaiaGPS and similar planners export saved routes as <rte> with no
-        // <trk>. Store them as tracks so metrics, the map and export work (#1356).
-        const gpx = GPX.parse(fileContent);
-        gpx.convertRoutesToTracks();
-        assertServerLimit(gpx.flatten().length, serverLimits().convertedPoints);
-        gpxData = gpx.toString();
-        gpxFile = new Blob([gpxData], {
-            type: "application/gpx+xml",
-        });
     } else {
         assertGpxWithinServerLimits(fileContent);
-        gpxData = fileContent;
-        gpxFile = file;
+        // GaiaGPS and similar planners export saved routes as <rte> with no
+        // usable <trk>. Store them as tracks so metrics, the map and export work (#1356).
+        const converted = hasRouteElement(fileContent) ? routesConvertedToTracks(fileContent) : undefined;
+        if (converted) {
+            assertServerLimit(converted.flatten().length, serverLimits().convertedPoints);
+            gpxData = converted.toString();
+            gpxFile = new Blob([gpxData], {
+                type: "application/gpx+xml",
+            });
+        } else {
+            gpxData = fileContent;
+            gpxFile = file;
+        }
     }
 
 

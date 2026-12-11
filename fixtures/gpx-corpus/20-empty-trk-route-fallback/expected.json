@@ -1,42 +1,42 @@
 {
   "id": "20-empty-trk-route-fallback",
   "covers": [
-    "empty-trk-blocks-promotion",
-    "route-name-start-fallback"
+    "pointless-trk-route-promotion",
+    "leading-empty-route"
   ],
   "derivation": "hand",
-  "notes": "Two routes followed by an unnamed, childless <trk></trk> at the end of the file. The empty track still counts as a track, so the file is measured from its tracks only: no points, every metric 0, no finite bounding box or centroid. The name and the start point are not isolated from routes, so both fall back to the first route, skipping its positionless first point. The track comes after the routes, so a reader that decides promotion when it first sees a <rte> would get it wrong.",
+  "notes": "Three routes followed by a childless <trk></trk> and a named <trk> whose only segment is empty. No track has a usable point, so the file is measured from its routes, exactly like fixture 17. The leading route has a name but no point: it adds nothing to the metrics and does not supply the name, start point or date, which come from the first route with a usable point. The tracks come after the routes, so a reader that decides promotion when it first sees a <rte> would get it wrong.",
   "metrics": {
-    "distance": 0,
-    "elevationGain": 0,
-    "elevationLoss": 0,
-    "durationMs": 0,
-    "pointCount": 0,
+    "distance": 558.314502163481,
+    "elevationGain": 20,
+    "elevationLoss": 24,
+    "durationMs": 240000,
+    "pointCount": 6,
     "boundingBox": {
-      "minLat": null,
-      "maxLat": null,
-      "minLon": null,
-      "maxLon": null
+      "minLat": 47.1,
+      "maxLat": 47.102,
+      "minLon": 11.2,
+      "maxLon": 11.2015
     },
     "centroid": {
-      "lat": null,
-      "lon": null
+      "lat": 47.101,
+      "lon": 11.200749999999998
     }
   },
   "trail": {
     "name": "Route Lends Its Name",
     "description": null,
-    "lat": 46.5,
-    "lon": 10.5,
-    "date": null,
-    "distance": 0,
-    "elevationGain": 0,
-    "elevationLoss": 0,
-    "duration": 0,
-    "minLat": null,
-    "maxLat": null,
-    "minLon": null,
-    "maxLon": null,
+    "lat": 47.1,
+    "lon": 11.2,
+    "date": "2024-05-01",
+    "distance": 558.314502163481,
+    "elevationGain": 20,
+    "elevationLoss": 24,
+    "duration": 240.0,
+    "minLat": 47.1,
+    "maxLat": 47.102,
+    "minLon": 11.2,
+    "maxLon": 11.2015,
     "waypoints": []
   }
 }

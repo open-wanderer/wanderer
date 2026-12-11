@@ -6,8 +6,8 @@ import 'package:xml/xml.dart';
 /// rebuild through `mergeHeightsIntoGpx`, which keeps only lat/lon/ele.
 ///
 /// [heights] is index-aligned with `allWaypoints` of the parsed document: the
-/// `<trkpt>`s of every `<trk>` or, in a file without `<trk>`, the usable
-/// `<rtept>`s of every `<rte>`, in document order. A point whose `lat`/`lon`
+/// `<trkpt>`s of every `<trk>` or, in a file whose tracks have no usable
+/// point, the `<rtept>`s of every `<rte>`, in document order. A point whose `lat`/`lon`
 /// the vendored reader would drop (missing, unparseable or non-finite) is
 /// skipped. A count mismatch returns [xml] unchanged rather than shifting
 /// heights onto the wrong points.
@@ -24,21 +24,19 @@ String replaceTrackElevations(String xml, List<num> heights) {
   final root = doc.findAllElements('gpx').firstOrNull;
   if (root == null) return xml;
 
-  final hasTrack = root.findElements('trk').isNotEmpty;
-  final candidates = hasTrack
-      ? [
-          for (final trk in root.findElements('trk'))
-            for (final seg in trk.findElements('trkseg'))
-              ...seg.findElements('trkpt'),
-        ]
+  bool usable(XmlElement pt) =>
+      _coordinate(pt, 'lat') != null && _coordinate(pt, 'lon') != null;
+  final trackPoints = [
+    for (final trk in root.findElements('trk'))
+      for (final seg in trk.findElements('trkseg'))
+        ...seg.findElements('trkpt').where(usable),
+  ];
+  final points = trackPoints.isNotEmpty
+      ? trackPoints
       : [
           for (final rte in root.findElements('rte'))
-            ...rte.findElements('rtept'),
+            ...rte.findElements('rtept').where(usable),
         ];
-  final points = [
-    for (final pt in candidates)
-      if (_coordinate(pt, 'lat') != null && _coordinate(pt, 'lon') != null) pt,
-  ];
   if (points.length != heights.length) return xml;
 
   for (var i = 0; i < points.length; i++) {

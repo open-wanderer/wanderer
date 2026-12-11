@@ -214,15 +214,15 @@ void main() {
       expect(gpx.allPoints.map((p) => p.lat), [47.0, 47.1]);
     });
 
-    test('an empty track beside a positioned route draws nothing', () {
+    test('an empty track beside a positioned route draws the route', () {
       final gpx = parseGpxSafely(
         '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">'
         '<rte><rtept lat="46.5" lon="10.5"/><rtept lat="46.6" lon="10.5"/></rte>'
         '<trk></trk></gpx>',
       );
 
-      expect(gpx.allPoints, isEmpty);
-      expect(gpx.getBounds(), isNull);
+      expect(gpx.allPoints, hasLength(2));
+      expect(gpx.getBounds(), isNotNull);
     });
   });
 }
