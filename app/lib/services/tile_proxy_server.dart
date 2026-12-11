@@ -92,13 +92,20 @@ class TileProxyServer {
   /// outstanding. Cleared on every exit path.
   bool _demResolveInFlight = false;
 
+  /// A template that is known is kept for [_templateCacheTtl]; one that is not
+  /// known is looked up again on every request, since the style sources can
+  /// arrive after the proxy has already answered its first tiles.
   void _refreshTemplatesIfStale() {
     final now = DateTime.now();
     final at = _templatesAt;
-    if (at != null && now.difference(at) < _templateCacheTtl) return;
-    _vectorTemplate = _readStyleSources()?.tileUrl;
-    _demTemplate = _readDemTemplate();
-    _templatesAt = now;
+    final stale = at == null || now.difference(at) >= _templateCacheTtl;
+    if (stale || _vectorTemplate == null) {
+      _vectorTemplate = _readStyleSources()?.tileUrl;
+    }
+    if (stale || _demTemplate == null) {
+      _demTemplate = _readDemTemplate();
+    }
+    if (stale) _templatesAt = now;
   }
 
   List<RegionEntity> _regions() {
@@ -258,7 +265,7 @@ class TileProxyServer {
   ///
   /// 404/400 is reserved for requests that can never succeed: empty path,
   /// wrong secret, unknown route shape, out-of-range z/x/y, or a
-  /// non-whitelisted fontstack or filename. Every retryable miss — uncovered
+  /// non-whitelisted fontstack or filename. Every recoverable miss — uncovered
   /// tile, region with no package path, vanished archive, tile absent from
   /// every archive that could hold it, uncached asset with no known upstream —
   /// goes to [_redirectOrUnavailable] instead.
@@ -300,7 +307,7 @@ class TileProxyServer {
         return request.response.close();
       }
 
-      // Computed once and reused by every retryable-miss branch below.
+      // Computed once and reused by every recoverable-miss branch below.
       final target = _upstreamRedirectTargetFor(kind, z: z, x: x, y: y);
 
       final tileId = ZXY(z, x, y).toTileId();
@@ -362,10 +369,13 @@ class TileProxyServer {
   }
 
   /// Reads one tile from the archive at [archivePath], decompressed. `null`
-  /// when the file or the tile is missing or the read fails.
+  /// when the file or the tile is missing, the file is damaged or the read
+  /// fails.
   ///
-  /// Existence is checked on every call, so an archive that finished
-  /// downloading mid-session is served from the next request on.
+  /// The file is checked on every call, so an archive that finished
+  /// downloading or was replaced mid-session is served from the next request
+  /// on. A tile that is stored in full but has no content is a valid tile and
+  /// is returned with empty bytes; a tile cut short is a miss.
   Future<({List<int> bytes, String mimeType})?> _readTile(
     String archivePath,
     int tileId,
@@ -373,7 +383,10 @@ class TileProxyServer {
     try {
       final archive = await _archiveCache.forPath(archivePath);
       if (archive == null) return null;
+      final entry = await archive.lookup(tileId);
+      if (entry == null) return null;
       final tile = await archive.tile(tileId);
+      if (tile.compressedBytes().length != entry.length) return null;
       return (bytes: tile.bytes(), mimeType: tile.type.mimeType());
     } catch (_) {
       return null;
@@ -581,9 +594,10 @@ class TileProxyServer {
   /// templates, refreshing the TTL memo first.
   ///
   /// A DEM request with no known template kicks off a one-shot background
-  /// resolve and answers `null` (503) immediately; the resolve usually
-  /// completes within MapLibre's ~1s retry window. The vector template needs
-  /// no such step — `tileUrl` is already an XYZ template.
+  /// resolve and answers `null` (503) immediately; the tile that got the 503
+  /// stays stretched from its parent until it is needed anew, and later
+  /// requests find the template. The vector template needs no such step —
+  /// `tileUrl` is already an XYZ template.
   String? _upstreamRedirectTargetFor(
     String kind, {
     required int z,
@@ -640,12 +654,13 @@ class TileProxyServer {
     }
   }
 
-  /// Answers a retryable miss: 302 to [target] when one is known, 503 when not.
+  /// Answers a recoverable miss: 302 to [target] when one is known, 503 when
+  /// not.
   ///
-  /// The choice is load-bearing. 503 (`Reason::Server`) backs off 1s ×3 then
-  /// exponentially and IS retried; 404 (`Reason::NotFound`) backs off to
-  /// `Duration::max()` and 204 is persisted as an empty tile — both terminal.
-  /// Never answer a tile that might succeed later with either.
+  /// The choice is load-bearing. After a 503 MapLibre shows the stretched
+  /// parent tile and asks again only when the tile is needed anew; 404 and 204
+  /// count as a valid empty tile and are kept as such. Never answer a tile
+  /// that might exist elsewhere with either.
   Future<void> _redirectOrUnavailable(HttpRequest request, String? target) {
     if (target != null) {
       request.response.statusCode = HttpStatus.found;
@@ -727,84 +742,105 @@ bool _constantTimeEquals(String a, String b) {
   return accumulator == 0;
 }
 
-/// Bounded LRU cache of open [PmTilesArchive] handles keyed by absolute path —
-/// each open re-reads the archive header and root directory, so never reopen
-/// per request. Capped so many distinct regions in one session cannot leave an
-/// ever-growing set of open handles. Treats a vanished file as a miss.
+/// An archive at a path as it was found: the file's size and modification time
+/// then, and the archive, or `null` when the file was rejected.
+typedef _CachedArchive = ({
+  int size,
+  DateTime modified,
+  PmTilesArchive? archive,
+});
+
+/// Bounded LRU cache of [PmTilesArchive] handles keyed by absolute path — each
+/// open re-reads the archive header and root directory, so never reopen per
+/// request. Capped so many distinct regions in one session cannot leave an
+/// ever-growing set of handles.
+///
+/// An entry is only used while the file still has the size and modification
+/// time it had when it was opened; a file that was replaced is opened anew. A
+/// file that could not be opened, or whose sections reach beyond its end, is
+/// remembered as rejected until it changes, so it is not read again for every
+/// tile. A vanished file is a miss.
 class _ArchiveCache {
   static const int _capacity = 8;
 
   /// Insertion-ordered, doubling as the LRU recency list: [forPath] re-inserts
   /// on every hit, so `_open.keys.first` is the least-recently-used entry.
-  final Map<String, PmTilesArchive> _open = {};
+  final Map<String, _CachedArchive> _open = {};
 
-  /// Opens currently in flight, keyed by path.
+  /// Opens currently in flight, keyed by path and the file state they started
+  /// from.
   ///
   /// Without this, two concurrent requests for the same uncached path both
-  /// miss, both open a handle, and the second assignment orphans the first
-  /// without closing it. MapLibre bursts tile requests when the camera enters
-  /// a region, so that race is the normal case.
-  final Map<String, Future<PmTilesArchive?>> _opening = {};
+  /// miss and both open the file. MapLibre bursts tile requests when the camera
+  /// enters a region, so that race is the normal case.
+  final Map<(String, int, DateTime), Future<PmTilesArchive?>> _opening = {};
 
   /// Returns the archive at [path], opening (and caching) it if not already
-  /// cached. Returns `null` when [path] no longer exists on disk.
+  /// cached. Returns `null` when [path] no longer exists on disk or was
+  /// rejected.
   Future<PmTilesArchive?> forPath(String path) async {
-    if (!File(path).existsSync()) {
-      await _evict(path);
+    final FileStat stat;
+    try {
+      stat = await File(path).stat();
+    } catch (_) {
+      _open.remove(path);
+      return null;
+    }
+    if (stat.type != FileSystemEntityType.file) {
+      _open.remove(path);
       return null;
     }
 
     // Hit: remove + re-insert to move this entry to most-recently-used.
     final cached = _open.remove(path);
-    if (cached != null) {
+    if (cached != null &&
+        cached.size == stat.size &&
+        cached.modified == stat.modified) {
       _open[path] = cached;
-      return cached;
+      return cached.archive;
     }
 
-    final inFlight = _opening[path];
+    final key = (path, stat.size, stat.modified);
+    final inFlight = _opening[key];
     if (inFlight != null) return inFlight;
 
-    final future = _openAndCache(path);
-    _opening[path] = future;
+    final future = _openAndCache(path, stat);
+    _opening[key] = future;
     return future;
   }
 
-  /// Opens [path] and installs it in [_open], evicting down to [_capacity]
-  /// first. Always clears its own [_opening] entry.
-  Future<PmTilesArchive?> _openAndCache(String path) async {
+  /// Opens [path] and installs the outcome in [_open], evicting down to
+  /// [_capacity] first. Always clears its own [_opening] entry.
+  Future<PmTilesArchive?> _openAndCache(String path, FileStat stat) async {
     try {
-      final archive = await PmTilesArchive.fromFile(File(path));
-
-      // Never overwrite a live handle: if another caller installed one while
-      // this open was in flight, close the loser rather than orphaning it.
-      final existing = _open[path];
-      if (existing != null) {
-        await archive.close();
-        return existing;
+      PmTilesArchive? archive;
+      try {
+        archive = await PmTilesArchive.fromFile(File(path));
+        if (!sectionsFitInFile(archive, stat.size)) archive = null;
+      } catch (_) {
+        archive = null;
       }
 
-      // Evict AFTER a successful open, so a failed open never costs a live
-      // handle. Briefly exceeding [_capacity] beats closing a handle a
-      // concurrent request is about to read.
+      // An evicted archive is not closed: another request may be reading from
+      // it, and a handle holds no open file.
+      _open.remove(path);
       while (_open.length >= _capacity) {
-        await _evict(_open.keys.first);
+        _open.remove(_open.keys.first);
       }
-
-      _open[path] = archive;
+      _open[path] = (
+        size: stat.size,
+        modified: stat.modified,
+        archive: archive,
+      );
       return archive;
     } finally {
-      _opening.remove(path);
+      _opening.remove((path, stat.size, stat.modified));
     }
   }
 
-  Future<void> _evict(String path) async {
-    final archive = _open.remove(path);
-    await archive?.close();
-  }
-
   Future<void> closeAll() async {
-    for (final archive in _open.values) {
-      await archive.close();
+    for (final cached in _open.values) {
+      await cached.archive?.close();
     }
     _open.clear();
   }
