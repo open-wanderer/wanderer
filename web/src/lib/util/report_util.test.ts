@@ -76,6 +76,20 @@ describe("trailReportTarget and listReportTarget", () => {
     it("gives null instead of throwing for an address that is not a URL", () => {
         expect(trailReportTarget(record<Trail>({ name: "T", iri: "not a url" }))).toBeNull();
     });
+
+    it("takes the author from the surface when it names one, whatever the record carries", () => {
+        const author = { id: "localactor00001", acct: "@eve@remote.example" };
+
+        expect(
+            trailReportTarget(record<Trail>({ name: "Far away", iri: "https://local.test/api/v1/trail/x" }), author),
+        ).toEqual({ kind: "trail", id: "xxxxxxxxxxxxxxx", title: "Far away", acct: author.acct, authorId: author.id });
+        expect(trailReportTarget(record<Trail>({ name: "T" }, null), author)).toMatchObject({
+            acct: author.acct,
+            authorId: author.id,
+        });
+        expect(trailReportTarget(record<Trail>({ name: " " }, null), author)?.title).toBe(author.acct);
+        expect(trailReportTarget(record<Trail>({ id: undefined }, null), author)).toBeNull();
+    });
 });
 
 describe("summitLogReportTarget", () => {

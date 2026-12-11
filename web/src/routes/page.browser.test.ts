@@ -214,7 +214,7 @@ async function mountPage(rows: FeedItem[]) {
     server.requests = [];
     const target = document.createElement("div");
     document.body.append(target);
-    mounted.push(mount(Page, { target, props: { data: { trails: [], feed } } }), mount(ReportHost, { target }));
+    mounted.push(mount(Page, { target, props: { data: { trails: [], feed } } as never }), mount(ReportHost, { target }));
     flushSync();
     await settle();
     return target;

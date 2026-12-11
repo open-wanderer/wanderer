@@ -68,6 +68,10 @@
         onBlocked?: OnBlocked;
         /** What follows "Unblock user"; without it the block is removed and a toast confirms. */
         onUnblock?: () => void | Promise<void>;
+        /** The actor to report and block when the surface knows it better than the trail, as a profile does for the trails of another server. */
+        author?: { id: string; acct: string };
+        /** Loads this server's copy of the trail before it is reported, for a trail that came from another server's answer. */
+        resolveTrail?: () => Promise<Trail>;
     }
 
     let {
@@ -82,6 +86,8 @@
         authorBlocked = false,
         onBlocked,
         onUnblock,
+        author,
+        resolveTrail,
     }: Props = $props();
 
     let confirmModal: ConfirmModal;
@@ -522,13 +528,54 @@
             mode !== "multi-select" &&
             $currentUser != null &&
             hasTrail() &&
-            trailReportTarget(trail()!) !== null &&
-            authorId(trail()!) !== $currentUser.actor
+            trailReportTarget(trail()!, author) !== null &&
+            (author?.id ?? authorId(trail()!)) !== $currentUser.actor
         );
     }
 
     function authorId(t: Trail): string {
         return t.expand?.author?.id ?? t.author;
+    }
+
+    let resolving = false;
+
+    // A second choice while the first one loads the trail does nothing.
+    async function reportTrail() {
+        if (resolving) return;
+        const opener = triggerButton ?? (document.activeElement as HTMLElement | null);
+
+        let reported = trail()!;
+        if (resolveTrail) {
+            resolving = true;
+            try {
+                reported = await resolveTrail();
+            } catch {
+                show_toast({
+                    type: "error",
+                    icon: "close",
+                    text: $_("report-error-unavailable"),
+                });
+                return;
+            } finally {
+                resolving = false;
+            }
+        }
+
+        const subject = trailReportTarget(reported, author);
+        if (!subject) {
+            show_toast({
+                type: "error",
+                icon: "close",
+                text: $_("report-error-unavailable"),
+            });
+            return;
+        }
+        openReport({
+            ...subject,
+            authorBlocked,
+            onblocked: onBlocked,
+            returnFocus: opener,
+        });
     }
 
     function isMultiselectMode(): boolean {
@@ -613,17 +660,9 @@
                 goto(url + "?" + page.url.searchParams);
             }
         } else if (ddVal == "report") {
-            const subject = trailReportTarget(trail()!);
-            if (subject) {
-                openReport({
-                    ...subject,
-                    authorBlocked,
-                    onblocked: onBlocked,
-                    returnFocus: triggerButton ?? undefined,
-                });
-            }
+            await reportTrail();
         } else if (ddVal == "block") {
-            const subject = trailReportTarget(trail()!);
+            const subject = trailReportTarget(trail()!, author);
             if (subject) {
                 confirmBlock({
                     actorId: subject.authorId,
@@ -633,7 +672,7 @@
                 });
             }
         } else if (ddVal == "unblock") {
-            const subject = trailReportTarget(trail()!);
+            const subject = trailReportTarget(trail()!, author);
             if (onUnblock) {
                 await onUnblock();
             } else if (subject) {

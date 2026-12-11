@@ -326,3 +326,138 @@ describe("Report trail", () => {
         expect(reportDialog.target?.authorBlocked).toBe(false);
     });
 });
+
+// A profile of another server lists that server's trails; the menu names the actor of this server.
+const LOCAL_ACTOR = "lllllllllllllll";
+const profileAuthor = { id: LOCAL_ACTOR, acct: "@eve@remote.example" };
+const remoteItem = {
+    id: "remoteremoteid1",
+    name: "Far away",
+    author: "farawayauthor01",
+    iri: "https://remote.example/api/v1/trail/remoteremoteid1",
+    public: true,
+    expand: { author: { id: "farawayauthor01", preferred_username: "eve" } },
+} as unknown as Trail;
+const localCopy = {
+    id: "localcopyid0001",
+    name: "Far away",
+    author: LOCAL_ACTOR,
+    iri: "https://remote.example/api/v1/trail/remoteremoteid1",
+    public: true,
+    expand: { author: { id: LOCAL_ACTOR, preferred_username: "eve" } },
+} as unknown as Trail;
+
+describe("the author named by the surface", () => {
+    it("is the one that is blocked and named in the dialog, not the trail's own", async () => {
+        const onBlocked = vi.fn();
+        const target = mountMenu({ trails: new Set([remoteItem]), author: profileAuthor, onBlocked });
+        await openMenu(target);
+        choose(target, "Block user");
+        await settle();
+
+        const dialog = document.querySelector<HTMLDialogElement>("dialog[open]")!;
+        expect(dialog.querySelector("h3")?.textContent?.trim()).toBe("Block @eve@remote.example?");
+        [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Block user")!.click();
+        await settleBlock();
+
+        expect(blocks_create).toHaveBeenCalledExactlyOnceWith(LOCAL_ACTOR);
+        expect(onBlocked).toHaveBeenCalledOnce();
+    });
+
+    it("decides whether the content is the viewer's own", async () => {
+        currentUser.set({ id: "uuuuuuuuuuuuuuu", actor: LOCAL_ACTOR } as never);
+        const target = mountMenu({ trails: new Set([remoteItem]), author: profileAuthor });
+        await openMenu(target);
+
+        expect(menuTexts(target)).not.toContain("Report trail");
+        expect(menuTexts(target)).not.toContain("Block user");
+    });
+
+    it("offers the entries although the trail carries no author", async () => {
+        const bare = { ...remoteItem, expand: {} } as unknown as Trail;
+        const target = mountMenu({ trails: new Set([bare]), author: profileAuthor });
+        await openMenu(target);
+
+        expect(menuTexts(target).slice(-2)).toEqual(["Report trail", "Block user"]);
+    });
+
+    it("removes the block of that author on Unblock user", async () => {
+        const target = mountMenu({ trails: new Set([remoteItem]), author: profileAuthor, authorBlocked: true });
+        await openMenu(target);
+        choose(target, "Unblock user");
+        await settle();
+
+        expect(blocks_for).toHaveBeenCalledExactlyOnceWith(LOCAL_ACTOR);
+    });
+});
+
+describe("a trail that is resolved before it is reported", () => {
+    it("opens the dialog with the id and author of the resolved trail, calling the resolver once", async () => {
+        const resolveTrail = vi.fn().mockResolvedValue(localCopy);
+        const onBlocked = vi.fn();
+        const target = mountMenu({ trails: new Set([remoteItem]), author: profileAuthor, resolveTrail, onBlocked });
+        await openMenu(target);
+        choose(target, "Report trail");
+        await settle();
+
+        expect(resolveTrail).toHaveBeenCalledOnce();
+        expect(reportDialog.target).toMatchObject({
+            kind: "trail",
+            id: localCopy.id,
+            title: "Far away",
+            acct: "@eve@remote.example",
+            authorId: LOCAL_ACTOR,
+            onblocked: onBlocked,
+        });
+        expect(reportDialog.target?.id).not.toBe(remoteItem.id);
+    });
+
+    it("does nothing for a second choice while the trail loads", async () => {
+        let finish!: (trail: Trail) => void;
+        const resolveTrail = vi.fn(() => new Promise<Trail>((resolve) => (finish = resolve)));
+        const target = mountMenu({ trails: new Set([remoteItem]), author: profileAuthor, resolveTrail });
+
+        await openMenu(target);
+        choose(target, "Report trail");
+        await settle();
+        await openMenu(target);
+        choose(target, "Report trail");
+        await settle();
+
+        expect(resolveTrail).toHaveBeenCalledOnce();
+        expect(reportDialog.target).toBeNull();
+
+        finish(localCopy);
+        await settle();
+        expect(reportDialog.target?.id).toBe(localCopy.id);
+    });
+
+    it("shows one toast and opens nothing when the trail cannot be loaded, and works again afterwards", async () => {
+        const resolveTrail = vi.fn().mockRejectedValueOnce(new Error("gone")).mockResolvedValue(localCopy);
+        const target = mountMenu({ trails: new Set([remoteItem]), author: profileAuthor, resolveTrail });
+        await openMenu(target);
+        choose(target, "Report trail");
+        await settle();
+
+        expect(show_toast).toHaveBeenCalledOnce();
+        expect(vi.mocked(show_toast).mock.calls[0][0]).toMatchObject({
+            type: "error",
+            text: "This item is no longer available, so it can't be reported.",
+        });
+        expect(reportDialog.target).toBeNull();
+
+        await openMenu(target);
+        choose(target, "Report trail");
+        await settle();
+        expect(reportDialog.target?.id).toBe(localCopy.id);
+    });
+
+    it("sends no request of its own when there is no resolver", async () => {
+        const target = mountMenu({ trails: new Set([localCopy]), author: { id: LOCAL_ACTOR, acct: "@eve@wanderer.test" } });
+        await openMenu(target);
+        choose(target, "Report trail");
+        await settle();
+
+        expect(reportDialog.target).toMatchObject({ id: localCopy.id, authorId: LOCAL_ACTOR });
+    });
+});

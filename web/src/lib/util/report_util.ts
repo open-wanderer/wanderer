@@ -41,8 +41,20 @@ function subject(kind: ReportSubject["kind"], record: Authored, title: string | 
     return { kind, id: record.id, title: title || author.acct, ...author };
 }
 
-export function trailReportTarget(trail: Trail): ReportSubject | null {
-    return subject("trail", trail, trail.name?.trim());
+/**
+ * `author` names the actor when the surface knows it better than the trail
+ * does, such as a profile that lists the trails of another server.
+ */
+export function trailReportTarget(trail: Trail, author?: { id: string; acct: string }): ReportSubject | null {
+    if (!author) return subject("trail", trail, trail.name?.trim());
+    if (!trail.id) return null;
+    return {
+        kind: "trail",
+        id: trail.id,
+        title: trail.name?.trim() || author.acct,
+        acct: author.acct,
+        authorId: author.id,
+    };
 }
 
 export function listReportTarget(list: List): ReportSubject | null {

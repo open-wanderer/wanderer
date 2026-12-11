@@ -14,6 +14,8 @@
         profile_lists_index,
     } from "#lib/stores/profile_store.ts";
     import { theme } from "#lib/stores/theme_store.ts";
+    import { trails_show } from "#lib/stores/trail_store.ts";
+    import { showBlockedNotice } from "#lib/util/block_util.ts";
     import { getFileURL } from "#lib/util/file_util.ts";
     import {
         unblockFromProfileTab,
@@ -81,6 +83,14 @@
         feed = data.feed;
         setProfileRevealed(false);
     }
+
+    // The menus on the cards report and block the profile's own actor. A remote
+    // profile's timeline holds that server's ids, so its trails are loaded
+    // through this server before they are reported.
+    const menuAuthor = $derived({
+        id: data.actor.id as string,
+        acct: data.profile.acct as string,
+    });
 
     let loading: boolean = false;
 
@@ -229,7 +239,17 @@
                 role="presentation"
                 onclick={() => handleFeedItemClick(item)}
             >
-                <FeedCard feedItem={item}></FeedCard>
+                <FeedCard
+                    feedItem={item}
+                    author={menuAuthor}
+                    authorBlocked={isRevealed}
+                    resolveTrail={data.actor.is_local
+                        ? undefined
+                        : () => trails_show(item.item, data.profile.acct)}
+                    onblocked={showBlockedNotice}
+                    onunblock={() =>
+                        unblockFromProfileTab(data.block!, data.profile.acct)}
+                ></FeedCard>
             </div>
         {/each}
     </div>

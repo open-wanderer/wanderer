@@ -28,6 +28,10 @@
         onblocked?: (block: Block, itemId: string) => void | Promise<void>;
         /** What follows "Unblock user"; without it the block is removed and a toast confirms. */
         onunblock?: () => void | Promise<void>;
+        /** The actor the menu reports and blocks, when the page knows it better than the trail does. */
+        author?: { id: string; acct: string };
+        /** Loads this server's copy of the trail before it is reported. */
+        resolveTrail?: () => Promise<Trail>;
     }
 
     let {
@@ -35,6 +39,8 @@
         authorBlocked = false,
         onblocked,
         onunblock,
+        author: menuAuthor,
+        resolveTrail,
     }: Props = $props();
 
     let fullDescription = $state(false);
@@ -239,7 +245,12 @@
         </div>
     </a>
     {#if feedItem.type == "trail"}
-        <div class="feed-card-actions flex items-center justify-end mt-4">
+        <!-- A click in the menu or in one of its dialogs must not reach a surrounding link. -->
+        <div
+            class="feed-card-actions flex items-center justify-end mt-4"
+            role="presentation"
+            onclick={(e) => e.stopPropagation()}
+        >
             <TrailDropdown
                 trails={new Set<Trail>([feedItem.expand.item as Trail])}
                 mode="overview"
@@ -248,6 +259,8 @@
                     ? (block) => onblocked(block, feedItem.id)
                     : undefined}
                 onUnblock={onunblock}
+                author={menuAuthor}
+                {resolveTrail}
             >
                 {#snippet toggle({ toggleMenu: openDropdown, isOpen })}
                     <button
