@@ -15,7 +15,12 @@
         defaultTrailSearchAttributes,
         type TrailSearchResult,
     } from "#lib/models/trail.ts";
-    import { feed_index } from "#lib/stores/feed_store.ts";
+    import type { Block } from "#lib/models/block.ts";
+    import {
+        feed_index,
+        feed_reload,
+        feed_remove_author,
+    } from "#lib/stores/feed_store.ts";
     import {
         searchActors,
         searchMulti,
@@ -23,10 +28,13 @@
         type LocationSearchResult,
     } from "#lib/stores/search_store.ts";
     import { theme } from "#lib/stores/theme_store.ts";
+    import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
+    import { announceBlocked } from "#lib/util/block_util.ts";
     import { getIconForLocation } from "#lib/util/icon_util.ts";
+    import { nextFocusId } from "#lib/util/next_focus.ts";
     import { Canvas } from "@threlte/core";
     import { marked } from "marked";
-    import { onMount, untrack } from "svelte";
+    import { onMount, tick, untrack } from "svelte";
     import { _ } from "svelte-i18n";
     import StarSky from "#lib/components/3D/star_sky.svelte";
     import { fade } from "svelte/transition";
@@ -42,7 +50,10 @@
         totalPages: feed.totalItems,
     });
 
+    // Holds back scrolling while a page is requested and while the feed reloads after a block.
     let loading: boolean = false;
+    let pageRequest: Promise<void> | undefined;
+    let feedColumn: HTMLElement | undefined = $state();
 
     let about: string = $state("");
 
@@ -138,14 +149,103 @@
             !loading
         ) {
             loading = true;
-            await loadNextPage();
-            loading = false;
+            pageRequest = loadNextPage();
+            try {
+                await pageRequest;
+            } catch (e) {
+                console.error(e);
+            } finally {
+                pageRequest = undefined;
+                loading = false;
+            }
         }
     }
 
     async function loadNextPage() {
-        pagination.page += 1;
-        feed = await feed_index(pagination.page);
+        feed = await feed_index(feed.page + 1);
+    }
+
+    function shownIds() {
+        return feed.items.filter((f) => f.expand?.item).map((f) => f.id);
+    }
+
+    function acctOf(authorId: string, itemId: string): string {
+        const rows = [
+            ...feed.items.filter((f) => f.id === itemId),
+            ...feed.items.filter((f) => f.expand?.item?.author === authorId),
+        ];
+        for (const row of rows) {
+            try {
+                return handleFromRecordWithIRI(row.expand.item);
+            } catch {
+                continue;
+            }
+        }
+        return "";
+    }
+
+    async function focusAfterBlock(before: string[], opener: string) {
+        await tick();
+        const id = nextFocusId(before, shownIds(), opener);
+        const card = id
+            ? feedColumn?.querySelector<HTMLElement>(
+                  `[data-feed-item="${CSS.escape(id)}"] [data-feed-link]`,
+              )
+            : null;
+        (card ?? feedColumn)?.focus();
+    }
+
+    // Reloads run one after the other, so an answer never overwrites a newer one,
+    // and an author blocked while a reload was on its way stays gone.
+    let reloads: Promise<void> = Promise.resolve();
+    let reloadsPending = 0;
+    const blockedHere = new Set<string>();
+
+    function reloadFeed() {
+        reloadsPending++;
+        reloads = reloads
+            .then(async () => {
+                const answer = await feed_reload(feed.page);
+                let items = answer.items;
+                for (const id of blockedHere) items = feed_remove_author(id);
+                feed = { ...answer, items };
+            })
+            .catch(() => {
+                // The cards removed after the block stay removed.
+            })
+            .finally(() => reloadsPending--);
+        return reloads;
+    }
+
+    // Blocking somebody removes their cards at once. The other cards stay while
+    // the feed is loaded again in one request, so paging goes on from the right
+    // place.
+    async function handleBlocked(block: Block, itemId: string) {
+        const authorId = block.blocked;
+        const acct = acctOf(authorId, itemId);
+        loading = true;
+        try {
+            await pageRequest?.catch(() => {});
+            // The page request that was running has released the hold by now.
+            loading = true;
+
+            const before = shownIds();
+            blockedHere.add(authorId);
+            feed = { ...feed, items: feed_remove_author(authorId) };
+            announceBlocked(acct);
+            await focusAfterBlock(before, itemId);
+
+            await reloadFeed();
+            await tick();
+            if (
+                !document.activeElement ||
+                document.activeElement === document.body
+            ) {
+                feedColumn?.focus();
+            }
+        } finally {
+            loading = reloadsPending > 0;
+        }
     }
 </script>
 
@@ -179,13 +279,17 @@
         ></Search>
     </div>
     {#if page.data.user}
-        <div class="space-y-2">
+        <div
+            class="space-y-2 focus:outline-none"
+            tabindex="-1"
+            bind:this={feedColumn}
+        >
             {#if feed.items.length === 0}
                 <EmptyStateFeed></EmptyStateFeed>
             {/if}
-            {#each feed.items as f}
+            {#each feed.items as f (f.id)}
                 {#if f.expand?.item}
-                    <FeedCard feedItem={f}></FeedCard>
+                    <FeedCard feedItem={f} onblocked={handleBlocked}></FeedCard>
                 {/if}
             {/each}
         </div>

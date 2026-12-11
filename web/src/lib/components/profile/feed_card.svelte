@@ -17,13 +17,25 @@
         displaySubcategoryIcon,
         displaySubcategoryLabel,
     } from "#lib/util/category_util.ts";
+    import type { Block } from "#lib/models/block.ts";
     import { _, locale } from "svelte-i18n";
     import TrailDropdown from "../trail/trail_dropdown.svelte";
     interface Props {
         feedItem: FeedItem;
+        /** The viewer has blocked the author and sees the card through "Show anyway". */
+        authorBlocked?: boolean;
+        /** What follows a block made from this card's menu, with the id of the feed row it came from. */
+        onblocked?: (block: Block, itemId: string) => void | Promise<void>;
+        /** What follows "Unblock user"; without it the block is removed and a toast confirms. */
+        onunblock?: () => void | Promise<void>;
     }
 
-    let { feedItem }: Props = $props();
+    let {
+        feedItem,
+        authorBlocked = false,
+        onblocked,
+        onunblock,
+    }: Props = $props();
 
     let fullDescription = $state(false);
 
@@ -62,7 +74,10 @@
     }
 </script>
 
-<div class="feed-card px-6 py-4 rounded-xl border border-input-border">
+<div
+    class="feed-card px-6 py-4 rounded-xl border border-input-border"
+    data-feed-item={feedItem.id}
+>
     <p class="mb-2 text-gray-500 text-sm">
         {#if feedItem.type === "trail"}
             <i class="fa fa-route mr-2"></i>{$_("trail", { values: { n: 1 } })}
@@ -97,6 +112,7 @@
     </a>
     <a
         class="block"
+        data-feed-link
         href={(feedItem.type === "trail" ? "/trail/view/" : "/lists/") +
             `@${author?.preferred_username}@${author?.domain}/${feedItem.item}`}
     >
@@ -227,12 +243,19 @@
             <TrailDropdown
                 trails={new Set<Trail>([feedItem.expand.item as Trail])}
                 mode="overview"
+                {authorBlocked}
+                onBlocked={onblocked
+                    ? (block) => onblocked(block, feedItem.id)
+                    : undefined}
+                onUnblock={onunblock}
             >
-                {#snippet toggle({ toggleMenu: openDropdown })}
+                {#snippet toggle({ toggleMenu: openDropdown, isOpen })}
                     <button
-                        class="btn-icon"
+                        class="btn-icon h-10"
                         onclick={openDropdown}
-                        aria-label="Trail actions"
+                        aria-label={$_("more-actions")}
+                        aria-haspopup="menu"
+                        aria-expanded={isOpen}
                         type="button"
                         ><i class="fa fa-ellipsis-vertical"></i></button
                     >
