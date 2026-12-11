@@ -322,7 +322,7 @@ func buildRegion(app core.App, record *core.Record, date, url string) {
 // its progress bar would write thousands of lines. Only the last line of a
 // failed run is logged. It stays out of the stored error, which signed-in users
 // can read.
-func runExtract(cmd *exec.Cmd, regionID string) error {
+func runExtract(cmd *exec.Cmd, label string) error {
 	output := &tailBuffer{}
 	cmd.Stdout = output
 	cmd.Stderr = output
@@ -331,7 +331,7 @@ func runExtract(cmd *exec.Cmd, regionID string) error {
 	err := cmd.Run()
 	if err != nil {
 		if line := output.lastLine(); line != "" {
-			log.Printf("[regions] pmtiles output for region %s: %s", regionID, line)
+			log.Printf("[regions] pmtiles output for %s: %s", label, line)
 		}
 	}
 	return err
@@ -446,7 +446,7 @@ func buildVector(app core.App, archive *core.Record, regionID, polyPath, url, da
 		fmt.Sprintf("--maxzoom=%d", regionVectorMaxZoom),
 	)
 
-	if err := runExtract(cmd, regionID); err != nil {
+	if err := runExtract(cmd, "region "+regionID); err != nil {
 		os.Remove(tmp)
 		setVectorError(app, archive, regionID, fmt.Errorf("pmtiles extract (vector) failed for region %s: %w", regionID, err))
 		return
@@ -504,7 +504,7 @@ func buildDem(app core.App, archive *core.Record, regionID, polyPath string) {
 		fmt.Sprintf("--maxzoom=%d", regionDemMaxZoom),
 	)
 
-	if err := runExtract(cmd, regionID); err != nil {
+	if err := runExtract(cmd, "region "+regionID); err != nil {
 		os.Remove(tmp)
 		setDemError(app, archive, regionID, fmt.Errorf("pmtiles extract (DEM) failed for region %s: %w", regionID, err))
 		return

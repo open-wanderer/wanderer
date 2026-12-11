@@ -222,19 +222,31 @@ func RegionArchiveDownloadDem(e *core.RequestEvent) error {
 	return serveRegionArchive(e, "dem.pmtiles", "Region DEM archive not ready yet")
 }
 
-// serveRegionArchive serves one archive file with a strong ETag. Archives are
-// replaced by an atomic rename on every rebuild, so size and modification time
-// identify a build; the ETag lets If-Range reject a resumed download that would
-// otherwise splice two different builds together.
+// RegionWorldArchiveDownload streams the instance's world vector archive. The
+// file only ever appears by an atomic rename and is never replaced, so resumed
+// and parallel downloads read the same bytes.
+func RegionWorldArchiveDownload(e *core.RequestEvent) error {
+	return serveArchiveFile(e, regions.WorldArchivePath(e.App), "world.pmtiles", "World archive not ready yet")
+}
+
+// serveRegionArchive serves one region's archive file after checking the id.
 func serveRegionArchive(e *core.RequestEvent, file, notReady string) error {
 	id := e.Request.PathValue("id")
 	if !regions.IsValidRegionID(id) {
 		return e.BadRequestError("invalid region id", nil)
 	}
 
+	return serveArchiveFile(e, filepath.Join(regions.CacheDir(e.App), id, file), file, notReady)
+}
+
+// serveArchiveFile serves the archive at path with a strong ETag. Region
+// archives are replaced by an atomic rename on every rebuild, so size and
+// modification time identify a build; the ETag lets If-Range reject a resumed
+// download that would otherwise splice two different builds together.
+func serveArchiveFile(e *core.RequestEvent, path, name, notReady string) error {
 	// The ETag has to describe the bytes being served, so both come from the
 	// same open file: a rebuild can rename a new archive into place at any time.
-	archive, err := os.Open(filepath.Join(regions.CacheDir(e.App), id, file))
+	archive, err := os.Open(path)
 	if err != nil {
 		return e.NotFoundError(notReady, nil)
 	}
@@ -247,7 +259,7 @@ func serveRegionArchive(e *core.RequestEvent, file, notReady string) error {
 
 	e.Response.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, info.Size(), info.ModTime().UnixNano()))
 	useRollingWriteDeadline(e)
-	http.ServeContent(e.Response, e.Request, file, info.ModTime(), archive)
+	http.ServeContent(e.Response, e.Request, name, info.ModTime(), archive)
 	return nil
 }
 

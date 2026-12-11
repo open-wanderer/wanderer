@@ -332,6 +332,7 @@ func onBeforeServeHandler(client meilisearch.ServiceManager) func(se *core.Serve
 			se.App.Logger().Warn("failed to reconcile region archives on startup", "error", err)
 		}
 		regions.WarnIfExtractorMissing(se.App)
+		regions.BuildWorldArchiveInBackground(se.App)
 
 		return se.Next()
 	}
@@ -436,6 +437,7 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	regionsGroup.Bind(apis.RequireAuth())
 
 	regionsGroup.GET("", routes.RegionsList)
+	regionsGroup.GET("/world-archive", routes.RegionWorldArchiveDownload)
 	regionsGroup.GET("/{id}/download", routes.RegionArchiveDownload)
 	regionsGroup.GET("/{id}/download-dem", routes.RegionArchiveDownloadDem)
 

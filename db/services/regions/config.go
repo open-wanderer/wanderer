@@ -16,11 +16,17 @@ import (
 
 // CacheDir returns the on-disk root under which every region's pre-built
 // archives are stored, one subdirectory per region id:
-// CacheDir/{id}/vector.pmtiles and CacheDir/{id}/dem.pmtiles. It lives inside
-// the PocketBase data directory so archives follow --dir.
+// CacheDir/{id}/vector.pmtiles and CacheDir/{id}/dem.pmtiles. The instance-wide
+// world archive sits next to them, in CacheDir/_world/world.pmtiles. It lives
+// inside the PocketBase data directory so archives follow --dir.
 func CacheDir(app core.App) string {
 	return filepath.Join(app.DataDir(), "region_archives")
 }
+
+// worldArchiveDir is the directory of the world archive below CacheDir. A
+// leading underscore is not a valid region id, so no region route can address
+// it.
+const worldArchiveDir = "_world"
 
 // BackupExcludeEntry returns CacheDir in the form core.BackupEvent.Exclude
 // expects, relative to the data dir. ok is false when CacheDir is not inside
@@ -63,6 +69,12 @@ func IsValidRegionID(id string) bool {
 // PMTiles archive.
 func RegionArchivePath(app core.App, id string) string {
 	return filepath.Join(CacheDir(app), id, "vector.pmtiles")
+}
+
+// WorldArchivePath returns the on-disk path to the instance's world vector
+// PMTiles archive.
+func WorldArchivePath(app core.App) string {
+	return filepath.Join(CacheDir(app), worldArchiveDir, "world.pmtiles")
 }
 
 // RegionDemPath returns the on-disk path to a region's pre-built DEM
