@@ -8,9 +8,10 @@ part of 'world_map_download_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Decides when the world archive is downloaded. It is fetched silently, once
-/// per device, while a user is signed in and the phone's default network is
-/// unmetered Wi-Fi or Ethernet. It has no visible state.
+/// Decides when the world archive and the map's fonts and icons are
+/// downloaded. They are fetched silently, once per device, while a user is
+/// signed in and the phone's default network is unmetered Wi-Fi or Ethernet,
+/// the fonts and icons first. It has no visible state.
 ///
 /// Leaving those conditions cancels the running request; the bytes received so
 /// far stay on disk. A failed attempt is repeated after a pause that lives in
@@ -21,9 +22,10 @@ part of 'world_map_download_provider.dart';
 @ProviderFor(WorldMapDownload)
 final worldMapDownloadProvider = WorldMapDownloadProvider._();
 
-/// Decides when the world archive is downloaded. It is fetched silently, once
-/// per device, while a user is signed in and the phone's default network is
-/// unmetered Wi-Fi or Ethernet. It has no visible state.
+/// Decides when the world archive and the map's fonts and icons are
+/// downloaded. They are fetched silently, once per device, while a user is
+/// signed in and the phone's default network is unmetered Wi-Fi or Ethernet,
+/// the fonts and icons first. It has no visible state.
 ///
 /// Leaving those conditions cancels the running request; the bytes received so
 /// far stay on disk. A failed attempt is repeated after a pause that lives in
@@ -32,9 +34,10 @@ final worldMapDownloadProvider = WorldMapDownloadProvider._();
 /// it.
 final class WorldMapDownloadProvider
     extends $NotifierProvider<WorldMapDownload, void> {
-  /// Decides when the world archive is downloaded. It is fetched silently, once
-  /// per device, while a user is signed in and the phone's default network is
-  /// unmetered Wi-Fi or Ethernet. It has no visible state.
+  /// Decides when the world archive and the map's fonts and icons are
+  /// downloaded. They are fetched silently, once per device, while a user is
+  /// signed in and the phone's default network is unmetered Wi-Fi or Ethernet,
+  /// the fonts and icons first. It has no visible state.
   ///
   /// Leaving those conditions cancels the running request; the bytes received so
   /// far stay on disk. A failed attempt is repeated after a pause that lives in
@@ -68,11 +71,12 @@ final class WorldMapDownloadProvider
   }
 }
 
-String _$worldMapDownloadHash() => r'b6e9f14c48fa8ffce6c679119b241741869d837b';
+String _$worldMapDownloadHash() => r'5f9d8e50e2110991819914bcb2d208f7ed7fbac4';
 
-/// Decides when the world archive is downloaded. It is fetched silently, once
-/// per device, while a user is signed in and the phone's default network is
-/// unmetered Wi-Fi or Ethernet. It has no visible state.
+/// Decides when the world archive and the map's fonts and icons are
+/// downloaded. They are fetched silently, once per device, while a user is
+/// signed in and the phone's default network is unmetered Wi-Fi or Ethernet,
+/// the fonts and icons first. It has no visible state.
 ///
 /// Leaving those conditions cancels the running request; the bytes received so
 /// far stay on disk. A failed attempt is repeated after a pause that lives in

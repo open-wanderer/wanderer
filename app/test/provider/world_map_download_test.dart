@@ -42,19 +42,35 @@ class _PendingAuth extends Auth {
   Future<UserEntity?> build() => Completer<UserEntity?>().future;
 }
 
-/// Attempts answer from a script and are recorded.
+/// Archive attempts and font passes answer from scripts and are recorded.
 class _Scripted extends WorldMapDownload {
-  _Scripted(this.clock, this.script);
+  _Scripted(this.clock, this.script, this.fonts);
 
   final DateTime Function() clock;
   final FutureOr<WorldArchiveResult> Function(int index, CancelToken token)
   script;
+  final FutureOr<bool> Function(int index, CancelToken token) fonts;
   final times = <DateTime>[];
   final tokens = <CancelToken>[];
+  final fontTimes = <DateTime>[];
+  final fontTokens = <CancelToken>[];
+
+  /// `fonts` or `archive`, in the order the jobs started.
+  final order = <String>[];
   var _running = 0;
   var maxRunning = 0;
 
   int get attempts => times.length;
+  int get fontPasses => fontTimes.length;
+
+  @override
+  Future<bool> warmFonts(CancelToken token) async {
+    final index = fontTimes.length;
+    fontTimes.add(clock());
+    fontTokens.add(token);
+    order.add('fonts');
+    return fonts(index, token);
+  }
 
   @override
   DateTime now() => clock();
@@ -64,6 +80,7 @@ class _Scripted extends WorldMapDownload {
     final index = times.length;
     times.add(clock());
     tokens.add(token);
+    order.add('archive');
     maxRunning = max(maxRunning, ++_running);
     try {
       return await script(index, token);
@@ -80,11 +97,19 @@ class _Harness {
     NetworkState? network = _wifi,
     Auth? auth,
     FutureOr<WorldArchiveResult> Function(int, CancelToken)? script,
+    FutureOr<bool> Function(int, CancelToken)? fonts,
   }) {
-    download = _Scripted(() => tester.binding.clock.now().add(skew), (i, t) {
-      final scripted = script;
-      return scripted == null ? _notNow : scripted(i, t);
-    });
+    download = _Scripted(
+      () => tester.binding.clock.now().add(skew),
+      (i, t) {
+        final scripted = script;
+        return scripted == null ? _notNow : scripted(i, t);
+      },
+      (i, t) {
+        final scripted = fonts;
+        return scripted == null ? true : scripted(i, t);
+      },
+    );
     container = ProviderContainer(
       overrides: [
         cookieJarProvider.overrideWithValue(
@@ -125,6 +150,7 @@ Future<_Harness> _start(
   NetworkState? network = _wifi,
   Auth? auth,
   FutureOr<WorldArchiveResult> Function(int, CancelToken)? script,
+  FutureOr<bool> Function(int, CancelToken)? fonts,
 }) async {
   final harness = _Harness(
     tester,
@@ -132,6 +158,7 @@ Future<_Harness> _start(
     network: network,
     auth: auth,
     script: script,
+    fonts: fonts,
   );
   await tester.pump();
   return harness;
@@ -485,6 +512,151 @@ void main() {
     });
   });
 
+  group('fonts and archive', () {
+    testWidgets('both succeed: fonts, then archive, then nothing', (
+      tester,
+    ) async {
+      final h = await _start(tester, script: (_, _) => _ready);
+      await h.pump(_tenSeconds);
+
+      expect(h.download.order, ['fonts', 'archive']);
+      await h.pump(const Duration(days: 1));
+      h.download.resume();
+      await h.pump(const Duration(days: 1));
+      expect(h.download.order, ['fonts', 'archive']);
+
+      h.dispose();
+    });
+
+    testWidgets('fonts fail, archive ready: only the fonts run again after 15 '
+        'minutes', (tester) async {
+      final h = await _start(
+        tester,
+        script: (_, _) => _ready,
+        fonts: (i, _) => i > 0,
+      );
+      await h.pump(_tenSeconds);
+      expect(h.download.order, ['fonts', 'archive']);
+
+      await h.pump(const Duration(minutes: 14, seconds: 59));
+      expect(h.download.fontPasses, 1);
+      await h.pump(const Duration(seconds: 1));
+      expect(h.download.order, ['fonts', 'archive', 'fonts']);
+      expect(
+        h.download.fontTimes[1].difference(h.download.fontTimes[0]),
+        _fifteenMinutes,
+      );
+
+      await h.pump(const Duration(days: 1));
+      expect(h.download.order, ['fonts', 'archive', 'fonts']);
+      h.dispose();
+    });
+
+    testWidgets('fonts complete, archive not now: only the archive runs again '
+        'after 15 minutes', (tester) async {
+      final h = await _start(
+        tester,
+        script: (i, _) => i == 0 ? _notNow : _ready,
+      );
+      await h.pump(_tenSeconds);
+      expect(h.download.order, ['fonts', 'archive']);
+
+      await h.pump(_fifteenMinutes);
+      expect(h.download.order, ['fonts', 'archive', 'archive']);
+
+      await h.pump(const Duration(days: 1));
+      expect(h.download.order, ['fonts', 'archive', 'archive']);
+      h.dispose();
+    });
+
+    testWidgets('archive unusable, fonts fail: only the fonts run again', (
+      tester,
+    ) async {
+      final h = await _start(
+        tester,
+        script: (_, _) => _unusable,
+        fonts: (i, _) => i > 1,
+      );
+      await h.pump(_tenSeconds);
+      expect(h.download.order, ['fonts', 'archive']);
+
+      await h.pump(_fifteenMinutes);
+      await h.pump(_fifteenMinutes);
+      expect(h.download.order, ['fonts', 'archive', 'fonts', 'fonts']);
+
+      await h.pump(const Duration(days: 1));
+      expect(h.download.attempts, 1);
+      expect(h.download.fontPasses, 3);
+      h.dispose();
+    });
+
+    testWidgets('fonts fail, archive progressed: both run again after one '
+        'minute', (tester) async {
+      final h = await _start(
+        tester,
+        script: (i, _) => i == 0 ? _progressed : _ready,
+        fonts: (i, _) => i > 0,
+      );
+      await h.pump(_tenSeconds);
+      expect(h.download.order, ['fonts', 'archive']);
+
+      await h.pump(const Duration(seconds: 59));
+      expect(h.download.order, ['fonts', 'archive']);
+      await h.pump(const Duration(seconds: 1));
+      expect(h.download.order, ['fonts', 'archive', 'fonts', 'archive']);
+      expect(
+        h.download.fontTimes[1].difference(h.download.fontTimes[0]),
+        _oneMinute,
+      );
+
+      h.dispose();
+    });
+
+    testWidgets('Wi-Fi ending during the fonts cancels the token and the '
+        'archive does not start', (tester) async {
+      final running = Completer<bool>();
+      final h = await _start(
+        tester,
+        fonts: (i, _) => i == 0 ? running.future : true,
+      );
+      await h.pump(_tenSeconds);
+      expect(h.download.order, ['fonts']);
+
+      h.setNetwork(_metered);
+      expect(h.download.fontTokens.single.isCancelled, isTrue);
+      running.complete(false);
+      await h.pump(const Duration(days: 1));
+      expect(h.download.attempts, 0);
+
+      h.setNetwork(_wifi);
+      await h.pump(_tenSeconds);
+      expect(h.download.order, ['fonts', 'fonts', 'archive']);
+      h.dispose();
+    });
+
+    testWidgets('both jobs get the same token', (tester) async {
+      final h = await _start(tester, script: (_, _) => _ready);
+      await h.pump(_tenSeconds);
+
+      expect(h.download.fontTokens.single, same(h.download.tokens.single));
+      h.dispose();
+    });
+
+    testWidgets('fonts that throw leave the archive alone', (tester) async {
+      final h = await _start(
+        tester,
+        script: (_, _) => _ready,
+        fonts: (i, _) => i == 0 ? throw StateError('boom') : true,
+      );
+      await h.pump(_tenSeconds);
+
+      expect(h.download.order, ['fonts', 'archive']);
+      await h.pump(_fifteenMinutes);
+      expect(h.download.order, ['fonts', 'archive', 'fonts']);
+      h.dispose();
+    });
+  });
+
   group('over real HTTP', () {
     late Directory documents;
     late ArchiveTestServer server;
@@ -617,6 +789,9 @@ class _Real extends WorldMapDownload {
 
   @override
   Duration get startDelay => Duration.zero;
+
+  @override
+  Future<bool> warmFonts(CancelToken token) async => true;
 
   @override
   Future<WorldArchiveResult> attempt(CancelToken token) async {

@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/device_network_provider.dart';
+import 'package:wanderer/provider/glyph_sprite_cache_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/services/world_archive_download.dart';
 import 'package:wanderer/util/region/file_path.dart';
@@ -19,9 +20,10 @@ const _pauseAfterFailure = Duration(minutes: 15);
 /// Pause after an attempt that was interrupted but gained data.
 const _pauseAfterProgress = Duration(minutes: 1);
 
-/// Decides when the world archive is downloaded. It is fetched silently, once
-/// per device, while a user is signed in and the phone's default network is
-/// unmetered Wi-Fi or Ethernet. It has no visible state.
+/// Decides when the world archive and the map's fonts and icons are
+/// downloaded. They are fetched silently, once per device, while a user is
+/// signed in and the phone's default network is unmetered Wi-Fi or Ethernet,
+/// the fonts and icons first. It has no visible state.
 ///
 /// Leaving those conditions cancels the running request; the bytes received so
 /// far stay on disk. A failed attempt is repeated after a pause that lives in
@@ -32,7 +34,13 @@ const _pauseAfterProgress = Duration(minutes: 1);
 class WorldMapDownload extends _$WorldMapDownload {
   Timer? _timer;
   CancelToken? _token;
-  bool _finished = false;
+
+  // Two flags, because an instance without an archive must still get its
+  // fonts, and an unusable archive must not be fetched again for missing fonts.
+  bool _fontsDone = false;
+  bool _archiveDone = false;
+
+  bool get _finished => _fontsDone && _archiveDone;
 
   // Kept as a point in time because timers stand still while the phone sleeps.
   DateTime? _pauseUntil;
@@ -77,7 +85,13 @@ class WorldMapDownload extends _$WorldMapDownload {
     _evaluate();
   }
 
-  /// One download attempt; replaced in tests.
+  /// One pass over the fonts and icons; true when the set is complete.
+  /// Replaced in tests.
+  @visibleForTesting
+  Future<bool> warmFonts(CancelToken token) =>
+      ref.read(glyphSpriteCacheProvider.notifier).warm(cancelToken: token);
+
+  /// One archive download attempt; replaced in tests.
   @visibleForTesting
   Future<WorldArchiveResult> attempt(CancelToken token) async {
     final documents = await getApplicationDocumentsDirectory();
@@ -122,23 +136,30 @@ class WorldMapDownload extends _$WorldMapDownload {
     _timer = null;
     final token = CancelToken();
     _token = token;
-    var result = WorldArchiveResult.notNow;
-    try {
-      result = await attempt(token);
-    } catch (e) {
-      debugPrint('WorldMapDownload: attempt failed - ${e.runtimeType}');
+    var archive = WorldArchiveResult.notNow;
+    if (!_fontsDone) {
+      try {
+        _fontsDone = await warmFonts(token);
+      } catch (e) {
+        debugPrint('WorldMapDownload: fonts failed - ${e.runtimeType}');
+      }
+    }
+    if (!token.isCancelled && !_archiveDone) {
+      try {
+        archive = await attempt(token);
+      } catch (e) {
+        debugPrint('WorldMapDownload: attempt failed - ${e.runtimeType}');
+      }
+      _archiveDone =
+          archive == WorldArchiveResult.ready ||
+          archive == WorldArchiveResult.unusable;
     }
     final cancelled = token.isCancelled;
     if (identical(_token, token)) _token = null;
-    if (!ref.mounted) return;
-    if (result == WorldArchiveResult.ready ||
-        result == WorldArchiveResult.unusable) {
-      _finished = true;
-      return;
-    }
+    if (!ref.mounted || _finished) return;
     if (!cancelled) {
       _pauseUntil = now().add(
-        result == WorldArchiveResult.progressed
+        archive == WorldArchiveResult.progressed
             ? _pauseAfterProgress
             : _pauseAfterFailure,
       );

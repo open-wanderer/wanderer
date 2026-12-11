@@ -28,6 +28,9 @@ class _ImmediateDownload extends WorldMapDownload {
   Duration get startDelay => Duration.zero;
 
   @override
+  Future<bool> warmFonts(CancelToken token) async => true;
+
+  @override
   Future<WorldArchiveResult> attempt(CancelToken token) async {
     attempts++;
     final result = await super.attempt(token);
