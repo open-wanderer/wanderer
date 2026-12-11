@@ -2,7 +2,7 @@ package gpx
 
 // Segments returns the measured source as one []LatLon per stored segment, in
 // file order: the file's tracks, or its routes promoted one segment each when
-// the file has no <trk>. It is the same point set that Distance, Bounds and
+// no <trk> has a usable point. It is the same point set that Distance, Bounds and
 // Polyline are computed from, so a consumer that draws or
 // compares the route sees exactly what the metrics measured.
 //

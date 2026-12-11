@@ -577,9 +577,10 @@ host owns that mapping.
 non-empty, valid base64. The decoded file may not exceed the maximum file size
 of the `trails.gpx` field, which is 25 MiB by default.
 
-**Route-only files.** A GPX that has a `<trk>` is measured from its tracks only.
-A GPX without a `<trk>` is measured from its `<rte>` routes, so route-only files
-get a start, a distance, and waypoint positions.
+**Route-only files.** A GPX with at least one usable track point is measured
+from its tracks only. Otherwise it is measured from its `<rte>` routes, so
+route-only files, and routes next to empty tracks, get a start, a distance, and
+waypoint positions.
 
 **Unusable track content.** The host skips only the affected item when the track
 content is unusable: an unsupported format, missing or invalid content, a

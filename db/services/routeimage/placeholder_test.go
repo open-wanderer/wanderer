@@ -381,9 +381,9 @@ func TestPlaceholderSkipsStashedNoTrack(t *testing.T) {
 	}
 }
 
-// An empty <trk> beside a populated <rte> is "no track" for db/gpx, so no
-// placeholder is drawn, not even from the route.
-func TestNoPlaceholderForEmptyTrackBesideRoute(t *testing.T) {
+// An empty <trk> beside a populated <rte> is measured from the route, so the
+// route gets a placeholder.
+func TestPlaceholderForEmptyTrackBesideRoute(t *testing.T) {
 	const emptyTrackBesideRoute = `<?xml version="1.0"?>
 <gpx version="1.1" creator="test"><trk><trkseg></trkseg></trk><rte>
 <rtept lat="46.60" lon="7.20"/><rtept lat="46.62" lon="7.25"/>
@@ -403,14 +403,12 @@ func TestNoPlaceholderForEmptyTrackBesideRoute(t *testing.T) {
 	if err := Apply(app, record); err != nil {
 		t.Fatalf("Apply = %v, want nil", err)
 	}
-	if photos := photoEntries(record); len(photos) != 0 {
-		t.Fatalf("photos = %v, want none", photos)
+	if photos := photoEntries(record); len(photos) != 1 {
+		t.Fatalf("photos = %v, want one generated file", photos)
 	}
 
 	saved := newTrail(t, app, true, emptyTrackBesideRoute)
-	if photos := saved.GetStringSlice("photos"); len(photos) != 0 {
-		t.Fatalf("saved photos = %v, want none", photos)
-	}
+	onlyPlaceholder(t, saved)
 }
 
 // The seed hashes every byte of the file, also what follows the closing root
