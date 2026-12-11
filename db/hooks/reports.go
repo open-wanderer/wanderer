@@ -266,6 +266,9 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 			e.Record.Set("snapshot", snapshot)
 			e.Record.Set("status", "open")
 			e.Record.Set("resolved_at", "")
+			e.Record.Set("action", "")
+			e.Record.Set("notified_at", "")
+			e.Record.Set("attachment_dropped", false)
 			e.App = txApp
 			if err := e.Next(); err != nil {
 				// A violation of the unique index only says "not unique", so the
@@ -282,12 +285,16 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 
 // EnrichReport hides every field of a report from everybody but superusers, so
 // neither the response of a create nor any read through the records API shows
-// what was reported.
+// what was reported. The fields come from the collection, so a field added
+// later is hidden too.
 func EnrichReport() func(e *core.RecordEnrichEvent) error {
 	return func(e *core.RecordEnrichEvent) error {
 		if e.RequestInfo == nil || !e.RequestInfo.HasSuperuserAuth() {
-			e.Record.Hide("reporter", "target_actor", "target_kind", "target_id", "target_iri", "category",
-				"comment", "attachment", "snapshot", "status", "resolved_at")
+			for _, field := range e.Record.Collection().Fields {
+				if name := field.GetName(); name != "id" && name != "created" {
+					e.Record.Hide(name)
+				}
+			}
 		}
 		return e.Next()
 	}

@@ -163,6 +163,14 @@ func TestModerationTracer(t *testing.T) {
 		if (row.GetString("status") == "resolved") != resolved || row.GetDateTime("resolved_at").IsZero() == resolved {
 			t.Errorf("report of %s: status %q, resolved_at %v", row.GetString("target_kind"), row.GetString("status"), row.GetDateTime("resolved_at"))
 		}
+		wantAction := ""
+		if resolved {
+			wantAction = moderation.ActionDismissed
+		}
+		if row.GetString("action") != wantAction || !row.GetDateTime("notified_at").IsZero() {
+			t.Errorf("report of %s: action %q, notified_at %v, want action %q and no notification",
+				row.GetString("target_kind"), row.GetString("action"), row.GetDateTime("notified_at"), wantAction)
+		}
 	}
 
 	if open := queue("open"); open.Total != 1 || open.Items[0].Kind != "list" {
@@ -197,4 +205,28 @@ func TestModerationTracer(t *testing.T) {
 			t.Errorf("resolved queue has %d rows, want none while a report is open", done.Total)
 		}
 	})
+}
+
+func TestModerationResolveStoresAction(t *testing.T) {
+	w := newReportWorld(t)
+	trail := w.f.save("trails", map[string]any{"name": "Ridge walk", "author": w.b.Id, "public": true})
+	w.report(w.a, "trail", trail, "spam")
+	iri := trail.GetString("iri")
+
+	if _, err := moderation.ResolveOpenForTarget(w.f.app, "trail", iri, "removed"); err == nil {
+		t.Error("an unknown action was accepted")
+	}
+	if got := w.count("SELECT COUNT(*) FROM reports WHERE status = 'open'"); got != 1 {
+		t.Fatalf("%d open reports after a refused action, want 1", got)
+	}
+
+	closed, err := moderation.ResolveOpenForTarget(w.f.app, "trail", iri, moderation.ActionTombstoned)
+	if err != nil || closed != 1 {
+		t.Fatalf("resolve = %d, %v, want one closed", closed, err)
+	}
+	row := w.reportRows()[0]
+	if row.GetString("action") != moderation.ActionTombstoned || row.GetString("status") != "resolved" || !row.GetDateTime("notified_at").IsZero() {
+		t.Errorf("report = action %q, status %q, notified_at %v, want tombstoned and resolved without a notification",
+			row.GetString("action"), row.GetString("status"), row.GetDateTime("notified_at"))
+	}
 }

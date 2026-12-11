@@ -34,7 +34,7 @@ func ResolveOpenForTarget(app core.App, kind, iri, action string) (int64, error)
 	if !slices.Contains(actions, action) {
 		return 0, fmt.Errorf("unknown action %q", action)
 	}
-	return closeOpen(app.DB(), kind, iri, "")
+	return closeOpen(app.DB(), kind, iri, action, "")
 }
 
 // Dismiss closes the open reports of one object that were created at or before
@@ -46,7 +46,7 @@ func Dismiss(app core.App, kind, iri, seenUntil string) (resolved, stillOpen int
 		return 0, 0, ErrBadSeenUntil
 	}
 	err = app.RunInTransaction(func(txApp core.App) error {
-		if resolved, err = closeOpen(txApp.DB(), kind, iri, seen.UTC().Format(storedTimeLayout)); err != nil {
+		if resolved, err = closeOpen(txApp.DB(), kind, iri, ActionDismissed, seen.UTC().Format(storedTimeLayout)); err != nil {
 			return err
 		}
 		return txApp.DB().NewQuery(`SELECT COUNT(*) FROM reports WHERE target_kind = {:kind}
@@ -59,12 +59,12 @@ func Dismiss(app core.App, kind, iri, seenUntil string) (resolved, stillOpen int
 	return resolved, stillOpen, nil
 }
 
-// closeOpen closes the open reports of one object, only those created at or
-// before createdUntil when that is not empty.
-func closeOpen(db dbx.Builder, kind, iri, createdUntil string) (int64, error) {
-	query := `UPDATE reports SET status = 'resolved', resolved_at = {:now}
+// closeOpen closes the open reports of one object with the given action, only
+// those created at or before createdUntil when that is not empty.
+func closeOpen(db dbx.Builder, kind, iri, action, createdUntil string) (int64, error) {
+	query := `UPDATE reports SET status = 'resolved', resolved_at = {:now}, action = {:action}
 		WHERE target_kind = {:kind} AND target_iri = {:iri} AND status = 'open'`
-	params := dbx.Params{"now": types.NowDateTime().String(), "kind": kind, "iri": iri}
+	params := dbx.Params{"now": types.NowDateTime().String(), "action": action, "kind": kind, "iri": iri}
 	if createdUntil != "" {
 		query += " AND created <= {:until}"
 		params["until"] = createdUntil

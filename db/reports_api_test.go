@@ -298,6 +298,10 @@ func TestReportServerFieldsRefused(t *testing.T) {
 		"reporter":     w.c.Id,
 		"target_iri":   "https://example.com/forged",
 		"target_actor": w.c.Id,
+
+		"action":             "dismissed",
+		"notified_at":        "2026-01-01 00:00:00.000Z",
+		"attachment_dropped": "true",
 	} {
 		fields := reportTrailFields(trail)
 		fields[field] = value
@@ -330,6 +334,11 @@ func TestReportServerFieldsRefused(t *testing.T) {
 		"+target_actor": w.c.Id,
 		"snapshot+":     `{"name":"forged"}`,
 		"resolved_at+":  "2026-01-01 00:00:00.000Z",
+
+		"action+":      "dismissed",
+		"+action":      "dismissed",
+		"notified_at+": "2026-01-01 00:00:00.000Z",
+		"+notified_at": "2026-01-01 00:00:00.000Z",
 	} {
 		fields := reportTrailFields(trail)
 		fields[field] = value
@@ -347,6 +356,10 @@ func TestReportServerFieldsRefused(t *testing.T) {
 			!row.GetDateTime("resolved_at").IsZero() || !strings.Contains(row.GetString("snapshot"), `"name":"Ridge walk"`) {
 			t.Errorf("%s: stored status %q, reporter %q, target_actor %q, resolved_at %v, snapshot %s", field, row.GetString("status"),
 				row.GetString("reporter"), row.GetString("target_actor"), row.GetDateTime("resolved_at"), row.GetString("snapshot"))
+		}
+		if row.GetString("action") != "" || !row.GetDateTime("notified_at").IsZero() || row.GetBool("attachment_dropped") {
+			t.Errorf("%s: stored action %q, notified_at %v, attachment_dropped %v", field, row.GetString("action"),
+				row.GetDateTime("notified_at"), row.GetBool("attachment_dropped"))
 		}
 		if err := w.f.app.Delete(row); err != nil {
 			t.Fatal(err)
@@ -390,7 +403,8 @@ func TestReportResponseHidesRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, field := range []string{"reporter", "target_actor", "target_kind", "target_id", "target_iri", "category",
-		"comment", "attachment", "snapshot", "status", "resolved_at", "created"} {
+		"comment", "attachment", "snapshot", "status", "resolved_at", "created", "action", "notified_at",
+		"attachment_dropped"} {
 		if _, ok := full[field]; !ok {
 			t.Errorf("superuser read lacks %s", field)
 		}
@@ -427,4 +441,27 @@ func TestReportResponseHidesRecord(t *testing.T) {
 	if !bytes.Equal(beforeJSON, afterJSON) {
 		t.Errorf("the report changed:\n%s\n%s", beforeJSON, afterJSON)
 	}
+
+	t.Run("a field added later stays hidden", func(t *testing.T) {
+		reports, err := w.f.app.FindCollectionByNameOrId("reports")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reports.Fields.Add(&core.TextField{Name: "added_later"})
+		if err := w.f.app.Save(reports); err != nil {
+			t.Fatal(err)
+		}
+		other := w.f.save("trails", map[string]any{"name": "Other walk", "author": w.b.Id, "public": true})
+		status, body := w.reportPost(token, "", reportTrailFields(other), nil)
+		if status != http.StatusOK {
+			t.Fatalf("report = %d: %s", status, body)
+		}
+		var answer map[string]any
+		if err := json.Unmarshal(body, &answer); err != nil {
+			t.Fatal(err)
+		}
+		if _, leaked := answer["added_later"]; leaked || len(answer) != 4 {
+			t.Errorf("create response = %v, want only id, created, collectionId and collectionName", answer)
+		}
+	})
 }
