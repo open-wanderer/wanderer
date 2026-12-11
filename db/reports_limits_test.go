@@ -308,6 +308,36 @@ func TestReportConcurrent(t *testing.T) {
 	})
 }
 
+// An invalid report is refused before the target is looked up, with the same
+// answer whether or not the target exists.
+func TestReportInputCheckedBeforeTarget(t *testing.T) {
+	w := newReportWorld(t)
+	trail := w.publicTrail(w.b, "Ridge walk")
+	a := w.api.token(w.a)
+	for name, change := range map[string]struct{ field, value, code string }{
+		"empty comment":    {"comment", " ", "validation_required"},
+		"long comment":     {"comment", strings.Repeat("a", 1001), "validation_max_text_constraint"},
+		"unknown category": {"category", "nonsense", "validation_invalid_value"},
+	} {
+		var answers []string
+		for _, id := range []string{trail.Id, "aaaaaaaaaaaaaaa"} {
+			fields := reportTrailFields(trail)
+			fields["target_id"], fields[change.field] = id, change.value
+			status, body := w.reportPost(a, "", fields, nil)
+			if status != http.StatusBadRequest || !strings.Contains(string(body), change.code) {
+				t.Errorf("%s on %s = %d: %s", name, id, status, body)
+			}
+			answers = append(answers, string(body))
+		}
+		if answers[0] != answers[1] {
+			t.Errorf("%s: the answers differ: %s and %s", name, answers[0], answers[1])
+		}
+	}
+	if got := len(w.reportRows()); got != 0 {
+		t.Errorf("%d rows stored", got)
+	}
+}
+
 func TestReportEmptyInput(t *testing.T) {
 	w := newReportWorld(t)
 	trail := w.publicTrail(w.b, "Ridge walk")

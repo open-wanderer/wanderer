@@ -181,6 +181,20 @@ func reportProfileSettings(app core.App, actor *core.Record) (*core.Record, erro
 	return app.FindFirstRecordByData("settings", "user", user)
 }
 
+// checkReportInput validates what the reporter wrote before the target is looked
+// up, so an invalid report costs no snapshot. The answer is the one that storing
+// the record would give.
+func checkReportInput(e *core.RecordRequestEvent) error {
+	failed := validation.Errors{}
+	for _, name := range []string{"category", "comment", "attachment"} {
+		field := e.Record.Collection().Fields.GetByName(name)
+		if err := field.ValidateValue(e.Request.Context(), e.App, e.Record); err != nil {
+			failed[name] = err
+		}
+	}
+	return failed.Filter()
+}
+
 // CreateReportHandler handles OnRecordCreateRequest of reports. Whatever goes
 // wrong while resolving the target, including a database error, is answered
 // with the one refusal a missing target gets, so the answer does not reveal
@@ -200,6 +214,11 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 		if err := checkReportLimits(e.App, reporter.Id); err != nil {
 			return err
 		}
+		comment := strings.ReplaceAll(e.Record.GetString("comment"), "\r\n", "\n")
+		e.Record.Set("comment", strings.TrimSpace(comment))
+		if err := checkReportInput(e); err != nil {
+			return err
+		}
 		info, err := e.RequestInfo()
 		if err != nil {
 			return reportUnavailable()
@@ -216,9 +235,6 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 		if err := findOpenReport(e.App, reporter.Id, target.kind, target.iri, category); err != nil {
 			return err
 		}
-
-		comment := strings.ReplaceAll(e.Record.GetString("comment"), "\r\n", "\n")
-		e.Record.Set("comment", strings.TrimSpace(comment))
 
 		snapshot, err := buildReportSnapshot(e.App, info, target)
 		if err != nil {
