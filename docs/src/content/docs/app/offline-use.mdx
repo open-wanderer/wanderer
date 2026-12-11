@@ -11,7 +11,7 @@ import libraryShot from '../../../assets/guides/wanderer_app_library.png';
 
 <BetaNotice />
 
-The app is built to keep working where hikes actually happen: outside network coverage. Two things can be stored on your device, **trails** and **map regions**, and together they cover the full offline experience.
+The app is built to keep working where hikes actually happen: outside network coverage. Two things can be stored on your device, **trails** and **map regions**, and together they cover the full offline experience. A coarse map of the whole world comes on its own, see [World map](#world-map).
 
 The app detects on its own whether your instance is reachable and switches between online and offline behavior. There is no manual offline mode to turn on.
 
@@ -19,7 +19,7 @@ The app detects on its own whether your instance is reachable and switches betwe
 
 Tap **Download** on a [trail's detail page](/app/trail-details) to store it on your device: its route, details, waypoints, photos, and the turn-by-turn directions for [navigating](/app/navigate-a-trail) it. Downloaded trails are marked throughout the app and can be filtered with the **Available offline** quick filter.
 
-A downloaded trail alone gives you the route on an empty background. If parts of the trail lie in a map region you haven't downloaded yet, the app shows a **Missing offline map coverage** sheet listing those regions with their sizes. Tick the ones you want and tap **Download** to fetch them together with the trail, or tap **Download** without ticking anything to store just the trail. Closing the sheet without tapping Download cancels the whole download.
+A downloaded trail alone gives you the route on the coarse [world map](#world-map) outside downloaded regions, or on an empty background until that map has arrived. If parts of the trail lie in a map region you haven't downloaded yet, the app shows a **Missing offline map coverage** sheet listing those regions with their sizes. Tick the ones you want and tap **Download** to fetch them together with the trail, or tap **Download** without ticking anything to store just the trail. Closing the sheet without tapping Download cancels the whole download.
 
 If your instance doesn't offer a region for the trail's area at all, the trail is downloaded anyway and a short note tells you that no map is available for part of it.
 
@@ -47,6 +47,12 @@ A region that is greyed out with **Not yet available** is still being prepared b
 The map icon on a region shows you exactly which area it covers before you commit to the download, useful when a region's name alone doesn't tell you whether your hike falls inside it.
 
 </PhoneGrid>
+
+## World map
+
+After you sign in, the app fetches a coarse map of the whole world once. It happens in the background while the app is open, without a notification, and needs nothing from you. The download is about 65 MB together with the fonts and icons of the map, and it only runs over Wi-Fi that is not metered: mobile data, a hotspot or a Wi-Fi marked as metered never starts it, and a running download stops and continues later from where it was. The map is stored once for all accounts on the device.
+
+Offline, it fills the map wherever you have not downloaded a region, and the downloaded regions are drawn on top of it in full detail. Zooming in beyond its detail enlarges it. If your instance does not offer a world map, only the regions are shown. Administrators find the details under [world map archive](/run/backend-configuration/region-catalogue#world-map-archive).
 
 ## The Library
 
