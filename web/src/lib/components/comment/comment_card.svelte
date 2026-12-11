@@ -125,7 +125,7 @@
     </a>
     <div class="min-w-0 flex-1">
         <div class="flex items-center">
-            <p class="">
+            <p class="min-w-0 wrap-anywhere">
                 <a
                     href="/profile/{handleFromRecordWithIRI(comment)}"
                     class="text-sm font-semibold"
