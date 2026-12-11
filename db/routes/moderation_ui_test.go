@@ -111,9 +111,11 @@ func TestModerationRoutesRequireSuperuser(t *testing.T) {
 			"anonymous":   {"", http.StatusUnauthorized},
 			"normal user": {userToken, http.StatusForbidden},
 		} {
-			if got := moderationRequest(h, route.method, path, tc.token, body).Code; got != tc.want {
-				t.Errorf("%s %s as %s = %d, want %d", route.method, route.path, name, got, tc.want)
-			}
+			t.Run(route.method+" "+route.path+" as "+name, func(t *testing.T) {
+				if got := moderationRequest(h, route.method, path, tc.token, body).Code; got != tc.want {
+					t.Errorf("%s %s as %s = %d, want %d", route.method, route.path, name, got, tc.want)
+				}
+			})
 		}
 	}
 

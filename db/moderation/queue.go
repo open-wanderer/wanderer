@@ -2,9 +2,7 @@
 package moderation
 
 import (
-	"database/sql"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -42,7 +40,10 @@ type QueueRow struct {
 	Categories  []string `json:"categories"`
 	Oldest      string   `json:"oldest"`
 	Newest      string   `json:"newest"`
+	Exists      bool     `json:"exists"`
+	Locked      bool     `json:"locked"`
 	ResolvedAt  string   `json:"resolved_at,omitempty"`
+	Action      string   `json:"action,omitempty"`
 }
 
 // QueuePage is one page of a view.
@@ -60,6 +61,7 @@ type queueRecord struct {
 	Oldest     string `db:"oldest"`
 	Newest     string `db:"newest"`
 	Resolved   string `db:"resolved"`
+	Action     string `db:"action"`
 	Categories string `db:"categories"`
 }
 
@@ -80,13 +82,17 @@ func Queue(app core.App, view string, offset int) (*QueuePage, error) {
 	switch view {
 	case ViewOpen:
 		rows = `SELECT target_kind, target_iri, COUNT(*) AS report_count, MIN(created) AS oldest,
-			MAX(created) AS newest, '' AS resolved, group_concat(category) AS categories
+			MAX(created) AS newest, '' AS resolved, '' AS action, group_concat(category) AS categories
 			FROM reports WHERE status = 'open' GROUP BY target_kind, target_iri
 			ORDER BY oldest, target_kind, target_iri LIMIT {:limit} OFFSET {:offset}`
 		total = `SELECT COUNT(*) FROM (SELECT 1 FROM reports WHERE status = 'open' GROUP BY target_kind, target_iri)`
 	case ViewResolved:
 		rows = `SELECT target_kind, target_iri, COUNT(*) AS report_count, MIN(created) AS oldest,
-			MAX(created) AS newest, COALESCE(MAX(resolved_at), '') AS resolved, group_concat(category) AS categories
+			MAX(created) AS newest, COALESCE(MAX(resolved_at), '') AS resolved,
+			COALESCE((SELECT latest.action FROM reports latest WHERE latest.target_kind = reports.target_kind
+				AND latest.target_iri = reports.target_iri AND latest.status = 'resolved'
+				ORDER BY latest.resolved_at DESC, latest.id DESC LIMIT 1), '') AS action,
+			group_concat(category) AS categories
 			FROM reports GROUP BY target_kind, target_iri HAVING SUM(status = 'open') = 0
 			ORDER BY resolved DESC, target_kind, target_iri LIMIT {:limit} OFFSET {:offset}`
 		total = `SELECT COUNT(*) FROM (SELECT 1 FROM reports GROUP BY target_kind, target_iri HAVING SUM(status = 'open') = 0)`
@@ -105,25 +111,40 @@ func Queue(app core.App, view string, offset int) (*QueuePage, error) {
 	if err := app.DB().NewQuery(rows).Bind(dbx.Params{"limit": PageSize, "offset": offset}).All(&records); err != nil {
 		return nil, err
 	}
-	known := newPeople(app)
+	targets := make([]target, 0, len(records))
 	for _, record := range records {
-		title, author, err := describeTarget(app, known, record.Kind, record.IRI)
-		if err != nil {
-			return nil, err
-		}
+		targets = append(targets, target{record.Kind, record.IRI})
+	}
+	known := newPeople(app)
+	details, err := describeTargets(app, known, targets)
+	if err != nil {
+		return nil, err
+	}
+	for _, record := range records {
+		detail := details[target{record.Kind, record.IRI}]
 		page.Items = append(page.Items, QueueRow{
 			Kind:        record.Kind,
 			IRI:         record.IRI,
-			Title:       title,
-			Author:      author,
+			Title:       detail.title,
+			Author:      detail.author,
 			ReportCount: record.Count,
 			Categories:  orderedCategories(record.Categories),
 			Oldest:      isoTime(record.Oldest),
 			Newest:      isoTime(record.Newest),
+			Exists:      detail.exists,
+			Locked:      detail.locked,
 			ResolvedAt:  isoTime(record.Resolved),
+			Action:      record.Action,
 		})
 	}
 	return page, nil
+}
+
+// OpenCases returns the number of objects that have an open report.
+func OpenCases(app core.App) (int, error) {
+	var count int
+	err := app.DB().NewQuery("SELECT COUNT(*) FROM (SELECT 1 FROM reports WHERE status = 'open' GROUP BY target_kind, target_iri)").Row(&count)
+	return count, err
 }
 
 func orderedCategories(joined string) []string {
@@ -140,48 +161,4 @@ func orderedCategories(joined string) []string {
 // isoTime turns a stored date into the ISO form that browsers parse.
 func isoTime(stored string) string {
 	return strings.Replace(stored, " ", "T", 1)
-}
-
-// describeTarget gives the title of a reported object, from the newest saved
-// copy of it, and its author, from the newest report that names one. Both are
-// empty when no report has them any more.
-func describeTarget(app core.App, known *people, kind, iri string) (string, *Person, error) {
-	params := dbx.Params{"kind": kind, "iri": iri}
-
-	var authorID string
-	err := app.DB().NewQuery(`SELECT target_actor FROM reports WHERE target_kind = {:kind} AND target_iri = {:iri}
-		AND target_actor != '' ORDER BY created DESC, id DESC LIMIT 1`).Bind(params).Row(&authorID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", nil, fmt.Errorf("find author: %w", err)
-	}
-	author, err := known.get(authorID)
-	if err != nil {
-		return "", nil, err
-	}
-
-	var saved struct {
-		Name     string `db:"name"`
-		Text     string `db:"text"`
-		Username string `db:"username"`
-	}
-	err = app.DB().NewQuery(`SELECT COALESCE(json_extract(snapshot, '$.name'), '') AS name,
-		COALESCE(json_extract(snapshot, '$.text'), '') AS text,
-		COALESCE(json_extract(snapshot, '$.username'), json_extract(snapshot, '$.preferred_username'), '') AS username
-		FROM reports WHERE target_kind = {:kind} AND target_iri = {:iri}
-		AND CASE WHEN json_valid(snapshot) THEN json_type(snapshot) = 'object' ELSE 0 END
-		ORDER BY created DESC, id DESC LIMIT 1`).Bind(params).One(&saved)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", author, nil
-	}
-	if err != nil {
-		return "", nil, fmt.Errorf("find title: %w", err)
-	}
-	switch {
-	case strings.TrimSpace(saved.Name) != "":
-		return cut(strings.Join(strings.Fields(saved.Name), " "), titleLimit), author, nil
-	case strings.TrimSpace(saved.Text) != "":
-		return excerpt(saved.Text, titleLimit), author, nil
-	default:
-		return cut(strings.Join(strings.Fields(saved.Username), " "), titleLimit), author, nil
-	}
 }

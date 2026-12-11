@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/url"
 	"slices"
-	"strings"
 
 	"pocketbase/hooks"
 	"pocketbase/util"
@@ -139,10 +138,11 @@ func LoadCase(app core.App, kind, iri string) (*Case, error) {
 	}
 
 	known := newPeople(app)
-	title, author, err := describeTarget(app, known, kind, iri)
+	details, err := describeTargets(app, known, []target{{kind, iri}})
 	if err != nil {
 		return nil, err
 	}
+	title, author := details[target{kind, iri}].title, details[target{kind, iri}].author
 	record, contentAuthor, err := hooks.FindReportedContent(app, kind, iri)
 	if err != nil {
 		return nil, err
@@ -181,10 +181,7 @@ func LoadCase(app core.App, kind, iri string) (*Case, error) {
 			found.Host = address.Host
 		}
 	}
-	if err := app.DB().NewQuery("SELECT COUNT(*) > 0 FROM tombstones WHERE iri = {:iri}").
-		Bind(dbx.Params{"iri": iri}).Row(&found.Locked); err != nil {
-		return nil, err
-	}
+	found.Locked = details[target{kind, iri}].locked
 
 	var newest map[string]any
 	for _, record := range records {
@@ -264,18 +261,11 @@ func parseSnapshot(stored string) map[string]any {
 
 // titleOf names an object from a copy of it.
 func titleOf(snapshot map[string]any) string {
-	switch {
-	case strings.TrimSpace(textOf(snapshot["name"])) != "":
-		return cut(strings.Join(strings.Fields(textOf(snapshot["name"])), " "), titleLimit)
-	case strings.TrimSpace(textOf(snapshot["text"])) != "":
-		return excerpt(textOf(snapshot["text"]), titleLimit)
-	default:
-		username := textOf(snapshot["username"])
-		if username == "" {
-			username = textOf(snapshot["preferred_username"])
-		}
-		return cut(strings.Join(strings.Fields(username), " "), titleLimit)
+	username := textOf(snapshot["username"])
+	if username == "" {
+		username = textOf(snapshot["preferred_username"])
 	}
+	return titleFrom(textOf(snapshot["name"]), textOf(snapshot["text"]), username)
 }
 
 func withoutPictures(fields []Field) []Field {

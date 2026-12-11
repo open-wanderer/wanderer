@@ -47,11 +47,14 @@ func FindReportedContent(app core.App, kind, iri string) (record, author *core.R
 
 func findByComputedAddress(app core.App, kind, collection, iri string) (*core.Record, error) {
 	id := iri[strings.LastIndex(iri, "/")+1:]
+	if ComputedReportIRI(kind, id) != iri {
+		return nil, sql.ErrNoRows
+	}
 	record, err := app.FindRecordById(collection, id)
 	if err != nil {
 		return nil, err
 	}
-	if record.GetString("iri") != "" || reportTargetIRI(kind, record) != iri {
+	if record.GetString("iri") != "" {
 		return nil, sql.ErrNoRows
 	}
 	return record, nil

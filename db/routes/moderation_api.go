@@ -20,10 +20,19 @@ type moderationRoute struct {
 
 func moderationAPIRoutes() []moderationRoute {
 	return []moderationRoute{
+		{http.MethodGet, "/moderation/api/state", moderationState},
 		{http.MethodGet, "/moderation/api/queue", moderationQueue},
 		{http.MethodGet, "/moderation/api/case", moderationCase},
 		{http.MethodPost, "/moderation/api/resolve", moderationResolve},
 	}
+}
+
+func moderationState(e *core.RequestEvent) error {
+	open, err := moderation.OpenCases(e.App)
+	if err != nil {
+		return e.InternalServerError("", err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"smtp_enabled": e.App.Settings().SMTP.Enabled, "open_count": open})
 }
 
 func moderationQueue(e *core.RequestEvent) error {

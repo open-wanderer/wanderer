@@ -102,12 +102,18 @@ func openReportExists(app core.App, reporterID, kind, iri, category string) (boo
 func reportTargetIRI(kind string, record *core.Record) string {
 	iri := record.GetString("iri")
 	if iri == "" {
-		iri = strings.TrimRight(os.Getenv("ORIGIN"), "/") + "/api/v1/" + reportPathKinds[kind] + "/" + record.Id
+		iri = ComputedReportIRI(kind, record.Id)
 	}
 	if runes := []rune(iri); len(runes) > maxReportIRILength {
 		iri = string(runes[:maxReportIRILength])
 	}
 	return iri
+}
+
+// ComputedReportIRI is the address this server gives content that has none
+// stored.
+func ComputedReportIRI(kind, id string) string {
+	return strings.TrimRight(os.Getenv("ORIGIN"), "/") + "/api/v1/" + reportPathKinds[kind] + "/" + id
 }
 
 // reportTarget is a reported object with the actor that owns it.

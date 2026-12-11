@@ -3,6 +3,7 @@ package moderation
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"pocketbase/hooks"
@@ -57,4 +58,28 @@ func (p *people) get(id string) (*Person, error) {
 	}
 	p.found[id] = person
 	return person, nil
+}
+
+// load looks up several accounts with one query.
+func (p *people) load(ids []string) error {
+	var missing []string
+	for _, id := range ids {
+		if _, ok := p.found[id]; !ok && id != "" && !slices.Contains(missing, id) {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	actors, err := p.app.FindRecordsByIds("activitypub_actors", missing)
+	if err != nil {
+		return err
+	}
+	for _, id := range missing {
+		p.found[id] = nil
+	}
+	for _, actor := range actors {
+		p.found[actor.Id] = personFromActor(actor)
+	}
+	return nil
 }

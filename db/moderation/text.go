@@ -18,3 +18,16 @@ func cut(value string, limit int) string {
 	}
 	return value
 }
+
+// titleFrom names an object from its name, else the start of its text, else the
+// name of the account.
+func titleFrom(name, text, username string) string {
+	switch {
+	case strings.TrimSpace(name) != "":
+		return cut(strings.Join(strings.Fields(name), " "), titleLimit)
+	case strings.TrimSpace(text) != "":
+		return excerpt(text, titleLimit)
+	default:
+		return cut(strings.Join(strings.Fields(username), " "), titleLimit)
+	}
+}
