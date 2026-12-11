@@ -64,7 +64,15 @@ func firstNonEmpty(candidates ...string) string {
 // The final name fallback is the empty string: a pure package never invents a
 // timestamp name, so the caller decides what an unnamed trail is called.
 func (b *builder) deriveTrail(r *Result, fallbackName string) {
-	r.Name = firstNonEmpty(b.metaText.name, b.firstTrkName, b.firstRteName, fallbackName)
+	// Tracks and routes without a usable point supply no name, start or date.
+	var trkName, rteName string
+	if t := firstWithPoints(b.tracks); t != nil {
+		trkName = t.name
+	}
+	if t := firstWithPoints(b.routes); t != nil {
+		rteName = t.name
+	}
+	r.Name = firstNonEmpty(b.metaText.name, trkName, rteName, fallbackName)
 	r.Description = b.metaText.desc
 	r.HasElevation = hasElevation(r.tracks)
 
@@ -72,8 +80,8 @@ func (b *builder) deriveTrail(r *Result, fallbackName string) {
 	r.Start, _ = firstPoint(r.tracks)
 
 	// The date and the start instant need the first segment's first and last
-	// time. firstTimes was recorded for the first <trkseg> of the first <trk>,
-	// or for the first <rte>.
+	// time. firstTimes is that of the first <trkseg> of the first measured
+	// <trk> with a usable point, or of the first such <rte>.
 	//
 	// StartDate and StartTime are both set or both left empty. StartDate is a
 	// four-digit-year date or nothing: the corpus and the stored

@@ -101,7 +101,7 @@ type Result struct {
 	Waypoints []Waypoint
 
 	// tracks is the measured source in file order: the file's tracks, or its
-	// routes promoted one segment each when the file has no <trk>.
+	// routes promoted one segment each when no <trk> has a usable point.
 	tracks []measuredTrack
 	// firstTimes is the first and last point time of the first segment.
 	firstTimes segmentTimes

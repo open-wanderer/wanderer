@@ -29,6 +29,23 @@ type measuredTrack struct {
 	number          float64
 	hasNumber       bool
 	segments        []measuredSegment // only segments with at least one usable point
+	// firstTimes is the first and last point time of the first <trkseg> of a
+	// <trk>, or of the whole <rte>.
+	firstTimes segmentTimes
+}
+
+func newMeasuredTrack() measuredTrack {
+	return measuredTrack{firstTimes: segmentTimes{start: noTime, end: noTime}}
+}
+
+// firstWithPoints is the first track with a usable point, or nil.
+func firstWithPoints(tracks []measuredTrack) *measuredTrack {
+	for i := range tracks {
+		if len(tracks[i].segments) > 0 {
+			return &tracks[i]
+		}
+	}
+	return nil
 }
 
 // setText copies the collected text children onto the track or route. number
@@ -321,7 +338,6 @@ type builder struct {
 	// pointExt is set while inside the <extensions> of a point.
 	pointExt bool
 
-	sawTrk     bool
 	tracks     []measuredTrack
 	routes     []measuredTrack
 	segOrdinal int // <trkseg> elements seen so far in the current <trk>
@@ -339,8 +355,6 @@ type builder struct {
 	// a track fails nothing. The store-level sum latches in the same
 	// order-dependent way as legsAccumulator.
 	trkOverflow, rteOverflow bool
-	// Times of the first <trkseg> of the first <trk>, and of the first <rte>.
-	trkFirst, rteFirst segmentTimes
 
 	// Text of the metadata elements read. Only direct children of <metadata>,
 	// <trk>, <rte> and <wpt> are collected, never <author><name> or
@@ -348,8 +362,6 @@ type builder struct {
 	metaText, trkText, rteText textSet
 	wpt                        *rawWaypoint // open <wpt>
 	waypoints                  []rawWaypoint
-	// Names of the first <trk> and the first <rte> element, empty or not.
-	firstTrkName, firstRteName string
 
 	// Running totals against the structural limits, and the first limit error,
 	// which the token loop returns.
@@ -398,8 +410,7 @@ func (b *builder) addPoint() {
 }
 
 func newBuilder() *builder {
-	none := segmentTimes{start: noTime, end: noTime}
-	return &builder{trkFirst: none, rteFirst: none}
+	return &builder{}
 }
 
 func (b *builder) parent() string {
@@ -430,13 +441,11 @@ func (b *builder) start(t xml.StartElement) {
 		b.pointExt = b.isPointChild(parent)
 	case "trk":
 		if len(b.stack) == 2 {
-			// Any root-level <trk> element, even an empty one, blocks route
-			// promotion. One nested elsewhere is not a track, as in TS.
-			b.sawTrk = true
+			// Only a root-level <trk> is a track, as in TS.
 			if !b.addTrackElement() {
 				return
 			}
-			b.tracks = append(b.tracks, measuredTrack{})
+			b.tracks = append(b.tracks, newMeasuredTrack())
 			b.trkText = textSet{}
 			b.segOrdinal = 0
 		}
@@ -450,7 +459,7 @@ func (b *builder) start(t xml.StartElement) {
 			if !b.addTrackElement() {
 				return
 			}
-			b.routes = append(b.routes, measuredTrack{})
+			b.routes = append(b.routes, newMeasuredTrack())
 			b.rteText = textSet{}
 			b.rsb = newSegBuilder(0)
 		}
@@ -676,9 +685,6 @@ func (b *builder) closeElement(name string) {
 			return
 		}
 		b.tracks[len(b.tracks)-1].setText(&b.trkText)
-		if len(b.tracks) == 1 {
-			b.firstTrkName = b.trkText.name
-		}
 	case "wpt":
 		if len(b.stack) != 1 {
 			return
@@ -702,8 +708,8 @@ func (b *builder) closeElement(name string) {
 		if b.trkDuration, sumOK = addDuration(b.trkDuration, legs); !legsOK || !sumOK {
 			b.trkOverflow = true
 		}
-		if len(b.tracks) == 1 && sb.seg.fileIndex == 0 {
-			b.trkFirst = sb.times()
+		if sb.seg.fileIndex == 0 {
+			b.tracks[len(b.tracks)-1].firstTimes = sb.times()
 		}
 		if len(sb.seg.lat) > 0 {
 			tr := &b.tracks[len(b.tracks)-1]
@@ -715,9 +721,6 @@ func (b *builder) closeElement(name string) {
 			return
 		}
 		b.routes[len(b.routes)-1].setText(&b.rteText)
-		if len(b.routes) == 1 {
-			b.firstRteName = b.rteText.name
-		}
 		sb := b.rsb
 		b.rsb = nil
 		legs, legsOK := sb.legs.total()
@@ -725,9 +728,7 @@ func (b *builder) closeElement(name string) {
 		if b.rteDuration, sumOK = addDuration(b.rteDuration, legs); !legsOK || !sumOK {
 			b.rteOverflow = true
 		}
-		if len(b.routes) == 1 {
-			b.rteFirst = sb.times()
-		}
+		b.routes[len(b.routes)-1].firstTimes = sb.times()
 		if len(sb.seg.lat) > 0 {
 			rt := &b.routes[len(b.routes)-1]
 			rt.segments = append(rt.segments, sb.seg)
@@ -737,12 +738,16 @@ func (b *builder) closeElement(name string) {
 }
 
 // finish chooses the measured source and measures it. The source is the
-// tracks when the file has any <trk> element, otherwise its routes promoted to
-// one segment each. A <rte> beside a <trk> contributes nothing.
+// tracks when any <trk> has a usable point, otherwise the routes promoted to
+// one segment each. A <rte> beside such a track contributes nothing.
 func (b *builder) finish(fallbackName string) (*Result, error) {
-	source, duration, first, overflow := b.routes, b.rteDuration, b.rteFirst, b.rteOverflow
-	if b.sawTrk {
-		source, duration, first, overflow = b.tracks, b.trkDuration, b.trkFirst, b.trkOverflow
+	source, duration, overflow := b.routes, b.rteDuration, b.rteOverflow
+	if firstWithPoints(b.tracks) != nil {
+		source, duration, overflow = b.tracks, b.trkDuration, b.trkOverflow
+	}
+	first := segmentTimes{start: noTime, end: noTime}
+	if t := firstWithPoints(source); t != nil {
+		first = t.firstTimes
 	}
 	if _, ok := firstPoint(source); !ok {
 		return nil, ErrNoTrack

@@ -48,6 +48,7 @@ func encodeOld(t *testing.T, data []byte) (string, error) {
 var goldenSkips = []struct{ dir, reason string }{
 	{"14-positionless-ends", `gpxgo fails the whole parse on <wpt lat="bad"> (strconv.ParseFloat), and would read a <trkpt> without lat as 0; this package drops unusable points and waypoints`},
 	{"17-route-only-promotion", "gpxgo ignores <rte> for the polyline and yields an empty string; this package promotes routes, so a route-only file gets a real polyline"},
+	{"20-empty-trk-route-fallback", "gpxgo ignores <rte> for the polyline and yields an empty string; this package promotes the routes when no track has a usable point"},
 }
 
 func goldenSkip(dir string) (string, bool) {
