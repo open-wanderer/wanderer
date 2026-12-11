@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
-import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
@@ -19,51 +18,7 @@ import 'package:wanderer/services/world_archive_download.dart';
 import 'package:wanderer/util/region/file_path.dart';
 
 import '../services/archive_test_server.dart';
-
-class _MemoryCookieStorage implements Storage {
-  final Map<String, String> _values = {};
-
-  @override
-  Future<void> init(bool persistSession, bool ignoreExpires) async {}
-
-  @override
-  Future<String?> read(String key) async => _values[key];
-
-  @override
-  Future<void> write(String key, String value) async => _values[key] = value;
-
-  @override
-  Future<void> delete(String key) async => _values.remove(key);
-
-  @override
-  Future<void> deleteAll(List<String> keys) async => _values.clear();
-}
-
-class _FakePathProvider extends PathProviderPlatform {
-  _FakePathProvider(this.documents);
-
-  final String documents;
-
-  @override
-  Future<String?> getApplicationDocumentsPath() async => documents;
-}
-
-class _SignedInAuth extends Auth {
-  @override
-  Future<UserEntity?> build() async => UserEntity(
-    id: 'user1',
-    collectionId: 'users',
-    collectionName: 'users',
-    actorId: 'actor1',
-    username: 'tester',
-    preferredUsername: 'tester',
-    email: 'tester@example.test',
-    iri: 'https://example.test/users/tester',
-    serverUrl: 'https://example.test',
-    created: DateTime.utc(2026),
-    updated: DateTime.utc(2026),
-  );
-}
+import 'world_map_test_support.dart';
 
 class _ImmediateDownload extends WorldMapDownload {
   int attempts = 0;
@@ -83,14 +38,6 @@ class _ImmediateDownload extends WorldMapDownload {
 
 const _metered = {'network': 'cell0', 'unmeteredWifi': false};
 const _wifi = {'network': 'en0', 'unmeteredWifi': true};
-
-Future<void> _until(bool Function() done, String what) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 20));
-  while (!done()) {
-    if (DateTime.now().isAfter(deadline)) fail('Timed out waiting for $what');
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-  }
-}
 
 /// Two turns of the event loop: enough for a zero-delay timer scheduled by an
 /// event that has already been delivered to have fired.
@@ -114,7 +61,7 @@ void main() {
   setUp(() async {
     HttpOverrides.global = null;
     documents = Directory.systemTemp.createTempSync('world_download_e2e_');
-    PathProviderPlatform.instance = _FakePathProvider(documents.path);
+    PathProviderPlatform.instance = FakePathProvider(documents.path);
     messenger.setMockMethodCallHandler(
       const MethodChannel('disk_space_2'),
       (call) async => 10000.0,
@@ -155,9 +102,9 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         cookieJarProvider.overrideWithValue(
-          PersistCookieJar(storage: _MemoryCookieStorage()),
+          PersistCookieJar(storage: MemoryCookieStorage()),
         ),
-        authProvider.overrideWith(_SignedInAuth.new),
+        authProvider.overrideWith(() => TestAuth(testUser('user1'))),
         worldMapDownloadProvider.overrideWith(() => download),
       ],
     );
@@ -184,13 +131,10 @@ void main() {
   }
 
   Future<void> emit(Map<String, Object> state) async {
-    await _until(
-      () => platform != null,
-      'the network stream to be listened to',
-    );
+    await until(() => platform != null, 'the network stream to be listened to');
     platform!.success(state);
     final container = containers.last;
-    await _until(
+    await until(
       () => container.read(deviceNetworkProvider)?.network == state['network'],
       'the network event',
     );
@@ -212,8 +156,8 @@ void main() {
     expect(server.requests, isEmpty);
 
     await emit(_wifi);
-    await _until(() => archiveFile().existsSync(), 'the world archive');
-    await _until(() => download.results.isNotEmpty, 'the attempt to end');
+    await until(() => archiveFile().existsSync(), 'the world archive');
+    await until(() => download.results.isNotEmpty, 'the attempt to end');
     expect(download.results.single, WorldArchiveResult.ready);
 
     final (status, body) = await getTile('vector/6/34/23.pbf');
@@ -229,7 +173,7 @@ void main() {
     // A second start over the same directory finds the file and asks nobody.
     final second = start();
     await emit(_wifi);
-    await _until(() => second.results.isNotEmpty, 'the second attempt');
+    await until(() => second.results.isNotEmpty, 'the second attempt');
     expect(second.results.single, WorldArchiveResult.ready);
     expect(server.requests, hasLength(1));
   });
@@ -240,21 +184,21 @@ void main() {
 
     await emit(_wifi);
     final partial = File('${archiveFile().path}.part');
-    await _until(
+    await until(
       () => partial.existsSync() && partial.lengthSync() == 100,
       'the first bytes',
     );
 
     await emit(_metered);
-    await _until(() => download.results.isNotEmpty, 'the request to abort');
+    await until(() => download.results.isNotEmpty, 'the request to abort');
     expect(download.results.single, WorldArchiveResult.progressed);
     expect(partial.lengthSync(), 100);
     expect(archiveFile().existsSync(), isFalse);
-    await _until(() => server.abortedResponses > 0, 'the connection to close');
+    await until(() => server.abortedResponses > 0, 'the connection to close');
 
     server.stallAfter = null;
     await emit(_wifi);
-    await _until(() => archiveFile().existsSync(), 'the world archive');
+    await until(() => archiveFile().existsSync(), 'the world archive');
     expect(archiveFile().readAsBytesSync(), world);
     expect(server.requests.last.header('range'), 'bytes=100-');
     expect(download.attempts, 2);
@@ -265,7 +209,7 @@ void main() {
     final download = start();
 
     await emit(_wifi);
-    await _until(() => download.results.isNotEmpty, 'the attempt to end');
+    await until(() => download.results.isNotEmpty, 'the attempt to end');
 
     expect(download.results.single, WorldArchiveResult.notNow);
     expect(server.requests, hasLength(1));

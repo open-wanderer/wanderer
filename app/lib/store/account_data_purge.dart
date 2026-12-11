@@ -28,13 +28,14 @@ import 'package:wanderer/entities/settings_entity.dart';
 /// The app-docs subdirectory names holding account-scoped content.
 ///
 /// Deliberately does NOT include `library`, `objectbox`, `regions`,
-/// `map_cache` or `.cookies`: `library` holds downloaded trails, which now
-/// survive an account switch and are scoped per account via
+/// `world`, `map_cache` or `.cookies`: `library` holds downloaded trails, which
+/// now survive an account switch and are scoped per account via
 /// `TrailEntity.savedByUserIds`; `objectbox` is the database itself (its rows
 /// are purged selectively via [purgeAccountScopedBoxes], never by deleting the
-/// directory); `regions` and `map_cache` are server/basemap data — expensive
-/// to re-download and not tied to any one account; and the cookie jar is
-/// cleared by `Auth.logout()` itself via `PersistCookieJar.deleteAll()`.
+/// directory); `regions`, `world` (the world archive) and `map_cache` are
+/// server/basemap data — expensive to re-download and not tied to any one
+/// account; and the cookie jar is cleared by `Auth.logout()` itself via
+/// `PersistCookieJar.deleteAll()`.
 ///
 /// `avatars` stays: it is a cache of public avatar images, cheap to refetch.
 const accountScopedDirNames = <String>['avatars'];

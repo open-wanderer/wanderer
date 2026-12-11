@@ -57,6 +57,12 @@ class ArchiveTestServer {
   /// Accepts the request and never answers.
   bool silent = false;
 
+  /// When set, an answer waits until this future completes.
+  Future<void>? hold;
+
+  /// Sent as a Set-Cookie header on every answer when set.
+  String? setCookie;
+
   /// Answers every ranged request with 206 whatever `If-Range` says, claiming
   /// the given start, total or ETag in place of the real ones.
   ({int? start, int? total, String? etag})? forcedPartial;
@@ -103,6 +109,12 @@ class ArchiveTestServer {
       return response.close();
     }
     if (silent) return _closing.future;
+    final held = hold;
+    if (held != null) await held;
+    final cookie = setCookie;
+    if (cookie != null) {
+      response.headers.add(HttpHeaders.setCookieHeader, cookie);
+    }
     final status = fixedStatus;
     if (status != null) {
       response.statusCode = status;

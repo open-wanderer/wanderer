@@ -10,7 +10,10 @@
 /// - Device/server-level state stays untouched: `apiProvider`,
 ///   `objectBoxProvider`, `cookieJarProvider`, `localSettings*`,
 ///   `mapCameraProvider`, `onlineStatusProvider`, `glyphSpriteCacheProvider`,
-///   the map-style providers — none of these hold account-scoped data.
+///   `worldMapDownloadProvider`, `deviceNetworkProvider`, the map-style
+///   providers — none of these hold account-scoped data. The world archive
+///   and the map fonts belong to the device: a sign-out or an account switch
+///   neither removes nor repeats their download.
 /// - `downloadingTrailIdsProvider` / `tileRepositoryManagerProvider` stay:
 ///   invalidating them mid-download would desync in-flight download
 ///   bookkeeping from its `CancelToken`s.

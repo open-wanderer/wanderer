@@ -13,7 +13,10 @@ part of 'world_map_download_provider.dart';
 /// unmetered Wi-Fi or Ethernet. It has no visible state.
 ///
 /// Leaving those conditions cancels the running request; the bytes received so
-/// far stay on disk.
+/// far stay on disk. A failed attempt is repeated after a pause that lives in
+/// memory, so every start of the app tries once. The archive belongs to the
+/// device: signing out or switching the account neither removes nor repeats
+/// it.
 
 @ProviderFor(WorldMapDownload)
 final worldMapDownloadProvider = WorldMapDownloadProvider._();
@@ -23,7 +26,10 @@ final worldMapDownloadProvider = WorldMapDownloadProvider._();
 /// unmetered Wi-Fi or Ethernet. It has no visible state.
 ///
 /// Leaving those conditions cancels the running request; the bytes received so
-/// far stay on disk.
+/// far stay on disk. A failed attempt is repeated after a pause that lives in
+/// memory, so every start of the app tries once. The archive belongs to the
+/// device: signing out or switching the account neither removes nor repeats
+/// it.
 final class WorldMapDownloadProvider
     extends $NotifierProvider<WorldMapDownload, void> {
   /// Decides when the world archive is downloaded. It is fetched silently, once
@@ -31,7 +37,10 @@ final class WorldMapDownloadProvider
   /// unmetered Wi-Fi or Ethernet. It has no visible state.
   ///
   /// Leaving those conditions cancels the running request; the bytes received so
-  /// far stay on disk.
+  /// far stay on disk. A failed attempt is repeated after a pause that lives in
+  /// memory, so every start of the app tries once. The archive belongs to the
+  /// device: signing out or switching the account neither removes nor repeats
+  /// it.
   WorldMapDownloadProvider._()
     : super(
         from: null,
@@ -59,14 +68,17 @@ final class WorldMapDownloadProvider
   }
 }
 
-String _$worldMapDownloadHash() => r'd91ccbf19eed471799e9f202710a2971512f8242';
+String _$worldMapDownloadHash() => r'b6e9f14c48fa8ffce6c679119b241741869d837b';
 
 /// Decides when the world archive is downloaded. It is fetched silently, once
 /// per device, while a user is signed in and the phone's default network is
 /// unmetered Wi-Fi or Ethernet. It has no visible state.
 ///
 /// Leaving those conditions cancels the running request; the bytes received so
-/// far stay on disk.
+/// far stay on disk. A failed attempt is repeated after a pause that lives in
+/// memory, so every start of the app tries once. The archive belongs to the
+/// device: signing out or switching the account neither removes nor repeats
+/// it.
 
 abstract class _$WorldMapDownload extends $Notifier<void> {
   void build();
