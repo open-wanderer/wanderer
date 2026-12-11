@@ -13,6 +13,14 @@ import { APIError } from '#lib/util/api_util.ts';
 import type { ValhallaHeightResponse } from '../valhalla';
 import { bbox } from '#lib/util/geojson_util.ts';
 
+function trackHasPositions(track: Track): boolean {
+  return track.trkseg?.some(segment => segment.trkpt?.some(hasUsablePosition)) ?? false;
+}
+
+function routeHasPositions(route: Route): boolean {
+  return route.rtept?.some(hasUsablePosition) ?? false;
+}
+
 const defaultAttributes = {
   version: '1.1',
   creator: 'wanderer',
@@ -93,8 +101,7 @@ export default class GPX {
       }
       this.wpt = object.wpt.filter(trk => typeof trk === 'object').map(wpt => new Waypoint(wpt))
     }
-    // A childless <rte> or <trk> parses to a string and is kept as an empty route or track,
-    // so an empty <trk> still blocks route promotion.
+    // A childless <rte> or <trk> parses to a string and is kept as an empty route or track.
     if (object.rte != null) {
       if (!Array.isArray(object.rte)) {
         object.rte = [object.rte];
@@ -176,13 +183,14 @@ export default class GPX {
   }
 
   /**
-   * Converts a route-only file (one or more `<rte>` and no `<trk>`) into tracks.
-   * Totals, the map and GPX export all operate on `<trk>`, so without this a
-   * route-only file imports with zero distance, elevation and duration.
-   * Planners such as GaiaGPS export saved routes this way (open-wanderer/wanderer#1356).
+   * Converts the routes into tracks when no track has a usable point, so a
+   * route-only file, or one whose tracks are empty, is measured from its routes.
+   * Totals, the map and GPX export all operate on `<trk>`, so without this such
+   * a file imports with zero distance, elevation and duration. Planners such as
+   * GaiaGPS export saved routes this way (open-wanderer/wanderer#1356).
    */
   convertRoutesToTracks(): boolean {
-    if ((this.trk?.length ?? 0) > 0 || !this.rte?.length) {
+    if (this.trk?.some(trackHasPositions) || !this.rte?.some(routeHasPositions)) {
       return false;
     }
 
@@ -205,6 +213,31 @@ export default class GPX {
     this.rte = undefined;
     this._features = undefined;
     return true;
+  }
+
+  /**
+   * The first track with a usable point. Name, start point, date and the
+   * editor's anchors come from it, so an empty leading `<trk>` hides nothing.
+   */
+  firstTrackWithPositions(): Track | undefined {
+    return this.trk?.find(trackHasPositions);
+  }
+
+  /**
+   * Drops the tracks before the first track with a usable point. Editors edit
+   * the first track, so an empty leading `<trk>` would leave nothing to edit.
+   */
+  dropLeadingTracksWithoutPositions(): void {
+    const first = this.firstTrackWithPositions();
+    if (first && this.trk && this.trk[0] !== first) {
+      this.trk = this.trk.slice(this.trk.indexOf(first));
+      this._features = undefined;
+    }
+  }
+
+  /** The first route with a usable point. */
+  firstRouteWithPositions(): Route | undefined {
+    return this.rte?.find(routeHasPositions);
   }
 
   /** Whether any track or route point has a position, as the app decides what it can import. */

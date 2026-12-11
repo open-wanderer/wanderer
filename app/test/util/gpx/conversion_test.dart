@@ -794,9 +794,40 @@ void main() {
       expect(metrics.maxLon, 11.3018);
     });
 
-    test('an empty <trk> still blocks promotion, as in TS', () {
+    test('tracks without a usable point do not block promotion, as in TS', () {
       final gpx = Gpx()
-        ..trks = [Trk()]
+        ..trks = [
+          Trk(),
+          Trk(trksegs: [Trkseg()]),
+          Trk(
+            trksegs: [
+              Trkseg(trkpts: [Wpt(lat: 47.0, lon: double.nan)]),
+            ],
+          ),
+        ]
+        ..rtes = [
+          Rte(
+            rtepts: [Wpt(lat: 47.0, lon: 11.0), Wpt(lat: 47.001, lon: 11.0)],
+          ),
+        ];
+
+      expect(identical(measuredTracks(gpx), gpx.trks), isFalse);
+
+      final metrics = computeTrailMetrics(gpx);
+      expect(metrics.distance, greaterThan(0));
+      expect(metrics.pointCount, 2);
+    });
+
+    test('a track with a usable point keeps the routes out', () {
+      final gpx = Gpx()
+        ..trks = [
+          Trk(),
+          Trk(
+            trksegs: [
+              Trkseg(trkpts: [Wpt(lat: 46.0, lon: 10.0)]),
+            ],
+          ),
+        ]
         ..rtes = [
           Rte(
             rtepts: [Wpt(lat: 47.0, lon: 11.0), Wpt(lat: 47.001, lon: 11.0)],
@@ -804,10 +835,7 @@ void main() {
         ];
 
       expect(identical(measuredTracks(gpx), gpx.trks), isTrue);
-
-      final metrics = computeTrailMetrics(gpx);
-      expect(metrics.distance, 0);
-      expect(metrics.pointCount, 0);
+      expect(computeTrailMetrics(gpx).pointCount, 1);
     });
 
     group('the route planner merge', () {

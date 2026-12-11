@@ -14,7 +14,8 @@ import 'package:wanderer/provider/route_anchor_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/subcategory_preference_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
-import 'package:wanderer/util/gpx/conversion.dart' show serializeGpxToXml;
+import 'package:wanderer/util/gpx/conversion.dart'
+    show firstMeasuredTrack, measuredTracks, serializeGpxToXml;
 import 'package:wanderer/util/gpx/route_anchor_marks.dart'
     show serializePlannedRoute;
 import 'package:wanderer/util/gpx/gpx.dart';
@@ -38,20 +39,21 @@ import 'package:wanderer/util/route/valhalla.dart';
 /// [source], when given, is the ORIGINAL parsed document the [shape] was
 /// derived from. Its non-track content — `metadata` (name/description/time),
 /// `wpts` (the file's own `<wpt>` markers), `rtes`, `extensions`,
-/// `version`/`creator`, and the first `<trk>`'s `name`/`desc`/`cmt`/`src`/
-/// `number`/`type`/`links`/`extensions` — is carried onto the rebuilt
-/// document, so only the track GEOMETRY is replaced.
+/// `version`/`creator`, and the `name`/`cmt`/`src`/`number`/`type`/`links`/
+/// `extensions` of the first measured track with a usable point plus the
+/// `desc` of every measured track — is carried onto the rebuilt document, so
+/// only the track GEOMETRY is replaced.
 ///
 /// This is mandatory for the file-import path: `trailFromGpx` reads
-/// `metadata.name`, `metadata.desc`, `trks.first.name`, `rtes.first.name`
-/// and `wpts` to build the draft trail, and the caller re-serialises the
+/// `metadata.name`, `metadata.desc`, the first track and route names and
+/// `wpts` to build the draft trail, and the caller re-serialises the
 /// result as the track file it uploads — so returning a bare document here
 /// permanently discarded every imported waypoint, the GPX's own name, and
 /// its description the moment either post-capture toggle was enabled.
-/// `computeTrailMetrics` measures `rtes` only when the document has no `trks`
-/// at all (`measuredTracks`), and `GpxMappingUtils.allPoints` reads the same
-/// measured tracks, which are the `trks` whenever the document has any, so
-/// copying `rtes` alongside new `trks` cannot double-count. A
+/// `computeTrailMetrics` measures `rtes` only when no `trk` has a usable
+/// point (`measuredTracks`), and `GpxMappingUtils.allPoints` reads the same
+/// measured tracks, so copying `rtes` alongside new, non-empty `trks` cannot
+/// double-count. A
 /// track-less result (empty [shape]) is measured from the copied `rtes`,
 /// which are the source's own route.
 ///
@@ -105,8 +107,8 @@ Gpx mergeHeightsIntoGpx(
   // honest way to map those back onto the original segments. In that case one
   // segment is the truthful answer — the leg boundaries genuinely no longer
   // exist in the returned geometry.
-  final sourceSegments = source?.trks
-      .expand((t) => t.trksegs)
+  final sourceSegments = (source == null ? null : measuredTracks(source))
+      ?.expand((t) => t.trksegs)
       .map((s) => s.trkpts.length)
       .where((n) => n > 0)
       .toList();
@@ -137,8 +139,10 @@ Gpx mergeHeightsIntoGpx(
   // geometry is necessarily consolidated into one track (the shape arrives
   // flattened), but silently discarding the name/desc/type of tracks 2..n was
   // avoidable data loss on a multi-track file.
-  final sourceTrks = source?.trks ?? const <Trk>[];
-  final sourceTrk = sourceTrks.isNotEmpty ? sourceTrks.first : null;
+  final sourceTrks = source == null ? const <Trk>[] : measuredTracks(source);
+  final sourceTrk = source == null
+      ? null
+      : firstMeasuredTrack(source) ?? sourceTrks.firstOrNull;
   gpx.trks = [
     Trk(
       name: sourceTrk?.name,
@@ -608,9 +612,10 @@ Future<void> finishPlanning({
 /// Reads the per-leg layout; a stored route's single marked segment has
 /// already been split back into it by [parseGpxSafely].
 ///
-/// Returns an empty list for a trackless (no `trks`) [gpx].
+/// Reads the first track with a usable point, or the first route with one
+/// when no track has any; returns an empty list when neither exists.
 List<ml.Geographic> anchorsFromTrack(Gpx gpx) {
-  final segs = gpx.trks.isNotEmpty ? gpx.trks.first.trksegs : const <Trkseg>[];
+  final segs = firstMeasuredTrack(gpx)?.trksegs ?? const <Trkseg>[];
   // Only points with both lat and lon count; a malformed trkpt is dropped
   // rather than force-unwrapped, and a trailing empty segment no longer
   // swallows the true final point of the segment before it.
@@ -653,7 +658,7 @@ List<List<ml.Geographic>> segmentPolylinesFromTrack(
 ) {
   if (anchors.length < 2) return const [];
 
-  final segs = gpx.trks.isNotEmpty ? gpx.trks.first.trksegs : const <Trkseg>[];
+  final segs = firstMeasuredTrack(gpx)?.trksegs ?? const <Trkseg>[];
   final allPoints = [
     for (final seg in segs)
       for (final p in seg.trkpts)

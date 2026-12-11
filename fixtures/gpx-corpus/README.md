@@ -44,7 +44,9 @@ fixtures/gpx-corpus/
 ├── 12-dense-switchback/
 │   └── ... (same three files)
 ├── ...                             (13 through 19, same three files)
-└── 20-empty-trk-route-fallback/
+├── 20-empty-trk-route-fallback/
+│   └── ... (same three files)
+└── 21-leading-empty-trk/
     └── ... (same three files)
 ```
 
@@ -77,32 +79,33 @@ Every `expected.json` has exactly this top-level shape:
 | `elevationGain` | number | `finalElevationGain` — **not** `totalElevationGainSmoothed` |
 | `elevationLoss` | number | `finalElevationLoss` — **not** `totalElevationLossSmoothed` |
 | `durationMs` | number | per-segment leg durations summed (a marked anchor opens a new leg, fixture 15), absolute value, milliseconds |
-| `pointCount` | number | usable points of the measured source: trkpts, or the rtepts of a route-only file promoted to tracks |
+| `pointCount` | number | usable points of the measured source: trkpts, or the rtepts of routes promoted to tracks |
 | `boundingBox` | object | `{ minLat, maxLat, minLon, maxLon }`; every value is `null` when the measured source has no points, because JSON cannot carry the measurers' infinite sentinels |
 | `centroid` | object | `{ lat, lon }` — plain mean of every summed point; both values are `null` when the measured source has no points, because JSON cannot carry the measurers' NaN sentinel |
 
-**Measured source.** A file with any `<trk>` element, even an empty or childless one (fixture
-20), is measured from its tracks only. A `<rte>` beside a `<trk>` contributes nothing to the
-metrics, bounding box, centroid, duration or date (fixture 18).
+**Measured source.** A file in which any `<trk>` has a usable point is measured from its tracks
+only. A `<rte>` beside such a track contributes nothing to the metrics, bounding box, centroid,
+duration, name, start point or date (fixture 18).
 
-Name and start point are not isolated this way. The name chain falls through a missing or
-unnamed metadata name and first track to the first route's name. When the first track has no
-points in its first segment, or no segment at all, the start point is the first usable point of
-the first route (fixture 20). "First route" means the first `<rte>` in the document; later
-routes play no part.
+A file in which no `<trk>` has a usable point, including one with only empty or childless tracks
+(fixture 20), is measured from its `<rte>` elements, one segment per route, with positionless
+route points dropped before timing. The routes are measured continuously, as one track with
+several segments would be (fixture 17).
 
-Only a file with no `<trk>` at all is measured from its `<rte>` elements, one segment per
-route, with positionless route points dropped before timing, and the routes are measured
-continuously, as one track with several segments would be (fixture 17).
+Elements without a usable point are skipped when the name, start point and date are chosen. The
+name chain falls through a missing or empty metadata name to the name of the first track with a
+usable point, then to the name of the first route with one. The start point is the first usable
+point of the measured source, and the date comes from the first segment of the first measured
+track or route with a usable point (fixtures 20 and 21).
 
 `trail` keys (mirrors `gpx2trail()`'s output, `gpx_util.ts:21-90`):
 
 | Key | Type | Meaning |
 |-----|------|---------|
-| `name` | string | from `metadata.name` / `trk.name` / `rte.name` fallback chain |
+| `name` | string | from `metadata.name` / `trk.name` / `rte.name` fallback chain, over tracks and routes with a usable point |
 | `description` | string or null | from `metadata.desc` |
-| `lat`, `lon` | number | first track point's coordinates; when the first track has no usable point, the first usable point of the first route |
-| `date` | string (`YYYY-MM-DD`) or null | from the first trkpt's time, only if both start and end time exist |
+| `lat`, `lon` | number | the first usable point of the measured source |
+| `date` | string (`YYYY-MM-DD`) or null | from the first segment of the first measured track or route with a usable point, only if both its start and end time exist |
 | `distance` | number | same value as `metrics.distance` |
 | `elevationGain`, `elevationLoss` | number | same values as `metrics.elevationGain`/`elevationLoss` |
 | `duration` | number | `metrics.durationMs / 1000`, i.e. seconds |
@@ -161,7 +164,7 @@ algorithmic divergence, not floating-point noise.
 
 Every `expected.json` records how its values were produced, in its `derivation` field:
 
-- **`"hand"`** (fixtures 01 through 09, plus 11 through 20): every expected value was derived **from first
+- **`"hand"`** (fixtures 01 through 09, plus 11 through 21): every expected value was derived **from first
   principles**, independently of the implementation under test, and the derivation is written
   down in that fixture's own `DERIVATION.md`. Distance figures come from a haversine formula
   transcribed fresh in a scratch `node -e` one-liner (`R = 6371000`), never from calling
@@ -200,13 +203,14 @@ Every `expected.json` records how its values were produced, in its `derivation` 
 | `17-route-only-promotion` | route-only-promotion, positionless-route-point | A file with no `<trk>` is measured from its `<rte>` elements, one segment per route, measured continuously; a positionless route point is dropped before timing; name, start and date come from the first route |
 | `18-mixed-rte-trk` | mixed-rte-trk | A file with both `<rte>` and `<trk>` is measured from the `<trk>` only; the route, on another continent and first in the file, leaks into nothing |
 | `19-descent-out-and-back` | descent-out-and-back, issue-670-descent | Synthetic stand-in for #670: at real-watch density a real descent is counted, so `elevationLoss` equals `elevationGain` and is never 0 |
-| `20-empty-trk-route-fallback` | empty-trk-blocks-promotion, route-name-start-fallback | A childless `<trk>` after two routes blocks promotion, so every metric is 0, while the name and the start point fall back to the first route and skip its positionless first point |
+| `20-empty-trk-route-fallback` | pointless-trk-route-promotion, leading-empty-route | Tracks without a usable point, after the routes, do not block promotion: the file measures like fixture 17, and a leading route without points supplies neither name, start nor date |
+| `21-leading-empty-trk` | leading-empty-trk | An empty leading `<trk>` supplies neither name, start nor date; they come from the first track with points, and a route beside the tracks leaks into nothing |
 
 ## How to add a fixture
 
 1. Author `input.gpx` as a GPX 1.1 document (`version="1.1" creator="wanderer-corpus"
-   xmlns="http://www.topografix.com/GPX/1/1"`) with a `<metadata><name>`, `<trk><name>` or, for a
-   file whose first track is absent or unnamed, `<rte><name>` element (see the rule below — never rely on the
+   xmlns="http://www.topografix.com/GPX/1/1"`) with a `<metadata><name>`, `<trk><name>` on the first track with a usable point or, for a
+   file whose tracks have no usable point, `<rte><name>` on the first route with one (see the rule below — never rely on the
    time-dependent fallback name).
 2. Derive every expected value from first principles: haversine formula for distance, hand-traced
    state-machine rules for elevation gain/loss, plain arithmetic for bounding box/centroid. Do
@@ -222,9 +226,12 @@ Every `expected.json` records how its values were produced, in its `derivation` 
 
 ## No fixture may rely on the time-dependent name fallback
 
-`gpx2trail()`'s name resolution chain is `metadata.name || trk.name || rte.name || fallbackName
+`gpx2trail()`'s name resolution chain is `metadata.name || <first track with a usable point>.name ||
+<first route with a usable point>.name || fallbackName
 || \`trail-${new Date().toISOString()}\``. The final fallback is time-dependent and therefore
 non-deterministic. Every fixture in this corpus **must** supply a `<metadata><name>` element, a `<trk><name>`
-element or, for a file whose first track is absent or unnamed, a `<rte><name>` element, so
-`trail.name` is a fixed, reproducible value in every `expected.json`. Fixtures 17 and 20
-deliberately have only route names, to exercise the route step of the chain.
+element on the first track with a usable point or, for a file whose tracks have no usable point, a
+`<rte><name>` element on the first route with one, so
+`trail.name` is a fixed, reproducible value in every `expected.json`. Fixture 17
+has only route names and fixture 20 names only tracks without points, to exercise the route step
+of the chain.

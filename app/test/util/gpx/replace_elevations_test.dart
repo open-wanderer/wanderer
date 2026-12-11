@@ -121,6 +121,18 @@ void main() {
       expect(out, contains('<rtept lat="46.5" lon="10.5"><ele>100</ele>'));
     });
 
+    test('writes the rtepts of a file whose tracks have no usable point', () {
+      const xml =
+          '<gpx><rte><rtept lat="1" lon="1"/></rte>'
+          '<rte><rtept lat="2" lon="2"/></rte>'
+          '<trk/><trk><trkseg><trkpt lat="3"/></trkseg></trk></gpx>';
+
+      final out = replaceTrackElevations(xml, [10, 20]);
+
+      expect(_elevations(out), [10, 20]);
+      expect(out, contains('<trkpt lat="3"/>'));
+    });
+
     test('leaves the rtepts of a file with a track as they were', () {
       const xml =
           '<gpx><rte><rtept lat="9" lon="9"><ele>7</ele></rtept></rte>'

@@ -461,6 +461,7 @@
             const gpx = GPX.parse(initialGpxData);
             if (!(gpx instanceof Error)) {
                 gpx.convertRoutesToTracks();
+                gpx.dropLeadingTracksWithoutPositions();
                 splitTrackSegmentsAtAnchors(gpx);
                 setRoute(gpx);
                 initRouteAnchors(gpx);

@@ -1,16 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="wanderer-corpus" xmlns="http://www.topografix.com/GPX/1/1">
   <rte>
-    <name>Route Lends Its Name</name>
-    <rtept lat="46.4990"><ele>1990</ele><time>2024-07-01T05:59:00Z</time></rtept>
-    <rtept lat="46.5000" lon="10.5000"><ele>2000</ele><time>2024-07-01T06:00:00Z</time></rtept>
-    <rtept lat="46.5010" lon="10.5000"><ele>2010</ele><time>2024-07-01T06:01:00Z</time></rtept>
-    <rtept lat="46.5020" lon="10.5000"><ele>2020</ele><time>2024-07-01T06:02:00Z</time></rtept>
+    <name>Empty Leading Route</name>
   </rte>
   <rte>
-    <name>Second Route Ignored</name>
-    <rtept lat="-33.8500" lon="151.2000"><ele>50</ele><time>2023-01-15T10:00:00Z</time></rtept>
-    <rtept lat="-33.8510" lon="151.2000"><ele>60</ele><time>2023-01-15T10:01:00Z</time></rtept>
+    <name>Route Lends Its Name</name>
+    <rtept lat="47.1000"><ele>990</ele><time>2024-04-30T23:59:00Z</time></rtept>
+    <rtept lat="47.1000" lon="11.2000"><ele>1000</ele><time>2024-05-01T08:00:00Z</time></rtept>
+    <rtept lat="47.1010" lon="11.2000"><ele>1010</ele><time>2024-05-01T08:01:00Z</time></rtept>
+    <rtept lat="47.1020" lon="11.2000"><ele>1020</ele><time>2024-05-01T08:02:00Z</time></rtept>
+  </rte>
+  <rte>
+    <name>Route Return</name>
+    <rtept lat="47.1020" lon="11.2015"><ele>1012</ele><time>2024-05-01T09:00:00Z</time></rtept>
+    <rtept lat="47.1010" lon="11.2015"><ele>1004</ele><time>2024-05-01T09:01:00Z</time></rtept>
+    <rtept lat="47.1000" lon="11.2015"><ele>996</ele><time>2024-05-01T09:02:00Z</time></rtept>
   </rte>
   <trk></trk>
+  <trk>
+    <name>Empty Named Track</name>
+    <trkseg></trkseg>
+  </trk>
 </gpx>

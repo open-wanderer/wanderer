@@ -106,9 +106,8 @@ double haversineMeters(Wpt a, Wpt b) {
   if (a.lat == null || a.lon == null || b.lat == null || b.lon == null) {
     return double.nan;
   }
-  return SphericalGreatCircle(
-    Geographic(lat: a.lat!, lon: a.lon!),
-  ).distanceTo(Geographic(lat: b.lat!, lon: b.lon!));
+  return SphericalGreatCircle(Geographic(lat: a.lat!, lon: a.lon!))
+      .distanceTo(Geographic(lat: b.lat!, lon: b.lon!));
 }
 
 /// Line-for-line Dart port of `gpx-metrics-computation.ts`'s
@@ -120,8 +119,7 @@ double haversineMeters(Wpt a, Wpt b) {
 /// trail-edit crop slider, which has no Dart equivalent, so porting it
 /// would be dead code.
 class GpxMetricsComputation {
-  final double
-  _thresholdXYm; // Distance threshold for filtering on the XY axis (latitude / longitude)
+  final double _thresholdXYm; // Distance threshold for filtering on the XY axis (latitude / longitude)
   final double
   _thresholdZm; // Distance threshold for filtering on the Z axis (elevation)
 
@@ -377,17 +375,19 @@ class GpxTrailMetrics {
 
 /// The tracks that metrics are measured from (#1356).
 ///
-/// A file with any `<trk>` element, even an empty one, is measured from its
-/// tracks alone, so a `<rte>` beside a `<trk>` contributes nothing. Only a
-/// file with no `<trk>` at all is measured from its routes, one segment per
-/// route, with positionless route points dropped before timing. This mirrors
-/// TS `Gpx.convertRoutesToTracks`, which the web import applies before it
-/// measures.
+/// A file in which any `<trk>` has a usable point is measured from its tracks
+/// alone, so a `<rte>` beside such a track contributes nothing. A file whose
+/// tracks have no usable point, or that has none, is measured from its routes,
+/// one segment per route, with positionless route points dropped before
+/// timing. This mirrors TS `Gpx.convertRoutesToTracks`, which the web import
+/// applies before it measures.
 ///
 /// Pure and non-mutating: the parsed [gpx] keeps its `<rte>` elements, which
 /// `GpxWriter` round-trips and `mergeHeightsIntoGpx` copies as read.
 List<Trk> measuredTracks(Gpx gpx) {
-  if (gpx.trks.isNotEmpty || gpx.rtes.isEmpty) return gpx.trks;
+  if (gpx.trks.any(_trackHasPosition) || !gpx.rtes.any(_routeHasPosition)) {
+    return gpx.trks;
+  }
   return [
     for (final rte in gpx.rtes)
       Trk(
@@ -399,12 +399,20 @@ List<Trk> measuredTracks(Gpx gpx) {
         number: rte.number,
         type: rte.type,
         extensions: Map.of(rte.extensions),
-        trksegs: [
-          Trkseg(trkpts: rte.rtepts.where(hasUsablePosition).toList()),
-        ],
+        trksegs: [Trkseg(trkpts: rte.rtepts.where(hasUsablePosition).toList())],
       ),
   ];
 }
+
+/// The first measured track with a usable point: the track an editor edits
+/// and the one name, start point and date come from.
+Trk? firstMeasuredTrack(Gpx gpx) =>
+    measuredTracks(gpx).firstWhereOrNull(_trackHasPosition);
+
+bool _trackHasPosition(Trk track) =>
+    track.trksegs.any((seg) => seg.trkpts.any(hasUsablePosition));
+
+bool _routeHasPosition(Rte route) => route.rtepts.any(hasUsablePosition);
 
 /// Line-for-line Dart port of the public-metrics assembly logic at
 /// `gpx.ts:97-167`, minus the per-point cumulative-distance array and
@@ -550,9 +558,11 @@ Trail trailFromGpx(
   // TS uses `||`, under which an empty string falls through to the next
   // candidate — replicate with an explicit isNotEmpty check per candidate,
   // not `??` (a `??` would stop at a present-but-empty string).
+  // Tracks and routes without a usable point supply no name, start or date.
+  final firstTrack = firstMeasuredTrack(gpx);
   final metadataName = gpx.metadata?.name;
-  final trkName = gpx.trks.firstOrNull?.name;
-  final rteName = gpx.rtes.firstOrNull?.name;
+  final trkName = firstTrack?.name;
+  final rteName = gpx.rtes.firstWhereOrNull(_routeHasPosition)?.name;
   final String name;
   if (metadataName != null && metadataName.isNotEmpty) {
     name = metadataName;
@@ -598,15 +608,13 @@ Trail trailFromGpx(
         ),
   ];
 
-  final measured = measuredTracks(gpx);
-  final trackPoints = measured.firstOrNull?.trksegs.firstOrNull?.trkpts;
-  final routePoints = gpx.rtes.firstOrNull?.rtepts;
+  final trackPoints = firstTrack?.trksegs.firstOrNull?.trkpts;
   // The FIRST USABLE point, not merely the first. A leading malformed
   // point otherwise produced a trail with null lat/lon — no map pin, no
   // reverse geocode — even though every other point in the file was fine.
-  final startPoint =
-      trackPoints?.firstWhereOrNull(hasUsablePosition) ??
-      routePoints?.firstWhereOrNull(hasUsablePosition);
+  final startPoint = firstTrack?.trksegs
+      .expand((seg) => seg.trkpts)
+      .firstWhereOrNull(hasUsablePosition);
 
   // Both the first AND last point of the segment must carry a time
   // (mirrors gpx.ts:65-71's guard exactly) — a time on an interior point
