@@ -356,12 +356,34 @@ describe("Dropdown vertical placement", () => {
         expect(menuElement(target).style.top).toBe("-108px");
     });
 
-    it("stays below when there is no room above either", async () => {
+    it("stays below and scrolls inside when there is no room above either", async () => {
         stubLayout({ toggle: box(900, 50, 40, 40), menu: box(0, 0, 160, 700) });
         const target = mountDropdown();
         await open(target);
 
         expect(menuElement(target).style.top).toBe("");
+        expect(menuElement(target).style.maxHeight).toBe("670px");
+        expect(menuElement(target).style.overflowY).toBe("auto");
+    });
+
+    it("opens on the larger side and scrolls inside when the menu fits on neither", async () => {
+        stubLayout({ toggle: box(900, 380, 40, 40), menu: box(0, 0, 160, 700) });
+        const target = mountDropdown();
+        await open(target);
+
+        expect(menuElement(target).style.maxHeight).toBe("364px");
+        expect(menuElement(target).style.overflowY).toBe("auto");
+        expect(menuElement(target).style.top).toBe("-372px");
+        expect(menuElement(target).classList.contains("rounded-t-xl")).toBe(true);
+    });
+
+    it("leaves the height alone when the menu fits", async () => {
+        stubLayout({ toggle: box(900, 100, 40, 40), menu });
+        const target = mountDropdown();
+        await open(target);
+
+        expect(menuElement(target).style.maxHeight).toBe("");
+        expect(menuElement(target).style.overflowY).toBe("");
     });
 
     it("uses the closest scroll container when it is tighter than the viewport", async () => {
@@ -396,6 +418,20 @@ describe("Dropdown horizontal placement", () => {
         const classes = menuElement(target).classList;
         expect(classes.contains("left-0")).toBe(true);
         expect(classes.contains("right-auto")).toBe(true);
+        expect(classes.contains("right-0")).toBe(false);
+    });
+
+    it("aligns to the trigger's left edge when the left edge would leave the scroll container", async () => {
+        stubLayout({ toggle: box(250, 100, 40, 40), menu: box(20, 0, 245, 100), container: box(40, 0, 260, 400) });
+        const target = mountDropdown();
+        const scroller = document.createElement("div");
+        scroller.className = "scroll-x-only";
+        document.body.append(scroller);
+        scroller.append(target);
+        await open(target);
+
+        const classes = menuElement(target).classList;
+        expect(classes.contains("left-0")).toBe(true);
         expect(classes.contains("right-0")).toBe(false);
     });
 
