@@ -325,6 +325,68 @@
         );
     }
 
+    // The list fetched again after a block, or the loaded one without the
+    // blocked person's trails when the request fails.
+    async function reloadList(list: List, actorId: string): Promise<List> {
+        try {
+            return await lists_show(list.id!, acctOf(list), fetch, {
+                showBlocked: revealedList?.id === list.id ? list.author : undefined,
+            });
+        } catch {
+            return {
+                ...list,
+                expand: {
+                    ...list.expand,
+                    trails: list.expand?.trails?.filter((t) => t.author !== actorId),
+                },
+            };
+        }
+    }
+
+    // The trail stays open and the panel takes care of its thread; the list
+    // behind it follows without any loading state.
+    async function refreshListBehindTrail(list: List, actorId: string) {
+        const fresh = await reloadList(list, actorId);
+        if (selectedList?.id === list.id) selectedList = fresh;
+    }
+
+    async function leaveTrail(block: Block, list: List, trail: Trail) {
+        const fresh = await reloadList(list, block.blocked);
+        announceBlocked(acctOf(trail));
+        if (selectedList?.id !== list.id) return;
+        selectedList = fresh;
+        if (selectedTrail && selectedTrail.id !== trail.id) return;
+        selectedTrail = null;
+        await focusUnblockedRecord();
+    }
+
+    // Answers true when the page took care of the block, so the trail panel
+    // leaves its thread alone.
+    async function handleTrailBlocked(block: Block): Promise<boolean> {
+        const list = selectedList;
+        const trail = selectedTrail;
+        if (!list || !trail) return false;
+        const outcome = listBlockOutcome({
+            blockedId: block.blocked,
+            listAuthor: list.author,
+            listPublic: list.public,
+            atOwnAddress,
+            trailAuthor: trail.author,
+        });
+        if (outcome === "stay" || outcome === "leave-trail") {
+            loadAllListsOnNextBack = true;
+            lists = lists.filter((l) => l.author !== block.blocked);
+            if (outcome === "stay") {
+                void refreshListBehindTrail(list, block.blocked);
+                return false;
+            }
+            await leaveTrail(block, list, trail);
+            return true;
+        }
+        await handleListAuthorBlocked(block, list, outcome);
+        return true;
+    }
+
     async function back() {
         if (selectedTrail) {
             selectedTrail = null;
@@ -488,6 +550,8 @@
                         showBlocked={trailRevealed(selectedTrail) ? selectedTrail.author : undefined}
                         mode="list"
                         onback={back}
+                        onblocked={handleTrailBlocked}
+                        onunblock={trailRevealed(selectedTrail) ? unblockAuthor : undefined}
                         {markers}
                         handle={handleFromRecordWithIRI(selectedTrail)}
                     ></TrailInfoPanel>

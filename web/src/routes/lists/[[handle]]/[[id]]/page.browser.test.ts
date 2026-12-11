@@ -17,6 +17,7 @@ import { goto, refreshAll } from "$app/navigation";
 import ReportHost from "#lib/components/report/report_host.svelte";
 import Page from "./+page.svelte";
 import { page, route } from "./page_state_mock.svelte.ts";
+import { panel } from "./trail_info_panel_harness.svelte";
 
 vi.mock("$app/navigation", () => ({
     goto: vi.fn(),
@@ -52,7 +53,9 @@ vi.mock("#lib/stores/trail_store.ts", () => ({ trails_show: vi.fn(), fetchGPX: v
 vi.mock("#lib/components/trail/trail_info_panel.svelte", async () => ({
     default: (await import("./trail_info_panel_harness.svelte")).default,
 }));
-vi.mock("#lib/components/trail/map_with_elevation_maplibre.svelte", () => ({ default: () => {} }));
+vi.mock("#lib/components/trail/map_with_elevation_maplibre.svelte", () => ({
+    default: () => ({ highlightTrail() {}, unHighlightTrail() {} }),
+}));
 vi.mock("#lib/components/list/list_search_bar.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/components/list/list_share_modal.svelte", () => ({ default: () => {} }));
 vi.mock("maplibre-gl", () => ({}));
@@ -60,7 +63,8 @@ vi.mock("maplibre-gl", () => ({}));
 const VIEWER = "vvvvvvvvvvvvvvv";
 const BOB = "bbbbbbbbbbbbbbb";
 const CAT = "ccccccccccccccc";
-const names: Record<string, string> = { [VIEWER]: "me", [BOB]: "bob", [CAT]: "cat" };
+const DAN = "ddddddddddddddd";
+const names: Record<string, string> = { [VIEWER]: "me", [BOB]: "bob", [CAT]: "cat", [DAN]: "dan" };
 const BOB_HANDLE = "@bob@wanderer.test";
 const CAT_HANDLE = "@cat@wanderer.test";
 
@@ -278,6 +282,8 @@ async function blockFromMenu(target: HTMLElement) {
     await choose(target, "Block user");
     buttonNamed(document.querySelector("dialog[open]")!, "Block user")!.click();
     await settleBlock();
+    expect(blockedToasts().length).toBeLessThanOrEqual(1);
+    expect(document.activeElement).not.toBe(document.body);
 }
 
 async function openCard(target: HTMLElement, index: number) {
@@ -324,6 +330,7 @@ describe("a list opened at its own address", () => {
         seed();
         const target = await mountPage(`/lists/${BOB_HANDLE}/l0000000000001b`);
         await blockFromMenu(target);
+        expect(blockedToasts()).toHaveLength(0);
         vi.mocked(lists_show).mockClear();
 
         buttonNamed(target, "Show anyway")!.click();
@@ -353,6 +360,7 @@ describe("a list opened at its own address", () => {
         seed();
         const target = await mountPage(`/lists/${BOB_HANDLE}/l0000000000001b`);
         await blockFromMenu(target);
+        expect(blockedToasts()).toHaveLength(0);
 
         buttonNamed(target, "Unblock user")!.click();
         await settle();
@@ -526,5 +534,333 @@ describe("the menu of a list", () => {
 
         expect(menuTexts(target)).not.toContain("Report list");
         expect(menuTexts(target)).not.toContain("Block user");
+    });
+});
+
+const catTrail2 = makeTrail("t0000000000004c", CAT);
+const danTrail = makeTrail("t0000000000005d", DAN);
+const MIXED = "l0000000000005b";
+
+// A public list by bob that holds trails of three authors.
+function seedMixed() {
+    seed();
+    server.lists.set(MIXED, makeList(MIXED, BOB, [bobTrail, catTrail2, danTrail]));
+}
+
+const trailItem = (target: HTMLElement, id: string) =>
+    [...target.querySelectorAll<HTMLElement>("li")].find((li) => li.textContent?.includes(`Trail ${id}`))!;
+const trailPanel = (target: HTMLElement) => target.querySelector("[data-trail-panel]");
+const listTitle = (target: HTMLElement) => target.querySelector<HTMLElement>("h4[data-record-title]");
+const errorToasts = () =>
+    vi.mocked(show_toast).mock.calls.filter(([toast]) => (toast as { type?: string }).type === "error");
+
+async function openMixed(target: HTMLElement) {
+    await openCard(
+        target,
+        cards(target).findIndex((c) => c.textContent?.includes(MIXED)),
+    );
+}
+
+async function openTrail(target: HTMLElement, id: string) {
+    trailItem(target, id).click();
+    await settle();
+    expect(trailPanel(target)).not.toBeNull();
+}
+
+// What the trail panel does after the dialog: it hands the new block row to the page.
+async function blockInPanel(actor: string) {
+    server.blocked.add(actor);
+    const answer = (await panel.props!.onblocked(row(actor))) as boolean;
+    await settle();
+    expect(blockedToasts().length).toBeLessThanOrEqual(1);
+    if (answer) expect(document.activeElement).not.toBe(document.body);
+    return answer;
+}
+
+function holdNextListShow() {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const original = vi.mocked(lists_show).getMockImplementation()!;
+    vi.mocked(lists_show).mockImplementationOnce(((...args: unknown[]) =>
+        held.then(() => (original as (...a: unknown[]) => unknown)(...args))) as never);
+    return release;
+}
+
+describe("a trail of somebody else opened inside a list", () => {
+    it("returns to the list without the author's trails, with one toast and focus on the list's title", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openMixed(target);
+        await openTrail(target, "t0000000000004c");
+        vi.mocked(lists_show).mockClear();
+
+        const answer = await blockInPanel(CAT);
+
+        expect(answer).toBe(true);
+        expect(lists_show).toHaveBeenCalledExactlyOnceWith(MIXED, BOB_HANDLE, expect.anything(), {
+            showBlocked: undefined,
+        });
+        expect(trailPanel(target)).toBeNull();
+        expect(target.textContent).toContain(`List ${MIXED}`);
+        expect(target.textContent).toContain("Trail t0000000000001b");
+        expect(target.textContent).toContain("Trail t0000000000005d");
+        expect(target.textContent).not.toContain("Trail t0000000000004c");
+        expect(blockedToasts()).toHaveLength(1);
+        expect(blockedToasts()[0][0]).toMatchObject({ text: expect.stringContaining(CAT_HANDLE) });
+        expect(document.activeElement).toBe(listTitle(target));
+        expect(goto).not.toHaveBeenCalled();
+        expect(refreshAll).not.toHaveBeenCalled();
+    });
+
+    it("keeps the trail on screen until the list has arrived", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openMixed(target);
+        await openTrail(target, "t0000000000004c");
+        const release = holdNextListShow();
+
+        server.blocked.add(CAT);
+        const pending = panel.props!.onblocked(row(CAT));
+        await settle();
+
+        expect(trailPanel(target)).not.toBeNull();
+        expect(blockedToasts()).toHaveLength(0);
+
+        release();
+        await pending;
+        await settle();
+
+        expect(trailPanel(target)).toBeNull();
+        expect(target.textContent).not.toContain("Trail t0000000000004c");
+        expect(blockedToasts()).toHaveLength(1);
+    });
+
+    it("passes the list author as the reveal when the list was revealed", async () => {
+        seedMixed();
+        server.blocked.add(BOB);
+        const target = await mountPage(`/lists/${BOB_HANDLE}/${MIXED}`);
+        buttonNamed(target, "Show anyway")!.click();
+        await settle();
+        await openTrail(target, "t0000000000004c");
+        vi.mocked(lists_show).mockClear();
+
+        await blockInPanel(CAT);
+
+        expect(lists_show).toHaveBeenCalledExactlyOnceWith(MIXED, BOB_HANDLE, expect.anything(), {
+            showBlocked: BOB,
+        });
+        expect(target.textContent).toContain("Trail t0000000000001b");
+        expect(target.textContent).not.toContain("Trail t0000000000004c");
+        expect(document.activeElement).toBe(listTitle(target));
+    });
+
+    it("removes the person's trails from the loaded list when the new list cannot be fetched", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openMixed(target);
+        await openTrail(target, "t0000000000004c");
+        vi.mocked(lists_show).mockRejectedValueOnce(new APIError(500, "boom", []));
+
+        await blockInPanel(CAT);
+
+        expect(trailPanel(target)).toBeNull();
+        expect(target.textContent).toContain("Trail t0000000000001b");
+        expect(target.textContent).not.toContain("Trail t0000000000004c");
+        expect(blockedToasts()).toHaveLength(1);
+        expect(errorToasts()).toHaveLength(0);
+        expect(document.activeElement).toBe(listTitle(target));
+    });
+
+    it("reloads the overview when the reader goes back to it", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openMixed(target);
+        await openTrail(target, "t0000000000004c");
+        await blockInPanel(CAT);
+        expect(blockedToasts()).toHaveLength(1);
+        vi.mocked(lists_search_filter).mockClear();
+
+        target.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click();
+        await settle();
+        await vi.waitFor(() => expect(lists_search_filter).toHaveBeenCalledTimes(1));
+        await settle();
+
+        expect(cards(target).map((c) => c.textContent)).not.toContainEqual(expect.stringContaining("l0000000000002c"));
+        expect(cards(target)).toHaveLength(3);
+    });
+
+    it("changes nothing when the answer arrives after another list was opened", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openMixed(target);
+        await openTrail(target, "t0000000000004c");
+        const release = holdNextListShow();
+
+        server.blocked.add(CAT);
+        const pending = panel.props!.onblocked(row(CAT));
+        await settle();
+        panel.props!.onback();
+        await settle();
+        target.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click();
+        await settle();
+        await vi.waitFor(() => expect(cards(target).length).toBeGreaterThan(0));
+        await openCard(
+            target,
+            cards(target).findIndex((c) => c.textContent?.includes("l0000000000001b")),
+        );
+        expect(target.textContent).toContain("List l0000000000001b");
+
+        release();
+        await pending;
+        await settle();
+
+        expect(target.textContent).toContain("List l0000000000001b");
+        expect(target.textContent).not.toContain(`List ${MIXED}`);
+        expect(trailPanel(target)).toBeNull();
+        expect(blockedToasts()).toHaveLength(1);
+    });
+});
+
+describe("a commenter of a trail opened inside a list", () => {
+    it("keeps the trail open, leaves the toast to the panel and refreshes the list behind it", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openMixed(target);
+        await openTrail(target, "t0000000000001b");
+        vi.mocked(lists_show).mockClear();
+
+        const answer = await blockInPanel(DAN);
+        await vi.waitFor(() => expect(lists_show).toHaveBeenCalledTimes(1));
+        await settle();
+
+        expect(answer).toBe(false);
+        expect(trailPanel(target)).not.toBeNull();
+        expect(blockedToasts()).toHaveLength(0);
+        expect(target.querySelector("[aria-busy='true']")).toBeNull();
+
+        panel.props!.onback();
+        await settle();
+        expect(trailPanel(target)).toBeNull();
+        expect(target.textContent).toContain("Trail t0000000000001b");
+        expect(target.textContent).toContain("Trail t0000000000004c");
+        expect(target.textContent).not.toContain("Trail t0000000000005d");
+    });
+
+    it("removes the person's trails from the list behind the trail when the list cannot be fetched", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openMixed(target);
+        await openTrail(target, "t0000000000001b");
+        vi.mocked(lists_show).mockRejectedValueOnce(new APIError(500, "boom", []));
+
+        await blockInPanel(DAN);
+        expect(blockedToasts()).toHaveLength(0);
+        panel.props!.onback();
+        await settle();
+
+        expect(target.textContent).toContain("Trail t0000000000004c");
+        expect(target.textContent).not.toContain("Trail t0000000000005d");
+        expect(errorToasts()).toHaveLength(0);
+    });
+
+    it("reloads the overview when the reader goes back to it", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openMixed(target);
+        await openTrail(target, "t0000000000001b");
+        await blockInPanel(DAN);
+        expect(blockedToasts()).toHaveLength(0);
+        vi.mocked(lists_search_filter).mockClear();
+
+        panel.props!.onback();
+        await settle();
+        target.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click();
+        await settle();
+
+        await vi.waitFor(() => expect(lists_search_filter).toHaveBeenCalledTimes(1));
+    });
+});
+
+describe("a trail of the list's author opened inside the list", () => {
+    it("moves a public list opened from the overview to its address", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openMixed(target);
+        await openTrail(target, "t0000000000001b");
+
+        const answer = await blockInPanel(BOB);
+
+        expect(answer).toBe(true);
+        expect(goto).toHaveBeenCalledExactlyOnceWith(`/lists/${BOB_HANDLE}/${MIXED}`, { reset: false });
+        expect(noticeTitle(target)).not.toBeNull();
+        expect(document.activeElement).toBe(noticeTitle(target));
+        expect(blockedToasts()).toHaveLength(0);
+    });
+
+    it("shows the notice in place for a list at its own address", async () => {
+        seedMixed();
+        const target = await mountPage(`/lists/${BOB_HANDLE}/${MIXED}`);
+        await openTrail(target, "t0000000000001b");
+        vi.mocked(lists_show).mockClear();
+
+        const answer = await blockInPanel(BOB);
+
+        expect(answer).toBe(true);
+        expect(goto).not.toHaveBeenCalled();
+        expect(lists_show).not.toHaveBeenCalled();
+        expect(noticeTitle(target)).not.toBeNull();
+        expect(trailPanel(target)).toBeNull();
+        expect(document.activeElement).toBe(noticeTitle(target));
+        expect(blockedToasts()).toHaveLength(0);
+    });
+
+    it("leaves a private list that was opened from the overview", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openCard(
+            target,
+            cards(target).findIndex((c) => c.textContent?.includes("l0000000000003b")),
+        );
+        await openTrail(target, "t0000000000001b");
+
+        const answer = await blockInPanel(BOB);
+        await settle();
+
+        expect(answer).toBe(true);
+        expect(goto).not.toHaveBeenCalled();
+        expect(trailPanel(target)).toBeNull();
+        expect(target.textContent).not.toContain("l0000000000003b");
+        expect(blockedToasts()).toHaveLength(1);
+        expect(document.activeElement).toBe(cards(target)[0]);
+    });
+});
+
+describe("a trail inside a revealed list", () => {
+    it("unblocks the list's author from the trail menu and shows the list again", async () => {
+        seedMixed();
+        server.blocked.add(BOB);
+        const target = await mountPage(`/lists/${BOB_HANDLE}/${MIXED}`);
+        buttonNamed(target, "Show anyway")!.click();
+        await settle();
+        await openTrail(target, "t0000000000001b");
+        expect(panel.props!.showBlocked).toBe(BOB);
+
+        await panel.props!.onunblock();
+        await settle();
+
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(row(BOB));
+        expect(noticeTitle(target)).toBeNull();
+        expect(target.textContent).toContain(`List ${MIXED}`);
+        expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it("gives the panel no unblock step for a list that is not revealed", async () => {
+        seedMixed();
+        const target = await mountPage("/lists");
+        await openMixed(target);
+        await openTrail(target, "t0000000000001b");
+
+        expect(panel.props!.onunblock).toBeUndefined();
+        expect(panel.props!.showBlocked).toBeUndefined();
     });
 });
