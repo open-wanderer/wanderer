@@ -8,6 +8,7 @@
 
 - New landing page for visitors who are not logged in. Animated contour lines replace the 3D scene, which kept the graphics card busy. On a private instance the page offers login instead of trails and search.
 - Administrators can set an instance name, welcome texts, the about text, an announcement banner and footer links to an imprint, privacy policy, terms and contact, and can hide parts of the landing page. See [landing page and footer](https://wanderer.to/run/frontend-configuration/instance-settings).
+- The server builds one world map archive for the offline map of the app. At the first start after the update it downloads about 45 MB once from `build.protomaps.com`, also when no region is enabled. Behind a firewall, allow that host. Set `REGION_ARCHIVE_WORLD=false` on the `db` service to prevent the download. An app version that uses the archive follows. See [world map archive](https://wanderer.to/run/backend-configuration/region-catalogue#world-map-archive).
 
 ## Deprecations
 
