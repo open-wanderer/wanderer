@@ -241,8 +241,8 @@
             {#if !target.authorBlocked}
                 <div
                     class="{failure
-                        ? 'max-h-[calc(100dvh-24rem)]'
-                        : 'max-h-[calc(100dvh-14rem)]'} overflow-y-auto space-y-4"
+                        ? 'max-h-[max(12rem,calc(100dvh-24rem))]'
+                        : 'max-h-[max(12rem,calc(100dvh-14rem))]'} overflow-y-auto space-y-4"
                 >
                     <p class="wrap-anywhere">
                         {$_("report-sent-block-lead", { values: { acct: target.acct } })}
@@ -257,8 +257,8 @@
                          header and buttons stay inside the window. -->
                     <div
                         class="{failure
-                            ? 'max-h-[calc(100dvh-24rem)]'
-                            : 'max-h-[calc(100dvh-14rem)]'} overflow-y-auto px-1 -mx-1 py-1 -my-1 space-y-4"
+                            ? 'max-h-[max(12rem,calc(100dvh-24rem))]'
+                            : 'max-h-[max(12rem,calc(100dvh-14rem))]'} overflow-y-auto px-1 -mx-1 py-1 -my-1 space-y-4"
                     >
                         <div
                             id={targetId}

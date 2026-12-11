@@ -241,7 +241,7 @@ describe("form layout", () => {
         await openDialog();
 
         const scroller = dialog().querySelector(".overflow-y-auto")!;
-        expect(scroller.className).toContain("max-h-[calc(100dvh-14rem)]");
+        expect(scroller.className).toContain("max-h-[max(12rem,calc(100dvh-14rem))]");
         expect(scroller.contains(sendButton())).toBe(false);
         expect(scroller.contains(textarea())).toBe(true);
     });
@@ -250,15 +250,15 @@ describe("form layout", () => {
         stubFetch(() => Response.json({ message: "boom" }, { status: 500 }));
         await openDialog();
         const scroller = () => dialog().querySelector(".overflow-y-auto")!;
-        expect(scroller().className).toContain("max-h-[calc(100dvh-14rem)]");
+        expect(scroller().className).toContain("max-h-[max(12rem,calc(100dvh-14rem))]");
 
         chooseCategory("Spam");
         write("x");
         await send();
         await vi.waitFor(() => expect(alertText()).not.toBe(""));
 
-        expect(scroller().className).toContain("max-h-[calc(100dvh-24rem)]");
-        expect(scroller().className).not.toContain("max-h-[calc(100dvh-14rem)]");
+        expect(scroller().className).toContain("max-h-[max(12rem,calc(100dvh-24rem))]");
+        expect(scroller().className).not.toContain("max-h-[max(12rem,calc(100dvh-14rem))]");
     });
 
     it("limits the textarea to five rows and the limit", async () => {
@@ -842,12 +842,12 @@ describe("Report sent stage", () => {
         expect(offer.classList.contains("wrap-anywhere")).toBe(true);
         const scroller = offer.parentElement!;
         expect(scroller.className).toContain("overflow-y-auto");
-        expect(scroller.className).toContain("max-h-[calc(100dvh-14rem)]");
+        expect(scroller.className).toContain("max-h-[max(12rem,calc(100dvh-14rem))]");
         expect(scroller.contains(blockButton())).toBe(false);
 
         await pressBlock();
 
-        expect(scroller.className).toContain("max-h-[calc(100dvh-24rem)]");
+        expect(scroller.className).toContain("max-h-[max(12rem,calc(100dvh-24rem))]");
     });
 
     it("renders markup in the handle as text", async () => {
