@@ -22,13 +22,17 @@ const worldMaxZoom = 6
 var invalidWorldSwitchWarning sync.Once
 
 // worldArchiveEnabled reports whether this server builds the world archive.
-// REGION_ARCHIVE_WORLD turns it off with a false value; unset, empty and
-// unreadable values leave it on. Serving an existing archive does not depend on
-// it.
+// REGION_ARCHIVE_WORLD turns it off with a false value, "off" or "no"; unset,
+// empty and unreadable values leave it on. Serving an existing archive does not
+// depend on it.
 func worldArchiveEnabled() bool {
 	value := strings.TrimSpace(os.Getenv("REGION_ARCHIVE_WORLD"))
 	if value == "" {
 		return true
+	}
+	switch strings.ToLower(value) {
+	case "off", "no":
+		return false
 	}
 	enabled, err := strconv.ParseBool(value)
 	if err != nil {

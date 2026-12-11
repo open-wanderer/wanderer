@@ -74,12 +74,13 @@ func newWorldArchiveFixture(t *testing.T) *worldArchiveFixture {
 	gate := make(chan struct{})
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate) }) }
-	t.Cleanup(release)
 	builds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		<-gate
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(builds.Close)
+	// Runs before builds.Close, which waits for held requests.
+	t.Cleanup(release)
 	t.Cleanup(regions.SetProtomapsBuildsForTesting(builds.URL, builds.Client()))
 
 	return &worldArchiveFixture{app: app, handler: handler, token: token, release: release}

@@ -73,8 +73,9 @@ func TestWorldArchiveSwitch(t *testing.T) {
 		{"0", "0", false, false},
 		{"F", "F", false, false},
 		{"padded false", " false ", false, false},
-		{"off is not a boolean", "off", false, true},
-		{"no is not a boolean", "no", false, true},
+		{"off", "off", false, false},
+		{"No", "No", false, false},
+		{"unreadable", "maybe", false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("REGION_ARCHIVE_WORLD", test.value)
@@ -97,13 +98,13 @@ func TestWorldArchiveSwitchLogsAnUnreadableValueOnce(t *testing.T) {
 		log.SetOutput(previous)
 		invalidWorldSwitchWarning = sync.Once{}
 	})
-	t.Setenv("REGION_ARCHIVE_WORLD", "off")
+	t.Setenv("REGION_ARCHIVE_WORLD", "maybe")
 
 	worldArchiveEnabled()
 	worldArchiveEnabled()
 
 	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
-	if len(lines) != 1 || !strings.Contains(lines[0], "REGION_ARCHIVE_WORLD") || !strings.Contains(lines[0], `"off"`) {
+	if len(lines) != 1 || !strings.Contains(lines[0], "REGION_ARCHIVE_WORLD") || !strings.Contains(lines[0], `"maybe"`) {
 		t.Errorf("log = %q, want one line naming REGION_ARCHIVE_WORLD and the quoted value", output.String())
 	}
 }

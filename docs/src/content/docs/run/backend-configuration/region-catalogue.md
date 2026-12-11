@@ -11,14 +11,14 @@ As an instance administrator you decide which regions your server offers. For ev
 - a **DEM archive** with elevation data for hillshading and elevation profiles, extracted from [Mapterhorn](https://mapterhorn.com)
 
 :::note
-The region catalogue is only useful in combination with the mobile app and requires the `-app` images described in [Mobile app support](/run/backend-configuration/mobile-app). If none of your users use the app, you can ignore this page apart from one thing: your instance builds a small [world map archive](#world-map-archive) once, even when no region is enabled.
+The region catalogue is only useful in combination with the mobile app and requires the `-app` images described in [Mobile app support](/run/backend-configuration/mobile-app). If none of your users use the app, you can ignore this page apart from one thing: your instance builds a small [world map archive](#world-map-archive) once, even when no region is enabled, unless you switch it off.
 :::
 
 ## The regions collection
 
 Available regions come from a curated hierarchy (based on the [CoMaps](https://codeberg.org/comaps/comaps) region definitions) that ships with the backend and is seeded automatically into the `regions` collection on first start. The hierarchy covers the whole world, split into pieces of manageable size: larger countries are subdivided (e.g. `germany.bavaria`), smaller ones are a single region.
 
-All regions start out **disabled**. A region is only built and offered to users once you explicitly enable it. The one exception is the [world map archive](#world-map-archive), which every instance builds once.
+All regions start out **disabled**. A region is only built and offered to users once you explicitly enable it. The one exception is the [world map archive](#world-map-archive), which every instance builds once by default.
 
 ## Managing regions
 
@@ -38,11 +38,11 @@ From here you can:
 
 ## World map archive
 
-Independent of the regions, every instance builds one vector map of the whole world: a [PMTiles](https://docs.protomaps.com/pmtiles/) archive of about 45 MB with zoom levels 0 to 6, extracted from the same [Protomaps daily build](https://build.protomaps.com) as the region archives. It contains vector data only, no elevation data. It is meant for the offline map of the mobile app. An app version that uses it follows, so users will not see a difference yet.
+Independent of the regions, every instance by default builds one vector map of the whole world: a [PMTiles](https://docs.protomaps.com/pmtiles/) archive of about 45 MB with zoom levels 0 to 6, extracted from the same [Protomaps daily build](https://build.protomaps.com) as the region archives. It contains vector data only, no elevation data. It is meant for the offline map of the mobile app. An app version that uses it follows, so users will not see a difference yet.
 
 - **When it is built**: once, in the background, right after the server starts, even when no region is enabled. The build does not delay the start. If the file is missing, every start and every build pass (the nightly one and **Sync now**) tries again, so a failed build is repeated without any action on your side.
 - **No refresh**: the archive is never rebuilt once it exists. `REGION_ARCHIVE_REBUILD_DAYS` does not apply to it.
-- **Where it lies**: `region_archives/_world/world.pmtiles` in the PocketBase data directory.
+- **Where it is stored**: `region_archives/_world/world.pmtiles` in the PocketBase data directory.
 - **Forcing a rebuild**: delete that file, then restart the `db` service or run **Sync now**.
 - **Switching it off**: set `REGION_ARCHIVE_WORLD=false` on the `db` service to skip the build. This does not remove an existing file and does not stop serving it. Delete the file as well if you want to get rid of it.
 - **Who can download it**: signed-in users, at `/api/v1/regions/world-archive`. The route answers 404 until the file is complete, and 401 without a login.

@@ -222,9 +222,7 @@ func RegionArchiveDownloadDem(e *core.RequestEvent) error {
 	return serveRegionArchive(e, "dem.pmtiles", "Region DEM archive not ready yet")
 }
 
-// RegionWorldArchiveDownload streams the instance's world vector archive. The
-// file only ever appears by an atomic rename and is never replaced, so resumed
-// and parallel downloads read the same bytes.
+// RegionWorldArchiveDownload streams the instance's world vector archive.
 func RegionWorldArchiveDownload(e *core.RequestEvent) error {
 	return serveArchiveFile(e, regions.WorldArchivePath(e.App), "world.pmtiles", "World archive not ready yet")
 }
