@@ -124,6 +124,12 @@ func BuildAll(app core.App) {
 // lookback window, the pass stops before touching any region and the next pass
 // tries again.
 //
+// The pass starts with the world archive when its file is missing, whether or
+// not a region is enabled. That build does not use the sync slot but its own
+// in-flight entry: a pass that meets a running build, such as the one at
+// startup, waits for it and then builds the regions. A failed world build is
+// not repeated within the pass and does not stop the regions.
+//
 // Callers MUST already hold the sync slot (via a successful TryStartSync,
 // released with FinishSync) — this function does not claim it itself, so
 // that a caller driving it from a goroutine (the manual "Sync now" HTTP
@@ -131,16 +137,18 @@ func BuildAll(app core.App) {
 // immediately with whether a sync actually started, before the goroutine
 // (and thus this function) has even begun running.
 func BuildAllLocked(app core.App) {
+	needWorld := worldArchiveNeeded(app)
+
 	leafRecords, err := app.FindAllRecords("regions",
 		dbx.NewExp("kind = {:kind} AND enabled = {:enabled}",
 			dbx.Params{"kind": "leaf", "enabled": true}),
 	)
 	if err != nil {
 		log.Printf("[regions] failed to query enabled leaf regions: %v", err)
-		return
+		leafRecords = nil
 	}
 
-	if len(leafRecords) == 0 {
+	if len(leafRecords) == 0 && !needWorld {
 		return
 	}
 
@@ -148,6 +156,9 @@ func BuildAllLocked(app core.App) {
 	if !ok {
 		log.Printf("[regions] no Protomaps daily build found in the last %d days, skipping this pass", protomapsLookbackDays)
 		return
+	}
+	if needWorld {
+		buildWorldArchive(app, url)
 	}
 	for _, snapshot := range leafRecords {
 		path := snapshot.GetString("path")

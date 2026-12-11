@@ -21,6 +21,7 @@ import (
 func newRegionsTestApp(t *testing.T) *core.BaseApp {
 	t.Helper()
 	t.Setenv("ORIGIN", "https://example.com")
+	t.Setenv("REGION_ARCHIVE_WORLD", "false")
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
@@ -79,15 +80,30 @@ func reload(t *testing.T, app core.App, record *core.Record) *core.Record {
 	return fresh
 }
 
-// fakeExtractor puts a pmtiles stand-in first on PATH. It writes its output
-// file, or fails while the returned path exists, and calls() returns the source
-// URLs it was run against.
+// fakeExtractor puts a pmtiles stand-in first on PATH. It logs its source URL
+// and all its arguments, writes its output file, and then fails while the
+// returned path exists, or while a file named like it, plus "-" and the output's
+// base name without ".pmtiles.building", exists (fail-world fails only the world
+// extract). As the real tool does, it leaves its output behind when it fails.
+// While a file named hold exists next to the failure flag it waits after
+// writing its output. calls() returns the source URLs it was run against;
+// extractorArgs returns the arguments of every run.
 func fakeExtractor(t *testing.T) (calls func() []string, failFlag string) {
 	t.Helper()
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls.log")
+	args := filepath.Join(dir, "args.log")
+	hold := filepath.Join(dir, "hold")
 	failFlag = filepath.Join(dir, "fail")
-	script := "#!/bin/sh\necho \"$2\" >> '" + log + "'\n[ -e '" + failFlag + "' ] && exit 1\nprintf pmtiles > \"$3\"\n"
+	script := "#!/bin/sh\n" +
+		"echo \"$2\" >> '" + log + "'\n" +
+		"echo \"$*\" >> '" + args + "'\n" +
+		"printf pmtiles > \"$3\"\n" +
+		"while [ -e '" + hold + "' ]; do sleep 0.05 >/dev/null 2>&1; done\n" +
+		"name=$(basename \"$3\" .pmtiles.building)\n" +
+		"[ -e '" + failFlag + "' ] && exit 1\n" +
+		"[ -e '" + failFlag + "-'\"$name\" ] && exit 1\n" +
+		"exit 0\n"
 	if err := os.WriteFile(filepath.Join(dir, "pmtiles"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +118,20 @@ func fakeExtractor(t *testing.T) (calls func() []string, failFlag string) {
 		}
 		return strings.Fields(string(data))
 	}, failFlag
+}
+
+// extractorArgs returns the arguments of every run of the stand-in that
+// fakeExtractor returned failFlag for, one line per run.
+func extractorArgs(t *testing.T, failFlag string) []string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(failFlag), "args.log"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
 // enabledRegion enables a seeded leaf and caches a geometry for it whose bbox

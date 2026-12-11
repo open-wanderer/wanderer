@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/pocketbase/pocketbase/core"
@@ -14,6 +16,35 @@ import (
 
 // worldMaxZoom is the highest zoom level of the world archive.
 const worldMaxZoom = 6
+
+// invalidWorldSwitchWarning makes an unreadable REGION_ARCHIVE_WORLD value
+// show up in the log once instead of on every build pass.
+var invalidWorldSwitchWarning sync.Once
+
+// worldArchiveEnabled reports whether this server builds the world archive.
+// REGION_ARCHIVE_WORLD turns it off with a false value; unset, empty and
+// unreadable values leave it on. Serving an existing archive does not depend on
+// it.
+func worldArchiveEnabled() bool {
+	value := strings.TrimSpace(os.Getenv("REGION_ARCHIVE_WORLD"))
+	if value == "" {
+		return true
+	}
+	enabled, err := strconv.ParseBool(value)
+	if err != nil {
+		invalidWorldSwitchWarning.Do(func() {
+			log.Printf("[regions] REGION_ARCHIVE_WORLD must be true or false, got %q; building the world archive", value)
+		})
+		return true
+	}
+	return enabled
+}
+
+// worldArchiveNeeded reports whether a build pass has to build the world
+// archive: it is switched on and its file is missing.
+func worldArchiveNeeded(app core.App) bool {
+	return worldArchiveEnabled() && !archiveFileExists(WorldArchivePath(app))
+}
 
 // BuildWorldArchiveInBackground builds the world archive in a goroutine when
 // its file is missing and returns at once. It must run after ReconcileArchives,
@@ -28,7 +59,7 @@ func BuildWorldArchiveInBackground(app core.App) {
 func buildMissingWorldArchive(app core.App) {
 	defer recoverWorldBuild()
 
-	if archiveFileExists(WorldArchivePath(app)) {
+	if !worldArchiveNeeded(app) {
 		return
 	}
 	_, url, ok := ValidProtomapsDateAndURL()
