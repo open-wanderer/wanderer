@@ -6,6 +6,7 @@
     import SummitLogTableRow from "./summit_log_table_row.svelte";
 
     import GPX from "#lib/models/gpx/gpx.ts";
+    import { hasUsablePosition } from "#lib/models/gpx/waypoint.ts";
     import { Trail } from "#lib/models/trail.ts";
     import * as M from "maplibre-gl";
     import { _ } from "svelte-i18n";
@@ -71,7 +72,9 @@
         const gpx = GPX.parse(log.expand.gpx_data!);
         if (!(gpx instanceof Error)) {
             gpx.convertRoutesToTracks();
-            const start = gpx.trk?.at(0)?.trkseg?.at(0)?.trkpt?.at(0);
+            const start = gpx.firstTrackWithPositions()?.trkseg
+                ?.flatMap((segment) => segment.trkpt ?? [])
+                .find(hasUsablePosition);
             if (start?.$.lat !== undefined && start.$.lon !== undefined) {
                 mapTrail.lat = start.$.lat;
                 mapTrail.lon = start.$.lon;

@@ -567,6 +567,7 @@
             }
             // Covers route-only files stored before fromFile converted them.
             parsed.convertRoutesToTracks();
+            parsed.dropLeadingTracksWithoutPositions();
             gpx = parsed;
         } catch (e) {
             console.error(e);
