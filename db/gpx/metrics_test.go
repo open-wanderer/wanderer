@@ -125,7 +125,6 @@ func TestLegsDurationDifferential(t *testing.T) {
 // negative duration positive, which math.MinInt64 has no representation for.
 func TestDurationMinInt64(t *testing.T) {
 	b := newBuilder()
-	b.sawTrk = true
 	b.tracks = []measuredTrack{{segments: []measuredSegment{{
 		lat:    []float64{47},
 		lon:    []float64{11},

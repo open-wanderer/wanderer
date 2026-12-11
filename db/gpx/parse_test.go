@@ -185,15 +185,46 @@ func TestNoTrack(t *testing.T) {
 		"only waypoints": `<gpx><wpt lat="47" lon="11"><name>x</name></wpt><wpt lat="47.1" lon="11"/></gpx>`,
 		"trk with only positionless points": `<gpx><trk><trkseg>` +
 			`<trkpt><time>2024-05-01T10:00:00Z</time></trkpt><trkpt lat="N/A" lon="11"/></trkseg></trk></gpx>`,
-		"empty trk beside a populated rte": `<gpx><trk/><rte><rtept lat="47" lon="11"/><rtept lat="47.1" lon="11"/></rte></gpx>`,
-		"trk without points":               `<gpx><trk><name>x</name><trkseg/></trk></gpx>`,
-		"bare gpx":                         `<gpx/>`,
+		"trk without points": `<gpx><trk><name>x</name><trkseg/></trk></gpx>`,
+		"bare gpx":           `<gpx/>`,
 	}
 	for name, doc := range cases {
 		t.Run(name, func(t *testing.T) {
 			res, err := parseString(doc)
 			wantErr(t, res, err, ErrNoTrack)
 		})
+	}
+}
+
+func TestTracksWithoutPointsPromoteRoutes(t *testing.T) {
+	cases := map[string]string{
+		"childless trk":            `<gpx><trk/><rte><name>r</name><rtept lat="47" lon="11"/><rtept lat="47.1" lon="11"/></rte></gpx>`,
+		"trk with an empty trkseg": `<gpx><rte><name>r</name><rtept lat="47" lon="11"/><rtept lat="47.1" lon="11"/></rte><trk><name>t</name><trkseg/></trk></gpx>`,
+		"trk with positionless points": `<gpx><trk><name>t</name><trkseg><trkpt lat="N/A" lon="11"/></trkseg></trk>` +
+			`<rte><name>r</name><rtept lat="47" lon="11"/><rtept lat="47.1" lon="11"/></rte></gpx>`,
+	}
+	for name, doc := range cases {
+		t.Run(name, func(t *testing.T) {
+			res, err := parseString(doc)
+			if err != nil {
+				t.Fatalf("got %v, want the routes measured", err)
+			}
+			if res.PointCount != 2 || res.Name != "r" || res.Start.Lat != 47 {
+				t.Errorf("points %d, name %q, start %v; want 2, \"r\" and the route start", res.PointCount, res.Name, res.Start)
+			}
+		})
+	}
+}
+
+func TestLeadingEmptyTrackSuppliesNothing(t *testing.T) {
+	res, err := parseString(`<gpx><trk><name>empty</name><trkseg/></trk>` +
+		`<trk><name>real</name><trkseg><trkpt lat="47" lon="11"><time>2024-05-01T08:00:00Z</time></trkpt>` +
+		`<trkpt lat="47.1" lon="11"><time>2024-05-01T08:05:00Z</time></trkpt></trkseg></trk></gpx>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Name != "real" || res.Start.Lat != 47 || res.StartDate != "2024-05-01" {
+		t.Errorf("name %q, start %v, date %q; want the second track's", res.Name, res.Start, res.StartDate)
 	}
 }
 
@@ -887,7 +918,6 @@ func TestElevationBound(t *testing.T) {
 // still come out as ErrMalformed and no Result.
 func TestMeasurementBackstop(t *testing.T) {
 	b := newBuilder()
-	b.sawTrk = true
 	b.tracks = []measuredTrack{{segments: []measuredSegment{{
 		lat:    []float64{1e308, 1e308},
 		lon:    []float64{11, 11},
