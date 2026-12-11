@@ -1,47 +1,57 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_style_sources_provider.dart';
+import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/provider/region/tile_proxy_provider.dart';
+import 'package:wanderer/services/map_source_persistence.dart';
+import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 
 part 'map_style_json_provider.g.dart';
 
-/// The app's single style-JSON provider. Loads the theme-appropriate
-/// MapLibre style asset and substitutes the operator's
-/// tile, glyph, and sprite endpoints from [mapStyleSourcesProvider], which
-/// resolves from the network when reachable and from its persisted copy when
-/// not — so this provider never blocks on connectivity.
+/// The app's single style-JSON provider, used by every map. Loads the
+/// theme-appropriate MapLibre style asset and points tiles, glyphs and sprite
+/// at the local tile proxy, which answers from downloaded regions and the
+/// world archive and redirects the rest to the operator's servers.
+///
+/// Needs no network: the asset and the proxy address are local. The proxy
+/// takes its upstream addresses from [mapStyleSourcesProvider], so that fetch
+/// is started here but only awaited when no copy is stored yet, and then for
+/// at most [_firstStartSourcesWait].
 ///
 /// Watches [themeModeProvider] so the provider re-runs on theme change,
 /// enabling a live theme swap.
-///
-/// The assets embed three unique sentinel tokens (`__TILE_URL__`,
-/// `__GLYPH_URL__`, `__SPRITE_URL__`); a plain [String.replaceAll] on each is
-/// lossless because the tokens never collide with legitimate style content.
-/// The three sentinels are always filled with the real operator values, even
-/// though the composed style is subsequently rewritten to loopback URLs by
-/// `rewriteStyleForProxy` — the operator values are exactly what the proxy
-/// redirects a cache miss to.
 @Riverpod(keepAlive: true)
 Future<String> mapStyleJson(Ref ref) async {
-  final mode = ref.watch(themeModeProvider);
-  final sources = await ref.watch(mapStyleSourcesProvider.future);
-  final brightness = effectiveBrightness(mode);
-  final assetPath = brightness == Brightness.dark
-      ? 'assets/map/wanderer_dark.json'
-      : 'assets/map/wanderer_light.json';
+  final dark =
+      effectiveBrightness(ref.watch(themeModeProvider)) == Brightness.dark;
+  final proxyBaseUrl = ref.watch(tileProxyBaseUrlProvider);
 
-  // spriteUrl is a theme-agnostic base (".../sprites/v4"); MapLibre resolves
-  // "<sprite>@2x.png"/"<sprite>.json" etc. directly against it, so the
-  // per-theme variant ("/light" or "/dark") must be appended here.
-  final spriteVariant = brightness == Brightness.dark ? 'dark' : 'light';
+  final sources = ref.read(mapStyleSourcesProvider.future)..ignore();
+  if (readPersistedMapStyleSources(ref.read(objectBoxProvider)) == null) {
+    // Without an upstream address the proxy answers the first tiles with 503,
+    // and MapLibre does not ask for them again.
+    try {
+      await sources.timeout(_firstStartSourcesWait);
+    } catch (_) {}
+  }
 
-  final raw = await rootBundle.loadString(assetPath);
-  return raw
-      .replaceAll('__TILE_URL__', sources.tileUrl)
-      .replaceAll('__GLYPH_URL__', sources.glyphUrl)
-      .replaceAll('__SPRITE_URL__', '${sources.spriteUrl}/$spriteVariant');
+  final raw = await rootBundle.loadString(
+    dark ? 'assets/map/wanderer_dark.json' : 'assets/map/wanderer_light.json',
+  );
+  return jsonEncode(
+    rewriteStyleForProxy(
+      jsonDecode(raw) as Map<String, dynamic>,
+      proxyBaseUrl: proxyBaseUrl,
+      dark: dark,
+    ),
+  );
 }
+
+const _firstStartSourcesWait = Duration(seconds: 10);
 
 /// Resolves the effective [Brightness] for a given [ThemeMode], falling back
 /// to the platform's current brightness when the mode is [ThemeMode.system].

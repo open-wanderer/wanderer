@@ -38,7 +38,6 @@ import 'package:wanderer/provider/navigation_stats_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
-import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/provider/subcategory_preference_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
@@ -52,7 +51,6 @@ import 'package:wanderer/util/local/id.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/gpx/conversion.dart' show serializeGpxToXml;
 import 'package:wanderer/util/gpx/gpx.dart';
-import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 import 'package:wanderer/util/geo/polyline.dart';
 import 'package:wanderer/util/route/maneuver.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
@@ -374,16 +372,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// shown. Per session.
   bool _showTrail = true;
 
-  /// The last successfully-resolved (and possibly offline-rewritten) style
-  /// JSON. Cached so a provider refresh (e.g. a theme toggle) never drops us
-  /// back to the loading state and remounts the map — the live swap goes
-  /// through [ml.MapController.setStyle] instead.
+  /// The last successfully-resolved style JSON. Cached so a provider refresh
+  /// (e.g. a theme toggle) never drops us back to the loading state and
+  /// remounts the map — the live swap goes through
+  /// [ml.MapController.setStyle] instead.
   String? _lastStyleJson;
-
-  /// Identity-keyed memo of [_composeStyle]'s last input/output — see the
-  /// build() comment at the compose call site.
-  String? _composeBaseInput;
-  String? _composeOutput;
 
   /// [ml.MapOptions] built exactly once (first build with a resolved style):
   /// `MapOptions` has no value equality, so a fresh instance per build
@@ -1122,47 +1115,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
   }
 
-  /// Composes the style JSON to hand to the map, always via
-  /// [rewriteStyleForProxy].
-  /// Returns null while [baseJson] is still resolving — the caller
-  /// then shows the loading passthrough (initStyle path) or leaves the
-  /// mounted style unchanged (`_swapStyle` path).
-  ///
-  /// One style is composed on one code path and always routed through the
-  /// loopback proxy, which resolves coverage per tile
-  /// (`tile_proxy_server.dart`) and redirects an uncovered tile to the
-  /// operator's upstream template — so a session started without service
-  /// fills in as soon as the radio returns, with no widget-level mode to
-  /// flip. This screen's camera moves freely across a session, unlike
-  /// `TrailMap`'s fixed trail bounds, but the proxy's per-request resolution
-  /// means no viewport parameter is needed here either.
-  String? _composeStyle(String? baseJson) {
-    if (baseJson == null) return null;
-    try {
-      final decoded = jsonDecode(baseJson) as Map<String, dynamic>;
-      final offlineStyle = rewriteStyleForProxy(
-        decoded,
-        proxyBaseUrl: ref.read(tileProxyBaseUrlProvider),
-        dark:
-            effectiveBrightness(ref.read(themeModeProvider)) == Brightness.dark,
-      );
-      return jsonEncode(offlineStyle);
-    } catch (e) {
-      debugPrint('NavigationScreen: offline style rewrite failed — $e');
-      return null;
-    }
-  }
-
-  /// Recomposes the (proxy-rewritten) style from current provider state and
-  /// swaps it onto the mounted controller in place. Theme path only
-  /// (unchanged mechanism) — the static proxy source is baked into every
-  /// composed style by construction, so no separate region-swap path is
-  /// needed here.
+  /// Swaps the current style onto the mounted controller in place. Theme path
+  /// only — the style always routes through the loopback proxy, which
+  /// resolves coverage per tile, so a newly downloaded region needs no swap.
   void _swapStyle() {
     final controller = _controller;
     if (controller == null) return;
-    final baseJson = ref.read(mapStyleJsonProvider).value;
-    final json = _composeStyle(baseJson);
+    final json = ref.read(mapStyleJsonProvider).value;
     if (json != null && json != _lastStyleJson) {
       _lastStyleJson = json;
       controller.setStyle(json);
@@ -1304,14 +1263,12 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   @override
   Widget build(BuildContext context) {
-    // Live style swap: theme toggle swaps the composed style in place on
-    // the already-mounted map. One style is composed on one path and always
-    // routed through the loopback proxy, which resolves coverage per tile
-    // and redirects an uncovered tile to the operator's upstream template —
-    // so a session started without service fills in when the radio returns,
-    // with no mode flip: a newly-downloaded region's tiles resolve the next
-    // time MapLibre requests them (confirmed on-device, no remount needed),
-    // no separate region-change listener is required.
+    // Live style swap: a theme toggle swaps the style in place on the
+    // already-mounted map. The style always routes through the loopback proxy,
+    // which resolves coverage per tile and redirects an uncovered tile to the
+    // operator's upstream template — so a session started without service
+    // fills in when the radio returns, and a newly-downloaded region's tiles
+    // resolve the next time MapLibre requests them, with no remount.
     // The trail can resolve after the style has loaded: a resumed session
     // starts cold, with nothing having warmed `trailProvider`. Skipped while
     // recording, which has no trail id to resolve.
@@ -1359,19 +1316,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     final localizations = AppLocalizations.of(context)!;
     final unit = ref.watch(unitProvider);
 
-    final baseAsync = ref.watch(mapStyleJsonProvider);
-    final baseJson = baseAsync.value;
-    final error = baseAsync.error;
-
-    // Memoized on input identity: the compose is a full style-JSON
-    // decode → rewrite → encode round-trip (100s of KB), far too heavy to
-    // re-run on every incidental rebuild of this screen.
-    if (!identical(baseJson, _composeBaseInput)) {
-      _composeBaseInput = baseJson;
-      _composeOutput = _composeStyle(baseJson);
-    }
-    final composed = _composeOutput;
-    if (composed != null) _lastStyleJson = composed;
+    final styleAsync = ref.watch(mapStyleJsonProvider);
+    final error = styleAsync.error;
+    final resolved = styleAsync.value;
+    if (resolved != null) _lastStyleJson = resolved;
     final styleJson = _lastStyleJson;
 
     final maneuvers = widget.response.maneuvers;

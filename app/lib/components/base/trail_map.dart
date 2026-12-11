@@ -1,5 +1,4 @@
 import 'package:wanderer/components/map/map_ui_controls.dart';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,11 +10,8 @@ import 'package:wanderer/components/map/trail_layer.dart';
 import 'package:wanderer/components/map/trail_outline.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
-import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
-import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
-import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 
 /// Native MapLibre GL map host for a single [Trail]. Swaps light/dark styles
 /// live via [ml.MapController.setStyle] (no remount/flash) and hosts the
@@ -106,12 +102,11 @@ class _TrailMapState extends ConsumerState<TrailMap>
     // so no separate region-change listener is needed here.
     ref.listen(mapStyleJsonProvider, (_, _) => _swapStyle());
 
-    final baseAsync = ref.watch(mapStyleJsonProvider);
-    final baseJson = baseAsync.value;
-    final error = baseAsync.error;
+    final styleAsync = ref.watch(mapStyleJsonProvider);
+    final error = styleAsync.error;
 
-    final composed = _composeStyle(baseJson);
-    if (composed != null) _lastStyleJson = composed;
+    final resolved = styleAsync.value;
+    if (resolved != null) _lastStyleJson = resolved;
     final styleJson = _lastStyleJson;
 
     if (styleJson == null) {
@@ -124,35 +119,10 @@ class _TrailMapState extends ConsumerState<TrailMap>
     return _buildMap(context, styleJson);
   }
 
-  /// Composes the style JSON, always via [rewriteStyleForProxy]. Returns null
-  /// while [baseJson] is still resolving or the rewrite rejects it.
-  ///
-  /// Coverage is resolved per tile inside `tile_proxy_server.dart` — a
-  /// downloaded region's archive when one covers the tile, a redirect upstream
-  /// when none does. A map opened without service therefore picks up online
-  /// tiles once the radio returns, with no widget-level mode to flip.
-  String? _composeStyle(String? baseJson) {
-    if (baseJson == null) return null;
-    try {
-      final decoded = jsonDecode(baseJson) as Map<String, dynamic>;
-      final offlineStyle = rewriteStyleForProxy(
-        decoded,
-        proxyBaseUrl: ref.read(tileProxyBaseUrlProvider),
-        dark:
-            effectiveBrightness(ref.read(themeModeProvider)) == Brightness.dark,
-      );
-      return jsonEncode(offlineStyle);
-    } catch (e) {
-      debugPrint('TrailMap: offline style rewrite failed — $e');
-      return null;
-    }
-  }
-
   void _swapStyle() {
     final controller = _controller;
     if (controller == null) return;
-    final baseJson = ref.read(mapStyleJsonProvider).value;
-    final json = _composeStyle(baseJson);
+    final json = ref.read(mapStyleJsonProvider).value;
     if (json != null && json != _lastStyleJson) {
       _lastStyleJson = json;
       controller.setStyle(json);
