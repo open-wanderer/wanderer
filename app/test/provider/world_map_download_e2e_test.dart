@@ -162,6 +162,7 @@ void main() {
       ],
     );
     containers.add(container);
+    platform = null;
     container.read(apiProvider.notifier).updateBaseUrl(server.serverUrl);
     container.read(worldMapDownloadProvider.notifier);
     return download;
@@ -231,6 +232,32 @@ void main() {
     await _until(() => second.results.isNotEmpty, 'the second attempt');
     expect(second.results.single, WorldArchiveResult.ready);
     expect(server.requests, hasLength(1));
+  });
+
+  test('leaving Wi-Fi aborts the request and Wi-Fi again resumes it', () async {
+    server.stallAfter = 100;
+    final download = start();
+
+    await emit(_wifi);
+    final partial = File('${archiveFile().path}.part');
+    await _until(
+      () => partial.existsSync() && partial.lengthSync() == 100,
+      'the first bytes',
+    );
+
+    await emit(_metered);
+    await _until(() => download.results.isNotEmpty, 'the request to abort');
+    expect(download.results.single, WorldArchiveResult.progressed);
+    expect(partial.lengthSync(), 100);
+    expect(archiveFile().existsSync(), isFalse);
+    await _until(() => server.abortedResponses > 0, 'the connection to close');
+
+    server.stallAfter = null;
+    await emit(_wifi);
+    await _until(() => archiveFile().existsSync(), 'the world archive');
+    expect(archiveFile().readAsBytesSync(), world);
+    expect(server.requests.last.header('range'), 'bytes=100-');
+    expect(download.attempts, 2);
   });
 
   test('a server without the archive changes nothing', () async {
