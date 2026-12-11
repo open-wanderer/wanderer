@@ -1,9 +1,11 @@
 import GPX from "#lib/models/gpx/gpx.ts";
 import type { Trail, TrailSearchResult } from "#lib/models/trail.ts";
+import { categories_index } from "#lib/stores/category_store.ts";
 import { searchLocationReverse } from "#lib/stores/search_store.ts";
 import { trails_create } from "#lib/stores/trail_store.ts";
 import { elevationFetch, withParseSlot } from "#lib/server/parse_slot.ts";
 import { handleError } from "#lib/util/api_util.ts";
+import { categoryForActivityType } from "#lib/util/category_util.ts";
 import { fromUpload, gpx2trail } from "#lib/util/gpx_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 import type { Meilisearch } from "meilisearch";
@@ -14,7 +16,7 @@ import { ClientResponseError } from "pocketbase";
  * /api/v1/trail/upload:
  *   put:
  *     summary: Upload and parse GPX file as trail
- *     description: Uploads a GPX file, extracts trail data, checks for duplicates, and indexes the new trail in search. A supplied grade is stored; difficulty is not inferred from the file.
+ *     description: Uploads a GPX file, extracts trail data, checks for duplicates, and indexes the new trail in search. A supplied grade is stored; difficulty is not inferred from the file. The category is taken from the track's GPX <type> when it matches a category's name, short name or translated name (ignoring case, "_" and "-").
  *     tags:
  *       - Trails
  *     requestBody:
@@ -114,6 +116,17 @@ export async function PUT(event: RequestEvent) {
             }
         }
 
+        // After the duplicate check, so rejected duplicates do not load the categories.
+        const activityType = gpxActivityType(parseResult.gpx);
+        if (activityType && !trail.category) {
+            try {
+                trail.category = categoryForActivityType(activityType, await categories_index(event.fetch))?.id;
+            } catch (e: any) {
+                // The trail is still worth saving without a category.
+                console.warn("Could not load categories to match the GPX type", e);
+            }
+        }
+
         if (trail.lat && trail.lon) {
             try {
                 const location = await searchLocationReverse(
@@ -154,6 +167,19 @@ export async function PUT(event: RequestEvent) {
     } catch (e: any) {
         return handleError(e)
     }
+}
+
+// The first track type that is plain text. A <type> with attributes, a
+// repeated <type> or one with child elements is parsed as an object or array:
+// such a file is not valid GPX, so it just gets no category.
+function gpxActivityType(gpx: GPX): string | undefined {
+    for (const track of gpx.trk ?? []) {
+        const type: unknown = track.type;
+        if (typeof type === "string" && type.trim()) {
+            return type;
+        }
+    }
+    return undefined;
 }
 
 async function findDuplicate(ms: Meilisearch, t1: Trail) {
