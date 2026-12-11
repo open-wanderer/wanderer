@@ -44,7 +44,7 @@ The app's online map loads tiles from wherever your instance tells it to. By def
 
 ## Optional: offline map regions
 
-The app can download map regions for offline use, but only the ones you enable. Nothing is built or served until you do; see [Region catalogue](/run/backend-configuration/region-catalogue). Without any enabled region, users can still download trails and navigate them offline, just without a base map.
+The app can download map regions for offline use, but only the ones you enable. A region is only built and offered to users once you enable it; see [Region catalogue](/run/backend-configuration/region-catalogue). Independent of that, every instance builds one small world map archive of about 45 MB, see [World map archive](/run/backend-configuration/region-catalogue#world-map-archive). Without any enabled region, users can still download trails and navigate them offline, just without a base map.
 
 ## What users see when an instance isn't ready
 
