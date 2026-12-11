@@ -18,6 +18,7 @@ import 'package:wanderer/services/tile_proxy_identity.dart';
 import 'package:wanderer/services/tile_repository_manager.dart';
 import 'package:wanderer/util/geo/xyz_tile_bounds.dart';
 import 'package:wanderer/util/region/file_path.dart';
+import 'package:wanderer/util/region/map_cache_check.dart';
 import 'package:wanderer/util/region/map_cache_path.dart';
 
 /// TileJSON document for the operator's hillshade DEM source. Must stay
@@ -554,7 +555,9 @@ class TileProxyServer {
 
   /// Downloads [upstreamUrl] and writes it through atomically — to
   /// `<localPath>.part`, then [File.rename]d — so a truncated file is never
-  /// left where a later local-first read would serve it as complete.
+  /// left where a later local-first read would serve it as complete. Content
+  /// that is not a whole glyph or sprite file, such as the login page of a
+  /// public Wi-Fi, is neither stored nor served.
   Future<List<int>?> _downloadAndWriteThrough(
     String localPath,
     String upstreamUrl,
@@ -572,6 +575,10 @@ class TileProxyServer {
         builder.add(chunk);
       }
       final bytes = builder.takeBytes();
+      final whole = localPath.endsWith('.pbf')
+          ? isCompleteGlyphFile(bytes)
+          : isCompleteSpriteFile(localPath, bytes);
+      if (!whole) return null;
       final file = File(localPath);
       await file.parent.create(recursive: true);
       final partialFile = File(partialPath);
