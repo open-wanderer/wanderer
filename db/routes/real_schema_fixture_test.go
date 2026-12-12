@@ -24,7 +24,6 @@ var (
 func TestMain(m *testing.M) {
 	// No test may reach a real Valhalla through the gpx request hook.
 	os.Setenv("VALHALLA_URL", "")
-	os.Setenv("PUBLIC_VALHALLA_URL", "")
 	// Existing route fixtures create their own collections through TestApp.
 	// Keep its automatic migrations separate from the real-schema fixture.
 	remoteSchemaMigrations = slices.Clone(core.AppMigrations.Items())

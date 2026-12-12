@@ -1,42 +1,35 @@
 // Package dem gives a GPX without elevation its heights from a Valhalla
 // /height service. A file with its own elevation keeps it.
 //
-// It uses a plain net/http client, not the SSRF-filtering clients of
-// pocketbase/util, because those refuse the loopback and private targets a
-// docker-internal Valhalla needs. Instead no redirect is followed, the path is
-// fixed, only coordinates are sent, and the response is size-capped.
+// The requests go through services/valhalla, which resolves the URL and never
+// follows a redirect, caps the answer and bounds each request; only coordinates
+// are sent, to the fixed path /height.
 //
 // Correct and Apply block on the network, so they must never be called while a
 // database transaction is open.
 package dem
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
 	"net/http"
-	"net/url"
-	"os"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/twpayne/go-polyline"
 	"pocketbase/gpx"
 	"pocketbase/services/slot"
+	"pocketbase/services/valhalla"
 )
 
 // Limits. They are variables so tests can lower them.
 var (
 	// chunkSize is the most points sent in one request.
 	chunkSize = 20000
-	// requestTimeout bounds one request to Valhalla.
-	requestTimeout = 15 * time.Second
 	// totalTimeout bounds the whole correction of one file.
 	totalTimeout = 30 * time.Second
 	// correctSlots bounds the corrections that wait on Valhalla at once; its
@@ -45,17 +38,7 @@ var (
 	// slotWait is the longest Correct waits for a free slot before it skips the
 	// correction.
 	slotWait = 5 * time.Second
-	// maxResponseBytes is the most a response may carry.
-	maxResponseBytes int64 = 32 << 20
 )
-
-// httpClient never follows a redirect. It has no Timeout of its own; every
-// request carries a context deadline of requestTimeout.
-var httpClient = &http.Client{
-	CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	},
-}
 
 // disabledOnce logs the unconfigured state once per process, not once per save.
 var disabledOnce sync.Once
@@ -71,26 +54,6 @@ type heightRequest struct {
 type heightResponse struct {
 	// Height has one entry per input location; a location without data is null.
 	Height []*float64 `json:"height"`
-}
-
-// baseURL returns the configured Valhalla base URL, or "" when none is set.
-// VALHALLA_URL wins, even when set to an empty value (an operator's way to turn
-// the backend correction off); PUBLIC_VALHALLA_URL is the legacy fallback when
-// VALHALLA_URL is not set at all. The environment is read on every call.
-func baseURL() string {
-	raw, ok := os.LookupEnv("VALHALLA_URL")
-	if !ok {
-		raw = os.Getenv("PUBLIC_VALHALLA_URL")
-	}
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	lower := strings.ToLower(raw)
-	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
-		raw = "https://" + raw
-	}
-	return strings.TrimSuffix(raw, "/")
 }
 
 // heights asks Valhalla for the height of every point, in order, in requests of
@@ -122,28 +85,12 @@ func heightsChunk(ctx context.Context, base string, points []gpx.LatLon) ([]floa
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/height", bytes.NewReader(body))
+	status, raw, err := valhalla.Post(ctx, base, "/height", body)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("valhalla answered status %d", resp.StatusCode)
-	}
-
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("read valhalla height response: %w", err)
-	}
-	if int64(len(raw)) > maxResponseBytes {
-		return nil, fmt.Errorf("valhalla height response is larger than %d bytes", maxResponseBytes)
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("valhalla answered status %d", status)
 	}
 	var decoded heightResponse
 	if err := json.Unmarshal(raw, &decoded); err != nil {
@@ -164,8 +111,10 @@ func heightsChunk(ctx context.Context, base string, points []gpx.LatLon) ([]floa
 }
 
 var (
-	ErrNotConfigured = errors.New("dem: VALHALLA_URL is not set")
-	ErrUnusableURL   = errors.New("dem: VALHALLA_URL is not a usable URL")
+	// ErrNotConfigured and ErrUnusableURL are the client's own errors, so a
+	// caller can match them with errors.Is whichever package it asked.
+	ErrNotConfigured = valhalla.ErrNotConfigured
+	ErrUnusableURL   = valhalla.ErrUnusableURL
 	ErrNoPoints      = errors.New("dem: no points")
 	// ErrNoUsableHeights: Valhalla answered with heights the parser does not
 	// count as elevation, e.g. a flat track.
@@ -175,19 +124,13 @@ var (
 // ConfigError returns nil when a usable Valhalla URL is set, ErrNotConfigured
 // when none is set and ErrUnusableURL when the set one has no host.
 func ConfigError() error {
-	base := baseURL()
-	if base == "" {
-		return ErrNotConfigured
-	}
-	if u, err := url.Parse(base); err != nil || u.Host == "" {
-		return ErrUnusableURL
-	}
-	return nil
+	_, err := valhalla.Resolve()
+	return err
 }
 
 // Configured reports whether a usable Valhalla URL is set.
 func Configured() bool {
-	return ConfigError() == nil
+	return valhalla.Configured()
 }
 
 // Apply replaces every height of res with Valhalla's, even when res has its
@@ -196,10 +139,10 @@ func Apply(ctx context.Context, res *gpx.Result) error {
 	if res == nil || res.PointCount == 0 {
 		return ErrNoPoints
 	}
-	if err := ConfigError(); err != nil {
+	base, err := valhalla.Resolve()
+	if err != nil {
 		return err
 	}
-	base := baseURL()
 
 	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
 	defer cancel()
