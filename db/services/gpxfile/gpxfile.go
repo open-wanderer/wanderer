@@ -111,6 +111,54 @@ func readSource(app core.App, r *core.Record, limit int64) ([]byte, error) {
 	return content, nil
 }
 
+// SameAsStored reports whether the record's pending gpx upload has exactly the
+// bytes of the gpx file already stored on it. Any read failure, a new record or
+// a record without a stored file reports false, so the upload is then measured
+// as usual.
+func SameAsStored(app core.App, r *core.Record) bool {
+	uploads := r.GetUnsavedFiles("gpx")
+	if r.IsNew() || len(uploads) == 0 {
+		return false
+	}
+	upload := uploads[len(uploads)-1]
+	name := r.Original().GetString("gpx")
+	if name == "" {
+		return false
+	}
+	limit, err := MaxSize(r.Collection())
+	if err != nil || upload.Size > limit {
+		return false
+	}
+
+	fsys, err := app.NewFilesystem()
+	if err != nil {
+		return false
+	}
+	defer fsys.Close()
+	key := r.BaseFilesPath() + "/" + name
+	attrs, err := fsys.Attributes(key)
+	if err != nil || attrs.Size != upload.Size {
+		return false
+	}
+	stored, err := readAll(fsys.GetReader(key))
+	if err != nil {
+		return false
+	}
+	pending, err := readAll(upload.Reader.Open())
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(stored, pending)
+}
+
+func readAll(rc io.ReadCloser, err error) ([]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	return io.ReadAll(rc)
+}
+
 // Stash keeps a parsed gpx on the record for later hooks of the same request.
 // It lives on the request's own record, never in a package variable, so
 // parallel saves share no state.
