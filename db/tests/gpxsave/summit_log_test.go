@@ -141,7 +141,16 @@ func TestSummitLogTimelessKeepsClientDuration(t *testing.T) {
 		t.Errorf("stored duration = %v, want 5400", got)
 	}
 
+	// Resending the same file leaves gpx alone and keeps the duration.
 	rec = gpxRequest(t, f.handler, f.user, http.MethodPatch, summitLogsPath+"/"+id, map[string]string{}, "Log.gpx", minimalGpx("", false))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unchanged update: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := num(t, decodeBody(t, rec), "duration"); got != 5400 {
+		t.Errorf("duration after resending the same file = %v, want 5400", got)
+	}
+
+	rec = gpxRequest(t, f.handler, f.user, http.MethodPatch, summitLogsPath+"/"+id, map[string]string{}, "Log.gpx", minimalGpx("Other", false))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update: status %d, body %s", rec.Code, rec.Body.String())
 	}

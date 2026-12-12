@@ -184,7 +184,10 @@ func TestUnmeasuredFieldsOnUpdate(t *testing.T) {
 	})
 
 	t.Run("a measured file still wins", func(t *testing.T) {
-		body, stored := update(t, map[string]string{"duration": "1", "elevation_gain": "1", "elevation_loss": "1"}, fixture, 1)
+		// The trail was created from fixture, and resending the same bytes
+		// leaves gpx alone, so the replacement differs by a trailing newline.
+		replacement := append(append([]byte(nil), fixture...), '\n')
+		body, stored := update(t, map[string]string{"duration": "1", "elevation_gain": "1", "elevation_loss": "1"}, replacement, 1)
 		expect(t, body, stored, map[string]float64{
 			"duration":       3432,
 			"elevation_gain": fixtureResult.ElevationGain,
@@ -600,6 +603,53 @@ func TestUpdateIsIdempotent(t *testing.T) {
 	}
 	if body["polyline"] != bodies[1]["polyline"] {
 		t.Error("an update that leaves gpx alone must not touch the polyline")
+	}
+}
+
+func TestUnchangedGpxKeepsStoredValues(t *testing.T) {
+	f := newGpxSaveFixture(t)
+	input := corpusInput(t, "10-realistic-track")
+	created := createTrail(t, f, map[string]string{"name": "Stored"}, "blob", input)
+	id := created["id"].(string)
+
+	rec := patchTrail(t, f, id, map[string]string{"distance": "5", "elevation_gain": "1234", "duration": "77"}, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+	}
+	stored := decodeBody(t, rec)
+
+	rec = patchTrail(t, f, id, map[string]string{"name": "Renamed"}, "track.gpx", input)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+	}
+	body := decodeBody(t, rec)
+	if body["name"] != "Renamed" {
+		t.Errorf("name = %v, want Renamed", body["name"])
+	}
+	for key, want := range map[string]float64{"distance": 5, "elevation_gain": 1234, "duration": 77} {
+		if got := num(t, body, key); got != want {
+			t.Errorf("%s = %v, want the stored %v", key, got, want)
+		}
+	}
+	if body["gpx"] != stored["gpx"] {
+		t.Errorf("gpx = %v, want the stored file %v", body["gpx"], stored["gpx"])
+	}
+	if body["polyline"] != stored["polyline"] {
+		t.Error("an unchanged gpx must not touch the polyline")
+	}
+
+	changed := append([]byte(nil), input...)
+	changed = append(changed, '\n')
+	rec = patchTrail(t, f, id, map[string]string{}, "track.gpx", changed)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+	}
+	body = decodeBody(t, rec)
+	if got := num(t, body, "distance"); got == 5 {
+		t.Error("a changed gpx must be measured again")
+	}
+	if body["gpx"] == stored["gpx"] {
+		t.Error("a changed gpx must replace the stored file")
 	}
 }
 

@@ -68,13 +68,21 @@ func gpxFallbackName(originalName string) string {
 //
 // Duration, elevation_gain and elevation_loss take the value measured from the
 // new file, else the value sent in this request, else 0, never the value stored
-// for the previous file.
+// for the previous file. An upload with the stored file's exact bytes is not a
+// new file: the stored file is kept and nothing is derived.
 func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 	return func(e *core.RecordRequestEvent) error {
 		rec := e.Record
 		has := func(name string) bool { return rec.Collection().Fields.GetByName(name) != nil }
 
 		uploads := rec.GetUnsavedFiles("gpx")
+		if len(uploads) > 0 && gpxfile.SameAsStored(e.App, rec) {
+			// Clients resend the unchanged file with metadata-only edits. The
+			// stored file is kept, so the request leaves gpx alone and the
+			// stored values are not measured away.
+			rec.Set("gpx", rec.Original().GetString("gpx"))
+			uploads = nil
+		}
 		if len(uploads) == 0 {
 			// Removing the file resets the geometry. The metrics stay, as
 			// nothing measured them away. A request
