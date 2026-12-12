@@ -28,6 +28,8 @@ async function pickFile(page: Page, name: string) {
 }
 
 async function saveAndVerifyTrail(page: Page, name: string, difficulty: string, withFile: boolean) {
+    const savedToast = page.getByRole('status').getByText('Trail saved successfully', { exact: true });
+    await expect(savedToast).toHaveCount(0);
     const pending = page.waitForResponse(response =>
         new URL(response.url()).pathname === '/api/v1/trail/form'
         && response.request().method() === 'PUT',
@@ -38,11 +40,18 @@ async function saveAndVerifyTrail(page: Page, name: string, difficulty: string, 
     const result = await saved.json();
 
     try {
+        // The form response supplies the ID, but the editor still saves and reloads assets.
+        await expect(savedToast).toBeVisible();
         const stored = await page.request.get(`/api/v1/trail/${result.id}`);
         await expect(stored).toBeOK();
         expect(await stored.json()).toMatchObject({ name, difficulty, gpx: withFile ? expect.stringMatching(/.+/) : '' });
     } finally {
-        await expect.soft(await page.request.delete(`/api/v1/trail/${result.id}`)).toBeOK();
+        // Leave the editor before deleting the record and its preview.
+        try {
+            await page.goto('about:blank');
+        } finally {
+            await expect.soft(await page.request.delete(`/api/v1/trail/${result.id}`)).toBeOK();
+        }
     }
 }
 

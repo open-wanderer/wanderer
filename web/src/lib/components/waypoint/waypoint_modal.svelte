@@ -6,49 +6,59 @@
     import { waypoint } from "#lib/stores/waypoint_store.ts";
     import { cloneDeep } from "#lib/util/deep_util.ts";
     import { icons } from "#lib/util/icon_util.ts";
-    import { extractGPSCoordinates } from "#lib/util/exif_util.ts";
+    import { extractGPSCoordinates, type GPSCoordinates } from "#lib/util/exif_util.ts";
     import { validator } from "#lib/vendor/felte-validator-zod/index.ts";
     import { createForm } from "felte";
     import { _ } from "svelte-i18n";
     import { z } from "zod";
+    import Button from "../base/button.svelte";
     import Combobox from "../base/combobox.svelte";
     import Modal from "../base/modal.svelte";
     import TextField from "../base/text_field.svelte";
     import Textarea from "../base/textarea.svelte";
     import PhotoPicker from "../photo/photo_picker.svelte";
+    import { createModalPhotoSave } from "../photo/modal_photo_save.svelte.ts";
     import type { Waypoint } from "#lib/models/waypoint.ts";
 
     interface Props {
         children?: Snippet<[any]>;
-        onsave?: (waypoint: Waypoint) => boolean | Promise<boolean> | void
+        onsave?: (waypoint: Waypoint, isCurrent: () => boolean) => boolean | Promise<boolean> | void;
     }
 
     let { children, onsave }: Props = $props();
 
     let modal: Modal;
+    let photoPicker = $state.raw<PhotoPicker>();
+    const photoSave = createModalPhotoSave(() => modal?.isOpen() ?? false);
 
     export function openModal() {
+        photoSave.open();
         modal.openModal();
     }
 
     export function closeModal() {
+        photoSave.close();
         modal.closeModal();
     }
 
     const ClientWaypointCreateSchema = WaypointCreateSchema.extend({
         _photos: z.array(z.instanceof(File)).optional(),
+        photos: z.array(z.string()).optional(),
+        _assetLinks: z.array(z.string()).optional(),
     });
 
-    const { form, errors, data, setFields } = createForm<
+    const { form, errors, data, setFields, handleSubmit } = createForm<
         z.infer<typeof ClientWaypointCreateSchema>
     >({
         initialValues: $waypoint,
         extend: validator({ schema: ClientWaypointCreateSchema }),
-        onSubmit: async (form) => {
-            const shouldClose = await onsave?.(form);
+        onSubmit: async (form, { event }) => {
+            const isCurrent = photoSave.getSubmitGuard(event);
+            if (!isCurrent?.()) return;
+            const shouldClose = await onsave?.(form, isCurrent);
 
-            if (shouldClose !== false) {
-                modal.closeModal!();
+            if (shouldClose !== false && isCurrent()) {
+                closeModal();
             }
         },
         transform: (values: unknown) => {
@@ -62,7 +72,9 @@
     });
 
     $effect(() => {
-        setFields(cloneDeep($waypoint));
+        const { _photos, ...fields } = $waypoint;
+        // Keep pending upload identities while isolating the modal's selection.
+        setFields({ ...cloneDeep(fields), _photos: _photos?.slice() });
     });
 
     let filteredIcons = $derived(
@@ -81,8 +93,11 @@
             : [],
     );
 
-    async function getCoordinatesFromPhoto(src: string) {
-        const coordinates = await extractGPSCoordinates(src);
+    async function getCoordinatesFromPhoto(src: string, existingCoordinates?: GPSCoordinates) {
+        const session = photoSave.session;
+        if (!session?.isCurrent()) return;
+        const coordinates = existingCoordinates ?? await extractGPSCoordinates(src);
+        if (!session.isCurrent()) return;
         if (coordinates) {
             setFields("lat", coordinates.lat);
             setFields("lon", coordinates.lon);
@@ -103,12 +118,14 @@
     size="md:min-w-2xl"
     title={$data.id ? $_("edit-waypoint") : $_("add-waypoint")}
     bind:this={modal}
+    onclose={photoSave.onClose}
 >
-    {#snippet children({ openModal })}
+    {#snippet children()}
         {@render children_render?.({ openModal })}
     {/snippet}
     {#snippet content()}
-        <form id="waypoint-form" class="modal-content space-y-4" use:form>
+        <form id="waypoint-form" class="modal-content space-y-4" use:form
+            onsubmitcapture={(event) => photoSave.submit(event, photoPicker, handleSubmit)}>
             <div class="flex gap-4">
                 <div class="basis-2/3">
                     <TextField
@@ -148,26 +165,33 @@
                 >
                     {$_("photos")}
                 </label>
-                <PhotoPicker
-                    id="waypoint-photo-input"
-                    parent={$data}
-                    onexif={(src) => getCoordinatesFromPhoto(src)}
-                    bind:photos={$data.photos}
-                    bind:photoFiles={$data._photos}
-                    showThumbnailControls={false}
-                    showExifControls={true}
-                ></PhotoPicker>
+                {#if photoSave.session}
+                    {#key photoSave.session}
+                        <PhotoPicker
+                            id="waypoint-photo-input"
+                            parent={$data}
+                            bind:this={photoPicker}
+                            modalSession={photoSave.session}
+                            onexif={getCoordinatesFromPhoto}
+                            bind:photos={() => $data.photos ?? [], (value) => $data.photos = value}
+                            bind:photoFiles={$data._photos}
+                            showThumbnailControls={false}
+                            showExifControls={true}
+                        ></PhotoPicker>
+                    {/key}
+                {/if}
             </div>
         </form>
     {/snippet}
     {#snippet footer()}
         <div class="flex items-center gap-4">
-            <button class="btn-secondary" onclick={() => modal.closeModal()}
+            <button class="btn-secondary" onclick={closeModal}
                 >{$_("cancel")}</button
             >
-            <button class="btn-primary" type="submit" form="waypoint-form"
-                >{$_("save")}</button
-            >
+            <Button primary type="submit" form="waypoint-form" loading={photoSave.saving}
+                aria-label={$_("save")} aria-busy={photoSave.saving}>
+                {$_("save")}
+            </Button>
         </div>
     {/snippet}
 </Modal>
