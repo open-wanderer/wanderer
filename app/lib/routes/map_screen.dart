@@ -526,6 +526,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
         ? _countActiveFilters(
             filterAsync.value!,
             ref.read(trailFilterProvider('map').notifier).defaultFilter,
+            online: isOnline,
           )
         : 0;
 
@@ -733,10 +734,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
         // Rides up with the sheet as it drags from min to medium size, then
         // holds still at that height and gets covered as the sheet expands
-        // past medium. Hidden while offline — neither the FAB nor the
-        // search-this-area button below it can do anything useful without
-        // connectivity.
-        if (!_hasSelection && isOnline)
+        // past medium. The center button needs only the GPS, so it stays
+        // offline; the search-this-area button below it needs the instance.
+        if (!_hasSelection)
           ValueListenableBuilder<double>(
             valueListenable: _sheetSize,
             builder: (context, sheetSize, child) {
@@ -876,35 +876,51 @@ class _MapScreenState extends ConsumerState<MapScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  GestureDetector(
-                    onTap: () => context.push('/search'),
-                    child: Material(
-                      color: Theme.of(context).colorScheme.surface,
-                      elevation: 4,
-                      shadowColor: Colors.black26,
-                      borderRadius: BorderRadius.circular(30),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 13,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.search,
-                              color: Theme.of(context).colorScheme.onSurface,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                AppLocalizations.of(context)!.search,
-                                style: const TextStyle(
-                                  color: Colors.grey,
-                                  fontSize: 16,
-                                ),
+                  // Searching needs the instance. Absorbing the tap, rather
+                  // than only dropping the handler, keeps it from reaching
+                  // the map and dropping a location pin behind the bar.
+                  Semantics(
+                    enabled: isOnline,
+                    child: AbsorbPointer(
+                      absorbing: !isOnline,
+                      child: Opacity(
+                        opacity: isOnline ? 1 : 0.38,
+                        child: GestureDetector(
+                          onTap: isOnline
+                              ? () => context.push('/search')
+                              : null,
+                          child: Material(
+                            color: Theme.of(context).colorScheme.surface,
+                            elevation: 4,
+                            shadowColor: Colors.black26,
+                            borderRadius: BorderRadius.circular(30),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 13,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.search,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurface,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      AppLocalizations.of(context)!.search,
+                                      style: const TextStyle(
+                                        color: Colors.grey,
+                                        fontSize: 16,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -1144,16 +1160,22 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
   }
 
-  int _countActiveFilters(TrailFilter current, TrailFilter defaultFilter) {
+  /// How many filters narrow the map. Offline the terms that only the
+  /// instance can apply are left out.
+  int _countActiveFilters(
+    TrailFilter current,
+    TrailFilter defaultFilter, {
+    required bool online,
+  }) {
     int count = 0;
     if (current.category.isNotEmpty) count++;
-    if (current.tags.isNotEmpty) count++;
+    if (online && current.tags.isNotEmpty) count++;
     if (current.hasDifficultyFilter) count++;
-    if (current.author != null) count++;
-    if (current.public != defaultFilter.public) count++;
-    if (current.private != defaultFilter.private) count++;
-    if (current.shared != defaultFilter.shared) count++;
-    if (current.liked != defaultFilter.liked) count++;
+    if (online && current.author != null) count++;
+    if (online && current.public != defaultFilter.public) count++;
+    if (online && current.private != defaultFilter.private) count++;
+    if (online && current.shared != defaultFilter.shared) count++;
+    if (online && current.liked != defaultFilter.liked) count++;
     if (current.distanceMin > 0) count++;
     if (current.distanceMax < current.distanceLimit) count++;
     if (current.elevationGainMin > 0) count++;

@@ -8,11 +8,15 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:maplibre/maplibre.dart' as ml;
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:wanderer/components/map/center_on_location_button.dart';
 import 'package:wanderer/components/map/cluster_layer.dart';
+import 'package:wanderer/components/map/location_marker_layer.dart';
 import 'package:wanderer/components/map/map_marker_gestures.dart';
 import 'package:wanderer/components/trail/trail_card.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/subcategory.dart';
+import 'package:wanderer/models/tag.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
@@ -143,6 +147,7 @@ Future<_MapTab> _open(
   bool holdClusterSearch = false,
   bool holdFilter = false,
   List<Trail>? library,
+  LocationMarkerPosition? position,
 }) async {
   tester.view.physicalSize = const Size(1080, 4000);
   tester.view.devicePixelRatio = 2.0;
@@ -166,7 +171,11 @@ Future<_MapTab> _open(
       categoryProvider.overrideWith(MapNoCategories.new),
       subcategoryProvider.overrideWithValue(const <Subcategory>[]),
       unitProvider.overrideWithValue('metric'),
-      liveLocationProvider.overrideWith((ref) => const Stream.empty()),
+      liveLocationProvider.overrideWith(
+        (ref) => Stream<LocationMarkerPosition?>.multi((controller) {
+          if (position != null) controller.add(position);
+        }),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -497,6 +506,207 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       expect(tab.location, '/');
+    });
+  });
+
+  group('offline controls', () {
+    const fix = LocationMarkerPosition(
+      latitude: 47.1,
+      longitude: 11.1,
+      accuracy: 5,
+    );
+
+    Finder searchBar(_MapTab tab) => find.text(tab.l10n.search);
+
+    Finder aboveSearchBar(_MapTab tab, bool Function(Widget) test) => find
+        .ancestor(of: searchBar(tab), matching: find.byWidgetPredicate(test));
+
+    Future<void> setFilter(
+      _MapTab tab,
+      TrailFilter Function(TrailFilter) update,
+    ) async {
+      tab.container
+          .read(trailFilterProvider('map').notifier)
+          .updateFilter(update);
+      await tab.settle();
+    }
+
+    TrailFilter Function(TrailFilter) tagAndLiked({bool category = false}) =>
+        (f) => f.copyWith(
+          category: category ? const [Category(id: 'c', name: 'Hiking')] : [],
+          tags: const [Tag(name: 'alpine')],
+          liked: true,
+        );
+
+    testWidgets('offline the search bar absorbs taps and is dimmed', (
+      tester,
+    ) async {
+      final tab = await _open(tester, online: false);
+
+      expect(
+        aboveSearchBar(tab, (w) => w is AbsorbPointer && w.absorbing),
+        findsOneWidget,
+      );
+      expect(
+        aboveSearchBar(tab, (w) => w is Opacity && w.opacity == 0.38),
+        findsOneWidget,
+      );
+      expect(
+        aboveSearchBar(
+          tab,
+          (w) => w is Semantics && w.properties.enabled == false,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(searchBar(tab));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tab.location, '/');
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is FaIcon && w.icon == FontAwesomeIcons.locationDot.data,
+        ),
+        findsNothing,
+      );
+      expect(find.text(tab.l10n.selected_location), findsNothing);
+    });
+
+    testWidgets('online the search bar opens the search', (tester) async {
+      final tab = await _open(tester);
+
+      expect(
+        aboveSearchBar(tab, (w) => w is AbsorbPointer && w.absorbing),
+        findsNothing,
+      );
+      expect(
+        aboveSearchBar(tab, (w) => w is Opacity && w.opacity < 1),
+        findsNothing,
+      );
+
+      await tester.tap(searchBar(tab));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tab.location, '/search');
+    });
+
+    testWidgets('a drop dims the search bar in place and a return restores '
+        'it', (tester) async {
+      final tab = await _open(tester);
+      final before = tester.getRect(searchBar(tab));
+
+      await tab.goOffline();
+      expect(tester.getRect(searchBar(tab)), before);
+      expect(
+        aboveSearchBar(tab, (w) => w is AbsorbPointer && w.absorbing),
+        findsOneWidget,
+      );
+
+      tab.container.read(onlineStatusProvider.notifier).markOnline();
+      await tab.settle();
+      expect(
+        aboveSearchBar(tab, (w) => w is AbsorbPointer && w.absorbing),
+        findsNothing,
+      );
+    });
+
+    testWidgets('the badge counts three filters online and only the one that '
+        'works on the device offline', (tester) async {
+      final tab = await _open(tester);
+      await setFilter(tab, tagAndLiked(category: true));
+      expect(find.text('3'), findsOneWidget);
+
+      await tab.goOffline();
+      expect(find.text('3'), findsNothing);
+      expect(find.text('1'), findsOneWidget);
+
+      tab.container.read(onlineStatusProvider.notifier).markOnline();
+      await tab.settle();
+      expect(find.text('3'), findsOneWidget);
+    });
+
+    testWidgets('the badge is hidden offline when only server filters are '
+        'set', (tester) async {
+      final tab = await _open(tester);
+      await setFilter(tab, tagAndLiked());
+      expect(find.text('2'), findsOneWidget);
+
+      await tab.goOffline();
+      expect(find.text('2'), findsNothing);
+      expect(find.text('1'), findsNothing);
+      expect(find.text('0'), findsNothing);
+
+      tab.container.read(onlineStatusProvider.notifier).markOnline();
+      await tab.settle();
+      expect(find.text('2'), findsOneWidget);
+    });
+
+    testWidgets('offline the center button shows and centers on the fix, and '
+        'search this area is absent', (tester) async {
+      final tab = await _open(tester, online: false, position: fix);
+
+      expect(find.byType(CenterOnLocationButton), findsOneWidget);
+      expect(find.byType(LocationMarkerLayer), findsOneWidget);
+      expect(find.text(tab.l10n.search_this_area), findsNothing);
+
+      await tester.tap(find.byType(CenterOnLocationButton));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tab.map.cameraCalls, ['animateCamera']);
+    });
+
+    testWidgets('offline without a fix the center button is shown and does '
+        'nothing', (tester) async {
+      final tab = await _open(tester, online: false);
+
+      expect(find.byType(CenterOnLocationButton), findsOneWidget);
+      final button = tester.widget<IconButton>(
+        find.descendant(
+          of: find.byType(CenterOnLocationButton),
+          matching: find.byType(IconButton),
+        ),
+      );
+      expect(button.onPressed, isNull);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tab.map.cameraCalls, isEmpty);
+    });
+
+    testWidgets('offline the center button is hidden while a location is '
+        'selected', (tester) async {
+      final tab = await _open(tester, online: false, position: fix);
+      expect(find.byType(CenterOnLocationButton), findsOneWidget);
+
+      tab.map.emit(
+        const ml.MapEventClick(
+          point: ml.Geographic(lat: 47, lon: 11),
+          screenPoint: Offset(100, 100),
+        ),
+      );
+      await tab.settle();
+
+      expect(find.text(tab.l10n.selected_location), findsOneWidget);
+      expect(find.byType(CenterOnLocationButton), findsNothing);
+    });
+
+    testWidgets('online the center button and search this area are both '
+        'present', (tester) async {
+      final tab = await _open(tester, position: fix);
+
+      expect(find.byType(CenterOnLocationButton), findsOneWidget);
+      expect(find.text(tab.l10n.search_this_area), findsOneWidget);
+      expect(find.byType(LocationMarkerLayer), findsOneWidget);
+    });
+
+    testWidgets('the filter and sort chips stay enabled offline', (
+      tester,
+    ) async {
+      final tab = await _open(tester, online: false);
+
+      for (final label in [tab.l10n.filter, tab.l10n.sort]) {
+        final chip = tester.widget<ActionChip>(
+          find.widgetWithText(ActionChip, label),
+        );
+        expect(chip.onPressed, isNotNull, reason: label);
+      }
     });
   });
 }
