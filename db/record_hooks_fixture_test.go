@@ -35,7 +35,12 @@ func (f *recordHooksFixture) bindHooks() {
 		w.Write([]byte(`{"taskUid":1,"status":"enqueued"}`))
 	}))
 	f.t.Cleanup(server.Close)
-	setupEventHandlers(&pocketbase.PocketBase{App: f.app}, meilisearch.New(server.URL))
+	f.bindHooksWithSearch(meilisearch.New(server.URL))
+}
+
+func (f *recordHooksFixture) bindHooksWithSearch(client meilisearch.ServiceManager) {
+	f.t.Helper()
+	setupEventHandlers(&pocketbase.PocketBase{App: f.app}, client)
 	f.t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

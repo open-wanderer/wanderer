@@ -679,6 +679,7 @@
   "trail_merge_source_not_found": "Die gewählte Quellroute konnte nicht gefunden werden.",
   "trail_merge_target_not_found": "Die gewählte Zielroute konnte nicht gefunden werden.",
   "trail_merge_not_allowed": "Du hast keine Berechtigung, diese Routen zu verknüpfen.",
+  "trail_merge_photo_transfer_failed": "Ein Foto konnte nicht erhalten werden. Bei dieser Verknüpfung wurden keine Änderungen gespeichert. Lass „Verknüpfte Routen löschen“ deaktiviert, wenn du die Quellroute und ihre Fotos behalten möchtest. Die Verknüpfung kann dann gelingen, aber weiterhin am Kopieren eines Fotos scheitern.",
   "trails-for-you": "Routen für dich",
   "tram-stop": "Tram Haltestelle",
   "unchanged": "unverändert",
