@@ -53,8 +53,12 @@ class _MapTab {
       )
       .enabled;
 
-  /// Lets the debounce of a started search pass and the search finish.
-  Future<void> settle() => tester.pump(const Duration(seconds: 1));
+  /// Lets the debounce of a started search pass and the search finish, and
+  /// the sheet finish its switch from the skeleton to its content.
+  Future<void> settle() async {
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+  }
 
   Future<void> goOffline() async {
     container.read(onlineStatusProvider.notifier).markOffline();
@@ -121,7 +125,7 @@ void main() {
       expect(find.byType(TrailCollectionMap), findsOneWidget);
       expect(tab.platform.created, hasLength(1));
       expect(find.byType(WandererOfflineState), findsNothing);
-      expect(find.text(tab.l10n.offline_title), findsOneWidget);
+      expect(offlineSheetIcon, findsOneWidget);
       expect(tab.backend.searches, 0);
     },
   );
@@ -134,7 +138,7 @@ void main() {
     await tab.goOffline();
     await tab.settle();
 
-    expect(find.text(tab.l10n.offline_title), findsOneWidget);
+    expect(offlineSheetIcon, findsOneWidget);
     expect(tab.platform.created, [map]);
     expect(map.cameraCalls, isEmpty);
     expect(map.styles, isEmpty);
@@ -159,7 +163,7 @@ void main() {
       expect(map.cameraCalls, isEmpty);
       expect(tab.backend.count(clusterPath), 2);
       expect(tab.backend.count(trailPath), 2);
-      expect(find.text(tab.l10n.offline_title), findsNothing);
+      expect(offlineSheetIcon, findsNothing);
     },
   );
 
@@ -202,7 +206,7 @@ void main() {
     );
     expect(trails.hasError, isFalse);
     expect(clusters.hasError, isFalse);
-    expect(find.text(tab.l10n.offline_title), findsOneWidget);
+    expect(offlineSheetIcon, findsOneWidget);
   });
 
   testWidgets('offline, a map that stops moving checks the server once, and '
@@ -216,7 +220,7 @@ void main() {
 
     expect(tab.backend.count(healthPath), 1);
     expect(tab.map.styles, hasLength(1));
-    expect(find.text(tab.l10n.offline_title), findsNothing);
+    expect(offlineSheetIcon, findsNothing);
   });
 
   testWidgets('online, a map that stops moving checks nothing', (tester) async {

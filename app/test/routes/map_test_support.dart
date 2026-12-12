@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/map_style_sources.dart';
@@ -29,6 +31,13 @@ class MapBackend implements HttpClientAdapter {
   /// When set, the answer to the cluster search waits for it.
   Completer<void>? holdClusterSearch;
 
+  /// When set, the answer to the filter bounds request waits for it.
+  Completer<void>? holdFilter;
+
+  /// The status of the health answer; 503 keeps an offline app offline when
+  /// the map stops moving and the server is looked for.
+  int healthStatus = 200;
+
   int count(String path) => requests.where((p) => p == path).length;
 
   int get searches => count(clusterPath) + count(trailPath);
@@ -50,6 +59,7 @@ class MapBackend implements HttpClientAdapter {
     final path = options.uri.path;
     requests.add(path);
     if (path.endsWith('/trail/filter')) {
+      await holdFilter?.future;
       return _json({
         'min_distance': 0.0,
         'max_distance': 42000.0,
@@ -68,6 +78,15 @@ class MapBackend implements HttpClientAdapter {
     if (path == trailPath) {
       await holdTrailSearch?.future;
       return _json({'hits': <Object>[]});
+    }
+    if (path == healthPath) {
+      return ResponseBody.fromString(
+        '{}',
+        healthStatus,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
     }
     return _json({});
   }
@@ -132,6 +151,12 @@ class MapStubLibrary extends TrailLibraryNotifier {
     state = trails;
   }
 }
+
+/// The link-slash icon the sheet shows beside its count while offline.
+final offlineSheetIcon = find.byWidgetPredicate(
+  (widget) =>
+      widget is FaIcon && widget.icon == FontAwesomeIcons.linkSlash.data,
+);
 
 /// A trail as the library holds it: read from the device and synced.
 Trail libraryTrail(

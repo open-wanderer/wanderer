@@ -27,6 +27,7 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/trail_summary.dart';
 import 'package:wanderer/provider/foreground_position_stream_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_camera_provider.dart';
@@ -45,6 +46,7 @@ import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/gpx/conversion.dart' show haversineMeters;
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
 import 'package:wanderer/util/map/sheet_metrics.dart';
+import 'package:wanderer/util/trail/route_location.dart';
 
 /// Zoom used when centering on a specific point (GPS fix or saved home
 /// location).
@@ -334,60 +336,115 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
   }
 
-  /// Offline stand-in for the trail-results list inside the draggable sheet.
+  /// The trail list inside the draggable sheet, for the server's results
+  /// online and the library's trails in view offline.
   ///
-  /// MUST attach [scrollController] and stay scrollable: the sheet drives its
-  /// drag from the attached scroll position, so a non-scrollable child (which
-  /// is what `AsyncLoader` substitutes on error — a bare `WandererError`) leaves
-  /// the sheet frozen as well as showing a raw exception. Carries no retry CTA:
-  /// the map and the searches recover by themselves when the connection
-  /// returns.
-  Widget _buildSheetOfflineState(ScrollController scrollController) {
+  /// MUST attach [scrollController] and stay scrollable in every state, empty
+  /// included: the sheet drives its drag from the attached scroll position.
+  /// Built with `.builder`, not children: the list can hold the whole library,
+  /// and pre-constructing every row on each sheet rebuild would scale with it
+  /// instead of with the visible slice. Index 0 is the header; the remainder
+  /// is one row per trail, or the single empty state.
+  Widget _buildSheetList(
+    BuildContext context,
+    List<TrailSummary> trails,
+    ScrollController scrollController, {
+    required bool offline,
+    required double shellBottom,
+  }) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
-    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.5);
 
-    return ListView(
+    return ListView.builder(
+      padding: EdgeInsets.fromLTRB(16, 8, 16, shellBottom + 24),
       controller: scrollController,
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        16,
-        8,
-        16,
-        MediaQuery.paddingOf(context).bottom + 24,
-      ),
-      children: [
-        Center(
-          child: Container(
-            width: 30,
-            height: 5,
-            margin: const EdgeInsets.only(top: 4),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.outline,
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 64),
-          child: Column(
-            children: [
-              FaIcon(FontAwesomeIcons.linkSlash, size: 32, color: muted),
-              const SizedBox(height: 16),
-              Text(
-                l10n.offline_title,
-                style: theme.textTheme.labelLarge!.copyWith(color: muted),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                l10n.offline_trail_search_body,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(color: muted),
-              ),
-            ],
-          ),
-        ),
-      ],
+      itemCount: 1 + (trails.isEmpty ? 1 : trails.length),
+      itemBuilder: (context, index) {
+        if (index > 0) {
+          if (trails.isEmpty) return _buildSheetEmptyState(context);
+          final t = trails[index - 1];
+          return TrailCard(
+            key: ValueKey(t.id),
+            trail: t,
+            onTrailSelect: () {
+              final location = trailDetailLocation(t);
+              if (location != null) context.push(location);
+            },
+          );
+        }
+        return ValueListenableBuilder<double>(
+          valueListenable: _sheetSize,
+          builder: (context, size, child) {
+            final opacity = sheetHeaderOpacity(
+              size,
+              sheetMediumsize: sheetMediumsize,
+            );
+            final count = trails.length;
+
+            return Column(
+              children: [
+                Opacity(
+                  opacity: opacity,
+                  child: Column(
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 30,
+                          height: 5,
+                          margin: const EdgeInsets.only(top: 4),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.outline,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(8.0),
+                        child: Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Opacity(
+                                opacity: trails.isNotEmpty
+                                    ? 1
+                                    : (1 - size / sheetMediumsize).clamp(0, 1),
+                                child: Text(
+                                  "$count${!offline && count == 100 ? '+' : ''} ${l10n.trail(count)}",
+                                  style: theme.textTheme.labelLarge,
+                                ),
+                              ),
+                              if (offline) ...[
+                                const SizedBox(width: 8),
+                                Semantics(
+                                  label: l10n.offline_title,
+                                  child: FaIcon(
+                                    FontAwesomeIcons.linkSlash,
+                                    size: 12,
+                                    color: theme.colorScheme.onSurface
+                                        .withValues(alpha: 0.5),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  height: dynamicSheetPadding(
+                    size,
+                    sheetMinSize: sheetMinSize,
+                    sheetMediumsize: sheetMediumsize,
+                    sheetMaxSize: sheetMaxSize,
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -565,6 +622,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   layerIds: const ['clusters'],
                 );
                 if (clusterHits.isNotEmpty) {
+                  // Offline this only records the new area, which the
+                  // library's clusters and the sheet list are drawn from.
                   final currentZoom = controller.getCamera().zoom;
                   controller
                       .animateCamera(
@@ -773,116 +832,35 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     ),
                     child: child,
                   ),
-                  // Keyed on connectivity alone, deliberately NOT on
-                  // `searchResultAsync.hasError`: `mapTrailSearchProvider` is
-                  // keepAlive, so returning to this screen offline after an
-                  // online visit replays the previous results with no error set
-                  // — stale trails of an earlier search. This also matches
-                  // list_screen, which gates on connectivity alone.
-                  child: !isOnline
-                      ? _buildSheetOfflineState(scrollController)
-                      : AsyncLoader(
-                          asyncValue: searchResultAsync,
-                          mockData: List.generate(
-                            5,
-                            (_) => TrailSearchResult.mock(),
+                  // The list's source follows the connection alone, deliberately
+                  // NOT `searchResultAsync.hasError`: `mapTrailSearchProvider`
+                  // is keepAlive, so returning to this screen offline after an
+                  // online visit replays the previous results with no error
+                  // set, stale trails of an earlier search. Offline the list
+                  // stays loading until the library view exists, so an unknown
+                  // view never reads as an empty one.
+                  child: AsyncLoader<List<TrailSummary>>(
+                    asyncValue: isOnline
+                        ? searchResultAsync.whenData<List<TrailSummary>>(
+                            (results) => results,
+                          )
+                        : libraryView == null
+                        ? const AsyncValue<List<TrailSummary>>.loading()
+                        : AsyncValue<List<TrailSummary>>.data(
+                            libraryView.inView,
                           ),
-                          // .builder, not children: the result list accumulates
-                          // across pages, and pre-constructing every row widget
-                          // on each sheet rebuild scaled with the whole result
-                          // set instead of the visible slice. Index 0 is the
-                          // header; the remainder is one row per trail (or the
-                          // single empty state).
-                          builder: (trails) => ListView.builder(
-                            padding: EdgeInsets.fromLTRB(
-                              16,
-                              8,
-                              16,
-                              shellBottom + 24,
-                            ),
-                            controller: scrollController,
-                            itemCount: 1 + (trails.isEmpty ? 1 : trails.length),
-                            itemBuilder: (context, index) {
-                              if (index > 0) {
-                                if (trails.isEmpty) {
-                                  return _buildSheetEmptyState(context);
-                                }
-                                final t = trails[index - 1];
-                                return TrailCard(
-                                  key: ValueKey(t.id),
-                                  trail: t,
-                                  onTrailSelect: () =>
-                                      context.push("/trail/${t.id}", extra: t),
-                                );
-                              }
-                              return ValueListenableBuilder<double>(
-                                valueListenable: _sheetSize,
-                                builder: (context, size, child) {
-                                  final opacity = sheetHeaderOpacity(
-                                    size,
-                                    sheetMediumsize: sheetMediumsize,
-                                  );
-
-                                  return Column(
-                                    children: [
-                                      Opacity(
-                                        opacity: opacity,
-                                        child: Column(
-                                          children: [
-                                            Center(
-                                              child: Container(
-                                                width: 30,
-                                                height: 5,
-                                                margin: const EdgeInsets.only(
-                                                  top: 4,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .outline,
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                ),
-                                              ),
-                                            ),
-
-                                            Padding(
-                                              padding: const EdgeInsets.all(
-                                                8.0,
-                                              ),
-                                              child: Center(
-                                                child: Opacity(
-                                                  opacity: trails.isNotEmpty
-                                                      ? 1
-                                                      : (1 - size / sheetMediumsize)
-                                                            .clamp(0, 1),
-                                                  child: Text(
-                                                    "${trails.length}${trails.length == 100 ? '+' : ''} ${AppLocalizations.of(context)!.trail(trails.length)}",
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .labelLarge,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      SizedBox(
-                                        height: dynamicSheetPadding(
-                                          size,
-                                          sheetMinSize: sheetMinSize,
-                                          sheetMediumsize: sheetMediumsize,
-                                          sheetMaxSize: sheetMaxSize,
-                                        ),
-                                      ),
-                                    ],
-                                  );
-                                },
-                              );
-                            },
-                          ),
-                        ),
+                    mockData: List<TrailSummary>.generate(
+                      5,
+                      (_) => TrailSearchResult.mock(),
+                    ),
+                    builder: (trails) => _buildSheetList(
+                      context,
+                      trails,
+                      scrollController,
+                      offline: !isOnline,
+                      shellBottom: shellBottom,
+                    ),
+                  ),
                 );
               },
             ),
