@@ -15,14 +15,24 @@ class FakeMapStyle extends ml.StyleController {
   final sourceIds = <String>[];
   final layerIds = <String>[];
 
+  /// The GeoJSON data every added [ml.GeoJsonSource] started with, by id.
+  final sourceData = <String, String>{};
+
+  /// Every [updateGeoJsonSource] call, in order.
+  final geoJsonUpdates = <({String id, String data})>[];
+
   /// Like a native style load, a new style starts without them.
   void clear() {
     sourceIds.clear();
     layerIds.clear();
+    sourceData.clear();
   }
 
   @override
-  Future<void> addSource(ml.Source source) async => sourceIds.add(source.id);
+  Future<void> addSource(ml.Source source) async {
+    sourceIds.add(source.id);
+    if (source is ml.GeoJsonSource) sourceData[source.id] = source.data;
+  }
 
   @override
   Future<void> addLayer(
@@ -36,14 +46,28 @@ class FakeMapStyle extends ml.StyleController {
   Future<void> updateGeoJsonSource({
     required String id,
     required String data,
-  }) async {}
+  }) async {
+    geoJsonUpdates.add((id: id, data: data));
+  }
+
+  @override
+  List<String> getAttributionsSync() => const [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class FakeMapState extends mpi.MapLibreMapState {
+  FakeMapState({this.renderChildren = false});
+
+  /// Whether the map lays out its child widgets, as a native map does once it
+  /// is initialised.
+  final bool renderChildren;
+
   final fakeStyle = FakeMapStyle();
+
+  /// What [featuresAtPoint] answers.
+  List<ml.RenderedFeature> clusterHits = [];
 
   /// Every style handed to [setStyle], in order.
   final styles = <String>[];
@@ -73,6 +97,12 @@ class FakeMapState extends mpi.MapLibreMapState {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (renderChildren) {
+        setState(() {
+          isInitialized = true;
+          camera = cameraNow;
+        });
+      }
       widget.onMapCreated?.call(this);
       widget.onStyleLoaded?.call(fakeStyle);
     });
@@ -140,7 +170,49 @@ class FakeMapState extends mpi.MapLibreMapState {
   List<ml.RenderedFeature> featuresAtPoint(
     Offset point, {
     List<String>? layerIds,
-  }) => const [];
+  }) => clusterHits;
+
+  Size get _size => (context.findRenderObject() as RenderBox).size;
+
+  /// A linear mapping of [visibleRegion] onto the size of the widget.
+  @override
+  Offset toScreenLocation(ml.Geographic lngLat) {
+    final size = _size;
+    final region = visibleRegion;
+    return Offset(
+      (lngLat.lon - region.longitudeWest) /
+          (region.longitudeEast - region.longitudeWest) *
+          size.width,
+      (region.latitudeNorth - lngLat.lat) /
+          (region.latitudeNorth - region.latitudeSouth) *
+          size.height,
+    );
+  }
+
+  @override
+  List<Offset> toScreenLocations(List<ml.Geographic> lngLats) =>
+      lngLats.map(toScreenLocation).toList(growable: false);
+
+  @override
+  ml.Geographic toLngLat(Offset screenLocation) {
+    final size = _size;
+    final region = visibleRegion;
+    return ml.Geographic(
+      lon:
+          region.longitudeWest +
+          screenLocation.dx /
+              size.width *
+              (region.longitudeEast - region.longitudeWest),
+      lat:
+          region.latitudeNorth -
+          screenLocation.dy /
+              size.height *
+              (region.latitudeNorth - region.latitudeSouth),
+    );
+  }
+
+  @override
+  double getMetersPerPixelAtLatitude(double latitude) => 100;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -149,6 +221,9 @@ class FakeMapState extends mpi.MapLibreMapState {
 /// Replaces the native map for the current test. Every [ml.MapLibreMap] that
 /// gets built becomes a [FakeMapState] in [created].
 class FakeMapPlatform extends mpi.MapLibrePlatform {
+  FakeMapPlatform({this.renderChildren = false});
+
+  final bool renderChildren;
   final created = <FakeMapState>[];
 
   /// The map that was built last.
@@ -156,15 +231,18 @@ class FakeMapPlatform extends mpi.MapLibrePlatform {
 
   @override
   mpi.MapLibreMapState createWidgetState() {
-    final state = FakeMapState();
+    final state = FakeMapState(renderChildren: renderChildren);
     created.add(state);
     return state;
   }
 
   /// Installs a fresh platform and puts the previous one back after the test.
-  static FakeMapPlatform install() {
+  ///
+  /// With [renderChildren] the map builds the widgets laid over it (markers,
+  /// controls); without it they are left out, which is all most tests need.
+  static FakeMapPlatform install({bool renderChildren = false}) {
     final previous = mpi.MapLibrePlatform.instance;
-    final platform = FakeMapPlatform();
+    final platform = FakeMapPlatform(renderChildren: renderChildren);
     mpi.MapLibrePlatform.instance = platform;
     addTearDown(() => mpi.MapLibrePlatform.instance = previous);
     return platform;

@@ -23,11 +23,11 @@ import 'package:wanderer/provider/trail/map_cluster_search_provider.dart';
 import 'package:wanderer/provider/trail/map_trail_search_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
+import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/routes/map_screen.dart';
 
 import '../components/map/fake_map_platform.dart';
 import 'map_test_support.dart';
-
 
 /// A pumped [MapScreen] on a fake native map.
 class _MapTab {
@@ -79,6 +79,7 @@ Future<_MapTab> _open(WidgetTester tester, {bool online = true}) async {
     overrides: [
       apiProvider.overrideWith(() => MapStubApi(backend)),
       authProvider.overrideWith(MapStubAuth.new),
+      trailLibraryProvider.overrideWith(() => MapStubLibrary(const [])),
       mapStyleJsonProvider.overrideWith((ref) => testMapStyle),
       mapStyleSourcesProvider.overrideWith(MapStubSources.new),
       settingsProvider.overrideWithValue(null),

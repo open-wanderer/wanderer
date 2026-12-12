@@ -6,10 +6,13 @@ import 'package:dio/dio.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/map_style_sources.dart';
+import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/map_style_sources_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
+import 'package:wanderer/provider/trail/trail_library_provider.dart';
 
 const clusterPath = '/api/v1/search/trails/cluster';
 const trailPath = '/api/v1/search/trails';
@@ -22,6 +25,9 @@ class MapBackend implements HttpClientAdapter {
 
   /// When set, the answer to the trail list search waits for it.
   Completer<void>? holdTrailSearch;
+
+  /// When set, the answer to the cluster search waits for it.
+  Completer<void>? holdClusterSearch;
 
   int count(String path) => requests.where((p) => p == path).length;
 
@@ -56,6 +62,7 @@ class MapBackend implements HttpClientAdapter {
       });
     }
     if (path == clusterPath) {
+      await holdClusterSearch?.future;
       return _json({'type': 'FeatureCollection', 'features': <Object>[]});
     }
     if (path == trailPath) {
@@ -86,6 +93,63 @@ class MapStubAuth extends Auth {
   @override
   Future<UserEntity?> build() async => null;
 }
+
+class MapStubSignedInAuth extends Auth {
+  @override
+  Future<UserEntity?> build() async => UserEntity(
+    id: 'user-test-id',
+    collectionId: 'users',
+    collectionName: 'users',
+    actorId: 'actor-id',
+    username: 'tester',
+    preferredUsername: 'tester',
+    email: 'tester@example.com',
+    iri: 'https://example.com/u/tester',
+    serverUrl: 'https://example.com',
+    created: DateTime(2024),
+    updated: DateTime(2024),
+    avatar: null,
+  );
+}
+
+/// The library of the signed-in account, without a store behind it.
+class MapStubLibrary extends TrailLibraryNotifier {
+  MapStubLibrary(this._trails);
+
+  List<Trail> _trails;
+
+  /// How often the library was built.
+  int builds = 0;
+
+  @override
+  List<Trail> build() {
+    builds++;
+    return _trails;
+  }
+
+  void replace(List<Trail> trails) {
+    _trails = trails;
+    state = trails;
+  }
+}
+
+/// A trail as the library holds it: read from the device and synced.
+Trail libraryTrail(
+  String id, {
+  double? lat,
+  double? lon,
+  String? name,
+  DateTime? created,
+}) => Trail(
+  id: id,
+  name: name ?? 'Trail $id',
+  lat: lat,
+  lon: lon,
+  created: created ?? DateTime(2024),
+  updated: created ?? DateTime(2024),
+  isLocal: true,
+  syncState: TrailSyncState.synced,
+);
 
 class MapNoCategories extends CategoryNotifier {
   @override

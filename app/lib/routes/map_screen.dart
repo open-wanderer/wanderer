@@ -34,7 +34,9 @@ import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/settings_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/trail/map_cluster_search_provider.dart';
+import 'package:wanderer/provider/trail/map_library_provider.dart';
 import 'package:wanderer/provider/trail/map_trail_search_provider.dart';
+import 'package:wanderer/provider/trail/map_viewport_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
@@ -50,6 +52,11 @@ const double _kPointZoom = 13.0;
 
 /// World-view zoom for the (0,0) fallback when no other location is known.
 const double _kWorldZoom = 3.0;
+
+const Map<String, dynamic> _kEmptyFeatureCollection = {
+  'type': 'FeatureCollection',
+  'features': <Object>[],
+};
 
 class MapScreen extends ConsumerStatefulWidget {
   final ml.Geographic? initialCenter;
@@ -187,12 +194,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
     }
   }
 
-  /// Searches trails and clusters in the area the map currently shows.
+  /// Records the area the map currently shows and, while online, searches
+  /// trails and clusters there. Offline the library answers from the recorded
+  /// area instead.
   void _searchVisibleArea() {
     final controller = _controller;
     if (controller == null) return;
     final bounds = controller.getVisibleRegion();
     final zoom = controller.getCamera().zoom;
+    ref.read(mapViewportProvider.notifier).set(bounds, zoom);
+    if (!ref.read(onlineStatusProvider)) return;
     ref
         .read(
           mapClusterSearchProvider(authorId: null, filterId: 'map').notifier,
@@ -201,6 +212,29 @@ class _MapScreenState extends ConsumerState<MapScreen>
     ref
         .read(mapTrailSearchProvider(authorId: null, filterId: 'map').notifier)
         .searchInBounds(bounds);
+  }
+
+  /// What the native cluster source holds right now: the library's clusters
+  /// offline, the server's answer online.
+  String _clusterGeojson() {
+    final Map<String, dynamic>? data = ref.read(onlineStatusProvider)
+        ? ref
+              .read(mapClusterSearchProvider(authorId: null, filterId: 'map'))
+              .value
+        : ref.read(mapLibraryViewProvider('map'))?.featureCollection;
+    return jsonEncode(data ?? _kEmptyFeatureCollection);
+  }
+
+  /// Writes [_clusterGeojson] into the live cluster source. A failure is
+  /// logged, never thrown: the map must survive a bad answer.
+  Future<void> _pushClusterSource() async {
+    final style = _controller?.style;
+    if (style == null) return;
+    try {
+      await updateClusterSource(style, _clusterGeojson());
+    } catch (e) {
+      debugPrint('map_screen: failed to update the cluster source — $e');
+    }
   }
 
   void _onSheetSizeChanged() {
@@ -391,18 +425,26 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
     ref.listen(onlineStatusProvider, (previous, online) {
       if (previous == false && online) _searchVisibleArea();
+      if (previous == true && !online) {
+        // After the build that first watches the library view, so the index
+        // is built once for it.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _pushClusterSource().ignore();
+        });
+      }
     });
 
     // Swap the native cluster source's data in place on every new
     // mapClusterSearchProvider result — never remove and re-add the source.
+    // An answer that arrives after the connection dropped is ignored, so it
+    // cannot replace the library's clusters.
     ref.listen(mapClusterSearchProvider(authorId: null, filterId: 'map'), (
       previous,
       next,
     ) {
-      final style = _controller?.style;
-      final data = next.value;
-      if (style == null || data == null || next.isLoading) return;
-      updateClusterSource(style, jsonEncode(data)).ignore();
+      if (!ref.read(onlineStatusProvider)) return;
+      if (next.value == null || next.isLoading) return;
+      _pushClusterSource().ignore();
     });
 
     // `_selectedTrail` is local state, so the providers splicing the deleted
@@ -430,8 +472,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
           )
         : 0;
 
-    // mapTrailSearchProvider still powers the bottom-sheet TrailCard list and
-    // the tapped-trail metadata lookup — the cluster endpoint's
+    // Online, mapTrailSearchProvider powers the bottom-sheet TrailCard list
+    // and the tapped-trail metadata lookup — the cluster endpoint's
     // attributesToRetrieve only includes id/_geo/bounding_box_diagonal.
     final searchResultAsync = ref.watch(
       mapTrailSearchProvider(authorId: null, filterId: 'map'),
@@ -440,19 +482,33 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final allCategories = ref.watch(categoryProvider).value ?? [];
     final allSubcategories = ref.watch(subcategoryProvider);
 
-    // mapClusterSearchProvider drives the native cluster circle/count layers
-    // (cluster_layer.dart) AND the unclustered category-icon WidgetLayer
-    // markers below.
+    // Online, mapClusterSearchProvider drives the native cluster circle/count
+    // layers (cluster_layer.dart) AND the unclustered category-icon
+    // WidgetLayer markers below.
     final clusterAsync = ref.watch(
       mapClusterSearchProvider(authorId: null, filterId: 'map'),
     );
-    final featureCollection = clusterAsync.value;
+
+    // Offline the library takes the place of both providers above. It is only
+    // watched then, so the library stays out of memory while online.
+    final libraryView = isOnline
+        ? null
+        : ref.watch(mapLibraryViewProvider('map'));
+    if (!isOnline) {
+      ref.listen(mapLibraryViewProvider('map'), (previous, next) {
+        _pushClusterSource().ignore();
+      });
+    }
+
+    final featureCollection = isOnline
+        ? clusterAsync.value
+        : libraryView?.featureCollection;
     final features =
         (featureCollection?['features'] as List<dynamic>?) ?? const [];
 
     final unclusteredMarkers = buildUnclusteredTrailMarkers(
       features: features,
-      trails: trails,
+      trails: isOnline ? trails : libraryView?.inView ?? const [],
       categories: allCategories,
       subcategories: allSubcategories,
       context: context,
@@ -478,17 +534,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
               // Fail soft on a malformed/oversized cluster response — never
               // crash the map.
               try {
-                final data =
-                    ref
-                        .read(
-                          mapClusterSearchProvider(
-                            authorId: null,
-                            filterId: 'map',
-                          ),
-                        )
-                        .value ??
-                    const {'type': 'FeatureCollection', 'features': <Object>[]};
-                await addClusterLayers(style, jsonEncode(data));
+                await addClusterLayers(style, _clusterGeojson());
               } catch (e) {
                 debugPrint('map_screen: failed to add cluster layers — $e');
               }
@@ -556,11 +602,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
               if (event is ml.MapEventCameraIdle) {
                 ref.read(onlineStatusProvider.notifier).recheckAfterMapMoved();
-                final camera = _controller?.getCamera();
-                if (camera != null) {
+                final controller = _controller;
+                if (controller != null) {
+                  final camera = controller.getCamera();
                   ref
                       .read(mapCameraProvider.notifier)
                       .save(camera.center, camera.zoom);
+                  ref
+                      .read(mapViewportProvider.notifier)
+                      .set(controller.getVisibleRegion(), camera.zoom);
                 }
               }
             },

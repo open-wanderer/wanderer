@@ -4,8 +4,8 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/category/category_icon.dart';
 import 'package:wanderer/components/map/map_marker_gestures.dart';
 import 'package:wanderer/models/category.dart';
-import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/subcategory.dart';
+import 'package:wanderer/models/trail_summary.dart';
 
 /// Saturation cap on rendered widget markers. Every marker in a
 /// [ml.WidgetLayer] costs one JNI screen-projection per native camera frame
@@ -24,13 +24,17 @@ const _kMaxUnclusteredMarkers = 60;
 /// screens' marker rendering cannot silently drift apart.
 List<ml.Marker> buildUnclusteredTrailMarkers({
   required List<dynamic> features,
-  required List<TrailSearchResult> trails,
+  required List<TrailSummary> trails,
   required List<Category> categories,
   required List<Subcategory> subcategories,
   required BuildContext context,
   required void Function(String trailId) onTrailTap,
 }) {
   final markers = <ml.Marker>[];
+  final trailsById = <String, TrailSummary>{};
+  for (final trail in trails) {
+    if (trail.id.isNotEmpty) trailsById.putIfAbsent(trail.id, () => trail);
+  }
 
   for (final feature in features) {
     if (markers.length >= _kMaxUnclusteredMarkers) break;
@@ -46,9 +50,9 @@ List<ml.Marker> buildUnclusteredTrailMarkers({
 
     final trailId = properties['id'];
     if (trailId is! String) continue;
-    // The feature's id is untrusted input, so use firstWhereOrNull, not
-    // firstWhere, so a missing match skips the marker instead of crashing.
-    final trail = trails.firstWhereOrNull((t) => t.id == trailId);
+    // The feature's id is untrusted input: a missing match skips the marker
+    // instead of crashing.
+    final trail = trailsById[trailId];
     if (trail == null) continue;
 
     final geometry = feature['geometry'];
