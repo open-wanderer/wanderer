@@ -187,7 +187,7 @@ func newPluginSyncRouteFixture(t *testing.T) *pluginSyncRouteFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router.POST("/api/plugins/sync", PluginSystemSync(nil))
+	router.POST("/api/plugins/sync", PluginSystemSync(nil, nil))
 	if f.handler, err = router.BuildMux(); err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestPluginSystemSyncRunsInBackgroundAndReleases(t *testing.T) {
 	var finishOnce sync.Once
 	finishSync := func() { finishOnce.Do(func() { close(finish) }) }
 	defer finishSync()
-	usePluginInstanceSync(t, func(ctx context.Context, _ core.App, _ meilisearch.ServiceManager, _ pluginsystem.LocalPlugin, instance *core.Record) (*pluginSystemSyncResult, error) {
+	usePluginInstanceSync(t, func(ctx context.Context, _ core.App, _ meilisearch.ServiceManager, _ pluginsystem.LocalPlugin, instance *core.Record, _ func(*core.Record)) (*pluginSystemSyncResult, error) {
 		_, hasDeadline := ctx.Deadline()
 		started <- hasDeadline && instance.Id == instanceID
 		<-finish
@@ -376,12 +376,12 @@ func TestCronSkipsInstanceAManualSyncIsRunning(t *testing.T) {
 	}
 	defer release()
 	var synced []string
-	usePluginInstanceSync(t, func(_ context.Context, _ core.App, _ meilisearch.ServiceManager, _ pluginsystem.LocalPlugin, instance *core.Record) (*pluginSystemSyncResult, error) {
+	usePluginInstanceSync(t, func(_ context.Context, _ core.App, _ meilisearch.ServiceManager, _ pluginsystem.LocalPlugin, instance *core.Record, _ func(*core.Record)) (*pluginSystemSyncResult, error) {
 		synced = append(synced, instance.Id)
 		return &pluginSystemSyncResult{PluginID: "komoot"}, nil
 	})
 
-	if err := syncPluginInstancesOneByOne(t.Context(), f.app, nil, pluginsystem.LocalPlugin{}, []*core.Record{f.stored(t, busy), f.stored(t, free)}); err != nil {
+	if err := syncPluginInstancesOneByOne(t.Context(), f.app, nil, pluginsystem.LocalPlugin{}, []*core.Record{f.stored(t, busy), f.stored(t, free)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(synced) != 1 || synced[0] != free {
@@ -452,7 +452,7 @@ func TestManualSyncTimeoutStopsBetweenTrails(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 
-	_, _, err := syncPluginInstanceLocked(ctx, f.app, nil, plugin, id)
+	_, _, err := syncPluginInstanceLocked(ctx, f.app, nil, plugin, id, nil)
 	if !errors.Is(err, context.DeadlineExceeded) || details != 1 {
 		t.Fatalf("sync went on after its time limit: %d detail calls, err=%v", details, err)
 	}
@@ -547,7 +547,7 @@ func TestManualSyncCancellationCoversWorkerShutdown(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _, _ = syncPluginInstanceLocked(ctx, f.app, nil, plugin, id)
+		_, _, _ = syncPluginInstanceLocked(ctx, f.app, nil, plugin, id, nil)
 	}()
 	defer func() { close(forceRelease); <-done }()
 	select {
