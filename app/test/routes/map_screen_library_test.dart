@@ -123,7 +123,7 @@ void main() {
 
   group('offline sheet', () {
     testWidgets('lists the library trails in view, newest first, with the '
-        'exact count and the offline icon', (tester) async {
+        'exact count and no icon in the header', (tester) async {
       final tab = await openMapTab(
         tester,
         online: false,
@@ -133,15 +133,18 @@ void main() {
       expect(find.text('3 ${tab.l10n.trail(3)}'), findsOneWidget);
       expect(find.textContaining('+'), findsNothing);
       expect(tab.rowIds, ['new', 'mid', 'old']);
-      expect(offlineSheetIcon, findsOneWidget);
+      expect(inSheet(linkSlashIcon), findsNothing);
       expect(
-        find.byWidgetPredicate(
-          (w) => w is Semantics && w.properties.label == tab.l10n.offline_title,
+        inSheet(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Semantics && w.properties.label == tab.l10n.offline_title,
+          ),
         ),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(tester.widget<FaIcon>(offlineSheetIcon).size, 12);
-      expect(find.text(tab.l10n.offline_title), findsNothing);
+      expect(inSheet(find.text(tab.l10n.offline_title)), findsNothing);
+      expect(offlineBanner, findsOneWidget);
       expect(find.text(tab.l10n.offline_trail_search_body), findsNothing);
       expect(tab.backend.searches, 0);
     });
@@ -172,9 +175,10 @@ void main() {
       final tab = await openMapTab(tester, online: false, library: const []);
 
       expect(find.text(tab.l10n.no_trails_found), findsOneWidget);
-      expect(offlineSheetIcon, findsOneWidget);
+      expect(offlineBanner, findsOneWidget);
+      expect(inSheet(linkSlashIcon), findsNothing);
       expect(tab.rowIds, isEmpty);
-      expect(find.text(tab.l10n.offline_title), findsNothing);
+      expect(inSheet(find.text(tab.l10n.offline_title)), findsNothing);
       expect(find.text(tab.l10n.offline_trail_search_body), findsNothing);
       expect(tab.sheetIsSkeleton, isFalse);
     });
@@ -199,7 +203,7 @@ void main() {
       );
 
       expect(find.text(tab.l10n.no_trails_found), findsOneWidget);
-      expect(offlineSheetIcon, findsOneWidget);
+      expect(offlineBanner, findsOneWidget);
       expect(tab.rowIds, isEmpty);
     });
 
@@ -218,7 +222,7 @@ void main() {
       await tab.settle();
 
       expect(find.text(tab.l10n.no_trails_found), findsOneWidget);
-      expect(offlineSheetIcon, findsOneWidget);
+      expect(offlineBanner, findsOneWidget);
       expect(tab.rowIds, isEmpty);
     });
 
@@ -268,20 +272,23 @@ void main() {
     ) async {
       final tab = await openMapTab(tester, library: _sheetLibrary());
       expect(tab.backend.searches, 2);
-      expect(offlineSheetIcon, findsNothing);
+      expect(offlineBanner, findsNothing);
 
       await tab.goOffline();
 
       expect(tab.rowIds, ['new', 'mid', 'old']);
-      expect(offlineSheetIcon, findsOneWidget);
+      expect(offlineBanner, findsOneWidget);
       expect(tab.backend.searches, 2);
       expect(tab.map.cameraCalls, isEmpty);
     });
 
-    testWidgets('online the header has no offline icon', (tester) async {
+    testWidgets('online the header has no icon and there is no banner', (
+      tester,
+    ) async {
       final tab = await openMapTab(tester);
 
-      expect(offlineSheetIcon, findsNothing);
+      expect(offlineBanner, findsNothing);
+      expect(inSheet(linkSlashIcon), findsNothing);
       expect(find.text('0 ${tab.l10n.trail(0)}'), findsOneWidget);
     });
 
@@ -381,27 +388,31 @@ void main() {
           liked: true,
         );
 
-    testWidgets('offline the search bar absorbs taps and is dimmed', (
+    testWidgets('offline a banner replaces the search bar and absorbs taps', (
       tester,
     ) async {
       final tab = await openMapTab(tester, online: false);
 
+      expect(offlineBanner, findsOneWidget);
       expect(
-        aboveSearchBar(tab, (w) => w is AbsorbPointer && w.absorbing),
-        findsOneWidget,
-      );
-      expect(
-        aboveSearchBar(tab, (w) => w is Opacity && w.opacity == 0.38),
-        findsOneWidget,
-      );
-      expect(
-        aboveSearchBar(
-          tab,
-          (w) => w is Semantics && w.properties.enabled == false,
+        find.descendant(
+          of: offlineBanner,
+          matching: find.text(tab.l10n.offline_title),
         ),
         findsOneWidget,
       );
-      await tester.tap(searchBar(tab));
+      expect(searchBar(tab), findsNothing);
+      expect(find.byIcon(Icons.search), findsNothing);
+      expect(
+        find.ancestor(
+          of: offlineBanner,
+          matching: find.byWidgetPredicate(
+            (w) => w is AbsorbPointer && w.absorbing,
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(offlineBanner, warnIfMissed: false);
       await tester.pump(const Duration(seconds: 1));
 
       expect(tab.location, '/');
@@ -417,6 +428,7 @@ void main() {
     testWidgets('online the search bar opens the search', (tester) async {
       final tab = await openMapTab(tester);
 
+      expect(offlineBanner, findsNothing);
       expect(
         aboveSearchBar(tab, (w) => w is AbsorbPointer && w.absorbing),
         findsNothing,
@@ -432,24 +444,24 @@ void main() {
       expect(tab.location, '/search');
     });
 
-    testWidgets('a drop dims the search bar in place and a return restores '
-        'it', (tester) async {
+    testWidgets('a drop swaps the search bar for the banner in the same slot '
+        'and a return restores it', (tester) async {
       final tab = await openMapTab(tester);
-      final before = tester.getRect(searchBar(tab));
+      final bar = aboveSearchBar(tab, (w) => w is GestureDetector).first;
+      final filterChip = find.widgetWithText(ActionChip, tab.l10n.filter);
+      final barRect = tester.getRect(bar);
+      final chipRect = tester.getRect(filterChip);
 
       await tab.goOffline();
-      expect(tester.getRect(searchBar(tab)), before);
-      expect(
-        aboveSearchBar(tab, (w) => w is AbsorbPointer && w.absorbing),
-        findsOneWidget,
-      );
+      expect(searchBar(tab), findsNothing);
+      expect(tester.getRect(offlineBanner), barRect);
+      expect(tester.getRect(filterChip), chipRect);
 
-      tab.container.read(onlineStatusProvider.notifier).markOnline();
+      await tab.goOnline();
       await tab.settle();
-      expect(
-        aboveSearchBar(tab, (w) => w is AbsorbPointer && w.absorbing),
-        findsNothing,
-      );
+      expect(offlineBanner, findsNothing);
+      expect(tester.getRect(bar), barRect);
+      expect(tester.getRect(filterChip), chipRect);
     });
 
     testWidgets('the badge counts three filters online and only the one that '
@@ -1055,7 +1067,7 @@ void main() {
       tab.container.read(onlineStatusProvider.notifier).markOffline();
       await tab.settle();
 
-      expect(offlineSheetIcon, findsOneWidget);
+      expect(offlineBanner, findsOneWidget);
       expect(tab.selected?.id, 'lib-a');
       expect(tab.rowIds, ['lib-a']);
       final ids = tab
@@ -1085,7 +1097,7 @@ void main() {
       await tab.settle();
 
       expect(tab.rowIds, ['new', 'mid', 'old']);
-      expect(offlineSheetIcon, findsOneWidget);
+      expect(offlineBanner, findsOneWidget);
       expect(find.text('Server one'), findsNothing);
       expect(tab.map.cameraCalls, isEmpty);
     });

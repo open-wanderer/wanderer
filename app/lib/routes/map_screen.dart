@@ -14,6 +14,7 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/async_loader.dart';
 import 'package:wanderer/components/base/trail_collection_map.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
+import 'package:wanderer/components/base/wanderer_offline_banner.dart';
 import 'package:wanderer/components/map/cluster_layer.dart';
 import 'package:wanderer/components/map/center_on_location_button.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
@@ -455,18 +456,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
                                   style: theme.textTheme.labelLarge,
                                 ),
                               ),
-                              if (offline) ...[
-                                const SizedBox(width: 8),
-                                Semantics(
-                                  label: l10n.offline_title,
-                                  child: FaIcon(
-                                    FontAwesomeIcons.linkSlash,
-                                    size: 12,
-                                    color: theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.5),
-                                  ),
-                                ),
-                              ],
                             ],
                           ),
                         ),
@@ -964,55 +953,50 @@ class _MapScreenState extends ConsumerState<MapScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Searching needs the instance. Absorbing the tap, rather
-                  // than only dropping the handler, keeps it from reaching
-                  // the map and dropping a location pin behind the bar.
-                  Semantics(
-                    enabled: isOnline,
-                    child: AbsorbPointer(
-                      absorbing: !isOnline,
-                      child: Opacity(
-                        opacity: isOnline ? 1 : 0.38,
-                        child: GestureDetector(
-                          onTap: isOnline
-                              ? () => context.push('/search')
-                              : null,
-                          child: Material(
-                            color: Theme.of(context).colorScheme.surface,
-                            elevation: 4,
-                            shadowColor: Colors.black26,
-                            borderRadius: BorderRadius.circular(30),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 13,
+                  // Searching needs the instance, so offline the banner takes
+                  // the bar's place. It absorbs taps so they reach no marker
+                  // or cluster behind it.
+                  if (isOnline)
+                    GestureDetector(
+                      onTap: () => context.push('/search'),
+                      child: Material(
+                        color: Theme.of(context).colorScheme.surface,
+                        elevation: 4,
+                        shadowColor: Colors.black26,
+                        borderRadius: BorderRadius.circular(30),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 13,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search,
+                                color: Theme.of(context).colorScheme.onSurface,
                               ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.search,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurface,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  AppLocalizations.of(context)!.search,
+                                  style: const TextStyle(
+                                    color: Colors.grey,
+                                    fontSize: 16,
                                   ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      AppLocalizations.of(context)!.search,
-                                      style: const TextStyle(
-                                        color: Colors.grey,
-                                        fontSize: 16,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
-                            ),
+                            ],
                           ),
                         ),
                       ),
+                    )
+                  else
+                    AbsorbPointer(
+                      child: WandererOfflineBanner(
+                        message: AppLocalizations.of(context)!.offline_title,
+                        floating: true,
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [

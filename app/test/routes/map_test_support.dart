@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:maplibre/maplibre.dart' as ml;
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:wanderer/components/base/wanderer_offline_banner.dart';
 import 'package:wanderer/components/map/cluster_layer.dart';
 import 'package:wanderer/components/map/map_marker_gestures.dart';
 import 'package:wanderer/components/trail/trail_card.dart';
@@ -254,10 +255,19 @@ class MapStubLibrary extends TrailLibraryNotifier {
   }
 }
 
-/// The link-slash icon the sheet shows beside its count while offline.
-final offlineSheetIcon = find.byWidgetPredicate(
+/// The banner that takes the search bar's place while offline.
+final offlineBanner = find.byType(WandererOfflineBanner);
+
+/// Any link-slash icon.
+final linkSlashIcon = find.byWidgetPredicate(
   (widget) =>
       widget is FaIcon && widget.icon == FontAwesomeIcons.linkSlash.data,
+);
+
+/// [finder] restricted to the trail sheet.
+Finder inSheet(Finder finder) => find.descendant(
+  of: find.byKey(const ValueKey('trail_sheet')),
+  matching: finder,
 );
 
 /// A trail as the library holds it: read from the device and synced.

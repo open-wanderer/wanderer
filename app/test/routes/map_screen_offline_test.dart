@@ -125,7 +125,7 @@ void main() {
       expect(find.byType(TrailCollectionMap), findsOneWidget);
       expect(tab.platform.created, hasLength(1));
       expect(find.byType(WandererOfflineState), findsNothing);
-      expect(offlineSheetIcon, findsOneWidget);
+      expect(offlineBanner, findsOneWidget);
       expect(tab.backend.searches, 0);
     },
   );
@@ -138,7 +138,7 @@ void main() {
     await tab.goOffline();
     await tab.settle();
 
-    expect(offlineSheetIcon, findsOneWidget);
+    expect(offlineBanner, findsOneWidget);
     expect(tab.platform.created, [map]);
     expect(map.cameraCalls, isEmpty);
     expect(map.styles, isEmpty);
@@ -163,7 +163,7 @@ void main() {
       expect(map.cameraCalls, isEmpty);
       expect(tab.backend.count(clusterPath), 2);
       expect(tab.backend.count(trailPath), 2);
-      expect(offlineSheetIcon, findsNothing);
+      expect(offlineBanner, findsNothing);
     },
   );
 
@@ -206,7 +206,7 @@ void main() {
     );
     expect(trails.hasError, isFalse);
     expect(clusters.hasError, isFalse);
-    expect(offlineSheetIcon, findsOneWidget);
+    expect(offlineBanner, findsOneWidget);
   });
 
   testWidgets('offline, a map that stops moving checks the server once, and '
@@ -220,7 +220,7 @@ void main() {
 
     expect(tab.backend.count(healthPath), 1);
     expect(tab.map.styles, hasLength(1));
-    expect(offlineSheetIcon, findsNothing);
+    expect(offlineBanner, findsNothing);
   });
 
   testWidgets('online, a map that stops moving checks nothing', (tester) async {

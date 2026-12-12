@@ -100,7 +100,7 @@ void main() {
     // Online: the server's results.
     expect(tab.rowIds, ['srv-1', 'trail-a']);
     expect(_sourceIds(tab), ['srv-1', 'trail-a']);
-    expect(offlineSheetIcon, findsNothing);
+    expect(offlineBanner, findsNothing);
     expect(tab.map.cameraCalls, isEmpty);
 
     // A trail only the server knows is selected, then the connection drops.
@@ -115,7 +115,7 @@ void main() {
     expect(tab.selected, isNull);
     expect(tab.sheetHidden, isFalse);
     expect(tab.rowIds, ['trail-a', 'trail-b', 'trail-c']);
-    expect(offlineSheetIcon, findsOneWidget);
+    expect(offlineBanner, findsOneWidget);
     expect(find.text('3 ${tab.l10n.trail(3)}'), findsOneWidget);
     final features = tab.featuresOf(tab.lastClusterWrite);
     expect(features, hasLength(2));
@@ -203,7 +203,7 @@ void main() {
     expect(tab.sheetIsSkeleton, isFalse);
     expect(tab.rowIds, ['srv-1', 'trail-a']);
     expect(_sourceIds(tab), ['srv-1', 'trail-a']);
-    expect(offlineSheetIcon, findsNothing);
+    expect(offlineBanner, findsNothing);
     expect(tab.selected?.id, 'trail-a');
     expect(tab.lines, isNotEmpty);
     expect(tab.map.cameraCalls, ['animateCamera', 'fitBounds']);
@@ -217,7 +217,7 @@ void main() {
     status.markOffline();
     await tab.settle();
 
-    expect(offlineSheetIcon, findsOneWidget);
+    expect(offlineBanner, findsOneWidget);
     expect(tab.rowIds, ['trail-a', 'trail-b']);
     expect(_sourceIds(tab), unorderedEquals(['trail-a', 'trail-b']));
     expect(tab.selected?.id, 'trail-a');
