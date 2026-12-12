@@ -5,7 +5,10 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
+	"strings"
 
+	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -43,19 +46,18 @@ func RegionsDashboard(e *core.RequestEvent) error {
 	e.Response.Header().Set("Content-Type", "text/html; charset=utf-8")
 	e.Response.Header().Set("X-Frame-Options", "DENY")
 	e.Response.Header().Set("X-Content-Type-Options", "nosniff")
-	// Widened vs. federation_ui.go's CSP — MapLibre needs unpkg.com (its
-	// own script/style host), a blob: worker allowance (its Web Worker pool), and
-	// tiles.openfreemap.org (connect-src for style/tile/glyph/sprite
-	// fetches, img-src for raster assets). Copying federation's CSP verbatim
-	// silently breaks the map (blank pane, no visible error unless devtools
-	// are open). Scripts are allowed by exact URL and carry SRI hashes in the
-	// page, because this origin holds the dashboard's superuser token: a
-	// compromised CDN file must not be able to run here.
+	// Wider than federation_ui.go's CSP: MapLibre builds its worker pool from a
+	// blob: URL and fetches style, tiles, glyphs and sprites from
+	// tiles.openfreemap.org. Copying federation's CSP verbatim silently breaks
+	// the map (blank pane, no visible error unless devtools are open). Every
+	// script, stylesheet and font is served from this origin; the page still
+	// carries SRI hashes for the vendored files, because this origin holds the
+	// dashboard's superuser token.
 	e.Response.Header().Set("Content-Security-Policy",
 		"default-src 'none'; "+
-			"script-src 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js; "+
-			"style-src 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net https://unpkg.com; "+
-			"font-src https://fonts.gstatic.com https://cdn.jsdelivr.net; "+
+			"script-src 'self' 'unsafe-inline' 'unsafe-eval'; "+
+			"style-src 'self' 'unsafe-inline'; "+
+			"font-src 'self'; "+
 			"worker-src blob:; "+
 			"connect-src 'self' https://tiles.openfreemap.org; "+
 			"img-src 'self' data: blob: https://tiles.openfreemap.org; "+
@@ -63,4 +65,34 @@ func RegionsDashboard(e *core.RequestEvent) error {
 	e.Response.WriteHeader(http.StatusOK)
 	_, err := e.Response.Write(regionsUIHTML)
 	return err
+}
+
+// regionsAssetExtensions lists the file types RegionsAssets will serve. The
+// HTML page lives in the same embedded tree but is not an asset: it is only
+// safe behind the headers RegionsDashboard sets.
+var regionsAssetExtensions = map[string]bool{
+	".css":   true,
+	".js":    true,
+	".woff2": true,
+	".txt":   true,
+}
+
+// RegionsAssets serves the region page's vendored libraries and fonts from the
+// embedded regions_ext tree, so the page works without reaching a CDN.
+//
+// A changed file is revalidated on every load. Only the file types in
+// regionsAssetExtensions are served, so regions_ui.html is reachable solely
+// through RegionsDashboard. apis.Static rejects path traversal and can only
+// reach files embedded in the binary.
+func RegionsAssets() func(*core.RequestEvent) error {
+	static := apis.Static(RegionsExtFS(), false)
+	return func(e *core.RequestEvent) error {
+		ext := strings.ToLower(path.Ext(e.Request.PathValue("path")))
+		if !regionsAssetExtensions[ext] {
+			return e.NotFoundError("", nil)
+		}
+		e.Response.Header().Set("Cache-Control", "no-cache")
+		e.Response.Header().Set("X-Content-Type-Options", "nosniff")
+		return static(e)
+	}
 }
