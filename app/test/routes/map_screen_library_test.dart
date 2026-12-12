@@ -525,20 +525,81 @@ void main() {
       expect(tab.map.cameraCalls, isEmpty);
     });
 
-    testWidgets('offline the center button is hidden while a location is '
-        'selected', (tester) async {
-      final tab = await openMapTab(tester, online: false, position: fix);
+    const background = ml.MapEventClick(
+      point: ml.Geographic(lat: 47, lon: 11),
+      screenPoint: Offset(100, 100),
+    );
+    final pin = find.byWidgetPredicate(
+      (w) => w is FaIcon && w.icon == FontAwesomeIcons.locationDot.data,
+    );
+
+    testWidgets('online a map tap selects a location and the center button '
+        'hides', (tester) async {
+      final tab = await openMapTab(tester, position: fix);
       expect(find.byType(CenterOnLocationButton), findsOneWidget);
 
-      tab.map.emit(
-        const ml.MapEventClick(
-          point: ml.Geographic(lat: 47, lon: 11),
-          screenPoint: Offset(100, 100),
-        ),
-      );
+      tab.map.emit(background);
       await tab.settle();
 
       expect(find.text(tab.l10n.selected_location), findsOneWidget);
+      expect(find.text(tab.l10n.plan_route_from_here), findsOneWidget);
+      expect(pin, findsOneWidget);
+      expect(find.byType(CenterOnLocationButton), findsNothing);
+    });
+
+    testWidgets('offline a map tap selects no location', (tester) async {
+      final tab = await openMapTab(tester, online: false, position: fix);
+
+      tab.map.emit(background);
+      await tab.settle();
+
+      expect(find.text(tab.l10n.selected_location), findsNothing);
+      expect(find.text(tab.l10n.plan_route_from_here), findsNothing);
+      expect(pin, findsNothing);
+      expect(tab.sheetHidden, isFalse);
+      expect(find.byType(CenterOnLocationButton), findsOneWidget);
+      expect(tab.map.cameraCalls, isEmpty);
+    });
+
+    testWidgets('offline a map tap deselects a selected trail and a second '
+        'tap selects no location', (tester) async {
+      final tab = await openMapTab(
+        tester,
+        online: false,
+        library: [libraryTrail('lib-a', lat: 47.6, lon: 10.8, name: 'Lib a')],
+      );
+      await tab.tapMarker();
+      expect(tab.selected?.id, 'lib-a');
+      expect(tab.sheetHidden, isTrue);
+
+      tab.map.emit(background);
+      await tab.settle();
+      expect(tab.selected, isNull);
+      expect(tab.sheetHidden, isFalse);
+      expect(find.text(tab.l10n.selected_location), findsNothing);
+
+      tab.map.emit(background);
+      await tab.settle();
+      expect(find.text(tab.l10n.selected_location), findsNothing);
+      expect(find.text(tab.l10n.plan_route_from_here), findsNothing);
+      expect(pin, findsNothing);
+      expect(tab.sheetHidden, isFalse);
+    });
+
+    testWidgets('offline the center button hides while a trail is selected', (
+      tester,
+    ) async {
+      final tab = await openMapTab(
+        tester,
+        online: false,
+        position: fix,
+        library: [libraryTrail('lib-a', lat: 47.6, lon: 10.8, name: 'Lib a')],
+      );
+      expect(find.byType(CenterOnLocationButton), findsOneWidget);
+
+      await tab.tapMarker();
+
+      expect(tab.selected?.id, 'lib-a');
       expect(find.byType(CenterOnLocationButton), findsNothing);
     });
 
@@ -1077,6 +1138,41 @@ void main() {
       expect(find.byType(MapMarkerGestures), findsOneWidget);
       expect(tab.map.cameraCalls, isEmpty);
       expect(tab.backend.searches, searches);
+    });
+
+    testWidgets('a drop closes an open location panel at once, and a return '
+        'does not reopen it', (tester) async {
+      final tab = await openOnline(tester, library: oneTrail());
+      expect(find.byType(CenterOnLocationButton), findsOneWidget);
+      tab.map.emit(
+        const ml.MapEventClick(
+          point: ml.Geographic(lat: 47, lon: 11),
+          screenPoint: Offset(100, 100),
+        ),
+      );
+      await tab.settle();
+      expect(find.text(tab.l10n.selected_location), findsOneWidget);
+      expect(tab.sheetHidden, isTrue);
+      expect(find.byType(CenterOnLocationButton), findsNothing);
+      final calls = [...tab.map.cameraCalls];
+
+      await tab.goOffline();
+
+      expect(find.text(tab.l10n.selected_location), findsNothing);
+      expect(find.text(tab.l10n.plan_route_from_here), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is FaIcon && w.icon == FontAwesomeIcons.locationDot.data,
+        ),
+        findsNothing,
+      );
+      expect(tab.map.cameraCalls, calls);
+      expect(tab.sheetHidden, isFalse);
+      expect(find.byType(CenterOnLocationButton), findsOneWidget);
+
+      await tab.goOnline();
+      await tab.settle();
+      expect(find.text(tab.l10n.selected_location), findsNothing);
     });
 
     testWidgets('a server trail search that answers after a drop does not '

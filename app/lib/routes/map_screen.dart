@@ -537,6 +537,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
         setState(() {
           _serverClustersPending = false;
           _serverTrailsPending = false;
+          _selectedLocation = null;
           // A trail that is not in the library cannot be opened offline.
           if (selected != null && !library!.read().contains(selected.id)) {
             _selectedTrail = null;
@@ -731,6 +732,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   });
                   return;
                 }
+                // Planning a route from a tapped place needs the instance.
+                if (!ref.read(onlineStatusProvider)) return;
                 setState(() => _selectedLocation = event.point);
                 return;
               }
