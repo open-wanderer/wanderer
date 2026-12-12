@@ -415,6 +415,8 @@
   "mark-trail-as-completed-modal-text": "Would you like to mark this trail as completed? You can change this status again at any time.",
   "max-hiking-difficulty": "Max. Hiking Difficulty",
   "measured-from-gpx-file": "Measured from the GPX file",
+  "gpx-preview-unavailable": "The file could not be previewed. Its values are measured when you save.",
+  "file-not-applied-editor-changed": "The file was not applied because the trail changed while it was read. Pick the file again.",
   "metric": "Metric",
   "moderate": "Moderate",
   "more": "More",

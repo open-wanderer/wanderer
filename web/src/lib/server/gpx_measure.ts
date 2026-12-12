@@ -7,7 +7,7 @@ import type { RequestEvent } from "@sveltejs/kit";
  */
 export async function measureGpx(
   event: RequestEvent,
-  gpx: Uint8Array | Blob | string,
+  gpx: Uint8Array<ArrayBuffer> | Blob | string,
   options: { collection: GpxMeasureCollection; filename?: string },
 ): Promise<GpxMeasurement> {
   const query: Record<string, string> = { collection: options.collection };
@@ -18,7 +18,10 @@ export async function measureGpx(
   return event.locals.pb.send<GpxMeasurement>("/gpx/measure", {
     method: "POST",
     headers: { "content-type": "application/gpx+xml" },
-    body: gpx,
+    // The SDK walks every own key of an object body while it looks for file
+    // fields, which for a typed array means one step per byte. A Blob is
+    // passed through as it is.
+    body: gpx instanceof Uint8Array ? new Blob([gpx], { type: "application/gpx+xml" }) : gpx,
     query,
     fetch: event.fetch,
   });

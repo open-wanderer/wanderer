@@ -18,7 +18,8 @@
 //
 // Parse returns (nil, err) on every failure and never a partial result. The
 // errors callers can test with errors.Is are ErrTruncated, ErrNoTrack,
-// ErrTooLarge, ErrMalformed and ErrTooComplex.
+// ErrTooLarge, ErrMalformed and ErrTooComplex. An ErrNoTrack is always a
+// *NoTrackError, which callers can read with errors.As.
 package gpx
 
 import (
@@ -33,7 +34,8 @@ var (
 	// complete root is not truncation.
 	ErrTruncated = errors.New("gpx: truncated document")
 	// ErrNoTrack reports a document without a usable point in its measured
-	// source (its tracks, or its routes when it has no track element).
+	// source (its tracks, or its routes when it has no track element). Parse
+	// returns it as a *NoTrackError.
 	ErrNoTrack = errors.New("gpx: no usable track or route point")
 	// ErrTooLarge reports input that runs past the byte limit before its root
 	// element closes, or over a structural cap: text length, or the counts of
@@ -124,3 +126,17 @@ func Parse(r io.Reader, maxBytes int64, fallbackName string) (*Result, error) {
 	}
 	return res, nil
 }
+
+// NoTrackError is the ErrNoTrack of a document that was read to its end. It
+// carries what the document says about itself, so a waypoint-only file still
+// has a name, a description and waypoints.
+type NoTrackError struct {
+	// Name is the metadata name, else the fallback name passed to Parse.
+	Name        string
+	Description string
+	Waypoints   []Waypoint
+}
+
+func (e *NoTrackError) Error() string { return ErrNoTrack.Error() }
+
+func (e *NoTrackError) Unwrap() error { return ErrNoTrack }

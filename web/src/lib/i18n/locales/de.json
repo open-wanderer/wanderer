@@ -399,6 +399,8 @@
   "mark-trail-as-completed-modal-text": "Möchtest du diese Route als abgeschlossen markieren? Du kannst diesen Status jederzeit wieder ändern.",
   "max-hiking-difficulty": "Max. Schwierigkeit der Wanderung",
   "measured-from-gpx-file": "Aus der GPX-Datei gemessen",
+  "gpx-preview-unavailable": "Die Datei konnte nicht in der Vorschau angezeigt werden. Ihre Werte werden beim Speichern gemessen.",
+  "file-not-applied-editor-changed": "Die Datei wurde nicht übernommen, weil sich der Trail beim Einlesen geändert hat. Wähle die Datei erneut aus.",
   "metric": "Metrisch",
   "moderate": "Mittel",
   "more": "weitere",

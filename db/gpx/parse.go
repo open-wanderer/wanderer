@@ -755,7 +755,11 @@ func (b *builder) finish(fallbackName string) (*Result, error) {
 		first = t.firstTimes
 	}
 	if _, ok := firstPoint(source); !ok {
-		return nil, ErrNoTrack
+		return nil, &NoTrackError{
+			Name:        firstNonEmpty(b.metaText.name, fallbackName),
+			Description: b.metaText.desc,
+			Waypoints:   b.resultWaypoints(),
+		}
 	}
 	m := measure(source)
 	if err := checkMeasurement(m); err != nil {
