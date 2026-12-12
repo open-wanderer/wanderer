@@ -246,6 +246,7 @@
 {/if}
 <ConfirmModal
     text={$_("account-delete-confirm")}
+    notice={$_("account-delete-photo-handover")}
     bind:this={confirmModal}
     onconfirm={deleteAccount}
 ></ConfirmModal>

@@ -6,6 +6,7 @@
     interface Props {
         title?: string;
         text: string;
+        notice?: string;
         action?: string;
         deny?: string;
         alternative?: string;
@@ -21,6 +22,7 @@
     let {
         title = $_("confirm-deletion"),
         text,
+        notice,
         action = "delete",
         deny ="cancel",
         alternative,
@@ -72,6 +74,9 @@
             {@render children()}
         {:else}
             <p>{text}</p>
+        {/if}
+        {#if notice}
+            <p>{notice}</p>
         {/if}
     {/snippet}
     {#snippet footer()}
