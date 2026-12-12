@@ -50,6 +50,10 @@ class TrailEntity {
   /// The captured track before the post-capture transforms ran -- see
   /// `Trail.originalGpxData`. Only ever set on a draft row.
   String? originalGpxData;
+
+  /// The server's encoded route line; null on rows written before the column
+  /// existed.
+  String? polyline;
   bool trackFollowsRoads = false;
   bool trackHeightsRecalculated = false;
 
@@ -278,6 +282,7 @@ class TrailEntity {
     entity.completed = trail.completed;
     entity.tagsJson = encodeTrailTags(trail.expand?.tags);
     entity.originalGpxData = trail.originalGpxData;
+    entity.polyline = trail.polyline;
     entity.trackFollowsRoads = trail.trackFollowsRoads;
     entity.trackHeightsRecalculated = trail.trackHeightsRecalculated;
 
@@ -403,6 +408,7 @@ extension TrailEntityMapping on TrailEntity {
       localId: localId,
       syncState: syncState,
       originalGpxData: includeGpx ? originalGpxData : null,
+      polyline: includeGpx ? polyline : null,
       trackFollowsRoads: trackFollowsRoads,
       trackHeightsRecalculated: trackHeightsRecalculated,
       updated: updated,

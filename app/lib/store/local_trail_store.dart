@@ -744,7 +744,8 @@ void applyNetworkEditToLocalRow(
 /// `gpxData` is guarded: when the incoming `trail.expand?.gpxData` is null or
 /// empty, the existing row's `gpxData` is kept rather than blanking the
 /// stored track. When it is present, it is taken -- the track refresh, a
-/// single ObjectBox string write with no file I/O.
+/// single ObjectBox string write with no file I/O. The `polyline` is guarded
+/// the same way.
 ///
 /// The author/category relations and `authorRecordId`/`categoryRecordId`
 /// fall back to the existing row's values whenever the incoming model
@@ -811,6 +812,11 @@ void applyServerTrailToLibraryRow(
     entity.gpxData = (incomingGpxData != null && incomingGpxData.isNotEmpty)
         ? incomingGpxData
         : existing.gpxData;
+
+    final incomingPolyline = trail.polyline;
+    entity.polyline = (incomingPolyline != null && incomingPolyline.isNotEmpty)
+        ? incomingPolyline
+        : existing.polyline;
 
     if (trail.expand?.author == null) {
       entity.author.target = existing.author.target;

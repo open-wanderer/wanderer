@@ -358,7 +358,7 @@
     },
     {
       "id": "6:5034082009762803572",
-      "lastPropertyId": "43:6714850291729218023",
+      "lastPropertyId": "44:442402732277956411",
       "name": "TrailEntity",
       "properties": [
         {
@@ -576,6 +576,11 @@
           "id": "43:6714850291729218023",
           "name": "trackHeightsRecalculated",
           "type": 1
+        },
+        {
+          "id": "44:442402732277956411",
+          "name": "polyline",
+          "type": 9
         }
       ],
       "relations": []
