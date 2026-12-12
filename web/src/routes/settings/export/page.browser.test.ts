@@ -127,11 +127,11 @@ it("exports owned account trails and metadata even when an earlier trail has no 
             expect(url.searchParams.get("expand")).not.toContain("_assets_");
             expect(url.searchParams.get("expand")?.split(",")).toContain("author");
             return Response.json({ items: [
-                { id: "no-gpx", collectionId: "trails", name: "Photo hike", gpx: "", author: "author", expand: { author: { preferred_username: "alice" }, waypoints_via_trail: [{ name: "Summit", lat: 47, lon: 8 }], summit_logs_via_trail: [] } },
-                { id: "has-gpx", collectionId: "trails", name: "Tracked hike", gpx: "track.gpx", author: "author", expand: { author: { preferred_username: "alice" }, waypoints_via_trail: [], summit_logs_via_trail: [] } },
+                { id: "trail0000000001", collectionId: "trails", name: "Photo hike", gpx: "", author: "author", expand: { author: { preferred_username: "alice" }, waypoints_via_trail: [{ name: "Summit", lat: 47, lon: 8 }], summit_logs_via_trail: [] } },
+                { id: "trail0000000002", collectionId: "trails", name: "Tracked hike", gpx: "track.gpx", author: "author", expand: { author: { preferred_username: "alice" }, waypoints_via_trail: [], summit_logs_via_trail: [] } },
             ] });
         }
-        if (url.pathname === "/api/v1/files/trails/has-gpx/track.gpx") return new Response('<gpx version="1.1" creator="test"><trk><trkseg><trkpt lat="46" lon="7"/></trkseg></trk></gpx>');
+        if (url.pathname === "/api/v1/files/trails/trail0000000002/track.gpx") return new Response('<gpx version="1.1" creator="test"><trk><trkseg><trkpt lat="46" lon="7"/></trkseg></trk></gpx>');
         throw new Error(`Unexpected export request ${url}`);
     });
     vi.stubGlobal("fetch", request);
@@ -150,12 +150,14 @@ it("exports owned account trails and metadata even when an earlier trail has no 
         const blob = downloaded.mock.calls[0][0];
         const bytes = await new Promise<ArrayBuffer>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result as ArrayBuffer); reader.onerror = reject; reader.readAsArrayBuffer(blob); });
         const zip = await JSZip.loadAsync(bytes);
-        expect(Object.keys(zip.files).filter((name) => !zip.files[name].dir)).toEqual(["Photo hike/Photo hike.gpx", "Tracked hike/Tracked hike.gpx"]);
-        const photoHike = GPX.parse(await zip.file("Photo hike/Photo hike.gpx")!.async("string"));
+        const photoPath = "Photo hike [trail0000000001]/Photo hike.gpx";
+        const trackedPath = "Tracked hike [trail0000000002]/Tracked hike.gpx";
+        expect(Object.keys(zip.files).filter((name) => !zip.files[name].dir)).toEqual([photoPath, trackedPath]);
+        const photoHike = GPX.parse(await zip.file(photoPath)!.async("string"));
         expect(photoHike).not.toBeInstanceOf(Error);
         expect((photoHike as GPX).metadata?.name).toBe("Photo hike");
         expect((photoHike as GPX).wpt?.[0].name).toBe("Summit");
-        const tracked = GPX.parse(await zip.file("Tracked hike/Tracked hike.gpx")!.async("string"));
+        const tracked = GPX.parse(await zip.file(trackedPath)!.async("string"));
         expect((tracked as GPX).trk?.[0].trkseg?.[0].trkpt?.[0].$.lat).toBe(46);
     } finally {
         await unmount(component);

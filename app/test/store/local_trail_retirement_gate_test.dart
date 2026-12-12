@@ -87,7 +87,8 @@ void main() {
           'still matters.',
     );
 
-    final bodyEnd = codeOnly.indexOf('\n}', sigStart);
+    // A closing named-parameter brace (`}) {`) is not the body end.
+    final bodyEnd = codeOnly.indexOf('\n}\n', sigStart);
     expect(
       bodyEnd,
       isNot(-1),
@@ -351,7 +352,7 @@ void main() {
 
         final retireIdx = body.indexOf('retireUploadedLocalTrail(');
         final sweepIdx = body.indexOf(
-          '_deletePhotoDirBestEffort(accountId, localId)',
+          '_deletePhotoDirBestEffort(accountId, localId, documentsPath)',
         );
 
         expect(retireIdx, isNot(-1));

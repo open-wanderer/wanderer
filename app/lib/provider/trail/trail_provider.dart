@@ -7,9 +7,9 @@ import 'package:wanderer/models/trail_like.dart';
 import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/services/trail_fetch.dart';
 import 'package:wanderer/store/current_account.dart';
 import 'package:wanderer/store/local_trail_store.dart';
-import 'package:wanderer/util/gpx/conversion.dart';
 
 part 'trail_provider.g.dart';
 
@@ -24,53 +24,14 @@ part 'trail_provider.g.dart';
 Future<Trail> fetchServerTrail(Dio api, String id) async {
   final response = await api.get(
     "/trail/$id",
-    queryParameters: {
-      "expand":
-          "category,waypoints_via_trail,trail_share_via_trail.actor,trail_like_via_trail,tags,author",
-    },
+    queryParameters: {"expand": trailReadExpand},
   );
 
   if (response.data == null) {
     throw Exception("No trail data received from server");
   }
 
-  var trail = Trail.fromJson(response.data);
-
-  if (trail.gpx != null && trail.gpx!.isNotEmpty) {
-    final gpxResponse = await api.get("/files/trails/$id/${trail.gpx}");
-
-    if (gpxResponse.data == null) {
-      throw Exception("No gpx data received from server");
-    }
-
-    // parseGpxSafely, not a bare GpxReader: this GPX came off the server
-    // and was authored by any user on the instance (or federated in), so
-    // it needs the full sanitize chain. Parsing it directly used to throw
-    // FormatException on tags package:gpx parses with the throwing
-    // double.parse/int.parse (<hdop></hdop>, <sat></sat>, <pdop>N/A</pdop>
-    // and friends) — and a broad `catch` around this call would swallow it
-    // and silently degrade to the offline cache, showing a stale trail with
-    // no indication why.
-    //
-    // compute(): a long trail's XML parse is tens of milliseconds of
-    // synchronous CPU, and this runs on every trail-detail open — off the
-    // UI thread it stops eating the open animation's frames. compute (not a
-    // raw Isolate.run closure): a closure captures its enclosing scope
-    // frame, which here can drag non-sendable objects into the isolate
-    // message; compute sends exactly the string. Throws propagate across
-    // the isolate boundary unchanged, so the error semantics above are
-    // preserved.
-    final parsedGpx = await compute(parseGpxSafely, gpxResponse.data as String);
-
-    trail = trail.copyWith(
-      expand: (trail.expand ?? const TrailExpand()).copyWith(
-        gpx: parsedGpx,
-        gpxData: gpxResponse.data,
-      ),
-    );
-  }
-
-  return trail;
+  return fetchTrailGpx(api, Trail.fromJson(response.data));
 }
 
 @riverpod

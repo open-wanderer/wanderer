@@ -421,7 +421,13 @@ class TrailSync extends _$TrailSync {
       // This also retires step 2's photo-list reasoning: the row's
       // `photos` column no longer has to survive anything, because the
       // row does not.
-      final retirement = retireUploadedLocalTrail(store, localId);
+      final documentsPath = await _photoDocumentsPathBestEffort(localId);
+      final retirement = retireUploadedLocalTrail(
+        store,
+        localId,
+        accountId: accountId,
+        documentsPath: documentsPath,
+      );
       final retiredServerId = retirement.serverId;
       if (retiredServerId != null) {
         _rememberRetiredServerId(localId, retiredServerId, accountId);
@@ -450,7 +456,7 @@ class TrailSync extends _$TrailSync {
       // row, so a directory left behind by a crash between these two
       // lines is reclaimed by `main.dart`'s startup sweep. The reverse
       // order would leave a live row pointing at deleted files.
-      await _deletePhotoDirBestEffort(accountId, localId);
+      await _deletePhotoDirBestEffort(accountId, localId, documentsPath);
 
       ref.invalidate(trailLibraryProvider);
       ref.invalidate(profileTrailsProvider('@${userEntity.preferredUsername}'));
@@ -475,6 +481,20 @@ class TrailSync extends _$TrailSync {
     }
   }
 
+  // Resolve once so demotion and the existing file cleanup use the same
+  // documents root. Failure to resolve storage must not undo retirement.
+  Future<String?> _photoDocumentsPathBestEffort(String localId) async {
+    try {
+      final path = (await getApplicationDocumentsDirectory()).path;
+      return p.isAbsolute(path) ? path : null;
+    } catch (e, st) {
+      debugPrint(
+        'trail_sync_provider: photo directory unavailable for "$localId": $e\n$st',
+      );
+      return null;
+    }
+  }
+
   /// Deletes [accountId]'s [localId] unsynced photo directory, swallowing
   /// and logging any failure.
   ///
@@ -488,9 +508,15 @@ class TrailSync extends _$TrailSync {
   Future<void> _deletePhotoDirBestEffort(
     String accountId,
     String localId,
+    String? documentsPath,
   ) async {
+    if (documentsPath == null) return;
     try {
-      await deleteUnsyncedPhotoDir(accountId, localId);
+      await deleteUnsyncedPhotoDir(
+        accountId,
+        localId,
+        documentsPath: documentsPath,
+      );
     } catch (e, st) {
       debugPrint(
         'trail_sync_provider: photo dir cleanup failed for "$localId": '
@@ -650,6 +676,10 @@ class TrailSync extends _$TrailSync {
       return UnsyncedDeleteResult.failed;
     }
 
+    final documentsPath = await _photoDocumentsPathBestEffort(localId);
+    if (state.contains(localId)) return UnsyncedDeleteResult.blockedInFlight;
+    if (currentAccountId(store) != accountId) return UnsyncedDeleteResult.failed;
+
     final serverId = readLocalTrailServerId(
       store,
       localId: localId,
@@ -702,6 +732,7 @@ class TrailSync extends _$TrailSync {
       store,
       localId,
       accountId: accountId,
+      documentsPath: documentsPath,
     );
     if (rowOutcome == LocalRowDeleteOutcome.noMatch) {
       // `deleteLocalTrailRow` is owner-scoped and matched no row for this
@@ -742,7 +773,7 @@ class TrailSync extends _$TrailSync {
     // so letting that escape into the button's async callback would leave the
     // user with an orphaned photo directory and an unexplained failure. Match
     // the sweep's best-effort discipline instead.
-    await _deletePhotoDirBestEffort(accountId, localId);
+    await _deletePhotoDirBestEffort(accountId, localId, documentsPath);
 
     // The row was the ONLY handle on `library/<serverId>/` --
     // `entity.photos` held the absolute paths into it and there is no
