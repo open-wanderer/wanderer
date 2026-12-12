@@ -13,11 +13,13 @@ import 'package:wanderer/components/map/cluster_layer.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
 import 'package:wanderer/components/map/map_marker_gestures.dart';
 import 'package:wanderer/components/trail/trail_card.dart';
+import 'package:wanderer/components/trail/trail_list_item.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/subcategory.dart';
 import 'package:wanderer/models/tag.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/trail_summary.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
@@ -29,9 +31,12 @@ import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/settings_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
+import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
+import 'package:wanderer/provider/trail/trail_polyline_provider.dart';
 import 'package:wanderer/routes/map_screen.dart';
+import 'package:wanderer/util/geo/polyline.dart';
 
 import '../components/map/fake_map_platform.dart';
 import 'map_test_support.dart';
@@ -91,6 +96,33 @@ class _MapTab {
       .map((card) => card.trail.id)
       .toList();
 
+  /// The trail shown on the selected card, or null when there is none.
+  TrailSummary? get selected => tester
+      .widgetList<TrailListItem>(find.byType(TrailListItem))
+      .map((card) => card.trail)
+      .firstOrNull;
+
+  /// Whether the sheet is hidden behind a selection.
+  bool get sheetHidden => tester
+      .widget<IgnorePointer>(find.byKey(const ValueKey('trail_sheet')))
+      .ignoring;
+
+  /// How many single-trail requests the server received.
+  int get trailFetches => backend.requests
+      .where((p) => p.startsWith('/api/v1/trail/') && !p.endsWith('/filter'))
+      .length;
+
+  /// The route lines the map has been given to draw.
+  List<ml.Layer> get lines => map.widget.layers;
+
+  /// Taps the [index]th trail marker on the map.
+  Future<void> tapMarker([int index = 0]) async {
+    await tester.tapAt(
+      tester.getCenter(find.byType(MapMarkerGestures).at(index)),
+    );
+    await settle();
+  }
+
   /// Whether the result list in the sheet shows its loading skeleton.
   bool get sheetIsSkeleton => tester
       .widget<SkeletonizerScope>(
@@ -148,6 +180,9 @@ Future<_MapTab> _open(
   bool holdFilter = false,
   List<Trail>? library,
   LocationMarkerPosition? position,
+  List<Map<String, dynamic>> hits = const [],
+  List<Map<String, dynamic>> features = const [],
+  Map<String, String> storedLines = const {},
 }) async {
   tester.view.physicalSize = const Size(1080, 4000);
   tester.view.devicePixelRatio = 2.0;
@@ -156,6 +191,8 @@ Future<_MapTab> _open(
   final platform = FakeMapPlatform.install(renderChildren: true);
   final backend = MapBackend();
   backend.healthStatus = 503;
+  backend.trailHits = hits;
+  backend.clusterFeatures = features;
   if (holdClusterSearch) backend.holdClusterSearch = Completer<void>();
   if (holdFilter) backend.holdFilter = Completer<void>();
   final stub = MapStubLibrary(library ?? _library);
@@ -165,6 +202,7 @@ Future<_MapTab> _open(
       apiProvider.overrideWith(() => MapStubApi(backend)),
       authProvider.overrideWith(MapStubSignedInAuth.new),
       trailLibraryProvider.overrideWith(() => stub),
+      storedTrailPolylineProvider.overrideWith((ref, id) => storedLines[id]),
       mapStyleJsonProvider.overrideWith((ref) => testMapStyle),
       mapStyleSourcesProvider.overrideWith(MapStubSources.new),
       settingsProvider.overrideWithValue(null),
@@ -707,6 +745,184 @@ void main() {
         );
         expect(chip.onPressed, isNotNull, reason: label);
       }
+    });
+  });
+
+  group('selection', () {
+    final line = PolylineUtil.encode(const [
+      ml.Geographic(lat: 47.6, lon: 10.8),
+      ml.Geographic(lat: 47.7, lon: 10.9),
+    ]);
+
+    List<Trail> oneTrail([String id = 'lib-a']) => [
+      libraryTrail(id, lat: 47.6, lon: 10.8, name: 'Lib $id'),
+    ];
+
+    testWidgets('offline a tap on a marker shows the card of the library '
+        'trail, hides the sheet and draws the stored line', (tester) async {
+      final tab = await _open(
+        tester,
+        online: false,
+        library: oneTrail(),
+        storedLines: {'lib-a': line},
+      );
+      expect(tab.selected, isNull);
+      expect(tab.sheetHidden, isFalse);
+
+      await tab.tapMarker();
+
+      expect(tab.selected?.id, 'lib-a');
+      expect(tab.sheetHidden, isTrue);
+      expect(tab.map.cameraCalls, ['fitBounds']);
+      expect(tab.lines, isNotEmpty);
+      expect(tab.trailFetches, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('offline a trail without a stored line shows its card, draws '
+        'no line and leaves the camera alone', (tester) async {
+      final tab = await _open(tester, online: false, library: oneTrail());
+
+      await tab.tapMarker();
+
+      expect(tab.selected?.id, 'lib-a');
+      expect(tab.map.cameraCalls, isEmpty);
+      expect(tab.lines, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tab.trailFetches, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('offline a stored line that does not decode behaves like no '
+        'line', (tester) async {
+      final tab = await _open(
+        tester,
+        online: false,
+        library: oneTrail(),
+        storedLines: {'lib-a': 'x'},
+      );
+
+      await tab.tapMarker();
+
+      expect(tab.selected?.id, 'lib-a');
+      expect(tab.map.cameraCalls, isEmpty);
+      expect(tab.lines, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a tap on the card of a synced trail opens its detail', (
+      tester,
+    ) async {
+      final tab = await _open(tester, online: false, library: oneTrail());
+      await tab.tapMarker();
+
+      await tester.tap(find.byType(TrailListItem));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tab.location, '/trail/lib-a');
+    });
+
+    testWidgets('a tap on the card of a partly uploaded trail opens it by its '
+        'local id', (tester) async {
+      final pending = libraryTrail(
+        'lib-a',
+        lat: 47.6,
+        lon: 10.8,
+      ).copyWith(syncState: TrailSyncState.pending, localId: 'L1');
+      final tab = await _open(tester, online: false, library: [pending]);
+      await tab.tapMarker();
+      expect(tab.selected?.id, 'lib-a');
+
+      await tester.tap(find.byType(TrailListItem));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tab.location, '/trail/local/L1');
+    });
+
+    testWidgets('a tap on the card of a trail without an address opens '
+        'nothing', (tester) async {
+      final pending = libraryTrail(
+        'lib-a',
+        lat: 47.6,
+        lon: 10.8,
+      ).copyWith(syncState: TrailSyncState.pending);
+      final tab = await _open(tester, online: false, library: [pending]);
+      await tab.tapMarker();
+      expect(tab.selected?.id, 'lib-a');
+
+      await tester.tap(find.byType(TrailListItem));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tab.location, '/');
+    });
+
+    testWidgets('online a tap on a server marker shows that trail, and its '
+        'stored line is drawn without a request for the trail', (tester) async {
+      final tab = await _open(
+        tester,
+        hits: [trailHit('srv-1', name: 'Server one', lat: 47.6, lon: 10.8)],
+        features: [clusterPoint('srv-1', lat: 47.6, lon: 10.8)],
+        storedLines: {'srv-1': line},
+      );
+      expect(find.byType(MapMarkerGestures), findsOneWidget);
+
+      await tab.tapMarker();
+
+      expect(tab.selected?.id, 'srv-1');
+      expect(tab.selected?.name, 'Server one');
+      expect(tab.sheetHidden, isTrue);
+      expect(tab.map.cameraCalls, ['fitBounds']);
+      expect(tab.lines, isNotEmpty);
+      expect(tab.trailFetches, 0);
+    });
+
+    testWidgets('a deletion announced for the selected library trail clears '
+        'the card and the line', (tester) async {
+      final tab = await _open(
+        tester,
+        online: false,
+        library: oneTrail(),
+        storedLines: {'lib-a': line},
+      );
+      await tab.tapMarker();
+      expect(tab.selected?.id, 'lib-a');
+      expect(tab.lines, isNotEmpty);
+
+      tab.container.read(trailDeletionsProvider.notifier).announce('lib-a');
+      await tab.settle();
+
+      expect(tab.selected, isNull);
+      expect(tab.lines, isEmpty);
+      expect(tab.sheetHidden, isFalse);
+    });
+
+    testWidgets('a deletion announced for another trail keeps the selection', (
+      tester,
+    ) async {
+      final tab = await _open(tester, online: false, library: oneTrail());
+      await tab.tapMarker();
+
+      tab.container.read(trailDeletionsProvider.notifier).announce('other');
+      await tab.settle();
+
+      expect(tab.selected?.id, 'lib-a');
+    });
+
+    testWidgets('a deletion announced for the selected server trail clears '
+        'the card', (tester) async {
+      final tab = await _open(
+        tester,
+        hits: [trailHit('srv-1', lat: 47.6, lon: 10.8)],
+        features: [clusterPoint('srv-1', lat: 47.6, lon: 10.8)],
+      );
+      await tab.tapMarker();
+      expect(tab.selected?.id, 'srv-1');
+
+      tab.container.read(trailDeletionsProvider.notifier).announce('srv-1');
+      await tab.settle();
+
+      expect(tab.selected, isNull);
     });
   });
 }

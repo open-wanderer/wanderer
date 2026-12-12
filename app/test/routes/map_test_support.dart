@@ -38,6 +38,12 @@ class MapBackend implements HttpClientAdapter {
   /// the map stops moving and the server is looked for.
   int healthStatus = 200;
 
+  /// The trail hits the trail list search answers with; see [trailHit].
+  List<Map<String, dynamic>> trailHits = [];
+
+  /// The features the cluster search answers with; see [clusterPoint].
+  List<Map<String, dynamic>> clusterFeatures = [];
+
   int count(String path) => requests.where((p) => p == path).length;
 
   int get searches => count(clusterPath) + count(trailPath);
@@ -73,11 +79,11 @@ class MapBackend implements HttpClientAdapter {
     }
     if (path == clusterPath) {
       await holdClusterSearch?.future;
-      return _json({'type': 'FeatureCollection', 'features': <Object>[]});
+      return _json({'type': 'FeatureCollection', 'features': clusterFeatures});
     }
     if (path == trailPath) {
       await holdTrailSearch?.future;
-      return _json({'hits': <Object>[]});
+      return _json({'hits': trailHits});
     }
     if (path == healthPath) {
       return ResponseBody.fromString(
@@ -94,6 +100,49 @@ class MapBackend implements HttpClientAdapter {
   @override
   void close({bool force = false}) {}
 }
+
+/// A trail as the server's trail search returns it.
+Map<String, dynamic> trailHit(
+  String id, {
+  String? name,
+  double lat = 47.0,
+  double lon = 11.0,
+}) => {
+  'id': id,
+  'author': 'actor_1',
+  'author_name': 'tester',
+  'author_avatar': '',
+  'name': name ?? 'Server $id',
+  'description': '',
+  'location': '',
+  'distance': 1000.0,
+  'elevation_gain': 100.0,
+  'elevation_loss': 100.0,
+  'duration': 3600.0,
+  'difficulty': 0,
+  'completed': false,
+  'date': 0,
+  'created': 0,
+  'public': true,
+  'thumbnail': '',
+  'like_count': 0,
+  'gpx': '',
+  '_geo': {'lat': lat, 'lng': lon},
+};
+
+/// A single trail as the server's cluster search returns it.
+Map<String, dynamic> clusterPoint(
+  String id, {
+  double lat = 47.0,
+  double lon = 11.0,
+}) => {
+  'type': 'Feature',
+  'geometry': {
+    'type': 'Point',
+    'coordinates': [lon, lat],
+  },
+  'properties': {'id': id, 'point_count': 1},
+};
 
 class MapStubApi extends Api {
   MapStubApi(this.backend);

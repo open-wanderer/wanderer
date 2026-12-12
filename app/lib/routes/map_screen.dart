@@ -87,7 +87,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   ml.MapController? _controller;
   bool _initialSearchDone = false;
 
-  TrailSearchResult? _selectedTrail;
+  /// The tapped trail, taken from the library offline and from the server's
+  /// results online.
+  TrailSummary? _selectedTrail;
   List<ml.Geographic>? _selectedPolyline;
 
   /// A tapped empty spot on the map, marked with a pin and offered as a
@@ -277,18 +279,25 @@ class _MapScreenState extends ConsumerState<MapScreen>
     super.dispose();
   }
 
-  /// Fetch-then-fit trail selection: selects [trailId] immediately (metadata
-  /// resolved from the parallel `mapTrailSearchProvider` results via
-  /// `firstWhereOrNull`, since the id is untrusted input), then fits the
-  /// camera to the trail's polyline once it resolves.
+  /// Selects [trailId] at once, then fits the camera to its route line once
+  /// that resolves.
+  ///
+  /// The trail's metadata comes from the active source only: the library in
+  /// view offline, the server's results online. The id is untrusted input, so
+  /// an id that source does not hold selects nothing. The line comes from the
+  /// stored copy of a library trail first; a trail without a usable line stays
+  /// selected, without one.
   void _selectTrail(String trailId) {
-    final trails =
-        ref
-            .read(mapTrailSearchProvider(authorId: null, filterId: 'map'))
-            .value ??
-        [];
+    final List<TrailSummary> trails = ref.read(onlineStatusProvider)
+        ? ref
+                  .read(mapTrailSearchProvider(authorId: null, filterId: 'map'))
+                  .value ??
+              const []
+        : ref.read(mapLibraryViewProvider('map'))?.inView ?? const [];
+    final selected = trails.firstWhereOrNull((t) => t.id == trailId);
+    if (selected == null) return;
     setState(() {
-      _selectedTrail = trails.firstWhereOrNull((t) => t.id == trailId);
+      _selectedTrail = selected;
       _selectedPolyline = null;
       _selectedLocation = null;
     });
@@ -1037,7 +1046,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
               child: TrailListItem(
                 trail: _selectedTrail!,
                 onTrailSelect: () {
-                  context.push('/trail/${_selectedTrail!.id}');
+                  final trail = _selectedTrail;
+                  final location = trail == null
+                      ? null
+                      : trailDetailLocation(trail);
+                  if (location != null) context.push(location);
                 },
               ),
             ),
