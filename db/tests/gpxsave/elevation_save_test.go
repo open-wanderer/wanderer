@@ -556,8 +556,10 @@ func TestElevationSaveUpload(t *testing.T) {
 		requireStoredUpload(t, f, "trails", id, replacement)
 		requireOneRequestOfTwoPoints(t, fake)
 
-		// Without the field the file's own numbers are stored.
-		rec = patchTrail(t, f, id, map[string]string{}, "blob", replacement)
+		// Without the field a new file's own numbers are stored. Resending
+		// the same bytes would leave gpx alone, so this file differs by a
+		// trailing newline.
+		rec = patchTrail(t, f, id, map[string]string{}, "blob", append(append([]byte(nil), replacement...), '\n'))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("plain: status %d, body %s", rec.Code, rec.Body.String())
 		}
