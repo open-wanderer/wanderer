@@ -94,8 +94,13 @@ func (b *builder) deriveTrail(r *Result, fallbackName string) {
 		}
 	}
 
+	r.Waypoints = b.resultWaypoints()
+}
+
+func (b *builder) resultWaypoints() []Waypoint {
+	var out []Waypoint
 	for _, w := range b.waypoints {
-		r.Waypoints = append(r.Waypoints, Waypoint{
+		out = append(out, Waypoint{
 			Lat:         w.lat,
 			Lon:         w.lon,
 			Name:        w.text.name,
@@ -103,4 +108,5 @@ func (b *builder) deriveTrail(r *Result, fallbackName string) {
 			Icon:        iconFor(w.text.sym),
 		})
 	}
+	return out
 }

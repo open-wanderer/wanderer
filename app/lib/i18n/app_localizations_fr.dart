@@ -336,6 +336,20 @@ class AppLocalizationsFr extends AppLocalizations {
   String get from_photos => 'Depuis les photos';
 
   @override
+  String get gpx_error_malformed => 'The GPX file could not be read.';
+
+  @override
+  String get gpx_error_too_complex =>
+      'The GPX track is too complex to process.';
+
+  @override
+  String get gpx_error_too_large => 'The GPX file is too large.';
+
+  @override
+  String get gpx_error_truncated =>
+      'The GPX file is incomplete. Export it again and try once more.';
+
+  @override
   String get help => 'Aide';
 
   @override

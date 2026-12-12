@@ -21,6 +21,7 @@
     import GPX from "#lib/models/gpx/gpx.ts";
     import type { List } from "#lib/models/list.ts";
     import { SummitLog } from "#lib/models/summit_log.ts";
+    import { trailFromMeasurement, type GpxMeasurement } from "#lib/models/gpx_measurement.ts";
     import { Trail, hasDuplicatePhotos } from "#lib/models/trail.ts";
     import type { RoutingOptions, ValhallaAnchor } from "#lib/models/valhalla.ts";
     import type { OverpassPopupActionFactory } from "#lib/vendor/maplibre-layer-manager/overpass-layer.ts";
@@ -35,6 +36,7 @@
     import {
         trail,
         trails_create,
+        trails_measure,
         trails_update,
     } from "#lib/stores/trail_store.ts";
     import {
@@ -64,7 +66,9 @@
         formatElevation,
         formatTimeHHMM,
     } from "#lib/util/format_util.ts";
-    import { cropGPX, fromFile, gpx2trail } from "#lib/util/gpx_util.ts";
+    import { gpxErrorMessage } from "#lib/util/gpx_error.ts";
+    import { createLatestRequest } from "#lib/util/latest_request.ts";
+    import { cropGPX, fromFile } from "#lib/util/gpx_util.ts";
     import { invalidFields } from "#lib/util/form_util.ts";
     import { getCoordinateAtDistance, hasCropInterpolationBasis } from "#lib/models/gpx/crop.ts";
     import { routeToStoredGpx, splitTrackSegmentsAtAnchors, storedDurationMs } from "#lib/util/gpx_segment_util.ts";
@@ -123,10 +127,13 @@
     import {
         completionDateValue,
         copyTrailEditorValues,
+        editorSnapshot,
+        editorUnchanged,
         initialTrailFormValues,
     } from "#lib/util/trail_editor_util.ts";
     import * as M from "maplibre-gl";
-    import { onMount, untrack } from "svelte";
+    import { onDestroy, onMount, untrack } from "svelte";
+    import { beforeNavigate } from "$app/navigation";
     import { _, locale } from "svelte-i18n";
     import { backInOut } from "svelte/easing";
     import { fly } from "svelte/transition";
@@ -167,6 +174,20 @@
     let editingBasicInfo: boolean = $state(false);
 
     let photoFiles: File[] = $state([]);
+
+    const fileSelection = createLatestRequest();
+    let filePreviewAbort: AbortController | undefined;
+
+    // A preview answering after the user left would write into the next
+    // editor: SvelteKit keeps this component when only the trail id changes,
+    // and the route store is shared.
+    function cancelFilePreview(): void {
+        fileSelection.invalidate();
+        filePreviewAbort?.abort();
+        filePreviewAbort = undefined;
+    }
+    beforeNavigate(cancelFilePreview);
+    onDestroy(cancelFilePreview);
 
     let gpxFile: File | Blob | null = null;
     const manualDifficulty: NonNullable<Trail["difficulty"]> | "" = untrack(
@@ -433,7 +454,7 @@
                 show_toast({
                     type: "error",
                     icon: "close",
-                    text: $_("error-saving-trail"),
+                    text: $_(gpxErrorMessage(e, "error-saving-trail")),
                 });
             } finally {
                 loading = false;
@@ -538,7 +559,60 @@
             return;
         }
 
+        filePreviewAbort?.abort();
+        const isCurrent = fileSelection.begin();
+        const abort = new AbortController();
+        filePreviewAbort = abort;
+        const before = editorSnapshot($formData, valhallaStore);
+
         const replaceExistingRoute = replacingRoute && !isNewTrail;
+
+        // Nothing in the editor changes until the server's preview answered, so a
+        // failed preview can be retried. The preview has no elevation correction:
+        // a file without elevation shows 0 gain and loss until the save.
+        let gpxData: string;
+        let file: Blob;
+        let gpx: GPX;
+        let measurement: GpxMeasurement;
+        try {
+            ({ gpxData, gpxFile: file } = await fromFile(selectedFile));
+            measurement = await trails_measure(file, {
+                collection: "trails",
+                filename: selectedFile.name,
+                signal: abort.signal,
+            });
+            const parsed = GPX.parse(gpxData);
+            if (parsed instanceof Error) {
+                throw parsed;
+            }
+            // Covers route-only files stored before fromFile converted them.
+            parsed.convertRoutesToTracks();
+            parsed.dropLeadingTracksWithoutPositions();
+            gpx = parsed;
+        } catch (e) {
+            console.error(e);
+            if (!isCurrent()) return;
+
+            show_toast({
+                icon: "close",
+                type: "error",
+                text: $_(gpxErrorMessage(e, "error-reading-file")),
+            });
+            return;
+        }
+        if (!isCurrent()) return;
+        filePreviewAbort = undefined;
+        // Applying the file now would overwrite what the user changed while
+        // it was measured.
+        if (!editorUnchanged(before, editorSnapshot($formData, valhallaStore))) {
+            show_toast({
+                icon: "warning",
+                type: "warning",
+                text: $_("file-not-applied-editor-changed"),
+            });
+            return;
+        }
+
         if (!replaceExistingRoute) {
             clearWaypoints();
         }
@@ -549,28 +623,27 @@
         drawingActive = false;
         overwriteGPX = false;
 
-        const { gpxData, gpxFile: file } = await fromFile(selectedFile);
         gpxFile = file;
 
         try {
             const prevId = $formData.id;
-            const parseResult = await gpx2trail(gpxData, selectedFile.name);
+            const measured = trailFromMeasurement(measurement);
             if (replaceExistingRoute) {
-                setFields("lat", parseResult.trail.lat);
-                setFields("lon", parseResult.trail.lon);
-                setFields("distance", parseResult.trail.distance);
-                setFields("duration", parseResult.trail.duration);
-                setFields("elevation_gain", parseResult.trail.elevation_gain);
-                setFields("elevation_loss", parseResult.trail.elevation_loss);
+                setFields("lat", measured.lat);
+                setFields("lon", measured.lon);
+                setFields("distance", measured.distance);
+                setFields("duration", measured.duration);
+                setFields("elevation_gain", measured.elevation_gain);
+                setFields("elevation_loss", measured.elevation_loss);
                 // The web computes no moving time, so a recording's value
                 // would otherwise outlive its replaced track; see
                 // updateTrailWithRouteData for why it is 0, not undefined.
                 setFields("moving_duration", 0);
             } else {
                 const useFileDefault = usesAutomaticDifficulty();
-                if (useFileDefault) defaultDifficulty = parseResult.trail.difficulty ?? "";
+                if (useFileDefault) defaultDifficulty = measured.difficulty ?? "";
                 setFields({
-                    ...copyTrailEditorValues(parseResult.trail),
+                    ...copyTrailEditorValues(measured),
                     difficulty: useFileDefault ? defaultDifficulty : $formData.difficulty,
                 });
             }
@@ -606,9 +679,9 @@
 
             // $formData.expand!.summit_logs?.push(log);
 
-            splitTrackSegmentsAtAnchors(parseResult.gpx);
-            setRoute(parseResult.gpx);
-            initRouteAnchors(parseResult.gpx);
+            splitTrackSegmentsAtAnchors(gpx);
+            setRoute(gpx);
+            initRouteAnchors(gpx);
             refreshMetricLocks();
             replacingRoute = false;
             if (!isNewTrail) {
@@ -627,10 +700,14 @@
             });
             return;
         }
-        const r = await searchLocationReverse($formData.lat!, $formData.lon!);
+        try {
+            const r = await searchLocationReverse($formData.lat!, $formData.lon!);
 
-        if (r) {
-            setFields("location", r);
+            if (r && isCurrent()) {
+                setFields("location", r);
+            }
+        } catch (e) {
+            console.warn("Reverse geocoding failed after file selection", e);
         }
     }
 

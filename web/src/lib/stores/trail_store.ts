@@ -1,3 +1,4 @@
+import type { GpxMeasureCollection, GpxMeasurement } from "#lib/models/gpx_measurement.ts";
 import type { SummitLog } from "#lib/models/summit_log.ts";
 import type { Tag } from "#lib/models/tag.ts";
 import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
@@ -379,6 +380,32 @@ export async function trails_show(id: string, handle?: string, share?: string, l
     trail.set(response);
 
     return response as Trail;
+}
+
+/**
+ * Asks the server what saving this GPX would store, without saving it.
+ * There is no local fallback: a failed preview throws an APIError (or the
+ * fetch rejection) so the caller can show it and leave its state alone.
+ */
+export async function trails_measure(gpx: Blob | string, options: { collection?: GpxMeasureCollection; filename?: string; signal?: AbortSignal } = {}, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch): Promise<GpxMeasurement> {
+    const params = new URLSearchParams({ collection: options.collection ?? "trails" });
+    if (options.filename) {
+        params.set("filename", options.filename);
+    }
+
+    const r = await f("/api/v1/gpx/measure?" + params, {
+        method: "POST",
+        headers: { "content-type": "application/gpx+xml" },
+        body: gpx,
+        signal: options.signal,
+    });
+
+    if (!r.ok) {
+        const response = await r.json().catch(() => ({}));
+        throw new APIError(r.status, response.message, response.detail);
+    }
+
+    return await r.json();
 }
 
 export async function trails_create(trail: Trail, photos: File[], gpx: File | Blob | null, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, user?: AuthRecord) {

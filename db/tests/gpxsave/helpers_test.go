@@ -15,6 +15,7 @@ import (
 
 	"pocketbase/hooks"
 	_ "pocketbase/migrations"
+	"pocketbase/routes"
 
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
@@ -26,6 +27,10 @@ import (
 func newGpxSaveApp(t *testing.T) *core.BaseApp {
 	t.Helper()
 	t.Setenv("ORIGIN", "https://example.com")
+	// No gpxsave test may reach a real Valhalla; DEM tests point VALHALLA_URL
+	// at a fake.
+	t.Setenv("VALHALLA_URL", "")
+	t.Setenv("PUBLIC_VALHALLA_URL", "")
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
@@ -91,6 +96,7 @@ func newGpxSaveFixture(t *testing.T) gpxSaveFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	routes.RegisterGpxMeasure(router)
 	mux, err := router.BuildMux()
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +185,7 @@ type corpusFixture struct {
 }
 
 // loadCorpusFixtures reads every fixture of the shared GPX corpus and fails
-// when the corpus has shrunk below its 19 fixtures.
+// when the corpus has shrunk below 19 fixtures.
 func loadCorpusFixtures(t *testing.T) []corpusFixture {
 	t.Helper()
 	root := filepath.Join("..", "..", "..", "fixtures", "gpx-corpus")
@@ -276,4 +282,21 @@ func minimalGpx(name string, withEle bool) []byte {
 	}
 	b.WriteString(`<trk><trkseg><trkpt lat="47.0" lon="11.0">` + ele("100") + `</trkpt><trkpt lat="47.001" lon="11.001">` + ele("130") + `</trkpt></trkseg></trk></gpx>`)
 	return []byte(b.String())
+}
+
+// measureRequest sends a raw GPX body to POST /gpx/measure.
+func measureRequest(t *testing.T, handler http.Handler, auth *core.Record, query string, content []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPost, "/gpx/measure?"+query, bytes.NewReader(content))
+	request.Header.Set("Content-Type", "application/gpx+xml")
+	if auth != nil {
+		token, err := auth.NewAuthToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	return response
 }

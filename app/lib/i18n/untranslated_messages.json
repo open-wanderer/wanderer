@@ -1,6 +1,10 @@
 {
   "ca": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -32,6 +36,10 @@
 
   "cs": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -63,6 +71,10 @@
 
   "de": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -91,6 +103,10 @@
 
   "es": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -122,6 +138,10 @@
 
   "eu": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -153,6 +173,10 @@
 
   "fr": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -184,6 +208,10 @@
 
   "hu": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -215,6 +243,10 @@
 
   "it": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -246,6 +278,10 @@
 
   "nl": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -277,6 +313,10 @@
 
   "no": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -308,6 +348,10 @@
 
   "pl": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -339,6 +383,10 @@
 
   "pt": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -370,6 +418,10 @@
 
   "ru": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",
@@ -401,6 +453,10 @@
 
   "zh": [
     "filter_category_deselect_hint",
+    "gpx_error_malformed",
+    "gpx_error_too_complex",
+    "gpx_error_too_large",
+    "gpx_error_truncated",
     "no_difficulty",
     "track_transform_failed",
     "shortcut_new_trail",

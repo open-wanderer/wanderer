@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addMessages, init } from "svelte-i18n";
 import en from "#lib/i18n/locales/en.json";
+import { APIError } from "#lib/util/api_util.ts";
 import { backgroundTaskStore } from "./background_task_store.svelte.ts";
 import { enqueueUpload, processUploadQueue, uploadStore, type Upload } from "./upload_store.svelte.ts";
 
@@ -31,4 +32,17 @@ it.each([new Error("Upload interrupted"), "Upload interrupted", undefined])("rep
     expect(uploadStore.completedUploads[0].status).toBe("error");
     expect(backgroundTaskStore.tasks[0].status).toBe("error");
     expect(backgroundTaskStore.tasks[0].detail).toBe(failure === undefined ? "Upload failed" : "Upload interrupted");
+});
+
+it.each([
+    [new APIError(503, "server_busy", { status: 503, message: "server_busy", data: {} }), en["error-server-busy"]],
+    [new APIError(400, "Failed to measure.", { data: { gpx: { code: "validation_gpx_truncated" } } }), en["error-gpx-truncated"]],
+    [new APIError(500, "Internal Server Error"), "Internal Server Error"],
+])("shows a server refusal as its translated text in the task detail", async (failure, detail) => {
+    const entry: Upload = { file: new File(["gpx"], "outing.gpx"), status: "enqueued", progress: 0, function: vi.fn().mockRejectedValue(failure) };
+    enqueueUpload(entry);
+    await processUploadQueue();
+    expect(uploadStore.completedUploads[0].status).toBe("error");
+    expect(backgroundTaskStore.tasks[0].status).toBe("error");
+    expect(backgroundTaskStore.tasks[0].detail).toBe(detail);
 });

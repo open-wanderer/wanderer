@@ -332,6 +332,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get from_photos => '来自照片';
 
   @override
+  String get gpx_error_malformed => 'The GPX file could not be read.';
+
+  @override
+  String get gpx_error_too_complex =>
+      'The GPX track is too complex to process.';
+
+  @override
+  String get gpx_error_too_large => 'The GPX file is too large.';
+
+  @override
+  String get gpx_error_truncated =>
+      'The GPX file is incomplete. Export it again and try once more.';
+
+  @override
   String get help => '帮助';
 
   @override

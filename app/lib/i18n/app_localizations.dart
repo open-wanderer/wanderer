@@ -706,6 +706,30 @@ abstract class AppLocalizations {
   /// **'From Photos'**
   String get from_photos;
 
+  /// Shown when the server rejects a GPX file with the validation_gpx_malformed code, for example while importing a file or saving a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'The GPX file could not be read.'**
+  String get gpx_error_malformed;
+
+  /// Shown when the server rejects a GPX file with the validation_gpx_too_complex code, for example while importing a file or saving a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'The GPX track is too complex to process.'**
+  String get gpx_error_too_complex;
+
+  /// Shown when the server rejects a GPX file with the validation_gpx_too_large code, for example while importing a file or saving a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'The GPX file is too large.'**
+  String get gpx_error_too_large;
+
+  /// Shown when the server rejects a GPX file with the validation_gpx_truncated code, for example while importing a file or saving a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'The GPX file is incomplete. Export it again and try once more.'**
+  String get gpx_error_truncated;
+
   /// No description provided for @help.
   ///
   /// In en, this message translates to:

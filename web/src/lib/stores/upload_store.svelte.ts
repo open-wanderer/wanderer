@@ -1,4 +1,5 @@
 import { APIError } from "#lib/util/api_util.ts";
+import { gpxErrorMessage } from "#lib/util/gpx_error.ts";
 import { _ } from "svelte-i18n";
 import { get } from "svelte/store";
 import {
@@ -134,7 +135,8 @@ export async function processUploadQueue(batchSize: number = 3, ignoreDuplicates
                 u.duplicate = { id: result.error.detail.id, domain: result.error.detail.domain, name: result.error.detail.name };
             } else if (result.error instanceof APIError) {
                 u.status = "error"
-                u.error = result.error.message
+                const key = gpxErrorMessage(result.error, "")
+                u.error = key ? t(key) : result.error.message
             } else if (result.error instanceof Error) {
                 u.status = "error"
                 u.error = result.error.message
