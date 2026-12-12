@@ -56,6 +56,9 @@ class MapBackend implements HttpClientAdapter {
   /// When set, the answer to the filter bounds request waits for it.
   Completer<void>? holdFilter;
 
+  /// When true, the filter bounds request fails with a server error.
+  bool failFilter = false;
+
   /// The status of the health answer; 503 keeps an offline app offline when
   /// the map stops moving and the server is looked for.
   int healthStatus = 200;
@@ -88,6 +91,15 @@ class MapBackend implements HttpClientAdapter {
     requests.add(path);
     if (path.endsWith('/trail/filter')) {
       await holdFilter?.future;
+      if (failFilter) {
+        return ResponseBody.fromString(
+          '{}',
+          500,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      }
       return _json({
         'min_distance': 0.0,
         'max_distance': 42000.0,
@@ -424,6 +436,10 @@ Future<MapTab> openMapTab(
   List<Map<String, dynamic>> features = const [],
   Map<String, String> storedLines = const {},
   String? styleJson,
+
+  /// A style that is still being loaded; the map is not mounted until it
+  /// completes.
+  Future<String>? style,
 }) async {
   tester.view.physicalSize = const Size(1080, 4000);
   tester.view.devicePixelRatio = 2.0;
@@ -445,7 +461,11 @@ Future<MapTab> openMapTab(
       authProvider.overrideWith(MapStubSignedInAuth.new),
       trailLibraryProvider.overrideWith(stub.create),
       storedTrailPolylineProvider.overrideWith((ref, id) => storedLines[id]),
-      mapStyleJsonProvider.overrideWith((ref) => styleJson ?? testMapStyle),
+      mapStyleJsonProvider.overrideWith((ref) {
+        final pending = style;
+        if (pending != null) return pending;
+        return styleJson ?? testMapStyle;
+      }),
       mapStyleSourcesProvider.overrideWith(MapStubSources.new),
       settingsProvider.overrideWithValue(null),
       categoryProvider.overrideWith(MapNoCategories.new),

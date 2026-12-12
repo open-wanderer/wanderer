@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:maplibre/maplibre.dart' as ml;
+import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/map/center_on_location_button.dart';
 import 'package:wanderer/components/map/cluster_layer.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
 import 'package:wanderer/components/map/map_marker_gestures.dart';
+import 'package:wanderer/components/trail/trail_card.dart';
 import 'package:wanderer/components/trail/trail_list_item.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/tag.dart';
@@ -16,6 +18,8 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/foreground_position_stream_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
+import 'package:wanderer/provider/trail/map_cluster_search_provider.dart';
+import 'package:wanderer/provider/trail/map_trail_search_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 import 'package:wanderer/util/geo/polyline.dart';
@@ -1084,6 +1088,156 @@ void main() {
       expect(offlineSheetIcon, findsOneWidget);
       expect(find.text('Server one'), findsNothing);
       expect(tab.map.cameraCalls, isEmpty);
+    });
+
+    group('a reconnect always ends in a settled view', () {
+      void expectSettledAnswer(MapTab tab) {
+        expect(tab.sheetIsSkeleton, isFalse);
+        expect(tab.rowIds, ['srv-1', 'srv-2']);
+        expect(tab.featuresOf(tab.lastClusterWrite), hasLength(2));
+        expect(find.byType(MapMarkerGestures), findsNWidgets(2));
+      }
+
+      testWidgets('a search that fails before it starts ends the wait', (
+        tester,
+      ) async {
+        final tab = await openOnline(tester);
+        await tab.goOffline();
+        await tab.settle();
+
+        tab.backend.failFilter = true;
+        tab.container.invalidate(trailFilterProvider('map'));
+        await tab.settle();
+        tab.backend.holdTrailSearch = Completer<void>();
+        await tab.goOnline();
+        await tab.settle();
+
+        expect(find.byType(WandererError), findsOneWidget);
+        expect(find.byType(TrailCard), findsNothing);
+        expect(tab.map.cameraCalls, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a search provider that is rebuilt mid-flight ends the '
+          'wait', (tester) async {
+        final tab = await openOnline(tester);
+        await tab.goOffline();
+        await tab.settle();
+
+        tab.backend.holdTrailSearch = Completer<void>();
+        tab.backend.holdClusterSearch = Completer<void>();
+        await tab.goOnline();
+        await tab.settle();
+        expectNoServerRowsNorLibraryRows(tab);
+
+        tab.container.invalidate(mapTrailSearchProvider);
+        tab.container.invalidate(mapClusterSearchProvider);
+        await tab.settle();
+
+        expect(tab.sheetIsSkeleton, isFalse);
+        expect(tab.rowIds, isEmpty);
+        expect(find.text(tab.l10n.no_trails_found), findsOneWidget);
+        expect(tab.featuresOf(tab.lastClusterWrite), isEmpty);
+
+        tab.backend.holdTrailSearch!.complete();
+        tab.backend.holdClusterSearch!.complete();
+        await tab.settle();
+
+        expect(tab.sheetIsSkeleton, isFalse);
+        expect(find.text('Server one'), findsNothing);
+        expect(tab.map.cameraCalls, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a search from before the drop that answers late does not '
+          'end the wait', (tester) async {
+        final tab = await openMapTab(
+          tester,
+          library: _sheetLibrary(),
+          hits: [trailHit('stale', name: 'Stale', lat: 47.2, lon: 11.4)],
+          features: [clusterPoint('stale', lat: 47.2, lon: 11.4)],
+          holdTrailSearch: true,
+          holdClusterSearch: true,
+        );
+        final earlierTrails = tab.backend.holdTrailSearch!;
+        final earlierClusters = tab.backend.holdClusterSearch!;
+        await tab.goOffline();
+        await tab.settle();
+
+        tab.backend.holdTrailSearch = Completer<void>();
+        tab.backend.holdClusterSearch = Completer<void>();
+        await tab.goOnline();
+        await tab.settle();
+        expect(tab.backend.searches, 4);
+
+        earlierTrails.complete();
+        earlierClusters.complete();
+        await tab.settle();
+
+        expect(tab.sheetIsSkeleton, isTrue);
+        expect(find.text('Stale'), findsNothing);
+        expect(tab.featuresOf(tab.lastClusterWrite), isEmpty);
+        expect(find.byType(MapMarkerGestures), findsNothing);
+
+        tab.backend.trailHits = serverHits;
+        tab.backend.clusterFeatures = serverFeatures;
+        tab.backend.holdTrailSearch!.complete();
+        tab.backend.holdClusterSearch!.complete();
+        await tab.settle();
+
+        expectSettledAnswer(tab);
+        expect(find.text('Stale'), findsNothing);
+        expect(tab.map.cameraCalls, isEmpty);
+      });
+
+      testWidgets('a trail deletion announced while the answer is pending '
+          'does not end the wait', (tester) async {
+        final tab = await openOnline(tester);
+        await tab.goOffline();
+        await tab.settle();
+
+        tab.backend.holdTrailSearch = Completer<void>();
+        tab.backend.holdClusterSearch = Completer<void>();
+        await tab.goOnline();
+        await tab.settle();
+
+        tab.container.read(trailDeletionsProvider.notifier).announce('srv-1');
+        await tab.settle();
+
+        expectNoServerRowsNorLibraryRows(tab);
+        expect(tab.featuresOf(tab.lastClusterWrite), isEmpty);
+
+        tab.backend.holdTrailSearch!.complete();
+        tab.backend.holdClusterSearch!.complete();
+        await tab.settle();
+
+        expectSettledAnswer(tab);
+      });
+
+      testWidgets('a reconnect before the map exists waits for the first '
+          'search of the map', (tester) async {
+        final style = Completer<String>();
+        final tab = await openMapTab(
+          tester,
+          online: false,
+          library: _sheetLibrary(),
+          hits: serverHits,
+          features: serverFeatures,
+          style: style.future,
+        );
+
+        await tab.goOnline();
+        await tab.settle();
+        expect(tab.backend.searches, 0);
+        expect(tab.sheetIsSkeleton, isTrue);
+
+        style.complete(testMapStyle);
+        await tab.settle();
+        await tab.settle();
+
+        expect(tab.backend.searches, 2);
+        expectSettledAnswer(tab);
+      });
     });
   });
 }

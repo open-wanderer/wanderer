@@ -100,10 +100,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   bool get _hasSelection => _selectedTrail != null || _selectedLocation != null;
 
-  /// True from the moment the connection returns until the server's cluster
-  /// answer arrives. The cluster search provider still holds the answer from
-  /// before the drop and keeps it while loading, so without the flag that
-  /// answer would show as if it were fresh.
+  /// True from the moment the connection returns until the first search
+  /// issued after that has ended. The cluster search provider still holds the
+  /// answer from before the drop and keeps it while loading, so without the
+  /// flag that answer would show as if it were fresh. The search ends the wait
+  /// however it ends (answer, error, rebuilt provider), never by what the
+  /// provider's value happens to do.
   bool _serverClustersPending = false;
 
   /// The same for the server's trail list search; see
@@ -220,14 +222,30 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final zoom = controller.getCamera().zoom;
     ref.read(mapViewportProvider.notifier).set(bounds, zoom);
     if (!ref.read(onlineStatusProvider)) return;
-    ref
+    final clusters = ref
         .read(
           mapClusterSearchProvider(authorId: null, filterId: 'map').notifier,
         )
         .searchInBounds(bounds, zoom);
-    ref
+    final trails = ref
         .read(mapTrailSearchProvider(authorId: null, filterId: 'map').notifier)
         .searchInBounds(bounds);
+    // A search issued while the results from before the drop are hidden is
+    // the one that brings the new ones. Without a map there is no area to
+    // search, so the first search of the map takes over.
+    if (_serverClustersPending) clusters.whenComplete(_endClustersWait);
+    if (_serverTrailsPending) trails.whenComplete(_endTrailsWait);
+  }
+
+  void _endClustersWait() {
+    if (!mounted || !_serverClustersPending) return;
+    setState(() => _serverClustersPending = false);
+    _pushClusterSource().ignore();
+  }
+
+  void _endTrailsWait() {
+    if (!mounted || !_serverTrailsPending) return;
+    setState(() => _serverTrailsPending = false);
   }
 
   /// What the native cluster source holds right now: the library's clusters
@@ -553,25 +571,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
       previous,
       next,
     ) {
-      if (_serverClustersPending &&
-          (previous?.isLoading ?? false) &&
-          !next.isLoading) {
-        setState(() => _serverClustersPending = false);
-      }
       if (!ref.read(onlineStatusProvider)) return;
       if (next.value == null || next.isLoading) return;
       _pushClusterSource().ignore();
-    });
-
-    ref.listen(mapTrailSearchProvider(authorId: null, filterId: 'map'), (
-      previous,
-      next,
-    ) {
-      if (_serverTrailsPending &&
-          (previous?.isLoading ?? false) &&
-          !next.isLoading) {
-        setState(() => _serverTrailsPending = false);
-      }
     });
 
     // `_selectedTrail` is local state, so the providers splicing the deleted
