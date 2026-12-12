@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:wanderer/components/base/wanderer_actor_search.dart';
 import 'package:wanderer/components/base/wanderer_autocomplete.dart';
+import 'package:wanderer/components/base/wanderer_offline_banner.dart';
 import 'package:wanderer/components/base/wanderer_radio_group.dart';
 import 'package:wanderer/components/base/wanderer_range_slider.dart';
 import 'package:wanderer/entities/user_entity.dart';
@@ -257,15 +258,19 @@ void main() {
     final l10n = screen.l10n;
     final before = screen.filter;
     expect(screen.tileWidget(l10n.liked).onChanged, isNotNull);
+    expect(find.byType(WandererOfflineBanner), findsNothing);
 
     await screen.goOffline();
     expect(screen.filter, before);
     expect(screen.tileWidget(l10n.liked).onChanged, isNull);
     expect(screen.tileWidget(l10n.liked).value, isTrue);
     expect(find.text('alpine'), findsOneWidget);
+    expect(find.text(l10n.offline_filters_banner), findsOneWidget);
 
     await screen.goOnline();
     expect(screen.filter, before);
+    expect(find.byType(WandererOfflineBanner), findsNothing);
+    expect(find.text('alpine'), findsOneWidget);
     expect(screen.tileWidget(l10n.liked).onChanged, isNotNull);
     expect(screen.inert(find.byType(WandererActorSearch)), findsNothing);
     await screen.tapAt(screen.tile(l10n.liked));
@@ -345,12 +350,50 @@ void main() {
     expect(screen.filter.tags, isEmpty);
   });
 
-  testWidgets('offline shows exactly the text it shows online', (tester) async {
+  testWidgets(
+    'offline shows exactly the text it shows online plus the banner',
+    (tester) async {
+      final screen = await _pump(tester);
+      final banner = screen.l10n.offline_filters_banner;
+      final onlineTexts = screen.texts;
+      expect(onlineTexts, isNot(contains(banner)));
+
+      await screen.goOffline();
+
+      expect(screen.texts, {...onlineTexts, banner});
+    },
+  );
+
+  testWidgets('offline a pinned full-width banner sits above the sections', (
+    tester,
+  ) async {
+    final screen = await _pump(tester, online: false);
+    final l10n = screen.l10n;
+    final text = find.text(l10n.offline_filters_banner);
+    final banner = find.byType(WandererOfflineBanner);
+
+    expect(text, findsOneWidget);
+    expect(banner, findsOneWidget);
+    expect(find.descendant(of: banner, matching: text), findsOneWidget);
+    expect(
+      tester.getSize(banner).width,
+      tester.view.physicalSize.width / tester.view.devicePixelRatio,
+    );
+    expect(
+      tester.getTopLeft(banner).dy,
+      lessThan(tester.getTopLeft(find.text(l10n.categories)).dy),
+    );
+    expect(
+      find.ancestor(of: banner, matching: find.byType(Scrollable)),
+      findsNothing,
+    );
+    expect(screen.wrapped(banner), findsNothing);
+  });
+
+  testWidgets('online there is no banner', (tester) async {
     final screen = await _pump(tester);
-    final onlineTexts = screen.texts;
 
-    await screen.goOffline();
-
-    expect(screen.texts, onlineTexts);
+    expect(find.byType(WandererOfflineBanner), findsNothing);
+    expect(find.text(screen.l10n.offline_filters_banner), findsNothing);
   });
 }

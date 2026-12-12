@@ -1276,6 +1276,10 @@ class AppLocalizationsCa extends AppLocalizations {
       'Esteu sense connexió. La configuració és només de lectura fins que us torneu a connectar.';
 
   @override
+  String get offline_filters_banner =>
+      'You\'re offline. Some filters are disabled.';
+
+  @override
   String get offline_action_unavailable =>
       'Estàs sense connexió: torna-ho a provar quan tornis a estar en línia.';
 

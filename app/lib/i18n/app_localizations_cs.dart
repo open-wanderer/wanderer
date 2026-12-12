@@ -1276,6 +1276,10 @@ class AppLocalizationsCs extends AppLocalizations {
       'Jste offline. Nastavení je až do obnovení připojení pouze pro čtení.';
 
   @override
+  String get offline_filters_banner =>
+      'You\'re offline. Some filters are disabled.';
+
+  @override
   String get offline_action_unavailable =>
       'Jste offline — zkuste to znovu, až budete opět online.';
 

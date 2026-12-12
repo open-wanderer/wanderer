@@ -2218,7 +2218,7 @@ abstract class AppLocalizations {
   /// **'Collapse {name}'**
   String regions_group_collapse_label(String name);
 
-  /// Title shown by the shared offline takeover state (map, list, profile) when the backend is unreachable.
+  /// Title shown by the shared offline takeover state (map, list, profile) when the backend is unreachable. Also the text of the banner that takes the place of the map tab's search bar.
   ///
   /// In en, this message translates to:
   /// **'You\'re offline'**
@@ -2253,6 +2253,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You\'re offline. Settings are read-only until you reconnect.'**
   String get offline_settings_banner;
+
+  /// Banner at the top of the trail filter screen while the instance is unreachable. The filters that need the instance are greyed out below it.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'re offline. Some filters are disabled.'**
+  String get offline_filters_banner;
 
   /// No description provided for @offline_action_unavailable.
   ///

@@ -1277,6 +1277,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Sie sind offline. Einstellungen sind schreibgeschützt, bis Sie sich wieder verbinden.';
 
   @override
+  String get offline_filters_banner =>
+      'You\'re offline. Some filters are disabled.';
+
+  @override
   String get offline_action_unavailable =>
       'Du bist offline — versuche es erneut, sobald du wieder online bist.';
 

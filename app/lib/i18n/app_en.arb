@@ -689,7 +689,7 @@
   },
   "offline_title": "You're offline",
   "@offline_title": {
-    "description": "Title shown by the shared offline takeover state (map, list, profile) when the backend is unreachable."
+    "description": "Title shown by the shared offline takeover state (map, list, profile) when the backend is unreachable. Also the text of the banner that takes the place of the map tab's search bar."
   },
   "offline_try_again": "Try again",
   "@offline_try_again": {
@@ -708,6 +708,10 @@
     "description": "Body copy for the profile screen's offline takeover of network-only sections."
   },
   "offline_settings_banner": "You're offline. Settings are read-only until you reconnect.",
+  "offline_filters_banner": "You're offline. Some filters are disabled.",
+  "@offline_filters_banner": {
+    "description": "Banner at the top of the trail filter screen while the instance is unreachable. The filters that need the instance are greyed out below it."
+  },
   "offline_action_unavailable": "You're offline — try again once you're back online.",
   "offline_categories_body": "Connect to the internet to manage categories.",
   "@offline_categories_body": {

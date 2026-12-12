@@ -1262,6 +1262,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'You\'re offline. Settings are read-only until you reconnect.';
 
   @override
+  String get offline_filters_banner =>
+      'You\'re offline. Some filters are disabled.';
+
+  @override
   String get offline_action_unavailable =>
       'You\'re offline — try again once you\'re back online.';
 
