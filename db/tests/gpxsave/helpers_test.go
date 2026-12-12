@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -302,6 +303,38 @@ func measureRequest(t *testing.T, handler http.Handler, auth *core.Record, query
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	return response
+}
+
+func jsonRequestAs(t *testing.T, handler http.Handler, auth *core.Record, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(method, path, bytes.NewReader(raw))
+	request.Header.Set("Content-Type", "application/json")
+	if auth != nil {
+		token, err := auth.NewAuthToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	return response
+}
+
+// gpxWithHeights builds a track at the minimalGpx coordinates (47.0/11.0, then
+// 0.001 steps) with one <ele> per height.
+func gpxWithHeights(heights ...float64) []byte {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0"?><gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>`)
+	for i, h := range heights {
+		fmt.Fprintf(&b, `<trkpt lat="%.3f" lon="%.3f"><ele>%v</ele></trkpt>`, 47.0+0.001*float64(i), 11.0+0.001*float64(i), h)
+	}
+	b.WriteString(`</trkseg></trk></gpx>`)
+	return []byte(b.String())
 }
 
 // storedTrack reloads the record and returns its track file name, its

@@ -3,6 +3,7 @@ package dem
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -15,6 +16,7 @@ import (
 
 	"pocketbase/gpx"
 	"pocketbase/services/dem/demtest"
+	"pocketbase/services/slot"
 )
 
 // pointCount of the inline files below, chosen so a chunk size of 3 leaves a
@@ -508,6 +510,29 @@ func TestCorrectSkipsWhenNoSlotFrees(t *testing.T) {
 	}
 }
 
+func TestApplyBoundedSkipsWhenNoSlotFrees(t *testing.T) {
+	lower(t, &correctSlots, make(chan struct{}, 1))
+	lower(t, &slotWait, 50*time.Millisecond)
+	fake := useFake(t, heightByIndex)
+	correctSlots <- struct{}{}
+	res := parse(t, gpxDoc(pointCount, false))
+
+	err := ApplyBounded(context.Background(), res)
+
+	if !errors.Is(err, slot.ErrNoSlot) {
+		t.Fatalf("ApplyBounded = %v, want slot.ErrNoSlot", err)
+	}
+	if res.HasElevation || res.DEMElevation {
+		t.Errorf("result changed: has %v dem %v", res.HasElevation, res.DEMElevation)
+	}
+	if got := fake.Requests(); got != 0 {
+		t.Errorf("valhalla requests = %d, want 0", got)
+	}
+	if got := len(correctSlots); got != 1 {
+		t.Errorf("held slots = %d, want 1: a skipped call must not free a slot it did not take", got)
+	}
+}
+
 func TestCorrectStopsWaitingWhenTheDeadlineEnds(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -595,5 +620,130 @@ func TestCorrectReleasesItsSlotOnEveryPath(t *testing.T) {
 				t.Errorf("valhalla requests = %d, want 2", got)
 			}
 		})
+	}
+}
+func gpxDocHeights(n int, h func(i int) float64) []byte {
+	var b strings.Builder
+	b.WriteString(`<gpx><trk><trkseg>`)
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, `<trkpt lat="%.3f" lon="11.000"><ele>%g</ele></trkpt>`, 47+float64(i)/1000, h(i))
+	}
+	b.WriteString(`</trkseg></trk></gpx>`)
+	return []byte(b.String())
+}
+
+func TestApplyCorrectsFileWithElevation(t *testing.T) {
+	terrain := func(i int) float64 { return 100 + float64(i)*20 }
+	fake := useFake(t, func(i int, _, _ float64) *float64 {
+		h := terrain(i)
+		return &h
+	})
+	res := parse(t, gpxDoc(pointCount, true))
+	want := parse(t, gpxDocHeights(pointCount, terrain))
+	if !res.HasElevation || res.DEMElevation {
+		t.Fatalf("the file must start with its own heights, HasElevation/DEMElevation = %v/%v", res.HasElevation, res.DEMElevation)
+	}
+	if res.ElevationGain == want.ElevationGain {
+		t.Fatal("the fixture's own gain must differ from the terrain gain")
+	}
+
+	if err := Apply(context.Background(), res); err != nil {
+		t.Fatalf("Apply = %v, want nil", err)
+	}
+	if !res.HasElevation || !res.DEMElevation {
+		t.Errorf("HasElevation/DEMElevation = %v/%v, want true/true", res.HasElevation, res.DEMElevation)
+	}
+	if res.ElevationGain != want.ElevationGain || res.ElevationLoss != want.ElevationLoss {
+		t.Errorf("gain/loss = %v/%v, want %v/%v", res.ElevationGain, res.ElevationLoss, want.ElevationGain, want.ElevationLoss)
+	}
+	if got := fake.Requests(); got != 1 {
+		t.Errorf("valhalla requests = %d, want 1", got)
+	}
+}
+
+func TestApplyStopsAtTotalTimeout(t *testing.T) {
+	lower(t, &totalTimeout, 200*time.Millisecond)
+	lower(t, &requestTimeout, 100*time.Millisecond)
+	useFake(t, heightByIndex).Hang()
+	res := parse(t, gpxDoc(pointCount, true))
+	before := *res
+
+	start := time.Now()
+	err := Apply(context.Background(), res)
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("Apply = nil, want an error against a hanging Valhalla")
+	}
+	if elapsed > time.Second {
+		t.Errorf("Apply took %v, want it bounded below one second", elapsed)
+	}
+	if res.ElevationGain != before.ElevationGain || res.ElevationLoss != before.ElevationLoss ||
+		res.HasElevation != before.HasElevation || res.DEMElevation != before.DEMElevation {
+		t.Errorf("result changed: gain %v loss %v has %v dem %v", res.ElevationGain, res.ElevationLoss, res.HasElevation, res.DEMElevation)
+	}
+}
+
+func TestApplyWithoutConfiguration(t *testing.T) {
+	fake := demtest.NewFake(t, heightByIndex)
+	unset(t, "PUBLIC_VALHALLA_URL")
+	t.Setenv("VALHALLA_URL", "")
+
+	err := Apply(context.Background(), parse(t, gpxDoc(pointCount, false)))
+	if !errors.Is(err, ErrNotConfigured) {
+		t.Errorf("Apply = %v, want ErrNotConfigured", err)
+	}
+	if got := fake.Requests(); got != 0 {
+		t.Errorf("valhalla requests = %d, want 0", got)
+	}
+}
+
+func TestApplyWithoutPoints(t *testing.T) {
+	useFake(t, heightByIndex)
+	if err := Apply(context.Background(), nil); !errors.Is(err, ErrNoPoints) {
+		t.Errorf("Apply(nil) = %v, want ErrNoPoints", err)
+	}
+}
+
+func TestApplyRejectsIdenticalHeights(t *testing.T) {
+	useFake(t, func(int, float64, float64) *float64 {
+		h := 250.0
+		return &h
+	})
+	res := parse(t, gpxDoc(pointCount, false))
+	before := *res
+
+	err := Apply(context.Background(), res)
+	if !errors.Is(err, ErrNoUsableHeights) {
+		t.Fatalf("Apply = %v, want ErrNoUsableHeights", err)
+	}
+	if res.HasElevation || res.DEMElevation || res.ElevationGain != before.ElevationGain {
+		t.Errorf("result changed: gain %v has %v dem %v", res.ElevationGain, res.HasElevation, res.DEMElevation)
+	}
+}
+
+// TestApplyAgainstRealValhalla runs only with WANDERER_TEST_VALHALLA_URL set. It
+// asserts structure, not heights, because terrain data changes.
+func TestApplyAgainstRealValhalla(t *testing.T) {
+	url := os.Getenv("WANDERER_TEST_VALHALLA_URL")
+	if url == "" {
+		t.Skip("WANDERER_TEST_VALHALLA_URL is not set")
+	}
+	t.Setenv("VALHALLA_URL", url)
+	doc := `<gpx><trk><trkseg>` +
+		`<trkpt lat="47.27" lon="11.39"/><trkpt lat="47.28" lon="11.40"/><trkpt lat="47.29" lon="11.41"/>` +
+		`</trkseg></trk></gpx>`
+	res := parse(t, []byte(doc))
+
+	if err := Apply(context.Background(), res); err != nil {
+		t.Fatalf("Apply = %v, want nil", err)
+	}
+	if !res.DEMElevation {
+		t.Error("DEMElevation = false, want true")
+	}
+	for name, v := range map[string]float64{"gain": res.ElevationGain, "loss": res.ElevationLoss} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			t.Errorf("%s = %v, want a finite number", name, v)
+		}
 	}
 }

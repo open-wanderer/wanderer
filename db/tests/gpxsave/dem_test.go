@@ -274,3 +274,48 @@ func TestDemSkippedInsideBatchTransaction(t *testing.T) {
 		t.Errorf("valhalla requests = %d, want 0 inside a batch transaction", got)
 	}
 }
+
+func TestUnchangedGpxKeepsTerrainCorrection(t *testing.T) {
+	f := newGpxSaveFixture(t)
+	terrain := []float64{100, 400}
+	fake := demtest.NewFake(t, func(i int, _, _ float64) *float64 {
+		h := terrain[i]
+		return &h
+	})
+	t.Setenv("VALHALLA_URL", fake.URL())
+	file := minimalGpx("Hill", true)
+
+	created := createTrail(t, f, map[string]string{}, "track.gpx", file)
+	id := created["id"].(string)
+	if got := num(t, created, "elevation_gain"); got != 30 {
+		t.Fatalf("setup: elevation_gain = %v, want the file's 30", got)
+	}
+	rec := jsonRequestAs(t, f.handler, f.user, http.MethodPatch, trailsPath+"/"+id, map[string]string{"elevation_source": "dem"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dem: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := num(t, decodeBody(t, rec), "elevation_gain"); got != 300 {
+		t.Fatalf("setup: elevation_gain after the correction = %v, want 300", got)
+	}
+
+	rec = patchTrail(t, f, id, map[string]string{"name": "Renamed"}, "track.gpx", file)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := num(t, decodeBody(t, rec), "elevation_gain"); got != 300 {
+		t.Errorf("elevation_gain after resending the same file = %v, want the terrain 300", got)
+	}
+	requireFlags(t, f, "trails", id, true, true)
+
+	rec = patchTrail(t, f, id, map[string]string{"elevation_source": "file"}, "track.gpx", file)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("file: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := num(t, decodeBody(t, rec), "elevation_gain"); got != 30 {
+		t.Errorf("elevation_gain after elevation_source=file with the same file = %v, want the file's 30", got)
+	}
+	requireFlags(t, f, "trails", id, false, true)
+	if got := fake.Requests(); got != 1 {
+		t.Errorf("valhalla requests = %d, want 1", got)
+	}
+}
