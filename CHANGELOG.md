@@ -10,6 +10,7 @@
 - Administrators can set an instance name, welcome texts, the about text, an announcement banner and footer links to an imprint, privacy policy, terms and contact, and can hide parts of the landing page. See [landing page and footer](https://wanderer.to/run/frontend-configuration/instance-settings).
 - The server builds one world map archive for the offline map of the app. At the first start after the update it downloads about 45 MB once from `build.protomaps.com`, also when no region is enabled. Behind a firewall, allow that host. Set `REGION_ARCHIVE_WORLD=false` on the `db` service to prevent the download. The app downloads the archive once. See [world map archive](https://wanderer.to/run/backend-configuration/region-catalogue#world-map-archive).
 - After sign-in the app downloads a map of the whole world once, together with the fonts and icons of the map, about 65 MB in total, and only over Wi-Fi that is not metered. Without a connection, the map tab then shows this map with the downloaded regions in full detail instead of an offline message. See [offline use](https://wanderer.to/app/offline-use#world-map).
+- Without a connection, the map tab shows the trails of your Library that are already on your instance, grouped into clusters as online. The panel lists the ones in view, and a selected trail opens as usual and shows its route. Filters that need the instance and the search bar are disabled until the connection returns. See [offline use](https://wanderer.to/app/offline-use#trails-on-the-offline-map).
 
 ## Deprecations
 

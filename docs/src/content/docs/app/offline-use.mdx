@@ -54,6 +54,14 @@ After you sign in, the app fetches a coarse map of the whole world once. It happ
 
 Offline, it fills the map wherever you have not downloaded a region, and the downloaded regions are drawn on top of it in full detail. Zooming in beyond its detail enlarges it. If your instance does not offer a world map, only the regions are shown. Administrators find the details under [world map archive](/run/backend-configuration/region-catalogue#world-map-archive).
 
+## Trails on the offline map
+
+Without a connection, the **Trails** tab shows the trails of your Library that are already on your instance. They are grouped into numbered clusters as online; tap a cluster to zoom in. The panel at the bottom lists every one of them in the visible area, with a small offline icon next to the count. Trails you recorded, imported or planned appear once they are uploaded.
+
+Tap a marker to see the trail's card and route, and tap the card to open the trail. A trail downloaded with an earlier version of the app shows its route offline once you have opened it while connected; until then the card shows without a route. Sorting and the filters for categories, difficulty, distance, elevation and dates work offline. Tags, Author, Public, Private, Shared, Like Status and Completion Status are greyed out, as is the search bar, until the connection returns; values you set there are kept and apply again online. The crosshair button centers the map on your position offline as well.
+
+When the connection comes back, the tab loads your instance's trails for the same view, and the map stays where it is.
+
 ## The Library
 
 <PhoneGrid src={libraryShot} alt="The Library tab">
@@ -74,7 +82,7 @@ Trails you create offline carry a sync status chip: **Waiting to upload** while 
 | [Recording a trail](/app/record-a-trail) | ✅ (uploads later; the *Follow roads* / *Recalculate heights* options are skipped) |
 | [Importing a file](/app/record-a-trail#importing-a-file) | ✅ GPX only; other formats need a connection |
 | [Navigating](/app/navigate-a-trail) a downloaded trail | ✅ |
-| Browsing/searching your instance's trails | ❌ needs a connection; the map shows only downloaded trails |
+| Browsing/searching your instance's trails | ❌ needs a connection; offline the map shows the trails of your Library, see [trails on the offline map](#trails-on-the-offline-map) |
 | Liking a trail | ❌ needs a connection |
 | Editing or deleting a trail that is already on your instance | ❌ needs a connection |
 | [Route planning](/app/plan-a-route) | ❌ needs a connection (routing runs on the instance) |
