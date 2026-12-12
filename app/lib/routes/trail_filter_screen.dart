@@ -18,6 +18,7 @@ import 'package:wanderer/models/subcategory.dart';
 import 'package:wanderer/models/tag.dart';
 import 'package:wanderer/provider/category_preference_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
+import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/subcategory_preference_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
@@ -63,6 +64,12 @@ class _TrailFilterScreenState extends ConsumerState<TrailFilterScreen> {
     final filter = ref.watch(trailFilterProvider(widget.filterId));
     final categories = ref.watch(categoryProvider);
     final unit = ref.watch(unitProvider);
+    final offline = !ref.watch(onlineStatusProvider);
+    final disabledLabel = TextTheme.of(context).labelLarge?.copyWith(
+      color: offline
+          ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38)
+          : null,
+    );
 
     // Hide categories the user has marked visible:false in
     // preferences. A null/absent preference means visible (`!= false`).
@@ -235,105 +242,144 @@ class _TrailFilterScreenState extends ConsumerState<TrailFilterScreen> {
                         ),
                 ),
 
-                Text(l10n.tags, style: TextTheme.of(context).labelLarge),
-                const SizedBox(height: 8),
+                // Tags, author and completion only run on the instance. Offline
+                // they stay as set and are applied again once it is reachable.
+                _OfflineDisabled(
+                  disabled: offline,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(l10n.tags, style: TextTheme.of(context).labelLarge),
+                      const SizedBox(height: 8),
 
-                WandererAutocomplete<Tag>(
-                  hintText:
-                      AppLocalizations.of(context)?.filter_tags ??
-                      "Filter tags",
-                  initialTags: filter.value?.tags
-                      .map((t) => DynamicTagData(t.name, t))
-                      .toList(),
-                  optionsBuilder: (textEditingValue) async {
-                    final tags = await ref
-                        .read(tagProvider.notifier)
-                        .searchByName(textEditingValue.text);
-                    final tagData = tags
-                        .map((t) => DynamicTagData(t.name, t))
-                        .toList();
+                      WandererAutocomplete<Tag>(
+                        hintText:
+                            AppLocalizations.of(context)?.filter_tags ??
+                            "Filter tags",
+                        initialTags: filter.value?.tags
+                            .map((t) => DynamicTagData(t.name, t))
+                            .toList(),
+                        optionsBuilder: (textEditingValue) async {
+                          final tags = await ref
+                              .read(tagProvider.notifier)
+                              .searchByName(textEditingValue.text);
+                          final tagData = tags
+                              .map((t) => DynamicTagData(t.name, t))
+                              .toList();
 
-                    return tagData;
-                  },
-                  onSubmitted: (value) {
-                    final newTag = Tag(name: value);
+                          return tagData;
+                        },
+                        onSubmitted: (value) {
+                          final newTag = Tag(name: value);
 
-                    ref
-                        .read(trailFilterProvider(widget.filterId).notifier)
-                        .addTag(newTag);
-                    return DynamicTagData(value, Tag(name: value));
-                  },
-                  onSelected: (value) => ref
-                      .read(trailFilterProvider(widget.filterId).notifier)
-                      .addTag(value.data),
-                  onDeleted: (value) => ref
-                      .read(trailFilterProvider(widget.filterId).notifier)
-                      .removeTag(value.data),
+                          ref
+                              .read(
+                                trailFilterProvider(widget.filterId).notifier,
+                              )
+                              .addTag(newTag);
+                          return DynamicTagData(value, Tag(name: value));
+                        },
+                        onSelected: (value) => ref
+                            .read(trailFilterProvider(widget.filterId).notifier)
+                            .addTag(value.data),
+                        onDeleted: (value) => ref
+                            .read(trailFilterProvider(widget.filterId).notifier)
+                            .removeTag(value.data),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 16),
 
-                Text(l10n.author, style: TextTheme.of(context).labelLarge),
-                const SizedBox(height: 8),
+                _OfflineDisabled(
+                  disabled: offline,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.author,
+                        style: TextTheme.of(context).labelLarge,
+                      ),
+                      const SizedBox(height: 8),
 
-                if (f.author != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: _AuthorChip(
-                      actor: f.author!,
-                      onDeleted: () => ref
-                          .read(trailFilterProvider(widget.filterId).notifier)
-                          .updateFilter(
-                            (filter) => filter.copyWith(author: null),
+                      if (f.author != null)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _AuthorChip(
+                            actor: f.author!,
+                            onDeleted: () => ref
+                                .read(
+                                  trailFilterProvider(widget.filterId).notifier,
+                                )
+                                .updateFilter(
+                                  (filter) => filter.copyWith(author: null),
+                                ),
                           ),
-                    ),
-                  )
-                else
-                  WandererActorSearch(
-                    hintText: l10n.author,
-                    onSelected: (actor) => ref
-                        .read(trailFilterProvider(widget.filterId).notifier)
-                        .updateFilter(
-                          (filter) => filter.copyWith(author: actor),
+                        )
+                      else
+                        WandererActorSearch(
+                          hintText: l10n.author,
+                          onSelected: (actor) => ref
+                              .read(
+                                trailFilterProvider(widget.filterId).notifier,
+                              )
+                              .updateFilter(
+                                (filter) => filter.copyWith(author: actor),
+                              ),
+                          onCleared: () => ref
+                              .read(
+                                trailFilterProvider(widget.filterId).notifier,
+                              )
+                              .updateFilter(
+                                (filter) => filter.copyWith(author: null),
+                              ),
                         ),
-                    onCleared: () => ref
-                        .read(trailFilterProvider(widget.filterId).notifier)
-                        .updateFilter(
-                          (filter) => filter.copyWith(author: null),
-                        ),
+                    ],
                   ),
+                ),
                 const SizedBox(height: 16),
 
                 Text(
                   AppLocalizations.of(context)?.visibilty_status ??
                       "Visibility status",
-                  style: TextTheme.of(context).labelLarge,
+                  style: disabledLabel,
                 ),
                 CheckboxListTile(
                   dense: true,
                   value: filter.value?.public,
                   title: Text(l10n.public),
-                  onChanged: (value) => ref
-                      .read(trailFilterProvider(widget.filterId).notifier)
-                      .updateFilter((filter) => filter.copyWith(public: value)),
+                  onChanged: offline
+                      ? null
+                      : (value) => ref
+                            .read(trailFilterProvider(widget.filterId).notifier)
+                            .updateFilter(
+                              (filter) => filter.copyWith(public: value),
+                            ),
                 ),
                 CheckboxListTile(
                   dense: true,
                   value: filter.value?.private,
                   title: Text(l10n.private),
-                  onChanged: (value) => ref
-                      .read(trailFilterProvider(widget.filterId).notifier)
-                      .updateFilter(
-                        (filter) => filter.copyWith(private: value),
-                      ),
+                  onChanged: offline
+                      ? null
+                      : (value) => ref
+                            .read(trailFilterProvider(widget.filterId).notifier)
+                            .updateFilter(
+                              (filter) => filter.copyWith(private: value),
+                            ),
                 ),
                 CheckboxListTile(
                   dense: true,
                   value: filter.value?.shared,
                   title: Text(l10n.shared),
 
-                  onChanged: (value) => ref
-                      .read(trailFilterProvider(widget.filterId).notifier)
-                      .updateFilter((filter) => filter.copyWith(shared: value)),
+                  onChanged: offline
+                      ? null
+                      : (value) => ref
+                            .read(trailFilterProvider(widget.filterId).notifier)
+                            .updateFilter(
+                              (filter) => filter.copyWith(shared: value),
+                            ),
                 ),
                 const SizedBox(height: 16),
 
@@ -467,51 +513,65 @@ class _TrailFilterScreenState extends ConsumerState<TrailFilterScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                Text(l10n.like_status, style: TextTheme.of(context).labelLarge),
+                Text(l10n.like_status, style: disabledLabel),
                 CheckboxListTile(
                   dense: true,
                   value: filter.value?.liked,
                   title: Text(l10n.liked),
-                  onChanged: (value) => ref
-                      .read(trailFilterProvider(widget.filterId).notifier)
-                      .updateFilter((filter) => filter.copyWith(liked: value)),
+                  onChanged: offline
+                      ? null
+                      : (value) => ref
+                            .read(trailFilterProvider(widget.filterId).notifier)
+                            .updateFilter(
+                              (filter) => filter.copyWith(liked: value),
+                            ),
                 ),
                 const SizedBox(height: 16),
 
-                Text(
-                  l10n.completion_status,
-                  style: TextTheme.of(context).labelLarge,
-                ),
-                const SizedBox(height: 8),
+                _OfflineDisabled(
+                  disabled: offline,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.completion_status,
+                        style: TextTheme.of(context).labelLarge,
+                      ),
+                      const SizedBox(height: 8),
 
-                WandererRadioGroup<CompletionStatus>(
-                  name: "completion_status",
-                  initialValue: CompletionStatus.fromBool(
-                    filter.value?.completed,
+                      WandererRadioGroup<CompletionStatus>(
+                        name: "completion_status",
+                        initialValue: CompletionStatus.fromBool(
+                          filter.value?.completed,
+                        ),
+
+                        options: [
+                          WandererRadioOption(
+                            label: l10n.completed,
+                            value: CompletionStatus.completed,
+                          ),
+                          WandererRadioOption(
+                            label: l10n.not_completed,
+                            value: CompletionStatus.notCompleted,
+                          ),
+                          WandererRadioOption(
+                            label: l10n.no_preference,
+                            value: CompletionStatus.noPreference,
+                          ),
+                        ],
+
+                        onValueChanged: (status) {
+                          ref
+                              .read(
+                                trailFilterProvider(widget.filterId).notifier,
+                              )
+                              .updateFilter(
+                                (f) => f.copyWith(completed: status?.toBool()),
+                              );
+                        },
+                      ),
+                    ],
                   ),
-
-                  options: [
-                    WandererRadioOption(
-                      label: l10n.completed,
-                      value: CompletionStatus.completed,
-                    ),
-                    WandererRadioOption(
-                      label: l10n.not_completed,
-                      value: CompletionStatus.notCompleted,
-                    ),
-                    WandererRadioOption(
-                      label: l10n.no_preference,
-                      value: CompletionStatus.noPreference,
-                    ),
-                  ],
-
-                  onValueChanged: (status) {
-                    ref
-                        .read(trailFilterProvider(widget.filterId).notifier)
-                        .updateFilter(
-                          (f) => f.copyWith(completed: status?.toBool()),
-                        );
-                  },
                 ),
                 const SizedBox(height: 16),
               ],
@@ -520,6 +580,29 @@ class _TrailFilterScreenState extends ConsumerState<TrailFilterScreen> {
         },
         loading: () => Center(child: CircularProgressIndicator()),
         error: (err, stack) => WandererError(err: err, stack: stack),
+      ),
+    );
+  }
+}
+
+/// Makes [child] inert and dimmed to Material's disabled alpha. Always in the
+/// tree, so a connection change does not rebuild the field's own state.
+class _OfflineDisabled extends StatelessWidget {
+  final bool disabled;
+  final Widget child;
+
+  const _OfflineDisabled({required this.disabled, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      enabled: !disabled,
+      child: ExcludeFocus(
+        excluding: disabled,
+        child: IgnorePointer(
+          ignoring: disabled,
+          child: Opacity(opacity: disabled ? 0.38 : 1, child: child),
+        ),
       ),
     );
   }
