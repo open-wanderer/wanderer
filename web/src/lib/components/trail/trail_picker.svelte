@@ -65,12 +65,15 @@
             return;
         }
 
-        trailFile = files.item(0);
-        if (!trailFile) {
+        const file = files.item(0);
+        if (!file) {
             return;
         }
-        const parseResult = await fromFile(trailFile);
+        const parseResult = await fromFile(file);
 
+        // Upload the GPX the file was converted to, not the FIT, TCX or KML
+        // itself: the server measures GPX only.
+        trailFile = parseResult.gpxFile;
         trailData = parseResult.gpxData;
 
         onchange?.(trailData);
