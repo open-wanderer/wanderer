@@ -629,9 +629,29 @@ func TestNesting(t *testing.T) {
 			t.Errorf("PointCount = %d, want 1", res.PointCount)
 		}
 	})
-	t.Run("leading non-GPX root ends the document", func(t *testing.T) {
-		res, err := parseString(`<foo/><gpx>` + onePoint + `</gpx>`)
-		wantErr(t, res, err, ErrNoTrack)
+	t.Run("a root other than <gpx> is malformed", func(t *testing.T) {
+		docs := map[string]string{
+			"leading empty element": `<foo/><gpx>` + onePoint + `</gpx>`,
+			"kml": `<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>` +
+				`<Placemark><LineString><coordinates>11,47 11.001,47</coordinates></LineString>` +
+				`</Placemark></Document></kml>`,
+			"upper case": `<GPX>` + onePoint + `</GPX>`,
+		}
+		for name, doc := range docs {
+			t.Run(name, func(t *testing.T) {
+				res, err := parseString(doc)
+				wantErr(t, res, err, ErrMalformed)
+			})
+		}
+	})
+	t.Run("a prefixed <gpx> root is read", func(t *testing.T) {
+		res, err := parseString(`<g:gpx xmlns:g="http://www.topografix.com/GPX/1/1">` + onePoint + `</g:gpx>`)
+		if err != nil {
+			t.Fatalf("got %v", err)
+		}
+		if res.PointCount != 1 {
+			t.Errorf("PointCount = %d, want 1", res.PointCount)
+		}
 	})
 	t.Run("stray end tag inside the root stays malformed", func(t *testing.T) {
 		docs := map[string]string{

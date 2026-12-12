@@ -433,6 +433,11 @@ func (b *builder) start(t xml.StartElement) {
 		return
 	}
 	name := t.Name.Local
+	if len(b.stack) == 0 && name != "gpx" {
+		// A KML or any other XML document is not a GPX without a track.
+		b.err = fmt.Errorf("%w: root element is not <gpx>", ErrMalformed)
+		return
+	}
 	parent := b.parent()
 	b.stack = append(b.stack, name)
 	switch name {

@@ -42,7 +42,7 @@ var (
 	// ErrMalformed, not ErrTooLarge.
 	ErrTooLarge = errors.New("gpx: input exceeds size limit")
 	// ErrMalformed reports a document the decoder refuses for any other reason,
-	// including nesting deeper than maxDepth, a run of more than maxRun bytes
+	// including a root element other than <gpx>, nesting deeper than maxDepth, a run of more than maxRun bytes
 	// without a '<', and a measurement out of range: a non-finite distance,
 	// elevation total or centroid, or a summed duration that overflows. The run
 	// limit covers character data and tags; comments, CDATA sections and
