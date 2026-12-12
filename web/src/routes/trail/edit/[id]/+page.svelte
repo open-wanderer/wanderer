@@ -2813,9 +2813,9 @@
                     $formData.elevation_loss,
                 )}
             {/if}
-            {#if editingBasicInfo && (lockedMetrics.elevation_gain === "staged" || lockedMetrics.elevation_gain === "terrain")}
+            {#if editingBasicInfo && (lockedMetrics.elevation_gain === "staged" || lockedMetrics.elevation_gain === "terrain" || lockedMetrics.elevation_gain === "terrain-on-save")}
                 <p class="col-span-2 text-sm text-gray-500">
-                    {lockedMetrics.elevation_gain === "staged"
+                    {lockedMetrics.elevation_gain === "staged" || lockedMetrics.elevation_gain === "terrain-on-save"
                         ? $_("elevation-staged-fields-hint")
                         : elevationButton.kind === "reset"
                           ? $_("elevation-terrain-fields-reset-hint")

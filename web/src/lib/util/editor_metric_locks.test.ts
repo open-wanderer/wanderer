@@ -15,7 +15,7 @@ import {
 const allFalse: MetricLocks = { distance: null, duration: null, elevation_gain: null, elevation_loss: null };
 const allTrue: MetricLocks = { distance: "file", duration: "file", elevation_gain: "file", elevation_loss: "file" };
 
-const noChoice = { stored: null, storedHoldsRoute: false, stage: null };
+const noChoice = { terrainAvailable: false, stored: null, storedHoldsRoute: false, stage: null };
 
 describe("metricLocks", () => {
     const flags = [false, true];
@@ -94,8 +94,27 @@ describe("metricLocks with an elevation choice", () => {
         expect(elevationReasons(input({ stage: fileStage }))).toBe("staged");
     });
 
-    it("leaves a stored terrain record editable while a new file or redrawn route is pending", () => {
-        expect(elevationReasons(input({ stored: terrain, storedHoldsRoute: false }))).toBeNull();
+    it("ends a stored terrain lock while a new file or redrawn route is pending", () => {
+        expect(elevationReasons(input({ stored: terrain, storedHoldsRoute: false }), { ...measured, hasElevation: true })).toBe("file");
+        expect(elevationReasons(input({ stored: terrain, storedHoldsRoute: false, terrainAvailable: false }))).toBeNull();
+    });
+
+    it("locks a pending file without heights while terrain data is available", () => {
+        expect(elevationReasons(input({ storedHoldsRoute: false }))).toBe("terrain-on-save");
+        expect(elevationReasons(input({ stored: null, storedHoldsRoute: false }))).toBe("terrain-on-save");
+        expect(elevationReasons(input({ stored: terrain, storedHoldsRoute: false }))).toBe("terrain-on-save");
+    });
+
+    it("leaves a pending file without heights editable while terrain data is unavailable", () => {
+        expect(elevationReasons(input({ storedHoldsRoute: false, terrainAvailable: false }))).toBeNull();
+    });
+
+    it("leaves gain and loss of the stored file editable, since a save without upload does no lookup", () => {
+        expect(elevationReasons(input({ storedHoldsRoute: true }))).toBeNull();
+    });
+
+    it("a staged choice wins over the lookup on save", () => {
+        expect(elevationReasons(input({ storedHoldsRoute: false, stage: demStage }))).toBe("staged");
     });
 
     it("locks a staged dem choice on a record that is not terrain", () => {

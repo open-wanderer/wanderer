@@ -17,12 +17,15 @@ export type GpxMetricFacts = {
 
 export type LockableMetric = "distance" | "duration" | "elevation_gain" | "elevation_loss";
 
-/** Why a field is read-only: the file measures it, a terrain correction keeps it, or a staged choice sets it. */
-export type MetricLock = "file" | "terrain" | "staged" | null;
+/**
+ * Why a field is read-only: the file measures it, a terrain correction keeps
+ * it, a staged choice sets it, or the save looks the heights up in terrain data.
+ */
+export type MetricLock = "file" | "terrain" | "staged" | "terrain-on-save" | null;
 
 export type MetricLocks = Record<LockableMetric, MetricLock>;
 
-export type MetricElevationInput = Pick<EditorElevationInput, "stored" | "storedHoldsRoute" | "stage">;
+export type MetricElevationInput = Pick<EditorElevationInput, "terrainAvailable" | "stored" | "storedHoldsRoute" | "stage">;
 
 /**
  * The fields whose value the save decides, so typing them would be pointless.
@@ -38,14 +41,22 @@ export type MetricElevationInput = Pick<EditorElevationInput, "stored" | "stored
  * loss whatever the client sends, which is why terrain availability and
  * correctability are not read. A staged choice, in either direction, makes the
  * server measure the stored file and overwrite gain and loss.
+ *
+ * A file that goes along with the save and has points but no heights gets its
+ * gain and loss from terrain data when terrain data is available. Only a
+ * failed lookup keeps the values that were sent, so typing them is pointless.
  */
 export function metricLocks(facts: GpxMetricFacts, elevation: MetricElevationInput): MetricLocks {
     const locks = fileLocks(facts);
+    const uploadWithoutHeights =
+        facts.hasFile && facts.hasPoint && !facts.hasElevation && !elevation.storedHoldsRoute;
     const elevationLock: MetricLock = elevation.stage
         ? "staged"
         : elevation.stored?.terrain && elevation.storedHoldsRoute
           ? "terrain"
-          : null;
+          : uploadWithoutHeights && elevation.terrainAvailable
+            ? "terrain-on-save"
+            : null;
     if (elevationLock) {
         locks.elevation_gain = elevationLock;
         locks.elevation_loss = elevationLock;
