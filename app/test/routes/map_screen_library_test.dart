@@ -2,52 +2,25 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:go_router/go_router.dart';
 import 'package:maplibre/maplibre.dart' as ml;
-import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/map/center_on_location_button.dart';
 import 'package:wanderer/components/map/cluster_layer.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
 import 'package:wanderer/components/map/map_marker_gestures.dart';
-import 'package:wanderer/components/trail/trail_card.dart';
 import 'package:wanderer/components/trail/trail_list_item.dart';
-import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/category.dart';
-import 'package:wanderer/models/subcategory.dart';
 import 'package:wanderer/models/tag.dart';
 import 'package:wanderer/models/trail.dart';
-import 'package:wanderer/models/trail_summary.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
-import 'package:wanderer/provider/api_provider.dart';
-import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/foreground_position_stream_provider.dart';
-import 'package:wanderer/provider/local_settings_provider.dart';
-import 'package:wanderer/provider/map_style_json_provider.dart';
-import 'package:wanderer/provider/map_style_sources_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
-import 'package:wanderer/provider/settings_provider.dart';
-import 'package:wanderer/provider/trail/category_provider.dart';
-import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
-import 'package:wanderer/provider/trail/trail_library_provider.dart';
-import 'package:wanderer/provider/trail/trail_polyline_provider.dart';
-import 'package:wanderer/routes/map_screen.dart';
 import 'package:wanderer/util/geo/polyline.dart';
 
-import '../components/map/fake_map_platform.dart';
 import 'map_test_support.dart';
-
-final _library = [
-  libraryTrail('pair-a', lat: 47.0, lon: 11.0, name: 'Pair A'),
-  libraryTrail('pair-b', lat: 47.0001, lon: 11.0001, name: 'Pair B'),
-  libraryTrail('solo', lat: 46.5, lon: 10.5, name: 'Solo'),
-  libraryTrail('', lat: 47.5, lon: 11.5, name: 'Unsynced capture'),
-  libraryTrail('no-lat', name: 'No position'),
-];
 
 /// Three trails inside the fake map's first area and one far outside it, with
 /// distinct creation dates so the default order (newest first) is fixed.
@@ -65,213 +38,10 @@ const _farRegion = ml.LngLatBounds(
   latitudeNorth: 31,
 );
 
-/// A pumped [MapScreen] on a fake native map that lays out its children.
-class _MapTab {
-  _MapTab(
-    this.tester,
-    this.container,
-    this.backend,
-    this.platform,
-    this.stub,
-    this.router,
-  );
-
-  final WidgetTester tester;
-  final ProviderContainer container;
-  final MapBackend backend;
-  final FakeMapPlatform platform;
-  final MapStubLibrary stub;
-  final GoRouter router;
-
-  FakeMapState get map => platform.map;
-
-  AppLocalizations get l10n =>
-      AppLocalizations.of(tester.element(find.byType(MapScreen)))!;
-
-  String get location => router.state.uri.toString();
-
-  /// The ids of the trail rows the sheet has built, top to bottom.
-  List<String> get rowIds => tester
-      .widgetList<TrailCard>(find.byType(TrailCard))
-      .map((card) => card.trail.id)
-      .toList();
-
-  /// The trail shown on the selected card, or null when there is none.
-  TrailSummary? get selected => tester
-      .widgetList<TrailListItem>(find.byType(TrailListItem))
-      .map((card) => card.trail)
-      .firstOrNull;
-
-  /// Whether the sheet is hidden behind a selection.
-  bool get sheetHidden => tester
-      .widget<IgnorePointer>(find.byKey(const ValueKey('trail_sheet')))
-      .ignoring;
-
-  /// How many single-trail requests the server received.
-  int get trailFetches => backend.requests
-      .where((p) => p.startsWith('/api/v1/trail/') && !p.endsWith('/filter'))
-      .length;
-
-  /// The route lines the map has been given to draw.
-  List<ml.Layer> get lines => map.widget.layers;
-
-  /// Taps the [index]th trail marker on the map.
-  Future<void> tapMarker([int index = 0]) async {
-    await tester.tapAt(
-      tester.getCenter(find.byType(MapMarkerGestures).at(index)),
-    );
-    await settle();
-  }
-
-  /// Whether the result list in the sheet shows its loading skeleton.
-  bool get sheetIsSkeleton => tester
-      .widget<SkeletonizerScope>(
-        find.descendant(
-          of: find.byType(DraggableScrollableSheet),
-          matching: find.byType(SkeletonizerScope),
-        ),
-      )
-      .enabled;
-
-  /// Moves the visible area of the fake map and lets the map report that it
-  /// stopped.
-  Future<void> panTo(ml.LngLatBounds region, {double zoom = 9}) async {
-    map.visibleRegion = region;
-    map.cameraNow = ml.MapCamera(
-      center: ml.Geographic(
-        lat: (region.latitudeNorth + region.latitudeSouth) / 2,
-        lon: (region.longitudeEast + region.longitudeWest) / 2,
-      ),
-      zoom: zoom,
-      bearing: 30,
-      pitch: 20,
-    );
-    map.emit(const ml.MapEventCameraIdle());
-    await settle();
-  }
-
-  /// Lets the debounce of a started search pass and the search finish, and
-  /// the sheet finish its switch from the skeleton to the rows.
-  Future<void> settle() async {
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump(const Duration(seconds: 1));
-  }
-
-  Future<void> goOffline() async {
-    container.read(onlineStatusProvider.notifier).markOffline();
-    await tester.pump();
-  }
-
-  Future<void> goOnline() async {
-    container.read(onlineStatusProvider.notifier).markOnline();
-    await tester.pump();
-  }
-
-  Map<String, dynamic> get lastClusterWrite {
-    final write = map.fakeStyle.geoJsonUpdates.lastWhere(
-      (u) => u.id == kClusterSourceId,
-    );
-    return jsonDecode(write.data) as Map<String, dynamic>;
-  }
-
-  List<Map<String, dynamic>> featuresOf(Map<String, dynamic> collection) =>
-      (collection['features'] as List).cast<Map<String, dynamic>>();
-}
-
-Future<_MapTab> _open(
-  WidgetTester tester, {
-  bool online = true,
-  bool holdClusterSearch = false,
-  bool holdTrailSearch = false,
-  bool holdFilter = false,
-  List<Trail>? library,
-  LocationMarkerPosition? position,
-  List<Map<String, dynamic>> hits = const [],
-  List<Map<String, dynamic>> features = const [],
-  Map<String, String> storedLines = const {},
-}) async {
-  tester.view.physicalSize = const Size(1080, 4000);
-  tester.view.devicePixelRatio = 2.0;
-  addTearDown(tester.view.reset);
-
-  final platform = FakeMapPlatform.install(renderChildren: true);
-  final backend = MapBackend();
-  backend.healthStatus = 503;
-  backend.trailHits = hits;
-  backend.clusterFeatures = features;
-  if (holdClusterSearch) backend.holdClusterSearch = Completer<void>();
-  if (holdTrailSearch) backend.holdTrailSearch = Completer<void>();
-  if (holdFilter) backend.holdFilter = Completer<void>();
-  final stub = MapStubLibrary(library ?? _library);
-  final container = ProviderContainer(
-    retry: (_, _) => null,
-    overrides: [
-      apiProvider.overrideWith(() => MapStubApi(backend)),
-      authProvider.overrideWith(MapStubSignedInAuth.new),
-      trailLibraryProvider.overrideWith(stub.create),
-      storedTrailPolylineProvider.overrideWith((ref, id) => storedLines[id]),
-      mapStyleJsonProvider.overrideWith((ref) => testMapStyle),
-      mapStyleSourcesProvider.overrideWith(MapStubSources.new),
-      settingsProvider.overrideWithValue(null),
-      categoryProvider.overrideWith(MapNoCategories.new),
-      subcategoryProvider.overrideWithValue(const <Subcategory>[]),
-      unitProvider.overrideWithValue('metric'),
-      liveLocationProvider.overrideWith(
-        (ref) => Stream<LocationMarkerPosition?>.multi((controller) {
-          if (position != null) controller.add(position);
-        }),
-      ),
-    ],
-  );
-  addTearDown(container.dispose);
-  if (!online) container.read(onlineStatusProvider.notifier).markOffline();
-
-  Widget page(String text) => Scaffold(body: Text(text));
-  final router = GoRouter(
-    routes: [
-      GoRoute(
-        path: '/',
-        builder: (context, state) => const Scaffold(
-          body: MapScreen(
-            initialCenter: ml.Geographic(lat: 47, lon: 11),
-            initialZoom: 9,
-          ),
-        ),
-      ),
-      GoRoute(path: '/search', builder: (_, _) => page('search')),
-      GoRoute(path: '/trail/filter', builder: (_, _) => page('filter')),
-      GoRoute(path: '/trail/sort', builder: (_, _) => page('sort')),
-      GoRoute(
-        path: '/trail/local/:localId',
-        builder: (_, state) => page('local ${state.pathParameters['localId']}'),
-      ),
-      GoRoute(
-        path: '/trail/:id',
-        builder: (_, state) => page('trail ${state.pathParameters['id']}'),
-      ),
-    ],
-  );
-  addTearDown(router.dispose);
-
-  await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp.router(
-        routerConfig: router,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-      ),
-    ),
-  );
-  final tab = _MapTab(tester, container, backend, platform, stub, router);
-  await tab.settle();
-  return tab;
-}
-
 void main() {
   testWidgets('offline from the start the library fills the cluster source '
       'and the markers', (tester) async {
-    final tab = await _open(tester, online: false);
+    final tab = await openMapTab(tester, online: false);
 
     final features = tab.featuresOf(tab.lastClusterWrite);
     final clusters = features.where(
@@ -295,7 +65,7 @@ void main() {
 
   testWidgets('a drop swaps the server clusters for the library without a '
       'camera move or a reload', (tester) async {
-    final tab = await _open(tester);
+    final tab = await openMapTab(tester);
     expect(tab.backend.searches, 2);
     expect(tab.stub.builds, 0);
     expect(tab.featuresOf(tab.lastClusterWrite), isEmpty);
@@ -315,7 +85,7 @@ void main() {
 
   testWidgets('a server answer that arrives after the drop does not replace '
       'the library clusters', (tester) async {
-    final tab = await _open(tester, holdClusterSearch: true);
+    final tab = await openMapTab(tester, holdClusterSearch: true);
 
     await tab.goOffline();
     await tab.settle();
@@ -333,7 +103,7 @@ void main() {
   testWidgets('a style reload while offline re-adds the library clusters', (
     tester,
   ) async {
-    final tab = await _open(tester, online: false);
+    final tab = await openMapTab(tester, online: false);
     final expected = tab.lastClusterWrite;
 
     tab.map.setStyle(testMapStyle);
@@ -350,7 +120,11 @@ void main() {
   group('offline sheet', () {
     testWidgets('lists the library trails in view, newest first, with the '
         'exact count and the offline icon', (tester) async {
-      final tab = await _open(tester, online: false, library: _sheetLibrary());
+      final tab = await openMapTab(
+        tester,
+        online: false,
+        library: _sheetLibrary(),
+      );
 
       expect(find.text('3 ${tab.l10n.trail(3)}'), findsOneWidget);
       expect(find.textContaining('+'), findsNothing);
@@ -380,7 +154,7 @@ void main() {
             created: DateTime(2024, 1, 1).add(Duration(minutes: i)),
           ),
       ];
-      final tab = await _open(tester, online: false, library: many);
+      final tab = await openMapTab(tester, online: false, library: many);
 
       expect(find.text('120 ${tab.l10n.trail(120)}'), findsOneWidget);
       expect(find.textContaining('+'), findsNothing);
@@ -391,7 +165,7 @@ void main() {
     });
 
     testWidgets('shows the empty state for an empty library', (tester) async {
-      final tab = await _open(tester, online: false, library: const []);
+      final tab = await openMapTab(tester, online: false, library: const []);
 
       expect(find.text(tab.l10n.no_trails_found), findsOneWidget);
       expect(offlineSheetIcon, findsOneWidget);
@@ -404,7 +178,11 @@ void main() {
     testWidgets('shows the empty state when no trail is in view', (
       tester,
     ) async {
-      final tab = await _open(tester, online: false, library: _sheetLibrary());
+      final tab = await openMapTab(
+        tester,
+        online: false,
+        library: _sheetLibrary(),
+      );
       expect(tab.rowIds, hasLength(3));
 
       await tab.panTo(
@@ -424,7 +202,11 @@ void main() {
     testWidgets('shows the empty state when the filter leaves nothing', (
       tester,
     ) async {
-      final tab = await _open(tester, online: false, library: _sheetLibrary());
+      final tab = await openMapTab(
+        tester,
+        online: false,
+        library: _sheetLibrary(),
+      );
 
       tab.container
           .read(trailFilterProvider('map').notifier)
@@ -438,7 +220,7 @@ void main() {
 
     testWidgets('shows the loading skeleton, not the empty state, until the '
         'library view exists', (tester) async {
-      final tab = await _open(
+      final tab = await openMapTab(
         tester,
         online: false,
         library: _sheetLibrary(),
@@ -456,7 +238,11 @@ void main() {
     });
 
     testWidgets('follows the camera without a server search', (tester) async {
-      final tab = await _open(tester, online: false, library: _sheetLibrary());
+      final tab = await openMapTab(
+        tester,
+        online: false,
+        library: _sheetLibrary(),
+      );
       expect(tab.rowIds, ['new', 'mid', 'old']);
       final writes = tab.map.fakeStyle.geoJsonUpdates.length;
 
@@ -476,7 +262,7 @@ void main() {
     testWidgets('a drop shows the library at once, without a camera event', (
       tester,
     ) async {
-      final tab = await _open(tester, library: _sheetLibrary());
+      final tab = await openMapTab(tester, library: _sheetLibrary());
       expect(tab.backend.searches, 2);
       expect(offlineSheetIcon, findsNothing);
 
@@ -489,7 +275,7 @@ void main() {
     });
 
     testWidgets('online the header has no offline icon', (tester) async {
-      final tab = await _open(tester);
+      final tab = await openMapTab(tester);
 
       expect(offlineSheetIcon, findsNothing);
       expect(find.text('0 ${tab.l10n.trail(0)}'), findsOneWidget);
@@ -497,7 +283,11 @@ void main() {
 
     testWidgets('a cluster tap zooms in and refreshes the list for the new '
         'view without a server search', (tester) async {
-      final tab = await _open(tester, online: false, library: _sheetLibrary());
+      final tab = await openMapTab(
+        tester,
+        online: false,
+        library: _sheetLibrary(),
+      );
       expect(tab.rowIds, ['new', 'mid', 'old']);
 
       tab.map.clusterHits = const [
@@ -528,7 +318,11 @@ void main() {
     });
 
     testWidgets('a tap on a row opens the trail', (tester) async {
-      final tab = await _open(tester, online: false, library: _sheetLibrary());
+      final tab = await openMapTab(
+        tester,
+        online: false,
+        library: _sheetLibrary(),
+      );
 
       await tester.tap(find.byKey(const ValueKey('mid')));
       await tester.pump(const Duration(seconds: 1));
@@ -544,7 +338,7 @@ void main() {
         lat: 47.0,
         lon: 11.0,
       ).copyWith(syncState: TrailSyncState.draft);
-      final tab = await _open(tester, online: false, library: [draft]);
+      final tab = await openMapTab(tester, online: false, library: [draft]);
       expect(tab.rowIds, ['draft-id']);
 
       await tester.tap(find.byKey(const ValueKey('draft-id')));
@@ -561,13 +355,13 @@ void main() {
       accuracy: 5,
     );
 
-    Finder searchBar(_MapTab tab) => find.text(tab.l10n.search);
+    Finder searchBar(MapTab tab) => find.text(tab.l10n.search);
 
-    Finder aboveSearchBar(_MapTab tab, bool Function(Widget) test) => find
+    Finder aboveSearchBar(MapTab tab, bool Function(Widget) test) => find
         .ancestor(of: searchBar(tab), matching: find.byWidgetPredicate(test));
 
     Future<void> setFilter(
-      _MapTab tab,
+      MapTab tab,
       TrailFilter Function(TrailFilter) update,
     ) async {
       tab.container
@@ -586,7 +380,7 @@ void main() {
     testWidgets('offline the search bar absorbs taps and is dimmed', (
       tester,
     ) async {
-      final tab = await _open(tester, online: false);
+      final tab = await openMapTab(tester, online: false);
 
       expect(
         aboveSearchBar(tab, (w) => w is AbsorbPointer && w.absorbing),
@@ -617,7 +411,7 @@ void main() {
     });
 
     testWidgets('online the search bar opens the search', (tester) async {
-      final tab = await _open(tester);
+      final tab = await openMapTab(tester);
 
       expect(
         aboveSearchBar(tab, (w) => w is AbsorbPointer && w.absorbing),
@@ -636,7 +430,7 @@ void main() {
 
     testWidgets('a drop dims the search bar in place and a return restores '
         'it', (tester) async {
-      final tab = await _open(tester);
+      final tab = await openMapTab(tester);
       final before = tester.getRect(searchBar(tab));
 
       await tab.goOffline();
@@ -656,7 +450,7 @@ void main() {
 
     testWidgets('the badge counts three filters online and only the one that '
         'works on the device offline', (tester) async {
-      final tab = await _open(tester);
+      final tab = await openMapTab(tester);
       await setFilter(tab, tagAndLiked(category: true));
       expect(find.text('3'), findsOneWidget);
 
@@ -671,7 +465,7 @@ void main() {
 
     testWidgets('the badge is hidden offline when only server filters are '
         'set', (tester) async {
-      final tab = await _open(tester);
+      final tab = await openMapTab(tester);
       await setFilter(tab, tagAndLiked());
       expect(find.text('2'), findsOneWidget);
 
@@ -687,7 +481,7 @@ void main() {
 
     testWidgets('offline the center button shows and centers on the fix, and '
         'search this area is absent', (tester) async {
-      final tab = await _open(tester, online: false, position: fix);
+      final tab = await openMapTab(tester, online: false, position: fix);
 
       expect(find.byType(CenterOnLocationButton), findsOneWidget);
       expect(find.byType(LocationMarkerLayer), findsOneWidget);
@@ -701,7 +495,7 @@ void main() {
 
     testWidgets('offline without a fix the center button is shown and does '
         'nothing', (tester) async {
-      final tab = await _open(tester, online: false);
+      final tab = await openMapTab(tester, online: false);
 
       expect(find.byType(CenterOnLocationButton), findsOneWidget);
       final button = tester.widget<IconButton>(
@@ -717,7 +511,7 @@ void main() {
 
     testWidgets('offline the center button is hidden while a location is '
         'selected', (tester) async {
-      final tab = await _open(tester, online: false, position: fix);
+      final tab = await openMapTab(tester, online: false, position: fix);
       expect(find.byType(CenterOnLocationButton), findsOneWidget);
 
       tab.map.emit(
@@ -734,7 +528,7 @@ void main() {
 
     testWidgets('online the center button and search this area are both '
         'present', (tester) async {
-      final tab = await _open(tester, position: fix);
+      final tab = await openMapTab(tester, position: fix);
 
       expect(find.byType(CenterOnLocationButton), findsOneWidget);
       expect(find.text(tab.l10n.search_this_area), findsOneWidget);
@@ -744,7 +538,7 @@ void main() {
     testWidgets('the filter and sort chips stay enabled offline', (
       tester,
     ) async {
-      final tab = await _open(tester, online: false);
+      final tab = await openMapTab(tester, online: false);
 
       for (final label in [tab.l10n.filter, tab.l10n.sort]) {
         final chip = tester.widget<ActionChip>(
@@ -767,7 +561,7 @@ void main() {
 
     testWidgets('offline a tap on a marker shows the card of the library '
         'trail, hides the sheet and draws the stored line', (tester) async {
-      final tab = await _open(
+      final tab = await openMapTab(
         tester,
         online: false,
         library: oneTrail(),
@@ -788,7 +582,7 @@ void main() {
 
     testWidgets('offline a trail without a stored line shows its card, draws '
         'no line and leaves the camera alone', (tester) async {
-      final tab = await _open(tester, online: false, library: oneTrail());
+      final tab = await openMapTab(tester, online: false, library: oneTrail());
 
       await tab.tapMarker();
 
@@ -802,7 +596,7 @@ void main() {
 
     testWidgets('offline a stored line that does not decode behaves like no '
         'line', (tester) async {
-      final tab = await _open(
+      final tab = await openMapTab(
         tester,
         online: false,
         library: oneTrail(),
@@ -821,7 +615,7 @@ void main() {
     testWidgets('a tap on the card of a synced trail opens its detail', (
       tester,
     ) async {
-      final tab = await _open(tester, online: false, library: oneTrail());
+      final tab = await openMapTab(tester, online: false, library: oneTrail());
       await tab.tapMarker();
 
       await tester.tap(find.byType(TrailListItem));
@@ -837,7 +631,7 @@ void main() {
         lat: 47.6,
         lon: 10.8,
       ).copyWith(syncState: TrailSyncState.pending, localId: 'L1');
-      final tab = await _open(tester, online: false, library: [pending]);
+      final tab = await openMapTab(tester, online: false, library: [pending]);
       await tab.tapMarker();
       expect(tab.selected?.id, 'lib-a');
 
@@ -854,7 +648,7 @@ void main() {
         lat: 47.6,
         lon: 10.8,
       ).copyWith(syncState: TrailSyncState.pending);
-      final tab = await _open(tester, online: false, library: [pending]);
+      final tab = await openMapTab(tester, online: false, library: [pending]);
       await tab.tapMarker();
       expect(tab.selected?.id, 'lib-a');
 
@@ -866,7 +660,7 @@ void main() {
 
     testWidgets('online a tap on a server marker shows that trail, and its '
         'stored line is drawn without a request for the trail', (tester) async {
-      final tab = await _open(
+      final tab = await openMapTab(
         tester,
         hits: [trailHit('srv-1', name: 'Server one', lat: 47.6, lon: 10.8)],
         features: [clusterPoint('srv-1', lat: 47.6, lon: 10.8)],
@@ -886,7 +680,7 @@ void main() {
 
     testWidgets('a deletion announced for the selected library trail clears '
         'the card and the line', (tester) async {
-      final tab = await _open(
+      final tab = await openMapTab(
         tester,
         online: false,
         library: oneTrail(),
@@ -907,7 +701,7 @@ void main() {
     testWidgets('a deletion announced for another trail keeps the selection', (
       tester,
     ) async {
-      final tab = await _open(tester, online: false, library: oneTrail());
+      final tab = await openMapTab(tester, online: false, library: oneTrail());
       await tab.tapMarker();
 
       tab.container.read(trailDeletionsProvider.notifier).announce('other');
@@ -918,7 +712,7 @@ void main() {
 
     testWidgets('a deletion announced for the selected server trail clears '
         'the card', (tester) async {
-      final tab = await _open(
+      final tab = await openMapTab(
         tester,
         hits: [trailHit('srv-1', lat: 47.6, lon: 10.8)],
         features: [clusterPoint('srv-1', lat: 47.6, lon: 10.8)],
@@ -953,13 +747,13 @@ void main() {
       libraryTrail('lib-a', lat: 47.6, lon: 10.8, name: 'Lib a'),
     ];
 
-    Future<_MapTab> openOnline(
+    Future<MapTab> openOnline(
       WidgetTester tester, {
       List<Trail>? library,
       Map<String, String> storedLines = const {},
       List<Map<String, dynamic>>? hits,
       List<Map<String, dynamic>>? features,
-    }) => _open(
+    }) => openMapTab(
       tester,
       library: library ?? _sheetLibrary(),
       hits: hits ?? serverHits,
@@ -967,7 +761,7 @@ void main() {
       storedLines: storedLines,
     );
 
-    void expectNoServerRowsNorLibraryRows(_MapTab tab) {
+    void expectNoServerRowsNorLibraryRows(MapTab tab) {
       expect(tab.sheetIsSkeleton, isTrue);
       expect(tab.rowIds, isNotEmpty);
       expect(tab.rowIds, everyElement('mock-trail-id'));
@@ -1076,7 +870,7 @@ void main() {
 
     testWidgets('a library trail selected offline keeps its card and line '
         'through a return and the answers', (tester) async {
-      final tab = await _open(
+      final tab = await openMapTab(
         tester,
         online: false,
         library: oneTrail(),
@@ -1193,7 +987,7 @@ void main() {
 
     testWidgets('a server trail search that answers after a drop does not '
         'replace the library list', (tester) async {
-      final tab = await _open(
+      final tab = await openMapTab(
         tester,
         library: _sheetLibrary(),
         hits: serverHits,
