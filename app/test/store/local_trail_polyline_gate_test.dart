@@ -81,4 +81,26 @@ void main() {
       expect(trail['lastPropertyId'], matches.single['id']);
     });
   });
+
+  group('stored polyline (read side)', () {
+    test('the seam reads one row by trail id and signed-in account', () {
+      final code = squash(
+        readCodeOnly('lib/provider/trail/trail_polyline_provider.dart'),
+      );
+
+      expect(code.contains('TrailEntity_.id.equals(trailId)'), isTrue);
+      expect(
+        code.contains('TrailEntity_.savedByUserIds.containsElement(accountId)'),
+        isTrue,
+      );
+      expect(code.contains('currentAccountId(store)'), isTrue);
+      expect(code.contains('if (accountId == null) return null;'), isTrue);
+      expect(code.contains('.findFirst()'), isTrue);
+      expect(
+        code.contains('getAll()'),
+        isFalse,
+        reason: 'The unscoped box must never be read for a route line.',
+      );
+    });
+  });
 }
