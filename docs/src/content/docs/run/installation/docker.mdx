@@ -92,6 +92,8 @@ docker compose up -d
 
 Always consult the [changelog](/changelog) before updating, in case of breaking changes.
 
+Upgrade PocketBase (`db`) with or before `web`. Keyed photo uploads need the new PocketBase endpoint and its migration. If an upload fails during a split upgrade, keep the file and its upload key pending and retry after PocketBase has upgraded; do not resend it without its key.
+
 ## Upgrade to the photo library
 
 The first start of a version with the asset photo library migrates existing trail, waypoint and summit-log photos before the backend starts listening. Plan a maintenance window and update `db` and `web` together. Size the startup allowance for your storage and photo library. The supplied `db.healthcheck.start_period` is `24h`; it applies after every container start and stops applying after the first successful health check in that run. A later container start that hangs before **Server started** can therefore wait through this period before failed checks count toward the ordinary unhealthy threshold. Update this value in existing Compose files before upgrading: pulling new images does not update them. Pause autoheal and other tools that restart unhealthy containers during the maintenance window.
