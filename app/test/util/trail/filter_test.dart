@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/subcategory.dart';
@@ -172,10 +174,7 @@ void main() {
         _trail(name: 'Long', distance: 9000),
       ];
 
-      final result = applyTrailFilter(
-        trails,
-        _baseFilter(distanceMin: 5000),
-      );
+      final result = applyTrailFilter(trails, _baseFilter(distanceMin: 5000));
 
       expect(result.map((t) => t.name), ['Long']);
     });
@@ -339,17 +338,20 @@ void main() {
   });
 
   group('offlineOnly', () {
-    test('flag off changes nothing, even for a non-downloaded, non-local trail', () {
-      final trails = [_trail(name: 'A', id: 'a', isLocal: false)];
+    test(
+      'flag off changes nothing, even for a non-downloaded, non-local trail',
+      () {
+        final trails = [_trail(name: 'A', id: 'a', isLocal: false)];
 
-      final result = applyTrailFilter(
-        trails,
-        _baseFilter(offlineOnly: false),
-        downloadedIds: const {},
-      );
+        final result = applyTrailFilter(
+          trails,
+          _baseFilter(offlineOnly: false),
+          downloadedIds: const {},
+        );
 
-      expect(result.map((t) => t.name), ['A']);
-    });
+        expect(result.map((t) => t.name), ['A']);
+      },
+    );
 
     test('drops a non-downloaded, non-local trail when the flag is on', () {
       final trails = [_trail(name: 'A', id: 'a', isLocal: false)];
@@ -469,13 +471,118 @@ void main() {
     });
   });
 
+  group('equal sort keys', () {
+    List<String> order(
+      List<Trail> trails,
+      TrailFilterSort sort,
+      SortOrder sortOrder,
+    ) => applyTrailFilter(
+      trails,
+      _baseFilter(sort: sort, sortOrder: sortOrder),
+    ).map((t) => t.id).toList();
+
+    final jan1 = DateTime(2024, 1, 1);
+    final jan2 = DateTime(2024, 1, 2);
+    final jan3 = DateTime(2024, 1, 3);
+
+    for (final sortOrder in SortOrder.values) {
+      test('likes of 0 order newest first, ${sortOrder.name}', () {
+        final trails = [
+          _trail(id: 'oldest', created: jan1),
+          _trail(id: 'newest', created: jan3),
+          _trail(id: 'middle', created: jan2),
+        ];
+
+        expect(order(trails, TrailFilterSort.like_count, sortOrder), [
+          'newest',
+          'middle',
+          'oldest',
+        ]);
+      });
+    }
+
+    test('equal names order newest first, then by id', () {
+      final trails = [
+        _trail(id: 'b', name: 'Same', created: jan1),
+        _trail(id: 'a', name: 'Same', created: jan1),
+        _trail(id: 'c', name: 'Same', created: jan2),
+      ];
+
+      expect(order(trails, TrailFilterSort.name, SortOrder.asc), [
+        'c',
+        'a',
+        'b',
+      ]);
+      expect(order(trails, TrailFilterSort.name, SortOrder.desc), [
+        'c',
+        'a',
+        'b',
+      ]);
+    });
+
+    for (final sortOrder in SortOrder.values) {
+      test('ungraded trails stay last and tie-break, ${sortOrder.name}', () {
+        final trails = [
+          _trail(id: 'ungraded-old', difficulty: null, created: jan1),
+          _trail(id: 'easy', difficulty: TrailDifficulty.easy, created: jan1),
+          _trail(id: 'ungraded-new', difficulty: null, created: jan2),
+        ];
+
+        expect(order(trails, TrailFilterSort.difficulty, sortOrder).skip(1), [
+          'ungraded-new',
+          'ungraded-old',
+        ]);
+        expect(
+          order(trails, TrailFilterSort.difficulty, sortOrder).first,
+          'easy',
+        );
+      });
+    }
+
+    test('a different primary key still decides, in both directions', () {
+      final trails = [
+        _trail(id: 'liked-old', likeCount: 5, created: jan1),
+        _trail(id: 'unliked-new', likeCount: 1, created: jan3),
+      ];
+
+      expect(order(trails, TrailFilterSort.like_count, SortOrder.desc), [
+        'liked-old',
+        'unliked-new',
+      ]);
+      expect(order(trails, TrailFilterSort.like_count, SortOrder.asc), [
+        'unliked-new',
+        'liked-old',
+      ]);
+    });
+
+    test('a long list gives the same order whatever order it came in', () {
+      final trails = [
+        for (var i = 0; i < 80; i++)
+          _trail(
+            id: 't$i',
+            created: jan1.add(Duration(hours: i ~/ 2)),
+          ),
+      ];
+      final expected = order(
+        trails,
+        TrailFilterSort.like_count,
+        SortOrder.desc,
+      );
+      expect(expected.first, 't78');
+
+      for (var seed = 0; seed < 5; seed++) {
+        final shuffled = [...trails]..shuffle(Random(seed));
+        expect(
+          order(shuffled, TrailFilterSort.like_count, SortOrder.desc),
+          expected,
+        );
+      }
+    });
+  });
+
   group('filterOwnTrailsByQuery', () {
     final trails = [
-      Trail.empty().copyWith(
-        id: '1',
-        name: 'Mountain Ridge',
-        location: 'Alps',
-      ),
+      Trail.empty().copyWith(id: '1', name: 'Mountain Ridge', location: 'Alps'),
       Trail.empty().copyWith(
         id: '2',
         name: 'Coastal Path',

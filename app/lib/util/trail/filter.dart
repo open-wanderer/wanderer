@@ -12,7 +12,8 @@ library;
 import 'package:wanderer/models/trail.dart';
 
 /// Applies [filter] to [trails], then sorts by [TrailFilter.sort]/
-/// [TrailFilter.sortOrder].
+/// [TrailFilter.sortOrder]. Equal keys fall back to newest first and then the
+/// id, in either direction, because `List.sort` is not stable.
 ///
 /// Mirrors `TrailFilter.toFilterText()` (`models/trail.dart`) clause for
 /// clause, so a locally-held trail is kept or dropped by the same rules
@@ -140,9 +141,15 @@ List<Trail> applyTrailFilter(
         final aDifficulty = a.difficulty;
         final bDifficulty = b.difficulty;
         // Match Meilisearch: ungraded trails are last in either direction.
-        if (aDifficulty == null) return bDifficulty == null ? 0 : 1;
-        if (bDifficulty == null) return -1;
-        cmp = aDifficulty.index.compareTo(bDifficulty.index);
+        if (aDifficulty == null || bDifficulty == null) {
+          if (aDifficulty == bDifficulty) {
+            cmp = 0;
+          } else {
+            return aDifficulty == null ? 1 : -1;
+          }
+        } else {
+          cmp = aDifficulty.index.compareTo(bDifficulty.index);
+        }
         break;
       case TrailFilterSort.distance:
         cmp = a.distance.compareTo(b.distance);
@@ -163,7 +170,10 @@ List<Trail> applyTrailFilter(
         cmp = a.likeCount.compareTo(b.likeCount);
         break;
     }
-    return filter.sortOrder == SortOrder.asc ? cmp : -cmp;
+    if (cmp != 0) return filter.sortOrder == SortOrder.asc ? cmp : -cmp;
+    final byCreated = b.created.compareTo(a.created);
+    if (byCreated != 0) return byCreated;
+    return a.id.compareTo(b.id);
   });
 
   return result;
