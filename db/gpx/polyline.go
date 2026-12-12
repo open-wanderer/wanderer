@@ -1,3 +1,14 @@
+// The simplification in this file (oneDegree, earthRadius, the distance and
+// RDP functions) is ported from gpxgo v1.4.0, gpx/geo.go, whose notice reads:
+//
+//	Copyright 2013, 2014 Peter Vasil, Tomo Krajina. All
+//	rights reserved. Use of this source code is governed
+//	by a BSD-style license that can be found in the
+//	LICENSE file.
+//
+// The LICENSE file shipped with gpxgo v1.4.0 is the Apache License, Version
+// 2.0, kept in LICENSE-gpxgo.txt next to this file.
+
 package gpx
 
 import (
