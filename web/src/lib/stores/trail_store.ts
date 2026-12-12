@@ -387,7 +387,7 @@ export async function trails_show(id: string, handle?: string, share?: string, l
  * There is no local fallback: a failed preview throws an APIError (or the
  * fetch rejection) so the caller can show it and leave its state alone.
  */
-export async function trails_measure(gpx: Blob | string, options: { collection?: GpxMeasureCollection; filename?: string } = {}, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch): Promise<GpxMeasurement> {
+export async function trails_measure(gpx: Blob | string, options: { collection?: GpxMeasureCollection; filename?: string; signal?: AbortSignal } = {}, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch): Promise<GpxMeasurement> {
     const params = new URLSearchParams({ collection: options.collection ?? "trails" });
     if (options.filename) {
         params.set("filename", options.filename);
@@ -397,6 +397,7 @@ export async function trails_measure(gpx: Blob | string, options: { collection?:
         method: "POST",
         headers: { "content-type": "application/gpx+xml" },
         body: gpx,
+        signal: options.signal,
     });
 
     if (!r.ok) {

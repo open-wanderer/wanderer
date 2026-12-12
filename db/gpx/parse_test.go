@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -193,6 +194,29 @@ func TestNoTrack(t *testing.T) {
 			res, err := parseString(doc)
 			wantErr(t, res, err, ErrNoTrack)
 		})
+	}
+}
+
+func TestNoTrackKeepsDocumentText(t *testing.T) {
+	doc := `<gpx><metadata><name>Huts</name><desc>Alps</desc></metadata>` +
+		`<trk><name>Ignored</name><trkseg/></trk>` +
+		`<wpt lat="47" lon="11"><name>Hut</name><desc>Open</desc><sym>Lodge</sym></wpt></gpx>`
+	_, err := parseString(doc)
+	var noTrack *NoTrackError
+	if !errors.As(err, &noTrack) {
+		t.Fatalf("err = %v, want a *NoTrackError", err)
+	}
+	if noTrack.Name != "Huts" || noTrack.Description != "Alps" {
+		t.Errorf("name %q description %q, want Huts and Alps", noTrack.Name, noTrack.Description)
+	}
+	want := []Waypoint{{Lat: 47, Lon: 11, Name: "Hut", Description: "Open", Icon: iconFor("Lodge")}}
+	if !reflect.DeepEqual(noTrack.Waypoints, want) {
+		t.Errorf("waypoints = %+v, want %+v", noTrack.Waypoints, want)
+	}
+
+	_, err = Parse(strings.NewReader(`<gpx><wpt lat="47" lon="11"/></gpx>`), 1<<20, "huts")
+	if !errors.As(err, &noTrack) || noTrack.Name != "huts" {
+		t.Errorf("err = %v, want a *NoTrackError named by the fallback", err)
 	}
 }
 

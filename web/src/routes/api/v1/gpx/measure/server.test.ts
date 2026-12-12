@@ -64,7 +64,8 @@ describe("POST /api/v1/gpx/measure", () => {
     expect(path).toBe("/gpx/measure");
     expect(options.method).toBe("POST");
     expect(options.headers).toEqual({ "content-type": "application/gpx+xml" });
-    expect(new TextDecoder().decode(options.body)).toBe(gpx);
+    expect(options.body).toBeInstanceOf(Blob);
+    expect(await options.body.text()).toBe(gpx);
     expect(options.query).toEqual({ collection: "trails", filename: "Walk.gpx" });
     expect(options.fetch).toBe(fetch);
   });

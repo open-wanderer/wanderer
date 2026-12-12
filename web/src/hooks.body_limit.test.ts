@@ -123,7 +123,7 @@ describe("POST /api/v1/gpx/measure through the installed hook", () => {
 
         expect((await response).status).toBe(200);
         expect(send).toHaveBeenCalledTimes(1);
-        expect((send.mock.calls[0][1] as { body: Uint8Array }).body.byteLength).toBe(body.byteLength);
+        expect((send.mock.calls[0][1] as { body: Blob }).body.size).toBe(body.byteLength);
     });
 
     it("rejects a declared body above the track limit before the route", async () => {

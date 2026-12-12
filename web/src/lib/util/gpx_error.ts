@@ -34,6 +34,26 @@ export function gpxErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/**
+ * Reports whether the server refused the file itself: a validation_gpx_* code
+ * or a body over the size limit. Any other failure (busy, offline, a 5xx) says
+ * nothing about the file.
+ */
+export function isGpxRejection(error: unknown): boolean {
+  if (!(error instanceof APIError)) {
+    return false;
+  }
+  if (error.status === 413) {
+    return true;
+  }
+  const code = record(record(record(error.detail)?.data)?.gpx)?.code;
+  return (
+    error.status === 400 &&
+    typeof code === "string" &&
+    code.startsWith("validation_gpx_")
+  );
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)

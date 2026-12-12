@@ -6,7 +6,7 @@
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { fetchGPX, trails_measure } from "#lib/stores/trail_store.ts";
     import { cloneDeep } from "#lib/util/deep_util.ts";
-    import { gpxErrorMessage } from "#lib/util/gpx_error.ts";
+    import { gpxErrorMessage, isGpxRejection } from "#lib/util/gpx_error.ts";
     import { createLatestRequest } from "#lib/util/latest_request.ts";
     import { validator } from "#lib/vendor/felte-validator-zod/index.ts";
     import { createForm } from "felte";
@@ -91,11 +91,15 @@
         void ensureGpxDataLoaded();
     });
 
-    function clearTrailSelection(): void {
+    function clearMetrics(): void {
         $data.duration = undefined;
         $data.elevation_gain = undefined;
         $data.elevation_loss = undefined;
         $data.distance = undefined;
+    }
+
+    function clearTrailSelection(): void {
+        clearMetrics();
         $data.gpx = "";
         if ($data.expand) {
             $data.expand.gpx_data = undefined;
@@ -110,6 +114,8 @@
             return;
         }
 
+        // A date picked while the preview is pending wins over the file's.
+        const dateBefore = $data.date;
         // The preview has no elevation correction; the save applies it.
         try {
             const measurement = await trails_measure(trailData, { collection: "summit_logs" });
@@ -118,20 +124,30 @@
             $data.elevation_gain = measurement.elevation_gain;
             $data.elevation_loss = measurement.elevation_loss;
             $data.distance = measurement.distance;
-            if (measurement.date) {
+            if (measurement.date && $data.date === dateBefore) {
                 $data.date = measurement.date;
             }
         } catch (e) {
             console.error(e);
             if (!isCurrent()) return;
 
+            if (isGpxRejection(e)) {
+                show_toast({
+                    type: "error",
+                    icon: "close",
+                    text: $_(gpxErrorMessage(e, "error-reading-file")),
+                });
+                clearTrailSelection();
+                return;
+            }
+            // The file may be fine: keep it, the save measures it. The old
+            // values must not reach the server as if they were this file's.
             show_toast({
-                type: "error",
-                icon: "close",
-                text: $_(gpxErrorMessage(e, "error-reading-file")),
+                type: "warning",
+                icon: "warning",
+                text: $_("gpx-preview-unavailable"),
             });
-            clearTrailSelection();
-            return;
+            clearMetrics();
         }
         $data.expand!.gpx_data = trailData;
     }

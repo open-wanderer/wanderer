@@ -485,16 +485,42 @@ func TestGpxMeasureCapAboveRouterBodyLimit(t *testing.T) {
 func TestGpxMeasureNoTrack(t *testing.T) {
 	f := newGpxSaveFixture(t)
 	waypointsOnly := []byte(`<?xml version="1.0"?><gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1">` +
+		`<metadata><desc>Huts of the Alps</desc></metadata>` +
 		`<wpt lat="47.0" lon="11.0"><name>Hut</name></wpt></gpx>`)
 
+	t.Run("empty gpx", func(t *testing.T) {
+		rec := measureRequest(t, f.handler, f.user, "collection=trails&filename=Empty.gpx", []byte("<gpx/>"))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), `"waypoints":[]`) {
+			t.Errorf("body must carry an empty waypoint array: %s", rec.Body.String())
+		}
+		if body := decodeBody(t, rec); body["name"] != "Empty" {
+			t.Errorf("name = %v, want the file name", body["name"])
+		}
+	})
+
+	t.Run("waypoints only keeps the text and the waypoints", func(t *testing.T) {
+		rec := measureRequest(t, f.handler, f.user, "collection=trails&filename=Huts.gpx", waypointsOnly)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+		}
+		body := decodeBody(t, rec)
+		if body["name"] != "Huts" || body["description"] != "Huts of the Alps" {
+			t.Errorf("name %v description %v, want Huts and Huts of the Alps", body["name"], body["description"])
+		}
+		waypoints, _ := body["waypoints"].([]any)
+		if len(waypoints) != 1 || waypoints[0].(map[string]any)["name"] != "Hut" {
+			t.Errorf("waypoints = %v, want the one Hut", body["waypoints"])
+		}
+	})
+
 	for name, content := range map[string][]byte{"empty gpx": []byte("<gpx/>"), "waypoints only": waypointsOnly} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(name+" measures zero", func(t *testing.T) {
 			rec := measureRequest(t, f.handler, f.user, "collection=trails&filename=Empty.gpx", content)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
-			}
-			if !strings.Contains(rec.Body.String(), `"waypoints":[]`) {
-				t.Errorf("body must carry an empty waypoint array: %s", rec.Body.String())
 			}
 			body := decodeBody(t, rec)
 			if num(t, body, "point_count") != 0 || num(t, body, "distance") != 0 {

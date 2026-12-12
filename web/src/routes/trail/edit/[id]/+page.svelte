@@ -127,6 +127,8 @@
     import {
         completionDateValue,
         copyTrailEditorValues,
+        editorSnapshot,
+        editorUnchanged,
         initialTrailFormValues,
     } from "#lib/util/trail_editor_util.ts";
     import * as M from "maplibre-gl";
@@ -173,6 +175,21 @@
     let photoFiles: File[] = $state([]);
 
     const fileSelection = createLatestRequest();
+    let filePreviewAbort: AbortController | undefined;
+
+    // A preview answering after the user left would write into the next
+    // editor: SvelteKit keeps this component when only the trail id changes,
+    // and the route store is shared. The cleanup runs when the path changes
+    // and when the editor is destroyed.
+    function cancelFilePreview(): void {
+        fileSelection.invalidate();
+        filePreviewAbort?.abort();
+        filePreviewAbort = undefined;
+    }
+    $effect(() => {
+        void page.url.pathname;
+        return cancelFilePreview;
+    });
 
     let gpxFile: File | Blob | null = null;
     const manualDifficulty: NonNullable<Trail["difficulty"]> | "" = untrack(
@@ -544,7 +561,11 @@
             return;
         }
 
+        filePreviewAbort?.abort();
         const isCurrent = fileSelection.begin();
+        const abort = new AbortController();
+        filePreviewAbort = abort;
+        const before = editorSnapshot($formData, valhallaStore);
 
         const replaceExistingRoute = replacingRoute && !isNewTrail;
 
@@ -560,6 +581,7 @@
             measurement = await trails_measure(file, {
                 collection: "trails",
                 filename: selectedFile.name,
+                signal: abort.signal,
             });
             const parsed = GPX.parse(gpxData);
             if (parsed instanceof Error) {
@@ -581,6 +603,17 @@
             return;
         }
         if (!isCurrent()) return;
+        filePreviewAbort = undefined;
+        // Applying the file now would overwrite what the user changed while
+        // it was measured.
+        if (!editorUnchanged(before, editorSnapshot($formData, valhallaStore))) {
+            show_toast({
+                icon: "warning",
+                type: "warning",
+                text: $_("file-not-applied-editor-changed"),
+            });
+            return;
+        }
 
         if (!replaceExistingRoute) {
             clearWaypoints();

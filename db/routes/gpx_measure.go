@@ -82,8 +82,9 @@ func GpxMeasure(e *core.RequestEvent) error {
 	if apiErr := gpxmeasure.FieldError(err); apiErr != nil {
 		return apiErr
 	}
-	if errors.Is(err, gpx.ErrNoTrack) {
-		return e.JSON(http.StatusOK, gpxmeasure.FromResult(nil, c))
+	var noTrack *gpx.NoTrackError
+	if errors.As(err, &noTrack) {
+		return e.JSON(http.StatusOK, gpxmeasure.FromNoTrack(noTrack, c))
 	}
 	if err != nil {
 		return err

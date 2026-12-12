@@ -164,6 +164,20 @@ func FromResult(res *gpx.Result, c *core.Collection) Measurement {
 	return m
 }
 
+// FromNoTrack maps a document without a usable point: the measurement stays
+// zero, and the name, description and waypoints the document carries are kept.
+func FromNoTrack(e *gpx.NoTrackError, c *core.Collection) Measurement {
+	m := FromResult(nil, c)
+	m.Name = gpxfile.TruncateRunes(e.Name, gpxfile.NameMax(c))
+	m.Description = e.Description
+	for _, w := range e.Waypoints {
+		m.Waypoints = append(m.Waypoints, Waypoint{
+			Lat: w.Lat, Lon: w.Lon, Name: w.Name, Description: w.Description, Icon: w.Icon,
+		})
+	}
+	return m
+}
+
 // Measure is the entry point for request paths. withDEM decides whether a file
 // without elevation gets DEM heights before the mapping; res is corrected in
 // place when it is true.

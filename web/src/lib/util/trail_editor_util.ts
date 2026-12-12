@@ -1,4 +1,5 @@
 import type { Trail } from "#lib/models/trail.ts";
+import { deepEqual } from "#lib/util/deep_util.ts";
 
 export function initialTrailFormValues(trail: Trail, defaults: { public: boolean; category: string }) {
     return {
@@ -28,4 +29,42 @@ export function copyTrailEditorValues<T>(value: T): T {
         );
     }
     return value;
+}
+
+export type EditorSnapshot = {
+    form: unknown;
+    undo: number;
+    redo: number;
+    anchors: number;
+};
+
+type RouteState = {
+    undoStack: readonly unknown[];
+    redoStack: readonly unknown[];
+    anchors: readonly unknown[];
+};
+
+/**
+ * Captures what the user can edit while an async step is pending: the form
+ * values and the route, whose edits all go through the undo history or the
+ * anchor list. The location is left out: reverse geocodes write it on their
+ * own, and a picked file looks its own location up afterwards.
+ */
+export function editorSnapshot(form: object, route: RouteState): EditorSnapshot {
+    const { location: _location, ...values } = form as { location?: unknown };
+    return {
+        form: copyTrailEditorValues(values),
+        undo: route.undoStack.length,
+        redo: route.redoStack.length,
+        anchors: route.anchors.length,
+    };
+}
+
+export function editorUnchanged(before: EditorSnapshot, after: EditorSnapshot): boolean {
+    return (
+        before.undo === after.undo &&
+        before.redo === after.redo &&
+        before.anchors === after.anchors &&
+        deepEqual(before.form, after.form)
+    );
 }
