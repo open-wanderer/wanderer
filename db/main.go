@@ -408,6 +408,7 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	// to PocketBase's built-in collection REST API. regions is superuser-only;
 	// any signed-in user can read region_geometry, but only superusers write it.
 	se.Router.GET("/region-catalog/", routes.RegionsDashboard)
+	se.Router.GET("/region-catalog/assets/{path...}", routes.RegionsAssets())
 
 	// Destructive, admin-only: unlike the page above (which relies on the
 	// PocketBase collection API's own superuser-only rules), this is a
