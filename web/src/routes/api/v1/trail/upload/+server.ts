@@ -7,7 +7,7 @@ import { trails_create } from "#lib/stores/trail_store.ts";
 import { handleError } from "#lib/util/api_util.ts";
 import { fromUpload } from "#lib/util/gpx_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
-import type { Meilisearch } from "meilisearch";
+import { MeilisearchApiError, type Meilisearch } from "meilisearch";
 import { ClientResponseError } from "pocketbase";
 
 /**
@@ -15,7 +15,7 @@ import { ClientResponseError } from "pocketbase";
  * /api/v1/trail/upload:
  *   put:
  *     summary: Upload a track file as trail
- *     description: Converts the uploaded file to GPX and has the server measure it without the elevation correction (distance, duration, start point, the file's own elevation gain and loss, bounding box and the file's waypoints). Duplicates are trails starting within 100 m whose distance differs by less than 50 m and, when the file carries elevation, whose gain and loss differ by less than 50 m. Then creates the trail, which is indexed in search. A supplied grade is stored; difficulty is not inferred from the file. Saving the trail computes gain and loss from Valhalla elevation data for a file without elevation when the server has VALHALLA_URL set, with one Valhalla request per file. The name is the name stored in the file, else the name field without its file extension, else trail followed by the upload time.
+ *     description: Converts the uploaded file to GPX and has the server measure it without the elevation correction (distance, duration, start point, the file's own elevation gain and loss, bounding box and the file's waypoints). Duplicates are trails starting within 100 m whose distance differs by less than 50 m and, when the file carries elevation, whose gain and loss differ by less than 50 m, or, for a file with elevation, trails within the same start and distance whose gain and loss were updated with terrain data. Then creates the trail, which is indexed in search. A supplied grade is stored; difficulty is not inferred from the file. Saving the trail computes gain and loss from Valhalla elevation data for a file without elevation when the server has VALHALLA_URL set, with one Valhalla request per file. The name is the name stored in the file, else the name field without its file extension, else trail followed by the upload time.
  *     tags:
  *       - Trails
  *     requestBody:
@@ -157,7 +157,13 @@ export async function PUT(event: RequestEvent) {
     }
 }
 
-async function findDuplicate(ms: Meilisearch, t1: Trail, hasElevation: boolean) {
+const DUPLICATE_FIELDS = ["id", "name", "author_name", "domain"];
+
+async function findDuplicate(
+    ms: Meilisearch,
+    t1: Trail,
+    hasElevation: boolean,
+) {
     const distance = t1.distance ?? 0;
     const elevationGain = t1.elevation_gain ?? 0;
     const elevationLoss = t1.elevation_loss ?? 0;
@@ -165,18 +171,43 @@ async function findDuplicate(ms: Meilisearch, t1: Trail, hasElevation: boolean) 
     // The 100 m radius follows Meilisearch's inclusive geo boundary; the
     // distance and elevation differences remain strictly less than 50 m.
     // A preview without elevation carries 0 gain/loss while the stored trail
-    // carries DEM numbers, so only start point and distance are compared then.
-    const response = await ms.index("trails").search<TrailSearchResult>("", {
+    // carries terrain numbers, so only start point and distance are compared then.
+    const locationFilter = [
+        `_geoRadius(${t1.lat ?? 0}, ${t1.lon ?? 0}, 100)`,
+        `distance > ${distance - 50} AND distance < ${distance + 50}`,
+    ];
+    const strict = await ms.index("trails").search<TrailSearchResult>("", {
         filter: [
-            `_geoRadius(${t1.lat ?? 0}, ${t1.lon ?? 0}, 100)`,
-            `distance > ${distance - 50} AND distance < ${distance + 50}`,
+            ...locationFilter,
             ...(hasElevation ? [
                 `elevation_gain > ${elevationGain - 50} AND elevation_gain < ${elevationGain + 50}`,
                 `elevation_loss > ${elevationLoss - 50} AND elevation_loss < ${elevationLoss + 50}`,
             ] : []),
         ],
-        attributesToRetrieve: ["id", "name", "author_name", "domain"],
+        attributesToRetrieve: DUPLICATE_FIELDS,
         limit: 1,
     });
-    return response.hits[0] ?? null;
+    if (strict.hits[0]) {
+        return strict.hits[0];
+    }
+    if (!hasElevation) {
+        return null;
+    }
+
+    // A trail corrected with terrain data no longer has the file's numbers, so it is matched
+    // on start point and distance alone.
+    try {
+        const corrected = await ms.index("trails").search<TrailSearchResult>("", {
+            filter: [...locationFilter, "elevation_dem = true"],
+            attributesToRetrieve: DUPLICATE_FIELDS,
+            limit: 1,
+        });
+        return corrected.hits[0] ?? null;
+    } catch (e) {
+        // An index whose settings do not list elevation_dem yet has no corrected trails.
+        if (e instanceof MeilisearchApiError && e.cause?.code === "invalid_search_filter") {
+            return null;
+        }
+        throw e;
+    }
 }

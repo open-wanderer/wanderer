@@ -4,6 +4,7 @@
         ValhallaBicycleCostingOptions,
     } from "#lib/models/valhalla.ts";
     import { valhallaStore } from "#lib/stores/valhalla_store.svelte.ts";
+    import type { EditorElevationButton } from "#lib/util/editor_elevation.ts";
     import {
         formatDistance,
         formatElevation,
@@ -36,7 +37,10 @@
             elevationGain?: number;
             elevationLoss?: number;
         } | null;
-        onRecalculateElevationData: () => void;
+        /** "hidden" hides the elevation panel. */
+        elevationButton: EditorElevationButton;
+        elevationBusy?: boolean;
+        onElevationButton: () => void;
         onUndo: () => void;
         onRedo: () => void;
         showWaypoints?: boolean;
@@ -52,7 +56,9 @@
         onUpdateCropRange,
         onCrop,
         cropPreviewTotals = null,
-        onRecalculateElevationData,
+        elevationButton,
+        elevationBusy = false,
+        onElevationButton,
         onUndo,
         onRedo,
         showWaypoints = $bindable(true),
@@ -168,12 +174,14 @@
             aria-label="crop route"
             onclick={() => togglePanels(false, !crop, false)}><i class="fa fa-scissors text-sm"></i></button
         >
-        <button
-            class="btn-icon"
-            class:bg-secondary-hover={recalculateElevationData}
-            aria-label="recalculate elevation data"
-            onclick={() => togglePanels(false, false, !recalculateElevationData)}><i class="fa fa-mountain text-sm"></i></button
-        >
+        {#if elevationButton.kind !== "hidden"}
+            <button
+                class="btn-icon"
+                class:bg-secondary-hover={recalculateElevationData}
+                aria-label="recalculate elevation data"
+                onclick={() => togglePanels(false, false, !recalculateElevationData)}><i class="fa fa-mountain text-sm"></i></button
+            >
+        {/if}
         <button
             class="btn-icon tooltip"
             class:bg-secondary-hover={showWaypoints}
@@ -471,15 +479,27 @@
         </div>
     {/if}
 
-    {#if recalculateElevationData}
+    {#if recalculateElevationData && elevationButton.kind !== "hidden"}
         <div
             class="p-4 my-2 rounded-xl bg-background shadow-xl flex flex-col max-w-70"
         >
-            <Button secondary onclick={onRecalculateElevationData}
-                >{$_("recalculate-elevation-data")}</Button
+            <Button
+                secondary
+                disabled={elevationButton.disabled}
+                loading={elevationBusy}
+                onclick={onElevationButton}
+                >{$_(
+                    elevationButton.kind === "reset"
+                        ? "reset-elevation-data"
+                        : "recalculate-elevation-data",
+                )}</Button
             >
             <p class="bg-background/50 rounded-xl text-sm text-gray-500 mt-3">
-                {$_("recalculating-elevation-data-hint")}
+                {$_(
+                    elevationButton.kind === "reset"
+                        ? "reset-elevation-data-hint"
+                        : "recalculate-elevation-terrain-hint",
+                )}
             </p>
         </div>
     {/if}

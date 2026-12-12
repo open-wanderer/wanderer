@@ -1,5 +1,38 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/util/server_compatibility.dart';
+
+class _NodeInfoAdapter implements HttpClientAdapter {
+  _NodeInfoAdapter(this.status, this.body);
+
+  final int status;
+  final Object body;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    jsonEncode(body),
+    status,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Future<ServerCompatibility> _check(int status, Object body) =>
+    checkServerCompatibility(
+      Dio()..httpClientAdapter = _NodeInfoAdapter(status, body),
+      'https://example.test',
+    );
 
 Map<String, dynamic> nodeInfo({
   Object? version = '0.21.0',
@@ -58,6 +91,36 @@ void main() {
     test('is undecided on a server error', () {
       expect(isCompatibleNodeInfo(500, {'message': 'boom'}), isNull);
       expect(isCompatibleNodeInfo(503, null), isNull);
+    });
+  });
+
+  group('checkServerCompatibility terrainElevation', () {
+    test('reads the feature from the metadata', () async {
+      final result = await _check(200, {
+        ...nodeInfo(version: '0.22.0'),
+        'metadata': {
+          'features': {'terrainElevation': true},
+        },
+      });
+      expect(result.terrainElevation, isTrue);
+      expect(result.isCompatible, isTrue);
+    });
+
+    test('is false when the server does not say', () async {
+      expect((await _check(200, nodeInfo())).terrainElevation, isFalse);
+      expect(
+        (await _check(200, {
+          ...nodeInfo(),
+          'metadata': {
+            'features': {'terrainElevation': false},
+          },
+        })).terrainElevation,
+        isFalse,
+      );
+      expect(
+        (await _check(500, {'message': 'boom'})).terrainElevation,
+        isFalse,
+      );
     });
   });
 }

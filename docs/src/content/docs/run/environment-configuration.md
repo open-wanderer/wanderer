@@ -158,7 +158,7 @@ These variables configure where the mobile app loads map vector tiles, fonts (gl
 
 | Environment Variable | Service | Description                                                    | Default                            |
 | -------------------- | ------- | -------------------------------------------------------------- | ---------------------------------- |
-| VALHALLA_URL         | `web`, `db` | Valhalla API URL. `web` uses it for auto-routing and the heights of drawn routes; `db` uses it for the elevation gain and loss of uploaded files without elevation. Unset: the `web` routing endpoints answer an error and `db` saves files without the elevation correction | none; the sample `.env` sets `https://valhalla1.openstreetmap.de` |
+| VALHALLA_URL         | `web`, `db` | Valhalla API URL. `web` uses it for auto-routing and the heights of drawn routes; `db` uses it for the elevation gain and loss of uploaded files without elevation and for "Update elevation with terrain data" in the trail and summit log menus and the editor; that item is hidden when it is unset. Unset: the `web` routing endpoints answer an error and `db` saves files without the elevation correction | none; the sample `.env` sets `https://valhalla1.openstreetmap.de` |
 | NOMINATIM_URL        | `db`    | Nominatim API URL for search and reverse geocoding             | https://nominatim.openstreetmap.org |
 | OVERPASS_API_URL     | `web`   | Overpass API URL used for map points of interest                | https://overpass-api.de             |
 
@@ -182,13 +182,19 @@ without falling back to the public service.
 
 When a GPX file has no usable elevation, the backend asks Valhalla for the heights of its points and computes gain and loss from them. This applies to a file that is uploaded, saved through the API, logged as a summit or imported by a plugin. A file that carries its own elevation keeps it, so recorded barometric data is not replaced.
 
-The measurement preview that the web editor, the summit log dialog, the bulk upload and the app use when a file is picked does not ask Valhalla. It shows the gain and loss stored in the file, which is 0 for a file without elevation, until the file is saved. The save then asks Valhalla, so each file costs at most one Valhalla request. The elevation correction in the web route editor and Recalculate heights in the app ask Valhalla when you use them.
+The measurement preview that the web editor, the summit log dialog, the bulk upload and the app use when a file is picked does not ask Valhalla. It shows the gain and loss stored in the file, which is 0 for a file without elevation, until the file is saved. The save then asks Valhalla, so each file costs at most one Valhalla request. The web editor's "Recalculate elevation data" and the menu item "Update elevation with terrain data" ask the backend, which asks Valhalla; the app's "Recalculate heights" while recording asks Valhalla through `web`.
 
 The backend sends only the coordinates of the track points to Valhalla's `/height` endpoint. This includes private trails and plugin imports, so use a Valhalla instance you trust with that data.
 
 If Valhalla is unreachable, answers with an error or returns unusable heights, or if `VALHALLA_URL` is unset or empty, the file is saved without the correction. Saving, updating and importing never fail because of it.
 
 A save sent through PocketBase's batch API (`/api/batch`, off unless enabled in the PocketBase settings) runs inside one database transaction and is saved without the correction, so the database is never locked while the backend waits for Valhalla.
+
+### Terrain correction of saved trails
+
+The menu item "Update elevation with terrain data" for trails and summit logs, and the editor's "Recalculate elevation data", replace the stored gain and loss with terrain heights. They need `VALHALLA_URL` on `db`; clients read the availability from the backend, not from the variable of `web`.
+
+One correction sends the record's points to Valhalla in requests of up to 20 000 points and waits at most 30 seconds. A failure leaves the record unchanged. A selection of several trails runs one request after another, so a long selection against the public Valhalla instance can hit its fair-use limits; the summary shows how many trails failed, and you can run them again later. The stored GPX file is never changed.
 
 To turn the correction off for the backend only, set `VALHALLA_URL` to an empty value in the `environment` of the `db` service. The sample Compose file passes `.env` to both services, so an empty value there would also affect `web`.
 

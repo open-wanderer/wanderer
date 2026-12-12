@@ -243,10 +243,6 @@ export function resetRoute() {
     valhallaStore.anchors = []
 }
 
-export async function recalculateHeight() {
-    await valhallaStore.route.correctElevation();
-}
-
 export async function splitSegment(index: number, pos: LngLat) {
     let seg = valhallaStore.route.trk?.at(0)?.trkseg?.at(index);
     if (!seg || !seg.trkpt) {

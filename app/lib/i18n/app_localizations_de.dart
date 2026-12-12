@@ -261,7 +261,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get elevation_loss => 'Höhenunterschied (abw.)';
 
   @override
+  String get elevation_no_terrain_data =>
+      'Für diese Strecke gibt es keine verwendbaren Geländedaten. Es wurde nichts geändert.';
+
+  @override
   String get elevation_profile => 'Höhenprofil';
+
+  @override
+  String get elevation_update_failed =>
+      'Die Höhe konnte nicht aktualisiert werden. Es wurde nichts geändert.';
+
+  @override
+  String get elevation_updated => 'Höhe aktualisiert';
 
   @override
   String get email => 'E-Mail';
@@ -853,6 +864,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get units => 'Einheiten';
 
   @override
+  String get update_elevation_with_terrain_data =>
+      'Höhe mit Geländedaten aktualisieren';
+
+  @override
   String get users => 'Benutzer';
 
   @override
@@ -1121,6 +1136,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get use_custom_url_instead => 'Eigene URL verwenden';
+
+  @override
+  String get reset_elevation_data => 'Höhendaten zurücksetzen';
 
   @override
   String get select_instance => 'Instanz auswählen';

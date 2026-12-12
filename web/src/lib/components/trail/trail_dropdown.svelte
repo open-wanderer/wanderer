@@ -42,6 +42,22 @@
     import MergeDialog from "#lib/components/trail/trail_merge_dialog.svelte";
     import { trail_merge } from "#lib/stores/trail_merge_api.ts";
     import { hasSendCapablePlugin } from "#lib/stores/plugin_store.ts";
+    import {
+        elevation_correct,
+        elevationAction,
+        elevationErrorKey,
+        elevationRecordState,
+        hasLocalAuthor,
+        planElevationBulk,
+        runElevationBulk,
+        terrain_available,
+        type ElevationBulkPlan,
+    } from "#lib/stores/elevation_store.ts";
+    import type {
+        ElevationCorrection,
+        ElevationDirection,
+        ElevationRecordState,
+    } from "#lib/models/elevation.ts";
 
     export interface MergeResult {
         targetTrail: Trail;
@@ -74,6 +90,71 @@
     let lists: List[] = $state([]);
 
     let loading: boolean = $state(false);
+
+    let terrainAvailable = $state(false);
+
+    let elevationProgress: { done: number; total: number } | null = $state(null);
+
+    function trailElevationState(candidate: Trail): ElevationRecordState {
+        return elevationRecordState(
+            candidate,
+            canEditTrail(candidate) && hasLocalAuthor(candidate),
+        );
+    }
+
+    function bulkElevationPlan(): ElevationBulkPlan | null {
+        if (!isMultiselectMode() || !allowBulkEdit()) {
+            return null;
+        }
+
+        const selected = [...(trails ?? [])].filter((candidate) => candidate.id);
+        return planElevationBulk(
+            selected.map((candidate) => candidate.id!),
+            Object.fromEntries(
+                selected.map((candidate) => [
+                    candidate.id!,
+                    trailElevationState(candidate),
+                ]),
+            ),
+            terrainAvailable,
+        );
+    }
+
+    async function loadTerrainAvailable() {
+        terrainAvailable = await terrain_available();
+    }
+
+    function singleElevationDirection(): ElevationDirection | null {
+        const candidate = trail();
+        if (!allowEdit() || !candidate?.id) {
+            return null;
+        }
+
+        return elevationAction(trailElevationState(candidate), terrainAvailable);
+    }
+
+    function withCorrection(candidate: Trail, correction: ElevationCorrection): Trail {
+        return {
+            ...candidate,
+            elevation_gain: correction.elevation_gain,
+            elevation_loss: correction.elevation_loss,
+            elevation_dem: correction.elevation_dem,
+            file_has_elevation: correction.file_has_elevation,
+        };
+    }
+
+    function elevationItem(
+        direction: ElevationDirection,
+    ): Pick<DropdownItem, "text" | "icon"> {
+        return {
+            text: $_(
+                direction === "dem"
+                    ? "update-elevation-with-terrain-data"
+                    : "reset-elevation-data",
+            ),
+            icon: direction === "dem" ? "mountain" : "rotate-left",
+        };
+    }
 
     function canEditTrail(candidate: Trail | undefined): boolean {
         if (!candidate || !$currentUser) {
@@ -293,6 +374,14 @@
                           },
                       ]
                     : []),
+                ...(bulkElevationPlan() !== null
+                    ? [
+                          {
+                              ...elevationItem(bulkElevationPlan()!.direction),
+                              value: "elevation-bulk",
+                          },
+                      ]
+                    : []),
                 ...(allowMerge()
                     ? [{ text: $_("link"), value: "merge", icon: "link" }]
                     : []),
@@ -376,6 +465,14 @@
                           text: $_("edit"),
                           value: "edit",
                           icon: "pen",
+                      },
+                  ]
+                : []),
+            ...(singleElevationDirection() !== null
+                ? [
+                      {
+                          ...elevationItem(singleElevationDirection()!),
+                          value: "elevation",
                       },
                   ]
                 : []),
@@ -588,6 +685,10 @@
             if (hasTrail()) {
                 goto(`/trail/edit/${trailId()}`);
             }
+        } else if (ddVal == "elevation") {
+            await correctSingleTrailElevation();
+        } else if (ddVal == "elevation-bulk") {
+            await correctSelectedTrailsElevation();
         } else if (ddVal == "copy") {
             if (hasTrail()) {
                 const sourceTrail = trail()!;
@@ -608,7 +709,96 @@
         }
     }
 
-    async function mergeTrails(settings: MergeSettings, selection: MergeSelection) {  
+    async function correctSingleTrailElevation() {
+        const t = trail();
+        const direction = singleElevationDirection();
+        if (!t?.id || !direction || loading) {
+            return;
+        }
+
+        loading = true;
+        try {
+            const result = await elevation_correct("trails", t.id, direction);
+            show_toast({
+                type: "success",
+                icon: "check",
+                text: $_("elevation-updated"),
+            });
+            onUpdate?.([withCorrection(t, result)]);
+        } catch (e) {
+            console.error(e);
+            show_toast({
+                type: "error",
+                icon: "close",
+                text: $_(elevationErrorKey(e)),
+            });
+        } finally {
+            loading = false;
+        }
+    }
+
+    async function correctSelectedTrailsElevation() {
+        const plan = bulkElevationPlan();
+        if (!plan || loading) {
+            return;
+        }
+
+        const selected = [...(trails ?? [])];
+
+        loading = true;
+        elevationProgress = { done: 0, total: plan.apply.length };
+        const result = await runElevationBulk(
+            plan,
+            (id, direction) => elevation_correct("trails", id, direction),
+            (done, total) => (elevationProgress = { done, total }),
+        );
+        loading = false;
+        elevationProgress = null;
+
+        const updatedCount = result.updated.length;
+        const failedCount = result.failed.length;
+        show_toast(
+            {
+                type:
+                    failedCount === 0
+                        ? "success"
+                        : updatedCount > 0
+                          ? "warning"
+                          : "error",
+                icon:
+                    failedCount === 0
+                        ? "check"
+                        : updatedCount > 0
+                          ? "triangle-exclamation"
+                          : "close",
+                text: $_("elevation-bulk-summary", {
+                    values: {
+                        updated: updatedCount,
+                        failed: failedCount,
+                        skipped: result.skipped.length,
+                    },
+                }),
+            },
+            6000,
+        );
+        if (failedCount > 0) {
+            console.error("Elevation update failed for", result.failed);
+        }
+
+        const correctionById = new Map(
+            result.updated.map((correction) => [correction.id, correction]),
+        );
+        const updatedTrails: Trail[] = selected
+            .filter((candidate) => candidate.id && correctionById.has(candidate.id))
+            .map((candidate) =>
+                withCorrection(candidate, correctionById.get(candidate.id!)!),
+            );
+        if (updatedTrails.length > 0) {
+            onUpdate?.(updatedTrails);
+        }
+    }
+
+    async function mergeTrails(settings: MergeSettings, selection: MergeSelection) {
         let trailTarget = selection.targetTrail;
         if (!trailTarget.id) {
             return;
@@ -963,15 +1153,30 @@
 <Dropdown
     items={dropdownItems()}
     onchange={(item) => handleDropdownClick(item)}
+    onmenuopen={loadTerrainAvailable}
 >
     {#snippet children({ toggleMenu: openDropdown })}
         {#if toggle}{@render toggle({
                 toggleMenu: openDropdown,
                 loading,
+                progress: elevationProgress,
             })}
         {:else if loading}
             <div class:w-16={isMultiselectMode()}></div>
             <div class="spinner light:spinner-dark"></div>
+            {#if elevationProgress}
+                <span class="text-sm tabular-nums" aria-hidden="true"
+                    >{elevationProgress.done} / {elevationProgress.total}</span
+                >
+                <span class="sr-only" aria-live="polite"
+                    >{$_("elevation-progress", {
+                        values: {
+                            done: elevationProgress.done,
+                            total: elevationProgress.total,
+                        },
+                    })}</span
+                >
+            {/if}
         {:else if mode == "multi-select"}
             <button
                 aria-label="Open dropdown"

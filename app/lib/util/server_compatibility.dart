@@ -78,7 +78,15 @@ class ServerCompatibility {
   /// NodeInfo do not.
   final String? serverVersion;
 
-  const ServerCompatibility(this.isCompatible, [this.serverVersion]);
+  /// Whether the server can fetch terrain heights. False when it does not
+  /// say.
+  final bool terrainElevation;
+
+  const ServerCompatibility(
+    this.isCompatible, [
+    this.serverVersion,
+    this.terrainElevation = false,
+  ]);
 
   bool get isIncompatible => isCompatible == false;
 }
@@ -109,8 +117,11 @@ Future<ServerCompatibility> checkServerCompatibility(
   final data = response.data;
   final software = data is Map ? data['software'] : null;
   final version = software is Map ? software['version'] : null;
+  final metadata = data is Map ? data['metadata'] : null;
+  final features = metadata is Map ? metadata['features'] : null;
   return ServerCompatibility(
     isCompatibleNodeInfo(response.statusCode, data),
     version is String ? version : null,
+    features is Map && features['terrainElevation'] == true,
   );
 }

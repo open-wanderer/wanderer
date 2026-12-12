@@ -13,6 +13,7 @@
     import { fetchDisplayRoute } from "#lib/stores/trail_store.ts";
     import { summitLogMapTrail } from "#lib/util/summit_log_track.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
+    import type { ElevationCorrection } from "#lib/models/elevation.ts";
 
     interface Props {
         summitLogs?: SummitLog[];
@@ -27,6 +28,10 @@
         categoryColorMap?: Record<string, string>;
         ondelete?: (summitLog: SummitLog) => void;
         onedit?: (summitLog: SummitLog) => void;
+        onelevationupdate?: (
+            summitLog: SummitLog,
+            correction: ElevationCorrection,
+        ) => void;
     }
 
     let {
@@ -42,6 +47,7 @@
         categoryColorMap = {},
         ondelete,
         onedit,
+        onelevationupdate,
     }: Props = $props();
 
     let mapModal: Modal;
@@ -174,6 +180,7 @@
                 showMenu={showMenu && log.author == $currentUser?.actor}
                 {ondelete}
                 {onedit}
+                {onelevationupdate}
             ></SummitLogTableRow>
         {/each}
     </tbody>

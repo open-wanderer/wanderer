@@ -13,6 +13,8 @@ import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
+import 'package:wanderer/provider/trail/elevation_provider.dart';
+import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_state_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -33,6 +35,7 @@ enum TrailAction {
   update,
   removeDownload,
   edit,
+  elevation,
   delete,
 }
 
@@ -131,6 +134,24 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
     // '/trail//map' for a not-yet-uploaded trail -- go_router
     // canonicalizes that to '/trail/map', which matches no route.
     final String? mapLocation = trailMapLocation(trail);
+
+    // Watched here because the popup's item builder is synchronous. An unsynced
+    // capture has no server copy to correct, and a row read from the device
+    // does not store the elevation flags.
+    final canCorrectElevation =
+        _canEditTrail(ref) &&
+        !trail.isLocal &&
+        !isUnsyncedState(trail.syncState) &&
+        trailHasServerId(trail.id);
+    final ElevationDirection? elevationAction = canCorrectElevation
+        ? elevationActionFor(
+            trailElevationState(trail, editable: true),
+            terrainAvailable: ref.watch(terrainElevationAvailableProvider),
+          )
+        : null;
+    final elevationBusy = ref
+        .watch(elevationCorrectionsInFlightProvider)
+        .contains(elevationCorrectionKey('trails', trail.id));
     return PopupMenuButton<TrailAction>(
       offset: const Offset(0, 48),
       borderRadius: BorderRadius.all(Radius.circular(56)),
@@ -248,6 +269,35 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
               contentPadding: EdgeInsets.zero,
             ),
           ),
+          if (elevationAction != null)
+            PopupMenuItem<TrailAction>(
+              value: TrailAction.elevation,
+              // No confirmation: the switch is reversible with this same item.
+              onTap: elevationBusy
+                  ? null
+                  : () => _correctElevation(elevationAction),
+              enabled: !elevationBusy,
+              child: ListTile(
+                leading: elevationBusy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : FaIcon(
+                        elevationAction == ElevationDirection.dem
+                            ? FontAwesomeIcons.mountain
+                            : FontAwesomeIcons.rotateLeft,
+                        size: 18,
+                      ),
+                title: Text(
+                  elevationAction == ElevationDirection.dem
+                      ? l18n.update_elevation_with_terrain_data
+                      : l18n.reset_elevation_data,
+                ),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
         ],
         // Hidden entirely (not disabled) when
         // `showDownloadFamily` is false -- see the comment above where it is
@@ -407,6 +457,41 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
     // the zone as an unhandled async error instead of surfacing it, and
     // skipped `deleteTrail`'s own `state` update.
     await ref.read(trailLibraryProvider.notifier).deleteTrail(trail.id);
+  }
+
+  /// A downloaded copy keeps its old numbers until the user taps Update.
+  Future<void> _correctElevation(ElevationDirection direction) async {
+    final trail = widget.trail;
+    final l18n = AppLocalizations.of(context)!;
+    final toasts = ref.read(toastProvider.notifier);
+    final inFlight = ref.read(elevationCorrectionsInFlightProvider.notifier);
+    try {
+      final correction = await inFlight.correct(
+        collection: 'trails',
+        id: trail.id,
+        direction: direction,
+      );
+      if (correction == null) return;
+      toasts.add(
+        ToastMessage(
+          type: ToastType.success,
+          icon: FontAwesomeIcons.check,
+          text: l18n.elevation_updated,
+        ),
+      );
+      if (!mounted) return;
+      ref.invalidate(trailProvider(trail.id));
+      ref.invalidate(trailSearchProvider);
+    } catch (e) {
+      debugPrint('trail_dropdown: elevation correction failed: $e');
+      toasts.add(
+        ToastMessage(
+          type: ToastType.warning,
+          icon: FontAwesomeIcons.circleExclamation,
+          text: elevationErrorText(l18n, e),
+        ),
+      );
+    }
   }
 
   bool _canEditTrail(WidgetRef ref) {

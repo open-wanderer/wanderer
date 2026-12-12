@@ -16,6 +16,7 @@ import type { RequestEvent } from "@sveltejs/kit";
  *       The server overwrites `distance`, `polyline`, the bounding box and `bounding_box_diagonal` from the file. It overwrites `duration` when the file carries times, and `elevation_gain` and `elevation_loss` from the file's elevation; for a file without elevation they come from Valhalla elevation data when the server has `VALHALLA_URL` set, else from the values sent in this request, else they are 0.
  *       `lat` and `lon` move to the start of the new file unless the request sends `lat` or `lon`; a start of 0, 0 counts as not sent. `name` and `date` are filled from the file only when neither the request nor the stored trail has one.
  *       `moving_duration` is never derived from the file: it is set to 0 when a `gpx` replaces the track and the request does not send it.
+ *       `elevation_source` (`dem` or `file`) is a request-only field that is never stored. `dem` replaces the elevation gain, loss and track heights with terrain data measured by the server, `file` restores the heights of the GPX file (the new `gpx` part when the request has one, otherwise the stored file); a failure of that step refuses the save with the codes of `/api/v1/elevation/correct`.
  *     tags:
  *       - Trails
  *     parameters:

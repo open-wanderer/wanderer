@@ -8,9 +8,6 @@ import TrackSegment, { segmentDurationMs } from './track-segment';
 import { allDatesToISOString, haversineDistance, removeEmpty } from './utils';
 import Waypoint, { hasUsablePosition } from './waypoint';
 import GpxMetricsComputation from './gpx-metrics-computation';
-import { encodePolyline } from '#lib/util/polyline_util.ts';
-import { APIError } from '#lib/util/api_util.ts';
-import type { ValhallaHeightResponse } from '../valhalla';
 import { bbox } from '#lib/util/geojson_util.ts';
 
 function trackHasPositions(track: Track): boolean {
@@ -257,48 +254,6 @@ export default class GPX {
     });
 
     return points;
-  }
-
-  async correctElevation(f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
-    let coordinates: number[][] = []
-    for (const track of this.trk ?? []) {
-      for (const segment of track.trkseg ?? []) {
-        if (!segment.trkpt) {
-          continue
-        }
-        coordinates = coordinates.concat(segment.trkpt.map(pt => [pt.$.lat ?? 0, pt.$.lon ?? 0]))
-      }
-    }
-
-    const shape = encodePolyline(coordinates);
-    const r2 = await f("/api/v1/valhalla/height", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ encoded_polyline: shape }) })
-
-    if (!r2.ok) {
-      const response = await r2.json();
-      throw new APIError(r2.status, response.message, response.detail)
-    }
-
-    const heightResponse: ValhallaHeightResponse = await r2.json()
-    const heights = heightResponse.height ?? [];
-
-    // Anything else would write `undefined` over the file's own elevations.
-    if (heights.length !== coordinates.length || !heights.some((height) => Number.isFinite(height))) {
-      return;
-    }
-
-    let heightIndex = 0;
-    for (const track of this.trk ?? []) {
-      for (const segment of track.trkseg ?? []) {
-        if (!segment.trkpt) {
-          continue
-        }
-        segment.trkpt.forEach((pt) => {
-          pt.ele = heights[heightIndex]
-          heightIndex++;
-        })
-      }
-    }
-    this.features = this.getTotals()
   }
 
   static parse(gpxString: string): GPX {

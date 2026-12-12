@@ -1,7 +1,7 @@
 import type { FeatureCollection } from 'geojson';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_TRACK_BYTES, readTrack, trackShowsElevation, trackStart } from './track_util';
+import { MAX_TRACK_BYTES, readTrack, trackShowsElevation, trackStart, withDisplayRoute, type TrackCollection } from './track_util';
 
 function track(elevation: string = 'file', positions: number[][] = [[8.1, 47.1, 512.5], [8.2, 47.2, 530]]) {
   return {
@@ -117,5 +117,54 @@ describe('trackStart', () => {
 
   it('returns undefined for an empty features array', () => {
     expect(trackStart({ type: 'FeatureCollection', features: [] })).toBeUndefined();
+  });
+});
+
+describe('withDisplayRoute', () => {
+  const oldTrack = track('file') as unknown as TrackCollection;
+  const newTrack = track('dem') as unknown as TrackCollection;
+  const gpx = { parsed: true };
+
+  it('replaces the old track and clears gpx_data and gpx', () => {
+    const expand = { track: oldTrack, gpx_data: '<gpx/>', gpx };
+    expect(withDisplayRoute(expand, { track: newTrack })).toEqual({
+      track: newTrack,
+      gpx_data: undefined,
+      gpx: undefined,
+    });
+  });
+
+  it('clears the old track and gpx and sets gpx_data', () => {
+    const expand = { track: oldTrack, gpx };
+    expect(withDisplayRoute(expand, { gpx_data: '<gpx>new</gpx>' })).toEqual({
+      track: undefined,
+      gpx_data: '<gpx>new</gpx>',
+      gpx: undefined,
+    });
+  });
+
+  it('returns the expand unchanged for an empty route', () => {
+    const expand = { track: oldTrack, gpx };
+    expect(withDisplayRoute(expand, {})).toBe(expand);
+  });
+
+  it('keeps the other expand entries', () => {
+    const waypoints = [{ id: 'w' }];
+    const author = { id: 'a' };
+    const result = withDisplayRoute(
+      { track: oldTrack, waypoints_via_trail: waypoints, author },
+      { track: newTrack },
+    );
+    expect(result?.waypoints_via_trail).toBe(waypoints);
+    expect(result?.author).toBe(author);
+    expect(result?.track).toBe(newTrack);
+  });
+
+  it('builds an expand from the route when there was none', () => {
+    expect(withDisplayRoute(undefined, { gpx_data: '<gpx/>' })).toEqual({
+      track: undefined,
+      gpx_data: '<gpx/>',
+      gpx: undefined,
+    });
   });
 });
