@@ -2,6 +2,7 @@ package util
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/tkrajina/gpxgo/gpx"
@@ -9,6 +10,12 @@ import (
 )
 
 const PolylineMaxLength = 5 * 1024 * 1024
+
+// polylineToleranceMeters is the largest distance a dropped track point may lie
+// from the simplified line that replaces it.
+const polylineToleranceMeters = 50.0
+
+const earthRadiusMeters = 6371000.0
 
 type TrailGeometry struct {
 	Polyline            string
@@ -73,13 +80,14 @@ func ComputeTrailGeometry(app core.App, r *core.Record) (*TrailGeometry, error) 
 		}
 	}
 
-	gpxData.SimplifyTracks(50)
 	coordinates := make([][]float64, 0)
 	for _, trk := range gpxData.Tracks {
 		for _, seg := range trk.Segments {
+			segCoordinates := make([][]float64, 0, len(seg.Points))
 			for _, pt := range seg.Points {
-				coordinates = append(coordinates, []float64{pt.Latitude, pt.Longitude})
+				segCoordinates = append(segCoordinates, []float64{pt.Latitude, pt.Longitude})
 			}
+			coordinates = append(coordinates, simplifyCoordinates(segCoordinates, polylineToleranceMeters)...)
 		}
 	}
 	geometry.Polyline = string(polyline.EncodeCoords(coordinates))
@@ -93,6 +101,61 @@ func ComputeTrailGeometry(app core.App, r *core.Record) (*TrailGeometry, error) 
 	}
 
 	return geometry, nil
+}
+
+// simplifyCoordinates reduces a track segment with the Ramer-Douglas-Peucker
+// algorithm. Each dropped point lies within maxMeters of the kept line between
+// its neighbours. Distances are measured to the segment between the kept
+// points, not to the infinite line through them: for a loop whose start and
+// end nearly coincide, the infinite line can point in an arbitrary direction,
+// which lets the simplification collapse the route into a straight chord.
+func simplifyCoordinates(coords [][]float64, maxMeters float64) [][]float64 {
+	if len(coords) < 3 {
+		return coords
+	}
+	keep := make([]bool, len(coords))
+	keep[0], keep[len(coords)-1] = true, true
+	type span struct{ from, to int }
+	spans := []span{{0, len(coords) - 1}}
+	for len(spans) > 0 {
+		s := spans[len(spans)-1]
+		spans = spans[:len(spans)-1]
+		worst, worstIndex := -1.0, -1
+		for i := s.from + 1; i < s.to; i++ {
+			if d := distanceToSegmentMeters(coords[i], coords[s.from], coords[s.to]); d > worst {
+				worst, worstIndex = d, i
+			}
+		}
+		if worstIndex < 0 || worst < maxMeters {
+			continue
+		}
+		keep[worstIndex] = true
+		spans = append(spans, span{s.from, worstIndex}, span{worstIndex, s.to})
+	}
+	out := make([][]float64, 0, len(coords))
+	for i, c := range coords {
+		if keep[i] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// distanceToSegmentMeters returns the distance in metres from the [lat, lon]
+// point p to the segment a-b, using a local equirectangular projection around a.
+func distanceToSegmentMeters(p, a, b []float64) float64 {
+	cosLat := math.Cos(a[0] * math.Pi / 180)
+	toXY := func(q []float64) (float64, float64) {
+		return (q[1] - a[1]) * math.Pi / 180 * earthRadiusMeters * cosLat,
+			(q[0] - a[0]) * math.Pi / 180 * earthRadiusMeters
+	}
+	bx, by := toXY(b)
+	px, py := toXY(p)
+	t := 0.0
+	if l2 := bx*bx + by*by; l2 > 0 {
+		t = math.Max(0, math.Min(1, (px*bx+py*by)/l2))
+	}
+	return math.Hypot(px-t*bx, py-t*by)
 }
 
 func ComputePolyline(app core.App, r *core.Record) (string, error) {
