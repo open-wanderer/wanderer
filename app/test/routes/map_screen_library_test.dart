@@ -710,6 +710,84 @@ void main() {
       expect(tab.selected?.id, 'lib-a');
     });
 
+    final twoTrails = [
+      libraryTrail('lib-a', lat: 47.6, lon: 10.8, name: 'Lib a'),
+      libraryTrail('lib-b', lat: 46.6, lon: 11.8, name: 'Lib b'),
+    ];
+
+    Future<MapTab> openWithTwoSelected(WidgetTester tester) async {
+      final tab = await openMapTab(
+        tester,
+        online: false,
+        library: twoTrails,
+        storedLines: {'lib-a': line, 'lib-b': line},
+      );
+      expect(find.byType(MapMarkerGestures), findsNWidgets(2));
+      await tab.tapMarker();
+      expect(tab.selected, isNotNull);
+      expect(tab.lines, isNotEmpty);
+      return tab;
+    }
+
+    testWidgets('offline a selected library trail that leaves the library '
+        'closes the card and the line without a camera call or a message', (
+      tester,
+    ) async {
+      final tab = await openWithTwoSelected(tester);
+      final selectedId = tab.selected!.id;
+      final calls = List.of(tab.map.cameraCalls);
+
+      tab.stub.replace(twoTrails.where((t) => t.id != selectedId).toList());
+      await tab.settle();
+
+      expect(tab.selected, isNull);
+      expect(tab.lines, isEmpty);
+      expect(tab.sheetHidden, isFalse);
+      expect(tab.rowIds, isNot(contains(selectedId)));
+      expect(tab.map.cameraCalls, calls);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('offline another trail leaving the library keeps the '
+        'selection, its card and its line', (tester) async {
+      final tab = await openWithTwoSelected(tester);
+      final selectedId = tab.selected!.id;
+      final calls = List.of(tab.map.cameraCalls);
+
+      tab.stub.replace(twoTrails.where((t) => t.id == selectedId).toList());
+      await tab.settle();
+
+      expect(tab.selected?.id, selectedId);
+      expect(tab.lines, isNotEmpty);
+      expect(tab.sheetHidden, isTrue);
+      expect(tab.map.cameraCalls, calls);
+    });
+
+    testWidgets('the library is built once for a selection that leaves it '
+        'after a drop', (tester) async {
+      final tab = await openMapTab(
+        tester,
+        library: twoTrails,
+        hits: [trailHit('lib-a', lat: 47.6, lon: 10.8)],
+        features: [clusterPoint('lib-a', lat: 47.6, lon: 10.8)],
+        storedLines: {'lib-a': line},
+      );
+      await tab.tapMarker();
+      expect(tab.selected?.id, 'lib-a');
+
+      await tab.goOffline();
+      await tab.settle();
+      expect(tab.selected?.id, 'lib-a');
+      expect(tab.stub.builds, 1);
+
+      tab.stub.replace([twoTrails[1]]);
+      await tab.settle();
+
+      expect(tab.selected, isNull);
+      expect(tab.lines, isEmpty);
+    });
+
     testWidgets('a deletion announced for the selected server trail clears '
         'the card', (tester) async {
       final tab = await openMapTab(

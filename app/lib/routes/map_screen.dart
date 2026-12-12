@@ -626,6 +626,17 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ref.listen(mapLibraryViewProvider('map'), (previous, next) {
         _pushClusterSource().ignore();
       });
+      // The library view above already holds the library, so this adds no
+      // second build. A trail that leaves the library while it is selected
+      // can no longer be opened offline.
+      ref.listen(downloadedTrailIdsProvider, (previous, ids) {
+        final selected = _selectedTrail;
+        if (selected == null || ids.contains(selected.id)) return;
+        setState(() {
+          _selectedTrail = null;
+          _selectedPolyline = null;
+        });
+      });
     }
 
     final featureCollection = isOnline
