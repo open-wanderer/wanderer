@@ -162,6 +162,11 @@ class _MapTab {
     await tester.pump();
   }
 
+  Future<void> goOnline() async {
+    container.read(onlineStatusProvider.notifier).markOnline();
+    await tester.pump();
+  }
+
   Map<String, dynamic> get lastClusterWrite {
     final write = map.fakeStyle.geoJsonUpdates.lastWhere(
       (u) => u.id == kClusterSourceId,
@@ -177,6 +182,7 @@ Future<_MapTab> _open(
   WidgetTester tester, {
   bool online = true,
   bool holdClusterSearch = false,
+  bool holdTrailSearch = false,
   bool holdFilter = false,
   List<Trail>? library,
   LocationMarkerPosition? position,
@@ -194,6 +200,7 @@ Future<_MapTab> _open(
   backend.trailHits = hits;
   backend.clusterFeatures = features;
   if (holdClusterSearch) backend.holdClusterSearch = Completer<void>();
+  if (holdTrailSearch) backend.holdTrailSearch = Completer<void>();
   if (holdFilter) backend.holdFilter = Completer<void>();
   final stub = MapStubLibrary(library ?? _library);
   final container = ProviderContainer(
@@ -201,7 +208,7 @@ Future<_MapTab> _open(
     overrides: [
       apiProvider.overrideWith(() => MapStubApi(backend)),
       authProvider.overrideWith(MapStubSignedInAuth.new),
-      trailLibraryProvider.overrideWith(() => stub),
+      trailLibraryProvider.overrideWith(stub.create),
       storedTrailPolylineProvider.overrideWith((ref, id) => storedLines[id]),
       mapStyleJsonProvider.overrideWith((ref) => testMapStyle),
       mapStyleSourcesProvider.overrideWith(MapStubSources.new),
@@ -923,6 +930,288 @@ void main() {
       await tab.settle();
 
       expect(tab.selected, isNull);
+    });
+  });
+
+  group('connection changes', () {
+    final line = PolylineUtil.encode(const [
+      ml.Geographic(lat: 47.6, lon: 10.8),
+      ml.Geographic(lat: 47.7, lon: 10.9),
+    ]);
+
+    final serverHits = [
+      trailHit('srv-1', name: 'Server one', lat: 47.2, lon: 11.4),
+      trailHit('srv-2', name: 'Server two', lat: 47.4, lon: 10.6),
+    ];
+    final serverFeatures = [
+      clusterPoint('srv-1', lat: 47.2, lon: 11.4),
+      clusterPoint('srv-2', lat: 47.4, lon: 10.6),
+    ];
+    final libraryNames = ['Trail new', 'Trail mid', 'Trail old'];
+
+    List<Trail> oneTrail() => [
+      libraryTrail('lib-a', lat: 47.6, lon: 10.8, name: 'Lib a'),
+    ];
+
+    Future<_MapTab> openOnline(
+      WidgetTester tester, {
+      List<Trail>? library,
+      Map<String, String> storedLines = const {},
+      List<Map<String, dynamic>>? hits,
+      List<Map<String, dynamic>>? features,
+    }) => _open(
+      tester,
+      library: library ?? _sheetLibrary(),
+      hits: hits ?? serverHits,
+      features: features ?? serverFeatures,
+      storedLines: storedLines,
+    );
+
+    void expectNoServerRowsNorLibraryRows(_MapTab tab) {
+      expect(tab.sheetIsSkeleton, isTrue);
+      expect(tab.rowIds, isNotEmpty);
+      expect(tab.rowIds, everyElement('mock-trail-id'));
+      expect(find.text('Server one'), findsNothing);
+      expect(find.text('Server two'), findsNothing);
+      for (final name in libraryNames) {
+        expect(find.text(name), findsNothing, reason: name);
+      }
+    }
+
+    testWidgets('a return shows the skeleton with mock rows and an empty '
+        'cluster source until the server answers', (tester) async {
+      final tab = await openOnline(tester);
+      expect(tab.rowIds, ['srv-1', 'srv-2']);
+      expect(tab.featuresOf(tab.lastClusterWrite), hasLength(2));
+      await tab.goOffline();
+      await tab.settle();
+      expect(tab.rowIds, ['new', 'mid', 'old']);
+
+      tab.backend.holdTrailSearch = Completer<void>();
+      tab.backend.holdClusterSearch = Completer<void>();
+      await tab.goOnline();
+      await tab.settle();
+
+      expectNoServerRowsNorLibraryRows(tab);
+      expect(tab.featuresOf(tab.lastClusterWrite), isEmpty);
+      expect(find.byType(MapMarkerGestures), findsNothing);
+      expect(tab.map.cameraCalls, isEmpty);
+
+      tab.backend.holdTrailSearch!.complete();
+      tab.backend.holdClusterSearch!.complete();
+      await tab.settle();
+
+      expect(tab.sheetIsSkeleton, isFalse);
+      expect(tab.rowIds, ['srv-1', 'srv-2']);
+      expect(tab.featuresOf(tab.lastClusterWrite), hasLength(2));
+      expect(find.byType(MapMarkerGestures), findsNWidgets(2));
+      expect(tab.map.cameraCalls, isEmpty);
+    });
+
+    testWidgets('with the cluster search held the server rows show and the '
+        'cluster source and markers wait', (tester) async {
+      final tab = await openOnline(tester);
+      await tab.goOffline();
+      await tab.settle();
+
+      tab.backend.holdClusterSearch = Completer<void>();
+      await tab.goOnline();
+      await tab.settle();
+
+      expect(tab.sheetIsSkeleton, isFalse);
+      expect(tab.rowIds, ['srv-1', 'srv-2']);
+      expect(tab.featuresOf(tab.lastClusterWrite), isEmpty);
+      expect(find.byType(MapMarkerGestures), findsNothing);
+
+      tab.backend.holdClusterSearch!.complete();
+      await tab.settle();
+
+      expect(tab.featuresOf(tab.lastClusterWrite), hasLength(2));
+      expect(find.byType(MapMarkerGestures), findsNWidgets(2));
+      expect(tab.map.cameraCalls, isEmpty);
+    });
+
+    testWidgets('with the trail search held the skeleton shows and the '
+        'markers wait for the rows', (tester) async {
+      final tab = await openOnline(tester);
+      await tab.goOffline();
+      await tab.settle();
+
+      tab.backend.holdTrailSearch = Completer<void>();
+      await tab.goOnline();
+      await tab.settle();
+
+      expectNoServerRowsNorLibraryRows(tab);
+      expect(tab.featuresOf(tab.lastClusterWrite), hasLength(2));
+      expect(find.byType(MapMarkerGestures), findsNothing);
+
+      tab.backend.holdTrailSearch!.complete();
+      await tab.settle();
+
+      expect(tab.sheetIsSkeleton, isFalse);
+      expect(tab.rowIds, ['srv-1', 'srv-2']);
+      expect(find.byType(MapMarkerGestures), findsNWidgets(2));
+      expect(tab.map.cameraCalls, isEmpty);
+    });
+
+    testWidgets('the style reload after a return re-adds the cluster source '
+        'empty while the search is pending', (tester) async {
+      final tab = await openOnline(tester);
+      await tab.goOffline();
+      await tab.settle();
+      expect(tab.map.styles, isEmpty);
+
+      tab.backend.holdClusterSearch = Completer<void>();
+      await tab.goOnline();
+      await tab.settle();
+
+      expect(tab.map.styles, hasLength(1));
+      expect(tab.map.fakeStyle.sourceIds, [kClusterSourceId]);
+      final data = jsonDecode(
+        tab.map.fakeStyle.sourceData[kClusterSourceId]!,
+      ) as Map<String, dynamic>;
+      expect(tab.featuresOf(data), isEmpty);
+      expect(tab.map.cameraCalls, isEmpty);
+    });
+
+    testWidgets('a library trail selected offline keeps its card and line '
+        'through a return and the answers', (tester) async {
+      final tab = await _open(
+        tester,
+        online: false,
+        library: oneTrail(),
+        storedLines: {'lib-a': line},
+      );
+      await tab.tapMarker();
+      expect(tab.selected?.id, 'lib-a');
+      final calls = List.of(tab.map.cameraCalls);
+      expect(calls, ['fitBounds']);
+
+      tab.backend.holdTrailSearch = Completer<void>();
+      tab.backend.holdClusterSearch = Completer<void>();
+      await tab.goOnline();
+      await tab.settle();
+
+      expect(tab.selected?.id, 'lib-a');
+      expect(tab.lines, isNotEmpty);
+      expect(tab.sheetHidden, isTrue);
+      expect(tab.map.cameraCalls, calls);
+
+      tab.backend.holdTrailSearch!.complete();
+      tab.backend.holdClusterSearch!.complete();
+      await tab.settle();
+
+      expect(tab.selected?.id, 'lib-a');
+      expect(tab.lines, isNotEmpty);
+      expect(tab.map.cameraCalls, calls);
+    });
+
+    testWidgets('a drop closes a selected server trail that is not in the '
+        'library at once and leaves the sheet and the camera alone', (
+      tester,
+    ) async {
+      final tab = await openOnline(
+        tester,
+        hits: [trailHit('srv-1', lat: 47.6, lon: 10.8)],
+        features: [clusterPoint('srv-1', lat: 47.6, lon: 10.8)],
+        storedLines: {'srv-1': line},
+      );
+      final list = find.descendant(
+        of: find.byType(DraggableScrollableSheet),
+        matching: find.byType(ListView),
+      );
+      final sheetTop = tester.getTopLeft(list).dy;
+      await tab.tapMarker();
+      expect(tab.selected?.id, 'srv-1');
+      expect(tab.lines, isNotEmpty);
+      final calls = List.of(tab.map.cameraCalls);
+
+      tab.container.read(onlineStatusProvider.notifier).markOffline();
+      await tester.pump();
+
+      expect(tab.selected, isNull);
+      expect(tab.lines, isEmpty);
+      expect(tab.sheetHidden, isFalse);
+      expect(tester.getTopLeft(list).dy, sheetTop);
+      expect(tab.map.cameraCalls, calls);
+    });
+
+    testWidgets('a drop keeps a selected server trail that is in the '
+        'library, with its card and line', (tester) async {
+      final tab = await openOnline(
+        tester,
+        library: oneTrail(),
+        hits: [trailHit('lib-a', lat: 47.6, lon: 10.8)],
+        features: [clusterPoint('lib-a', lat: 47.6, lon: 10.8)],
+        storedLines: {'lib-a': line},
+      );
+      await tab.tapMarker();
+      expect(tab.selected?.id, 'lib-a');
+      final calls = List.of(tab.map.cameraCalls);
+
+      await tab.goOffline();
+      await tab.settle();
+
+      expect(tab.selected?.id, 'lib-a');
+      expect(tab.lines, isNotEmpty);
+      expect(tab.sheetHidden, isTrue);
+      expect(tab.map.cameraCalls, calls);
+    });
+
+    testWidgets('a drop, a return and a drop in quick succession end offline '
+        'with the library and the selection, and no camera call', (
+      tester,
+    ) async {
+      final tab = await openOnline(
+        tester,
+        library: oneTrail(),
+        hits: [trailHit('lib-a', lat: 47.6, lon: 10.8)],
+        features: [clusterPoint('lib-a', lat: 47.6, lon: 10.8)],
+      );
+      await tab.tapMarker();
+      expect(tab.selected?.id, 'lib-a');
+      final searches = tab.backend.searches;
+
+      tab.container.read(onlineStatusProvider.notifier).markOffline();
+      await tester.pump();
+      tab.container.read(onlineStatusProvider.notifier).markOnline();
+      await tester.pump();
+      tab.container.read(onlineStatusProvider.notifier).markOffline();
+      await tab.settle();
+
+      expect(offlineSheetIcon, findsOneWidget);
+      expect(tab.selected?.id, 'lib-a');
+      expect(tab.rowIds, ['lib-a']);
+      final ids = tab
+          .featuresOf(tab.lastClusterWrite)
+          .map((f) => (f['properties'] as Map)['id']);
+      expect(ids, ['lib-a']);
+      expect(find.byType(MapMarkerGestures), findsOneWidget);
+      expect(tab.map.cameraCalls, isEmpty);
+      expect(tab.backend.searches, searches);
+    });
+
+    testWidgets('a server trail search that answers after a drop does not '
+        'replace the library list', (tester) async {
+      final tab = await _open(
+        tester,
+        library: _sheetLibrary(),
+        hits: serverHits,
+        features: serverFeatures,
+        holdTrailSearch: true,
+      );
+
+      await tab.goOffline();
+      await tab.settle();
+      expect(tab.rowIds, ['new', 'mid', 'old']);
+
+      tab.backend.holdTrailSearch!.complete();
+      await tab.settle();
+
+      expect(tab.rowIds, ['new', 'mid', 'old']);
+      expect(offlineSheetIcon, findsOneWidget);
+      expect(find.text('Server one'), findsNothing);
+      expect(tab.map.cameraCalls, isEmpty);
     });
   });
 }

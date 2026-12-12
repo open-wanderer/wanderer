@@ -180,24 +180,43 @@ class MapStubSignedInAuth extends Auth {
   );
 }
 
+class _LibraryData {
+  _LibraryData(this.trails);
+
+  List<Trail> trails;
+  int builds = 0;
+  MapStubLibrary? live;
+}
+
 /// The library of the signed-in account, without a store behind it.
 class MapStubLibrary extends TrailLibraryNotifier {
-  MapStubLibrary(this._trails);
+  MapStubLibrary(List<Trail> trails) : _data = _LibraryData(trails);
 
-  List<Trail> _trails;
+  MapStubLibrary._(this._data);
 
-  /// How often the library was built.
-  int builds = 0;
+  final _LibraryData _data;
+
+  /// A new notifier on the same trails, for `overrideWith`. The provider is
+  /// released while nothing watches the library and built again later, and a
+  /// notifier instance cannot be built twice.
+  MapStubLibrary create() => MapStubLibrary._(_data);
+
+  /// How often the library was built, by any notifier on these trails.
+  int get builds => _data.builds;
 
   @override
   List<Trail> build() {
-    builds++;
-    return _trails;
+    _data.builds++;
+    _data.live = this;
+    ref.onDispose(() {
+      if (_data.live == this) _data.live = null;
+    });
+    return _data.trails;
   }
 
   void replace(List<Trail> trails) {
-    _trails = trails;
-    state = trails;
+    _data.trails = trails;
+    _data.live?.state = trails;
   }
 }
 

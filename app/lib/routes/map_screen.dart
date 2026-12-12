@@ -41,6 +41,8 @@ import 'package:wanderer/provider/trail/map_viewport_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
+import 'package:wanderer/provider/trail/trail_library_provider.dart'
+    show downloadedTrailIdsProvider;
 import 'package:wanderer/provider/trail/trail_polyline_provider.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/gpx/conversion.dart' show haversineMeters;
@@ -97,6 +99,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
   ml.Geographic? _selectedLocation;
 
   bool get _hasSelection => _selectedTrail != null || _selectedLocation != null;
+
+  /// True from the moment the connection returns until the server's cluster
+  /// answer arrives. The cluster search provider still holds the answer from
+  /// before the drop and keeps it while loading, so without the flag that
+  /// answer would show as if it were fresh.
+  bool _serverClustersPending = false;
+
+  /// The same for the server's trail list search; see
+  /// [_serverClustersPending].
+  bool _serverTrailsPending = false;
 
   /// A GPS fix resolved after first build, used to re-center the camera once
   /// available. Only takes effect when there is neither an explicit
@@ -219,13 +231,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
   }
 
   /// What the native cluster source holds right now: the library's clusters
-  /// offline, the server's answer online.
+  /// offline, the server's answer online, and nothing while that answer is
+  /// still on its way after a reconnect.
   String _clusterGeojson() {
-    final Map<String, dynamic>? data = ref.read(onlineStatusProvider)
-        ? ref
+    final Map<String, dynamic>? data = !ref.read(onlineStatusProvider)
+        ? ref.read(mapLibraryViewProvider('map'))?.featureCollection
+        : _serverClustersPending
+        ? null
+        : ref
               .read(mapClusterSearchProvider(authorId: null, filterId: 'map'))
-              .value
-        : ref.read(mapLibraryViewProvider('map'))?.featureCollection;
+              .value;
     return jsonEncode(data ?? _kEmptyFeatureCollection);
   }
 
@@ -489,12 +504,42 @@ class _MapScreenState extends ConsumerState<MapScreen>
       fallbackZoom = _kPointZoom;
     }
 
+    // The camera is never touched by a connection change; only the results
+    // behind the map and the sheet switch.
     ref.listen(onlineStatusProvider, (previous, online) {
-      if (previous == false && online) _searchVisibleArea();
+      if (previous == false && online) {
+        // The server results from before the drop stay out of sight until
+        // the new answers arrive.
+        setState(() {
+          _serverClustersPending = true;
+          _serverTrailsPending = true;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _pushClusterSource().ignore();
+        });
+        _searchVisibleArea();
+      }
       if (previous == true && !online) {
+        final selected = _selectedTrail;
+        // A subscription rather than a read: the library is released as soon
+        // as nothing listens, and the rebuild that follows reads the same
+        // instance instead of loading the library a second time.
+        final library = selected == null
+            ? null
+            : ref.listenManual(downloadedTrailIdsProvider, (_, _) {});
+        setState(() {
+          _serverClustersPending = false;
+          _serverTrailsPending = false;
+          // A trail that is not in the library cannot be opened offline.
+          if (selected != null && !library!.read().contains(selected.id)) {
+            _selectedTrail = null;
+            _selectedPolyline = null;
+          }
+        });
         // After the build that first watches the library view, so the index
         // is built once for it.
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          library?.close();
           if (mounted) _pushClusterSource().ignore();
         });
       }
@@ -508,9 +553,25 @@ class _MapScreenState extends ConsumerState<MapScreen>
       previous,
       next,
     ) {
+      if (_serverClustersPending &&
+          (previous?.isLoading ?? false) &&
+          !next.isLoading) {
+        setState(() => _serverClustersPending = false);
+      }
       if (!ref.read(onlineStatusProvider)) return;
       if (next.value == null || next.isLoading) return;
       _pushClusterSource().ignore();
+    });
+
+    ref.listen(mapTrailSearchProvider(authorId: null, filterId: 'map'), (
+      previous,
+      next,
+    ) {
+      if (_serverTrailsPending &&
+          (previous?.isLoading ?? false) &&
+          !next.isLoading) {
+        setState(() => _serverTrailsPending = false);
+      }
     });
 
     // `_selectedTrail` is local state, so the providers splicing the deleted
@@ -568,14 +629,17 @@ class _MapScreenState extends ConsumerState<MapScreen>
     }
 
     final featureCollection = isOnline
-        ? clusterAsync.value
+        ? (_serverClustersPending ? null : clusterAsync.value)
         : libraryView?.featureCollection;
     final features =
         (featureCollection?['features'] as List<dynamic>?) ?? const [];
+    final List<TrailSummary> markerTrails = isOnline
+        ? (_serverTrailsPending ? const <TrailSummary>[] : trails)
+        : libraryView?.inView ?? const <TrailSummary>[];
 
     final unclusteredMarkers = buildUnclusteredTrailMarkers(
       features: features,
-      trails: isOnline ? trails : libraryView?.inView ?? const [],
+      trails: markerTrails,
       categories: allCategories,
       subcategories: allSubcategories,
       context: context,
@@ -850,9 +914,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   // view never reads as an empty one.
                   child: AsyncLoader<List<TrailSummary>>(
                     asyncValue: isOnline
-                        ? searchResultAsync.whenData<List<TrailSummary>>(
-                            (results) => results,
-                          )
+                        ? _serverTrailsPending
+                              ? const AsyncLoading<List<TrailSummary>>()
+                              : searchResultAsync.whenData<List<TrailSummary>>(
+                                  (results) => results,
+                                )
                         : libraryView == null
                         ? const AsyncValue<List<TrailSummary>>.loading()
                         : AsyncValue<List<TrailSummary>>.data(
