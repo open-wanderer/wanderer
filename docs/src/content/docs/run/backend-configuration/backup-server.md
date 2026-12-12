@@ -65,3 +65,8 @@ If you backed up your data by copying the pb_data folder directly, restoring is 
 
 Just like with the dashboard method, the Meilisearch index will then be rebuilt automatically from the restored PocketBase data. If you skipped step 3, run the `search-repair` job from the Crons page of the PocketBase dashboard instead.
 
+### Track previews after a restore
+
+<span class="-tracking-[0.075em]">wanderer</span> keeps a compressed track file next to the GPX file of every trail and summit log, and writes missing ones in the background at start (the backend log shows `backfill track started` and `backfill track completed`).
+If a database is restored without its matching file storage, a trail whose track file is missing is drawn from its GPX file.
+The first request for it logs `track file missing from storage` and marks it, and the next start rebuilds it. No manual step is needed.

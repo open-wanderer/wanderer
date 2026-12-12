@@ -626,3 +626,70 @@ func TestGeoJSONExtendedYearTimes(t *testing.T) {
 		}
 	}
 }
+
+func TestGeoJSONMarksDEMElevation(t *testing.T) {
+	res := parseDoc(t, trkptsDoc(`<trkpt lat="47" lon="11"></trkpt>`, `<trkpt lat="47.001" lon="11.001"></trkpt>`))
+	if res.HasElevation {
+		t.Fatal("the fixture must carry no elevation")
+	}
+	if err := res.ApplyElevations([]float64{100, 130}); err != nil {
+		t.Fatal(err)
+	}
+
+	doc, _ := decodeGeoJSON(t, res)
+
+	v, elevation := doc.wandererMarker(t)
+	if v != 1 || elevation != "dem" {
+		t.Errorf("wanderer = v %v elevation %q, want v 1 and dem", v, elevation)
+	}
+	want := [][]float64{{11, 47, 100}, {11.001, 47.001, 130}}
+	if got := doc.Features[0].Geometry.Coordinates; !reflect.DeepEqual(got, want) {
+		t.Errorf("coordinates = %v, want %v", got, want)
+	}
+}
+
+func TestGeoJSONOutputCap(t *testing.T) {
+	res := parseCorpusFixture(t, "10-realistic-track")
+	full := gunzipGeoJSON(t, res)
+
+	encode := func(max int64) ([]byte, error) {
+		var buf bytes.Buffer
+		if err := res.encodeGeoJSON(&buf, max); err != nil {
+			return nil, err
+		}
+		zr, err := gzip.NewReader(&buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(zr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw, nil
+	}
+
+	t.Run("a cap below the document fails", func(t *testing.T) {
+		if _, err := encode(int64(len(full)) - 1); !errors.Is(err, ErrGeoJSONTooLarge) {
+			t.Errorf("err = %v, want ErrGeoJSONTooLarge", err)
+		}
+	})
+	t.Run("a tiny cap fails", func(t *testing.T) {
+		if _, err := encode(10); !errors.Is(err, ErrGeoJSONTooLarge) {
+			t.Errorf("err = %v, want ErrGeoJSONTooLarge", err)
+		}
+	})
+	t.Run("a cap equal to the document succeeds", func(t *testing.T) {
+		raw, err := encode(int64(len(full)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(raw, full) {
+			t.Error("the capped encode differs from the uncapped one")
+		}
+	})
+	t.Run("the public cap is 64 MiB", func(t *testing.T) {
+		if MaxGeoJSONBytes != 64<<20 {
+			t.Errorf("MaxGeoJSONBytes = %d, want %d", MaxGeoJSONBytes, 64<<20)
+		}
+	})
+}

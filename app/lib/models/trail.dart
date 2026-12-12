@@ -52,6 +52,10 @@ abstract class TrailExpand with _$TrailExpand {
     @JsonKey(name: 'comments_via_trail') List<Comment>? commentsViaTrail,
     @JsonKey(name: 'gpx_data') String? gpxData,
     @JsonKey(includeFromJson: false, includeToJson: false) Gpx? gpx,
+    // "file", "dem" or "none" from the server track the line was drawn from;
+    // null when the line was drawn from a GPX.
+    @JsonKey(includeFromJson: false, includeToJson: false)
+    String? elevationSource,
     @JsonKey(name: 'trail_share_via_trail')
     List<TrailShare>? trailShareViaTrail,
     @JsonKey(name: 'trail_like_via_trail') List<TrailLike>? trailLikeViaTrail,

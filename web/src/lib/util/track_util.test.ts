@@ -1,0 +1,121 @@
+import type { FeatureCollection } from 'geojson';
+import { gzipSync } from 'node:zlib';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAX_TRACK_BYTES, readTrack, trackShowsElevation, trackStart } from './track_util';
+
+function track(elevation: string = 'file', positions: number[][] = [[8.1, 47.1, 512.5], [8.2, 47.2, 530]]) {
+  return {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: positions },
+        properties: { featureId: 0, segmentId: 0, coordinateProperties: { times: positions.map(() => null) }, anchors: [] },
+      },
+    ],
+    bbox: [8.1, 47.1, 8.2, 47.2],
+    wanderer: { v: 1, elevation },
+  };
+}
+
+function gzipped(value: unknown, status = 200): Response {
+  return new Response(gzipSync(JSON.stringify(value)), { status, headers: { 'Content-Type': 'application/gzip' } });
+}
+
+describe('readTrack', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('decodes a valid track', async () => {
+    const fixture = track('dem');
+
+    expect(await readTrack(gzipped(fixture))).toEqual(fixture);
+  });
+
+  it('rejects a gzip of 65 MiB of zero bytes at the default cap', async () => {
+    const bomb = new Response(gzipSync(Buffer.alloc(65 * 1024 * 1024)));
+
+    await expect(readTrack(bomb)).rejects.toThrow();
+  });
+
+  it('rejects an otherwise valid track that is larger than the cap once decompressed', async () => {
+    // Valid JSON and a valid track, so only the size cap can reject it.
+    const padded = JSON.stringify({ ...track(), pad: 'a'.repeat(65 * 1024 * 1024) });
+
+    await expect(readTrack(new Response(gzipSync(padded)))).rejects.toThrow(/cap/);
+  });
+
+  it('applies the cap it is given to a valid track', async () => {
+    const big = track('file', Array.from({ length: 100 }, (_, i) => [8 + i / 1000, 47, 500 + i]));
+    expect(JSON.stringify(big).length).toBeGreaterThan(1024);
+
+    await expect(readTrack(gzipped(big), 1024)).rejects.toThrow();
+    expect(await readTrack(gzipped(big), MAX_TRACK_BYTES)).toEqual(big);
+  });
+
+  it('rejects a compressed body that is itself larger than the cap', async () => {
+    const noise = Uint8Array.from({ length: 2048 }, (_, i) => (i * 7919) % 251);
+
+    await expect(readTrack(new Response(noise), 1024)).rejects.toThrow();
+  });
+
+  it('rejects a response that is not ok', async () => {
+    await expect(readTrack(gzipped(track(), 500))).rejects.toThrow();
+    await expect(readTrack(gzipped(track(), 404))).rejects.toThrow();
+  });
+
+  it('rejects a truncated gzip body', async () => {
+    const whole = gzipSync(JSON.stringify(track()));
+
+    await expect(readTrack(new Response(whole.subarray(0, Math.floor(whole.length / 2))))).rejects.toThrow();
+  });
+
+  it('rejects a plain JSON body', async () => {
+    await expect(readTrack(new Response(JSON.stringify(track())))).rejects.toThrow();
+  });
+
+  it('rejects a body that is not a FeatureCollection', async () => {
+    await expect(readTrack(gzipped({ type: 'Feature' }))).rejects.toThrow();
+  });
+
+  it('rejects a track without a wanderer member or with an unknown elevation marker', async () => {
+    await expect(readTrack(gzipped(track('maybe')))).rejects.toThrow();
+    const { wanderer: _wanderer, ...bare } = track();
+    await expect(readTrack(gzipped(bare))).rejects.toThrow();
+  });
+
+  it('rejects when the browser has no DecompressionStream, with no inflate fallback', async () => {
+    vi.stubGlobal('DecompressionStream', undefined);
+
+    await expect(readTrack(gzipped(track()))).rejects.toThrow();
+  });
+
+  it('accepts a track marked none with only 2D positions', async () => {
+    const flat = track('none', [[8.1, 47.1], [8.2, 47.2]]);
+
+    expect(await readTrack(gzipped(flat))).toEqual(flat);
+  });
+});
+
+describe('trackShowsElevation', () => {
+  it('is false only for the none marker', () => {
+    expect(trackShowsElevation(track('none') as unknown as FeatureCollection)).toBe(false);
+    expect(trackShowsElevation(track('file') as unknown as FeatureCollection)).toBe(true);
+    expect(trackShowsElevation(track('dem') as unknown as FeatureCollection)).toBe(true);
+  });
+
+  it('is true for a collection without a wanderer member', () => {
+    const { wanderer: _wanderer, ...bare } = track();
+
+    expect(trackShowsElevation(bare as unknown as FeatureCollection)).toBe(true);
+  });
+});
+
+describe('trackStart', () => {
+  it('returns the first position of the first feature', () => {
+    expect(trackStart(track() as unknown as FeatureCollection)).toEqual({ lat: 47.1, lon: 8.1 });
+  });
+
+  it('returns undefined for an empty features array', () => {
+    expect(trackStart({ type: 'FeatureCollection', features: [] })).toBeUndefined();
+  });
+});
