@@ -36,10 +36,10 @@
     // Without a photo, both placeholders render and CSS picks one by theme,
     // so the server-rendered markup matches the client in either theme.
     let thumbnail = $derived(
-        trail.photos.length
+        (trail.photos ?? []).length
             ? getFileURL(
                   trail,
-                  trail.photos.at(trail.thumbnail ?? 0) ?? trail.photos[0],
+                  (trail.photos ?? []).at(trail.thumbnail ?? 0) ?? (trail.photos ?? [])[0],
                   "600x0",
               )
             : null,
