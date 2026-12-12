@@ -467,7 +467,8 @@ The host imports the trails, writes PocketBase records, applies visibility
 rules, deduplicates by provider/external ID, and stores the returned state.
 Trail photos are attached to the imported trail. Waypoint photos are attached to
 the corresponding waypoint records. Waypoint `distance_from_start` is derived
-by the host from the nearest position on the imported GPX track.
+by the host from the nearest position on the imported GPX track, or on its
+route when the GPX has no track.
 
 Trail photos with a position move to waypoints before the import. A photo near
 one of the item's waypoints joins it; the others are grouped into new, unnamed
@@ -569,6 +570,50 @@ derived metrics otherwise. Start location comes from the GPX unless
 `providerStart` is present and close enough to the imported GPX track to be
 plausible. Plugins should not map `providerCategory` to local category IDs; the
 host owns that mapping.
+
+### How the host reads the GPX
+
+**Format and size.** `track.format` must be `gpx`, and `contentBase64` must be
+non-empty, valid base64. The decoded file may not exceed the maximum file size
+of the `trails.gpx` field, which is 25 MiB by default.
+
+**Route-only files.** A GPX with at least one usable track point is measured
+from its tracks only. Otherwise it is measured from its `<rte>` routes, so
+route-only files, and routes next to empty tracks, get a start, a distance, and
+waypoint positions.
+
+**Unusable track content.** The host skips only the affected item when the track
+content is unusable: an unsupported format, missing or invalid content, a
+malformed or truncated GPX, or a file over the size limit. The sync continues,
+nothing is saved for that item, and it is retried on the next sync. The reason
+is written to the server log.
+
+**Files without a track point.** A GPX without any usable track or route point
+(for example one with only `<wpt>` elements) is still imported, with distance,
+duration, and elevation 0 unless `metadata` has a positive value, and without a
+polyline. With no track to start from, the trail starts at `providerStart` from
+`metadata` (accepted without a proximity check, as long as it is a valid
+coordinate pair) or else at the first plugin waypoint with valid coordinates. If
+the item has neither, it is treated like unusable track content: skipped and
+retried on the next sync, never saved at 0, 0.
+
+**Fallbacks.** A value the plugin sends always wins.
+
+- `name` falls back to the GPX name (metadata first, then the first track, then
+  the first route), then to "Imported trail". A GPX name is cut to the trail
+  name length limit.
+- The trail date falls back to the GPX start time when `startedAt` is absent,
+  then to the import time.
+
+**Measured values.** When `metadata` has no value for them, the host measures:
+
+- the distance from the points
+- elevation gain and loss, only when the GPX carries usable elevation
+- the duration as the summed time between consecutive points
+- the start from the first usable point
+
+A positive `metadata` value still overrides each of these, and `providerStart`
+replaces the start when it lies within 1 km of the track.
 
 ## Host config
 

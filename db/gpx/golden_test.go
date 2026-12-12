@@ -1,50 +1,30 @@
 package gpx
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
-
-	gpxgo "github.com/tkrajina/gpxgo/gpx"
-	"github.com/twpayne/go-polyline"
 )
 
-// This file pins Result.Polyline to the polyline db/util stores today, which
-// gpxgo v1.4.0 produces. It is the only file that may import gpxgo, and it is
-// deleted when gpxgo is removed. The alias is
-// required because both packages are named gpx.
+// These tests pin Result.Polyline to the polyline gpxgo v1.4.0 wrote, which is
+// the polyline existing trails store. It is frozen in testdata/gpxgo-v1.4.0
+// because gpxgo is not a dependency. Only Result.Polyline encodes here.
 
-// encodeOld is the body of db/util/polyline.go that builds the stored polyline:
-// parse with gpxgo, simplify every segment at 50 m, collect [lat, lon] over
-// tracks and segments, encode.
-func encodeOld(t *testing.T, data []byte) (string, error) {
-	t.Helper()
-	gpxData, err := gpxgo.ParseBytes(data)
-	if err != nil {
-		return "", err
-	}
-	gpxData.SimplifyTracks(50)
-	coordinates := make([][]float64, 0)
-	for _, trk := range gpxData.Tracks {
-		for _, seg := range trk.Segments {
-			for _, pt := range seg.Points {
-				coordinates = append(coordinates, []float64{pt.Latitude, pt.Longitude})
-			}
-		}
-	}
-	return string(polyline.EncodeCoords(coordinates)), nil
-}
+// goldenDir holds the frozen polylines: corpus.txt (one line per corpus fixture
+// that is not skipped) and generated.txt (one line per seeded document).
+const goldenDir = "testdata/gpxgo-v1.4.0"
 
-// goldenSkips are the corpus fixtures where gpxgo and this package do not read
-// the same point set, so byte identity is not claimed. Each entry is filled
-// from an observed difference. A skipped fixture must really differ: an entry
-// whose fixture matches fails the test, so a stale skip cannot hide a pass.
-//
-// Observed against gpxgo v1.4.0 (03 agrees byte for byte with Polyline, so it
-// is not skipped).
+// goldenSkips are the corpus fixtures where gpxgo v1.4.0 and this package do
+// not read the same point set, so byte identity is not claimed. Each reason
+// records the observed difference. A skipped fixture has no line in
+// corpus.txt, and TestPolylineGoldenCorpus fails on a skipped fixture that has
+// one.
 var goldenSkips = []struct{ dir, reason string }{
 	{"14-positionless-ends", `gpxgo fails the whole parse on <wpt lat="bad"> (strconv.ParseFloat), and would read a <trkpt> without lat as 0; this package drops unusable points and waypoints`},
 	{"17-route-only-promotion", "gpxgo ignores <rte> for the polyline and yields an empty string; this package promotes routes, so a route-only file gets a real polyline"},
@@ -60,15 +40,66 @@ func goldenSkip(dir string) (string, bool) {
 	return "", false
 }
 
+// readGoldenLines returns the data lines of a frozen golden file. Lines that
+// start with '#' are header lines and are dropped. A polyline only uses bytes
+// 63-126, so a data line never contains a space, '#' or a newline.
+func readGoldenLines(t *testing.T, name string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(goldenDir, name))
+	if err != nil {
+		t.Fatalf("read golden file: %v", err)
+	}
+	if bytes.Contains(raw, []byte("\r")) {
+		t.Fatalf("%s contains a carriage return; the golden files use LF only", name)
+	}
+	if len(raw) == 0 || raw[len(raw)-1] != '\n' {
+		t.Fatalf("%s does not end in a newline", name)
+	}
+	parts := strings.Split(string(raw), "\n")
+	parts = parts[:len(parts)-1]
+	lines := make([]string, 0, len(parts))
+	for _, line := range parts {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
 func TestPolylineGoldenCorpus(t *testing.T) {
+	golden := map[string]string{}
+	for _, line := range readGoldenLines(t, "corpus.txt") {
+		dir, poly, ok := strings.Cut(line, " ")
+		if !ok {
+			t.Fatalf("corpus.txt line has no space: %.80q", line)
+		}
+		if _, dup := golden[dir]; dup {
+			t.Fatalf("corpus.txt has more than one line for %s", dir)
+		}
+		golden[dir] = poly
+	}
+
+	seen := map[string]bool{}
 	for _, f := range loadCorpus(t) {
+		seen[f.dir] = true
 		t.Run(f.dir, func(t *testing.T) {
+			want, has := golden[f.dir]
+			if reason, skip := goldenSkip(f.dir); skip {
+				if has {
+					t.Fatalf("skipped fixture (%s) has a golden line; remove one of them", reason)
+				}
+				return
+			}
+			if !has {
+				t.Fatalf("fixture has no golden line in %s/corpus.txt", goldenDir)
+			}
 			res := parseCorpus(t, f)
 			if res == nil {
-				// A file without a measured point has no Result and gets no
-				// polyline; gpxgo stores an empty one for it too.
-				if old, oldErr := encodeOld(t, f.input); oldErr != nil || old != "" {
-					t.Fatalf("gpxgo polyline for a file without a measured point: %q, %v; want an empty polyline and no error", old, oldErr)
+				// A file without a measured point has no Result and stores an
+				// empty polyline.
+				if want != "" {
+					t.Fatalf("golden polyline for a file without a measured point: %.60q; want an empty one", want)
 				}
 				return
 			}
@@ -76,20 +107,15 @@ func TestPolylineGoldenCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Polyline: %v", err)
 			}
-			want, oldErr := encodeOld(t, f.input)
-			if reason, skip := goldenSkip(f.dir); skip {
-				if oldErr == nil && want == got {
-					t.Fatalf("stale skip (%s): gpxgo and Polyline agree (%.60q), remove the entry", reason, got)
-				}
-				return
-			}
-			if oldErr != nil {
-				t.Fatalf("gpxgo rejects a fixture that is not in the skip table: %v", oldErr)
-			}
 			if got != want {
-				t.Fatalf("polyline differs from gpxgo:\n got %q\nwant %q", got, want)
+				t.Fatalf("polyline differs from the frozen gpxgo v1.4.0 output:\n got %q\nwant %q", got, want)
 			}
 		})
+	}
+	for dir := range golden {
+		if !seen[dir] {
+			t.Errorf("corpus.txt has a line for %s, which is not a corpus fixture", dir)
+		}
 	}
 }
 
@@ -182,8 +208,16 @@ func genDoc(rng *rand.Rand, shape int) string {
 	return sb.String()
 }
 
+// TestPolylineGoldenGenerated regenerates the seeded documents and compares
+// each polyline to line N of generated.txt. The documents are not stored; if
+// math/rand/v2 ever changed its stream, the polyline would differ and this
+// test would fail instead of passing silently.
 func TestPolylineGoldenGenerated(t *testing.T) {
 	const shapes = 7
+	lines := readGoldenLines(t, "generated.txt")
+	if len(lines) != goldenCases {
+		t.Fatalf("generated.txt has %d data lines, want %d", len(lines), goldenCases)
+	}
 	for c := 0; c < goldenCases; c++ {
 		seed := uint64(c)*2654435761 + 12345
 		rng := rand.New(rand.NewPCG(seed, seed))
@@ -198,12 +232,8 @@ func TestPolylineGoldenGenerated(t *testing.T) {
 		if err != nil {
 			t.Fatalf("case %d (seed %d, shape %d): Polyline: %v", c, seed, shape, err)
 		}
-		want, err := encodeOld(t, []byte(doc))
-		if err != nil {
-			t.Fatalf("case %d (seed %d, shape %d): gpxgo: %v", c, seed, shape, err)
-		}
-		if got != want {
-			t.Fatalf("case %d (seed %d, shape %d): polyline differs from gpxgo:\n got %.200q\nwant %.200q", c, seed, shape, got, want)
+		if got != lines[c] {
+			t.Fatalf("case %d (seed %d, shape %d): polyline differs from the frozen gpxgo v1.4.0 output:\n got %.200q\nwant %.200q", c, seed, shape, got, lines[c])
 		}
 	}
 }

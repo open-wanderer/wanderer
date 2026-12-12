@@ -18,15 +18,19 @@ import (
 	"github.com/twpayne/go-polyline"
 )
 
-// This file is an exact port of the simplification that gpxgo v1.4.0 does for
+// This file is an exact port of the simplification that gpxgo v1.4.0 did for
 // SimplifyTracks(50), so the polyline recomputed here is byte-identical to the
-// one stored today. gpxgo itself is imported only by the golden test.
+// one existing trails store. The port is pinned byte for byte by the frozen gpxgo
+// v1.4.0 output in testdata/gpxgo-v1.4.0 (golden_test.go); gpxgo itself is not a
+// dependency.
 //
 // Unlike metrics.go, the RDP expressions below are deliberately textually
 // identical to gpxgo and carry no explicit rounding barriers: the barriers in
 // metrics.go exist to match JavaScript bit for bit, whereas here the target is
-// gpxgo compiled by the same Go compiler, and the same expressions compile to
-// the same instructions (fused or not) on every architecture.
+// gpxgo's arithmetic, and the same expressions compile to the same instructions
+// (fused or not) on every architecture. The frozen files were produced once on
+// the platform their header records (darwin/amd64, go1.26.1), so identity on
+// arm64 is unverified until arm64 CI runs the suite.
 
 const oneDegree = 1000.0 * 10000.8 / 90.0
 const earthRadius = 6371 * 1000
