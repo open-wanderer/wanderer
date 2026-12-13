@@ -25,21 +25,22 @@ type Manager struct {
 // PluginInfo is the UI-facing view of an installed plugin. It combines the
 // static manifest with runtime availability and embedded icon data.
 type PluginInfo struct {
-	ID             string               `json:"id"`
-	Type           string               `json:"type"`
-	Name           string               `json:"name"`
-	DisplayName    string               `json:"displayName,omitempty"`
-	Description    string               `json:"description,omitempty"`
-	Icon           string               `json:"icon,omitempty"`
-	IconDark       string               `json:"iconDark,omitempty"`
-	Version        string               `json:"version"`
-	Runtime        string               `json:"runtime"`
-	Path           string               `json:"path"`
-	Capabilities   []string             `json:"capabilities"`
-	Status         string               `json:"status"`
-	SetupErrorCode PluginSetupErrorCode `json:"setupErrorCode,omitempty"`
-	Error          string               `json:"error,omitempty"`
-	Manifest       Manifest             `json:"manifest"`
+	ID             string                 `json:"id"`
+	Type           string                 `json:"type"`
+	Name           string                 `json:"name"`
+	DisplayName    string                 `json:"displayName,omitempty"`
+	Description    string                 `json:"description,omitempty"`
+	Icon           string                 `json:"icon,omitempty"`
+	IconDark       string                 `json:"iconDark,omitempty"`
+	Version        string                 `json:"version"`
+	Runtime        string                 `json:"runtime"`
+	Path           string                 `json:"path"`
+	Capabilities   []string               `json:"capabilities"`
+	Send           *TrailSendCapabilities `json:"send,omitempty"`
+	Status         string                 `json:"status"`
+	SetupErrorCode PluginSetupErrorCode   `json:"setupErrorCode,omitempty"`
+	Error          string                 `json:"error,omitempty"`
+	Manifest       Manifest               `json:"manifest"`
 }
 
 // NewManager creates a manager for the configured plugin directory. Tests can
@@ -89,6 +90,7 @@ func (m *Manager) ListLocalPlugins(context.Context) ([]PluginInfo, error) {
 			Runtime:      plugin.Manifest.Runtime.Type,
 			Path:         plugin.Dir,
 			Capabilities: capabilityNames(plugin.Manifest.Capabilities),
+			Send:         SendCapabilities(plugin.Manifest),
 			Status:       status,
 			Error:        errorMessage,
 			Manifest:     plugin.Manifest,
@@ -430,4 +432,23 @@ func capabilityNames(capabilities []CapabilityManifest) []string {
 		names = append(names, capability.Name+"."+capability.Version)
 	}
 	return names
+}
+
+// SendCapabilities resolves the supported send protocol without guessing which
+// authentication context is active. Ambiguous v2 plugins may retain a v1 export.
+func SendCapabilities(manifest Manifest) *TrailSendCapabilities {
+	legacy := false
+	for _, capability := range manifest.Capabilities {
+		if capability.Name != "prepare_trail_send" {
+			continue
+		}
+		if capability.Version == "v2" && len(manifest.Auth.Contexts) <= 1 {
+			return &TrailSendCapabilities{Protocol: "v2", Waypoints: capability.Supports != nil && capability.Supports.Waypoints != nil}
+		}
+		legacy = legacy || capability.Version == "v1"
+	}
+	if legacy {
+		return &TrailSendCapabilities{Protocol: "v1"}
+	}
+	return nil
 }

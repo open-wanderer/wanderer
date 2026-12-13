@@ -49,6 +49,25 @@ func TestTrailCoordinatesRejectsEmptyGPX(t *testing.T) {
 	}
 }
 
+func TestReadTrailGPXWithLimit(t *testing.T) {
+	app, trail := emptyGPXTrail(t)
+	fsys, err := app.NewFilesystem()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fsys.Close()
+	const gpx = "<gpx/>"
+	if err := fsys.Upload([]byte(gpx), trail.BaseFilesPath()+"/"+trail.GetString("gpx")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadTrailGPXWithLimit(app, trail, int64(len(gpx))); err != nil || string(got) != gpx {
+		t.Fatalf("read at the limit = %q, %v", got, err)
+	}
+	if got, err := ReadTrailGPXWithLimit(app, trail, int64(len(gpx)-1)); err == nil || got != nil {
+		t.Fatalf("oversized file was accepted: %q, %v", got, err)
+	}
+}
+
 func TestComputeTrailGeometryRejectsEmptyGPX(t *testing.T) {
 	app, trail := emptyGPXTrail(t)
 	_, err := ComputeTrailGeometry(app, trail)

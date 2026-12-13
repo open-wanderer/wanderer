@@ -115,8 +115,29 @@
         "job": {
           "type": "string",
           "minLength": 1
+        },
+        "supports": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "waypoints": {
+              "type": "object",
+              "additionalProperties": false
+            }
+          }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["supports"] },
+          "then": {
+            "properties": {
+              "name": { "const": "prepare_trail_send" },
+              "version": { "const": "v2" }
+            }
+          }
+        }
+      ]
     },
     "auth": {
       "type": "object",

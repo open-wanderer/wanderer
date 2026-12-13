@@ -114,6 +114,33 @@ func TestExecuteHostRequestEnforcesResponseLimit(t *testing.T) {
 	}
 }
 
+func TestExecuteHostRequestNoContentRequiresOptIn(t *testing.T) {
+	useUnsafeTestHTTPClient(t)
+	const path = "/v1/empty"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == path {
+			w.WriteHeader(http.StatusNoContent)
+		} else {
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "not JSON")
+		}
+	}))
+	defer server.Close()
+	manifest, policy := testHostManifest(t, server.URL), testHostPolicy(t, server.URL)
+	spec := HostRequestSpec{Method: http.MethodGet, Target: RequestTarget{Type: "connector", Connector: "api", Path: path}}
+	if _, err := ExecuteHostRequest(t.Context(), manifest, policy, spec, HostRequestOptions{}); err == nil {
+		t.Fatal("legacy content-type expectation was bypassed")
+	}
+	if got, err := ExecuteHostRequest(t.Context(), manifest, policy, spec, HostRequestOptions{AllowNoContent: true}); err != nil ||
+		got.Status != http.StatusNoContent || len(got.Body) != 0 {
+		t.Fatalf("no-content response = %+v, %v", got, err)
+	}
+	spec.Target.Path = "/v1/nonempty"
+	if _, err := ExecuteHostRequest(t.Context(), manifest, policy, spec, HostRequestOptions{AllowNoContent: true}); err == nil {
+		t.Fatal("no-content option bypassed validation of a response body")
+	}
+}
+
 func TestExecuteHostRequestAllowsErrorResponseWithoutContentType(t *testing.T) {
 	useUnsafeTestHTTPClient(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

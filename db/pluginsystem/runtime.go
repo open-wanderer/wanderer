@@ -24,6 +24,9 @@ const (
 
 type RuntimeCallOptions struct {
 	MaxHostRequests int
+	// BlockHostHTTP is for pure planning exports that return requests for
+	// the host to evaluate and execute. Denials still count toward the budget.
+	BlockHostHTTP bool
 }
 
 type Runtime interface {

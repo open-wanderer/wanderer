@@ -826,6 +826,90 @@ trail
 trail.gpx
 ```
 
+### Sending current waypoints with v2
+
+Declare the protocol and optional feature:
+
+```json
+{
+  "name": "prepare_trail_send",
+  "version": "v2",
+  "export": "prepare_trail_send_v2",
+  "supports": { "waypoints": {} }
+}
+```
+
+This extends manifest `1.0`. Only `prepare_trail_send.v2` may declare
+`supports`; unknown keys and waypoint options are invalid. Omit
+`supports.waypoints` for route-only support. The initial v2 resolver supports
+zero or one auth context and rejects ambiguous selection before provider I/O.
+The listing exposes `send: {"protocol": "v2", "waypoints": true}` for clients.
+A retained v1 export remains a complete legacy implementation for older hosts.
+A v2-only plugin has no send function on those hosts; host and plugin bundle
+upgrades must be coordinated.
+
+Both send versions reserve their plugin instance, as manual and scheduled sync
+do. A send on a busy instance returns HTTP 409 (`plugin_instance_busy`). Sends
+do not consume sync quota; they use the shared worker pool and interactive
+admission timeout. A v2 send stops if its worker session needs to be recycled
+instead of reopening and replaying the plan.
+
+The existing trail-send endpoint accepts `protocol: "v2"` and
+`includeWaypoints: true`. Without an explicit protocol it continues using v1
+and stored GPX bytes. Requesting waypoints without declared support fails
+before provider I/O. A v2 route-only request receives an empty waypoint list.
+Current database points are authoritative: the temporary GPX upload omits root
+`wpt` elements; the stored file, track geometry, and unknown track extensions
+remain unchanged.
+
+V2 accepts UTF-8 GPX with at most one leading UTF-8 BOM, `US-ASCII`/`ASCII`,
+`ISO-8859-1` (also `ISO_8859-1`, `iso-ir-100`, `latin1`, `l1`, `IBM819`,
+`CP819`, or `csISOLatin1`), and `windows-1252`. Labels are case-insensitive.
+A UTF-8 BOM must not accompany a non-UTF-8 declaration. The host preserves
+the BOM and encoding declaration in the upload; incompatible declarations
+and unsupported encodings such as UTF-16 are rejected before provider I/O.
+
+`TrailSendV2Input` adds `waypoints`, `requested.waypoints`, optional JSON
+`state`, and `previousResponse` or `previousError`. Each point contains local
+`id`, name, description, latitude, longitude, optional elevation in metres,
+and the Wanderer icon name. No photo or provider identity fields are included.
+The host holds this snapshot fixed throughout the synchronous send.
+
+Return exactly one of `nextRequest` and `result`. The host executes the request
+through the existing connector policy and auth injection, then calls the same
+export with its bounded response. Direct `http_request` is blocked during
+planning exports; auth preparation remains host-managed. Optional `progress`
+records confirmed components and the remote destination after a 2xx response.
+Later outputs must not contradict those confirmations or replace the destination.
+After an execution error or non-2xx response, the export may be called once more
+to return a final, non-`complete` `result`. No further `nextRequest` is executed.
+`previousError.execution` is `not_sent` only for a rejection before entering
+the HTTP client; otherwise it is `unknown`.
+
+V2 prepares session authentication once. OAuth requests use the stored token
+without a refresh or token write during this send. The complete stored
+credentials and effective config are pinned; ownership, enabled state, and
+trail access are rechecked before provider requests. Rotation or revocation
+stops further requests. Existing v1 authentication behavior is unchanged.
+
+Results report `complete`, `partial`, `failed`, or `unknown`, an optional remote
+resource, route status, and per-waypoint statuses using the requested local IDs.
+Component statuses are `transferred`, `not_transferred`, or `unknown`.
+The host checks identities and calculates requested, transferred, skipped,
+and unknown counts. `complete` requires route and all requested points to be
+confirmed. Reasons and warnings are normalized codes. A generic symbol mapping
+can warn without dropping the point.
+
+Limits are 12 HTTP steps, two minutes total, 32 KiB of JSON state, up to 4 MiB per
+response (subject to existing host and manifest limits), and 20 MiB of
+serialized plugin input.
+V2 preflight accepts at most 8 MiB of GPX and 2,000 waypoints. Existing v1
+limits are unchanged. Mutating requests do not follow redirects. There is no
+automatic mutation retry, persistent receipt, or resume API. Lost mutation
+responses are reported as unknown; partial results preserve known route
+details. Reloading or losing the browser response can lose that result, and a
+separately started send may create another route.
+
 ## Auth
 
 Auth contexts are declared in the manifest and referenced by name from
