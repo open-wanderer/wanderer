@@ -85,6 +85,7 @@ class _TrailFilterScreenState extends ConsumerState<TrailFilterScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        scrolledUnderElevation: 0,
         title: Text(l10n.filter_trails),
         actions: [
           IconButton(
