@@ -65,7 +65,7 @@ const ElevationCorrectSchema = z.object({
  *       404:
  *         description: The record does not exist or the caller may not update it
  *       409:
- *         description: The GPX changed while the elevation was fetched (gpx_changed) or another update of this record is running (correction_in_progress)
+ *         description: The GPX (gpx_changed) or another field of the record (record_changed) changed while the elevation was fetched, or another update of this record is running (correction_in_progress)
  *       422:
  *         description: >
  *           The record cannot be updated - remote_record, no_gpx, gpx_unusable, no_file_heights

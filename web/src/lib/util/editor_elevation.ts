@@ -193,6 +193,7 @@ const ELEVATION_SAVE_CODES: ReadonlySet<string> = new Set([
   "terrain_unavailable",
   "server_busy",
   "gpx_changed",
+  "record_changed",
 ]);
 
 export function isElevationSaveError(e: unknown): boolean {

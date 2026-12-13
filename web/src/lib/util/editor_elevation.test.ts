@@ -369,6 +369,7 @@ describe("isElevationSaveError", () => {
         "terrain_unavailable",
         "server_busy",
         "gpx_changed",
+        "record_changed",
     ];
 
     it.each(codes)("is true for an APIError carrying %s", (code) => {
