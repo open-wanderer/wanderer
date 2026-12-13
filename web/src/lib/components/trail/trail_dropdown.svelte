@@ -783,13 +783,17 @@
     ) {
         try {
             if (eTrail !== undefined) {
-                let fileData: string = await trail2gpx(eTrail, $currentUser);
+                let fileData: string = await trail2gpx(
+                    eTrail,
+                    $currentUser,
+                    page.url.searchParams.get("share") ?? undefined,
+                );
                 if (exportSettings.fileFormat == "json") {
                     fileData = JSON.stringify(
                         gpx(
                             new DOMParser().parseFromString(
                                 fileData,
-                                "application/gpx+xml" as any,
+                                "text/xml",
                             ),
                         ),
                     );

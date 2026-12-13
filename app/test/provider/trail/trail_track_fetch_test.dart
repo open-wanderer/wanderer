@@ -54,8 +54,13 @@ class _StubAdapter implements HttpClientAdapter {
     this.record,
     this.trackStatus = 200,
     this.gpxStatus = 200,
+    this.cancelOnTrack,
     Uint8List? track,
   }) : track = track ?? _trackBytes();
+
+  /// Cancelled while the track request is in flight, the way signing out
+  /// cancels the session's requests.
+  final CancelToken? cancelOnTrack;
 
   final Map<String, dynamic>? record;
   final int trackStatus;
@@ -82,6 +87,10 @@ class _StubAdapter implements HttpClientAdapter {
       );
     }
     if (path == '/trail/x/track') {
+      if (cancelOnTrack != null) {
+        cancelOnTrack!.cancel('Signed out');
+        await cancelFuture;
+      }
       if (trackStatus != 200) {
         return ResponseBody.fromString('{}', trackStatus);
       }
@@ -153,6 +162,33 @@ void main() {
       expect(trail.expand!.gpxData, _gpxText);
       expect(trail.expand!.elevationSource, isNull);
     }
+
+    test('a cancelled track request throws and loads no GPX', () async {
+      final session = CancelToken();
+      final adapter = _StubAdapter(cancelOnTrack: session);
+      final dio = _dio(adapter)
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              options.cancelToken ??= session;
+              handler.next(options);
+            },
+          ),
+        );
+
+      await expectLater(
+        fetchDisplayTrail(dio, 'x', onDevice: false),
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.cancel,
+          ),
+        ),
+      );
+      expect(adapter.requests['/trail/x/track'], 1);
+      expect(adapter.requests.containsKey('/files/trails/x/a.gpx'), isFalse);
+    });
 
     test('a 404 for the track falls back to the GPX', () async {
       final adapter = _StubAdapter(trackStatus: 404);

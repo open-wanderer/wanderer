@@ -350,6 +350,40 @@ describe("trail2gpx", () => {
         fetchSpy.mockRestore();
     });
 
+    it("fetches only the GPX file for a displayed trail that has its waypoints", async () => {
+        vi.mocked(trails_show).mockClear();
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(multiLegGpx));
+        const trail = Object.assign(new Trail("Shared loop", { id: "abcdefghijklmno", gpx: "loop.gpx" }), { collectionId: "trails" });
+
+        const exported = GPX.parse(await trail2gpx(trail, undefined, "share-token"));
+
+        expect(coordinates(exported)[0][0]).toHaveLength(6);
+        expect(fetchSpy).toHaveBeenCalledExactlyOnceWith("/api/v1/files/trails/abcdefghijklmno/loop.gpx");
+        expect(trails_show).not.toHaveBeenCalled();
+        fetchSpy.mockRestore();
+    });
+
+    it("refuses to export a displayed trail whose GPX file can't be read", async () => {
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("Forbidden", { status: 403 }));
+        const trail = new Trail("Shared loop", { id: "abcdefghijklmno", gpx: "loop.gpx" });
+
+        await expect(trail2gpx(trail)).rejects.toThrow("Trail has no GPX data");
+        fetchSpy.mockRestore();
+    });
+
+    it("loads a trail without its waypoints again with the share token", async () => {
+        const full = new Trail("Shared loop", { id: "abcdefghijklmno", gpx: "loop.gpx", gpx_data: multiLegGpx });
+        vi.mocked(trails_show).mockReset().mockResolvedValue(full);
+        const projected = new Trail("Shared loop", { id: "abcdefghijklmno", gpx: "loop.gpx" });
+        delete projected.expand!.waypoints_via_trail;
+        projected.expand!.author = { preferred_username: "alice" } as never;
+
+        const exported = GPX.parse(await trail2gpx(projected, undefined, "share-token"));
+
+        expect(coordinates(exported)[0][0]).toHaveLength(6);
+        expect(trails_show).toHaveBeenCalledWith("abcdefghijklmno", "@alice", "share-token", "gpx");
+    });
+
     it("writes the author's email in the GPX 1.1 attribute form", async () => {
         const trail = new Trail("Alpine loop", { gpx_data: multiLegGpx });
 

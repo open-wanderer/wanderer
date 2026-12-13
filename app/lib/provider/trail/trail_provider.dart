@@ -97,8 +97,8 @@ Future<Trail> _withServerGpx(Dio api, Trail trail) async {
 /// trail's GPX file, loaded the way [fetchServerTrail] does. Map, chart and
 /// navigation then get `expand.gpx` (and `expand.gpxData`) from servers without
 /// the track route and for records whose track is not written yet. When the GPX
-/// fails too, that is logged and the record is returned without a line. Only a
-/// failure of the record request itself throws.
+/// fails too, that is logged and the record is returned without a line. A
+/// failure of the record request and a cancelled request throw.
 Future<Trail> fetchServerTrailWithTrack(Dio api, String id) async {
   final trail = await _fetchTrailRecord(api, id);
 
@@ -122,6 +122,9 @@ Future<Trail> fetchServerTrailWithTrack(Dio api, String id) async {
       ),
     );
   } on DioException catch (e) {
+    // Signing out cancels the session's requests; a fallback would go out
+    // under the next session.
+    if (e.type == DioExceptionType.cancel) rethrow;
     if (e.response?.statusCode != 404) {
       debugPrint('fetchServerTrailWithTrack: track of "$id" failed: $e');
     }
@@ -131,6 +134,10 @@ Future<Trail> fetchServerTrailWithTrack(Dio api, String id) async {
 
   try {
     return await _withServerGpx(api, trail);
+  } on DioException catch (e) {
+    if (e.type == DioExceptionType.cancel) rethrow;
+    debugPrint('fetchServerTrailWithTrack: GPX of "$id" failed: $e');
+    return trail;
   } catch (e) {
     debugPrint('fetchServerTrailWithTrack: GPX of "$id" failed: $e');
     return trail;

@@ -15,25 +15,38 @@ import type { Feature, FeatureCollection, GeoJsonProperties, Position } from 'ge
 import JSZip from "jszip";
 import { ClientResponseError, type AuthRecord } from "pocketbase";
 import { handleFromRecordWithIRI } from "./activitypub_util";
+import { getFileURL } from "./file_util";
 import { joinContiguousTrackSegments } from "./gpx_segment_util";
 import { serverLimits } from "./track_limits.ts";
 
 
-export async function trail2gpx(trail: Trail, user?: AuthRecord) {
-    let gpxTrail = trail;
+/**
+ * The trail as a GPX document. A trail without its waypoints (list and search
+ * projections) is loaded again, with [share] for a viewer who only has the
+ * share link. A trail that has its waypoints but not its GPX text (the display
+ * views load the server's track instead) only fetches the GPX file.
+ */
+export async function trail2gpx(trail: Trail, user?: AuthRecord, share?: string) {
+    let gpxData = trail.expand?.gpx_data;
+    let waypoints = trail.expand?.waypoints_via_trail;
 
-    if ((trail.gpx && !trail.expand?.gpx_data) || !Array.isArray(trail.expand?.waypoints_via_trail)) {
-        // List and search projections can omit waypoints even without a track.
-        const response = await trails_show(trail.id!, handleFromRecordWithIRI(trail), undefined, "gpx");
+    if (!Array.isArray(waypoints)) {
+        const response = await trails_show(trail.id!, handleFromRecordWithIRI(trail), share, "gpx");
 
         if (response.gpx && !response.expand?.gpx_data) {
             throw Error("Trail has no GPX data")
-        } else {
-            gpxTrail = response;
+        }
+        gpxData = response.expand?.gpx_data;
+        waypoints = response.expand?.waypoints_via_trail;
+    } else if (trail.gpx && !gpxData) {
+        const response = await fetch(getFileURL(trail, trail.gpx));
+        gpxData = response.ok ? await response.text() : "";
+        if (!gpxData) {
+            throw Error("Trail has no GPX data")
         }
     }
 
-    const gpx = gpxTrail.expand?.gpx_data ? GPX.parse(gpxTrail.expand.gpx_data) : new GPX({});
+    const gpx = gpxData ? GPX.parse(gpxData) : new GPX({});
 
     if (gpx instanceof Error) {
         throw gpx;
@@ -56,7 +69,7 @@ export async function trail2gpx(trail: Trail, user?: AuthRecord) {
         gpx.wpt = [];
     }
 
-    for (const wp of gpxTrail.expand?.waypoints_via_trail ?? []) {
+    for (const wp of waypoints ?? []) {
         let gpxWpt = gpx.wpt.find((w) => w.$.lat == wp.lat && w.$.lon == wp.lon)
         if (!gpxWpt) {
             gpxWpt = new GPXWaypoint({
