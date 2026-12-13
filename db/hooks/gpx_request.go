@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/hook"
 	"pocketbase/gpx"
 	"pocketbase/services/dem"
 	"pocketbase/services/elevation"
@@ -18,6 +19,19 @@ import (
 // stores the terrain gain and loss the server measures, "file" the file's own.
 // The client sends only this intent, never numbers or flags.
 const elevationSourceField = "elevation_source"
+
+// loadedUpdatedKey holds, on a record whose request waited on Valhalla, the
+// updated value the request loaded. RefuseChangedAfterTerrainWait compares it
+// with the stored row when the record is written.
+const loadedUpdatedKey = "__elevation_loaded_updated"
+
+// markTerrainWait makes the save of rec fail with record_changed when another
+// save changes the record before rec is written.
+func markTerrainWait(rec *core.Record) {
+	if !rec.IsNew() {
+		rec.Set(loadedUpdatedKey, rec.Original().GetString("updated"))
+	}
+}
 
 // ValidateGpxHandler rejects an unusable gpx upload with a coded 400 and writes
 // the server-measured values into the same save.
@@ -135,6 +149,9 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 			if err != nil {
 				return err
 			}
+			if intent == elevation.DirectionDEM {
+				markTerrainWait(rec)
+			}
 			if release != nil {
 				// Held through the save so no stored correction of this record
 				// runs before the new file is written.
@@ -148,6 +165,9 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 				e.App.Logger().Info("dem correction skipped: the request runs inside a transaction", "collection", rec.Collection().Name)
 			}
 		default:
+			if res.PointCount > 0 && !res.HasElevation && dem.Configured() {
+				markTerrainWait(rec)
+			}
 			m = gpxmeasure.Measure(e.Request.Context(), e.App.Logger(), res, rec.Collection(), true)
 		}
 
@@ -365,11 +385,13 @@ func stageStoredElevation(e *core.RecordRequestEvent, direction string) (staged 
 	}
 	m := gpxmeasure.FromResult(res, collection)
 
-	// A plain save may have replaced the gpx during the Valhalla wait.
+	// A save that replaced the gpx during the wait gets its own code. Any other
+	// change is refused when the record is written (markTerrainWait).
 	fresh, err := e.App.FindRecordById(collection, rec.Id)
 	if err != nil || fresh.GetString("gpx") != original.GetString("gpx") {
 		return false, nil, elevation.Coded(http.StatusConflict, "gpx_changed")
 	}
+	markTerrainWait(rec)
 
 	if collection.Fields.GetByName("elevation_gain") != nil {
 		rec.Set("elevation_gain", m.ElevationGain)
@@ -432,10 +454,49 @@ func resetGeometry(rec *core.Record) {
 	util.ApplyGeometry(rec, g)
 }
 
+// RefuseChangedAfterTerrainWait refuses the write of a record whose request
+// waited on Valhalla (markTerrainWait) when the stored row changed since the
+// request loaded it. Writing the request's copy would undo that change, such as
+// a rename or a visibility change.
+//
+// The check and the write run in one transaction. PocketBase sends every write
+// through its single nonconcurrent connection, so no other save can land
+// between them.
+func RefuseChangedAfterTerrainWait() func(e *core.RecordEvent) error {
+	return func(e *core.RecordEvent) error {
+		loaded, ok := e.Record.GetRaw(loadedUpdatedKey).(string)
+		if !ok {
+			return e.Next()
+		}
+		app := e.App
+		err := app.RunInTransaction(func(tx core.App) error {
+			stored, err := tx.FindRecordById(e.Record.Collection(), e.Record.Id)
+			if err != nil {
+				return err
+			}
+			if stored.GetString("updated") != loaded {
+				return elevation.Coded(http.StatusConflict, "record_changed")
+			}
+			e.App = tx
+			return e.Next()
+		})
+		// The after-save hooks run with this app; the transaction is over.
+		e.App = app
+		return err
+	}
+}
+
 // BindGpxRequestHooks binds the gpx validator on the API request hooks only:
 // model hooks also fire for federation ingest and the plugin importer, where
-// one bad remote file must never drop a trail.
+// one bad remote file must never drop a trail. The write check is a model hook
+// but acts only on records the validator marked.
 func BindGpxRequestHooks(app core.App) {
 	app.OnRecordCreateRequest("trails", "summit_logs").BindFunc(ValidateGpxHandler())
 	app.OnRecordUpdateRequest("trails", "summit_logs").BindFunc(ValidateGpxHandler())
+	// Above PocketBase's own execute hook (99), so the transaction wraps only
+	// the check and the row write, not the file uploads before it.
+	app.OnRecordUpdateExecute("trails", "summit_logs").Bind(&hook.Handler[*core.RecordEvent]{
+		Func:     RefuseChangedAfterTerrainWait(),
+		Priority: 100,
+	})
 }
