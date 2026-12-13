@@ -133,7 +133,7 @@ void main() {
       expect(find.text('3 ${tab.l10n.trail(3)}'), findsOneWidget);
       expect(find.textContaining('+'), findsNothing);
       expect(tab.rowIds, ['new', 'mid', 'old']);
-      expect(inSheet(linkSlashIcon), findsNothing);
+      expect(inSheet(offlineIconFinder), findsNothing);
       expect(
         inSheet(
           find.byWidgetPredicate(
@@ -176,7 +176,7 @@ void main() {
 
       expect(find.text(tab.l10n.no_trails_found), findsOneWidget);
       expect(offlineBanner, findsOneWidget);
-      expect(inSheet(linkSlashIcon), findsNothing);
+      expect(inSheet(offlineIconFinder), findsNothing);
       expect(tab.rowIds, isEmpty);
       expect(inSheet(find.text(tab.l10n.offline_title)), findsNothing);
       expect(find.text(tab.l10n.offline_trail_search_body), findsNothing);
@@ -288,7 +288,7 @@ void main() {
       final tab = await openMapTab(tester);
 
       expect(offlineBanner, findsNothing);
-      expect(inSheet(linkSlashIcon), findsNothing);
+      expect(inSheet(offlineIconFinder), findsNothing);
       expect(find.text('0 ${tab.l10n.trail(0)}'), findsOneWidget);
     });
 

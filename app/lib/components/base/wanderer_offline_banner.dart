@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:wanderer/theme/offline_icon.dart';
 
 /// Banner that says the app is offline while the content below stays usable.
 ///
@@ -21,8 +22,8 @@ class WandererOfflineBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final icon = FaIcon(
-      FontAwesomeIcons.linkSlash,
-      size: 14,
+      offlineIcon,
+      size: 16,
       color: theme.colorScheme.onSurfaceVariant,
     );
 

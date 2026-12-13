@@ -36,6 +36,7 @@ import 'package:wanderer/provider/settings_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/provider/trail/trail_polyline_provider.dart';
 import 'package:wanderer/routes/map_screen.dart';
+import 'package:wanderer/theme/offline_icon.dart';
 
 import '../components/map/fake_map_platform.dart';
 
@@ -258,10 +259,9 @@ class MapStubLibrary extends TrailLibraryNotifier {
 /// The banner that takes the search bar's place while offline.
 final offlineBanner = find.byType(WandererOfflineBanner);
 
-/// Any link-slash icon.
-final linkSlashIcon = find.byWidgetPredicate(
-  (widget) =>
-      widget is FaIcon && widget.icon == FontAwesomeIcons.linkSlash.data,
+/// Any offline icon.
+final offlineIconFinder = find.byWidgetPredicate(
+  (widget) => widget is FaIcon && widget.icon == offlineIcon.data,
 );
 
 /// [finder] restricted to the trail sheet.

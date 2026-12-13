@@ -38,6 +38,7 @@ import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_polyline_provider.dart';
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
 import 'package:wanderer/util/map/sheet_metrics.dart';
+import 'package:wanderer/theme/offline_icon.dart';
 
 /// Zoom used when centering on a specific point (GPS fix or saved home
 /// location). Mirrors `map_screen.dart`'s constant of the same value.
@@ -372,7 +373,7 @@ class _ProfileTrailMapViewState extends ConsumerState<_ProfileTrailMapView>
           padding: const EdgeInsets.only(top: 64),
           child: Column(
             children: [
-              FaIcon(FontAwesomeIcons.linkSlash, size: 32, color: muted),
+              FaIcon(offlineIcon, size: 32, color: muted),
               const SizedBox(height: 16),
               Text(
                 l10n.offline_title,
