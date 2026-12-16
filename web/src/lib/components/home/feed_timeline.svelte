@@ -25,6 +25,11 @@
     let sentinelVisible = false;
 
     async function loadMore(p: FeedPager) {
+        // A page in flight finishes the work itself; calling again would loop
+        // on microtasks and never let the request complete.
+        if (p.loading || p.done) {
+            return;
+        }
         await p.loadMore();
         await tick();
         if (sentinelVisible && pager === p && !p.failed && !p.done) {
