@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pocketbase/pocketbase/core"
 )
 
 func reportImage() image.Image {
@@ -108,12 +110,18 @@ func (w *reportWorld) reportPostParts(token string, fields map[string]string, fi
 // collection.
 func (w *reportWorld) reportStoredFiles() []string {
 	w.t.Helper()
-	collection, err := w.f.app.FindCollectionByNameOrId("reports")
+	return storedReportFiles(w.t, w.f.app)
+}
+
+// storedReportFiles lists the files the reports collection keeps in storage.
+func storedReportFiles(t *testing.T, app core.App) []string {
+	t.Helper()
+	collection, err := app.FindCollectionByNameOrId("reports")
 	if err != nil {
-		w.t.Fatal(err)
+		t.Fatal(err)
 	}
 	var files []string
-	root := filepath.Join(w.f.app.DataDir(), "storage", collection.Id)
+	root := filepath.Join(app.DataDir(), "storage", collection.Id)
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			if path == root {
@@ -128,7 +136,7 @@ func (w *reportWorld) reportStoredFiles() []string {
 		return nil
 	})
 	if err != nil {
-		w.t.Fatal(err)
+		t.Fatal(err)
 	}
 	return files
 }

@@ -476,8 +476,11 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 }
 
 // reportDigestSchedule runs the check that sends the hourly digest of new
-// reports.
-const reportDigestSchedule = "*/5 * * * *"
+// reports, and reportRetentionSchedule the daily removal of old snapshots.
+const (
+	reportDigestSchedule    = "*/5 * * * *"
+	reportRetentionSchedule = "30 3 * * *"
+)
 
 // suspensionSearchSchedule runs the sweep that removes documents of suspended
 // accounts from the search indexes.
@@ -513,6 +516,22 @@ func registerCronJobs(app core.App, client meilisearch.ServiceManager) {
 	app.Cron().MustAdd("report-digest", reportDigestSchedule, func() {
 		if _, err := moderation.SendDueDigest(app, time.Now()); err != nil {
 			app.Logger().Error(fmt.Sprintf("Report digest failed: %v", err))
+		}
+	})
+
+	app.Cron().MustAdd("report-retention", reportRetentionSchedule, func() {
+		// PocketBase runs cron jobs without recovering panics.
+		defer func() {
+			if r := recover(); r != nil {
+				app.Logger().Error(fmt.Sprintf("Report retention panicked: %v", r))
+			}
+		}()
+		dropped, err := moderation.DropOldSnapshots(app, time.Now())
+		if err != nil {
+			app.Logger().Error(fmt.Sprintf("Report retention failed: %v", err))
+		}
+		if dropped > 0 {
+			app.Logger().Info(fmt.Sprintf("Report retention dropped the saved content of %d reports", dropped))
 		}
 	})
 
