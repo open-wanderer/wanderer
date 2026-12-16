@@ -52,6 +52,12 @@ func UpdateUserHandler(client meilisearch.ServiceManager) func(e *core.RecordEve
 			return err
 		}
 
+		// The search writers skip a hidden author's records, so loading them
+		// would only cost time.
+		if util.ActorHidden(actor) {
+			return e.Next()
+		}
+
 		trails, err := e.App.FindRecordsByFilter("trails", "author={:author}", "", -1, 0, dbx.Params{"author": actor.Id})
 		if err != nil {
 			return err

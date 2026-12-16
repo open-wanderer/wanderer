@@ -468,6 +468,10 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	se.Router.GET("/regions/{id}/geometry", routes.RegionGeometryGet).Bind(apis.RequireSuperuserAuth())
 }
 
+// suspensionSearchSchedule runs the sweep that removes documents of suspended
+// accounts from the search indexes.
+const suspensionSearchSchedule = "*/5 * * * *"
+
 func registerCronJobs(app core.App, client meilisearch.ServiceManager) {
 	schedule := os.Getenv("POCKETBASE_CRON_SYNC_SCHEDULE")
 	if len(schedule) == 0 {
@@ -493,6 +497,18 @@ func registerCronJobs(app core.App, client meilisearch.ServiceManager) {
 
 	app.Cron().MustAdd("search-repair", repairSchedule, func() {
 		runSearchRepair(app, client)
+	})
+
+	app.Cron().MustAdd("suspension-search", suspensionSearchSchedule, func() {
+		// PocketBase runs cron jobs without recovering panics.
+		defer func() {
+			if r := recover(); r != nil {
+				app.Logger().Error(fmt.Sprintf("Suspension search sweep panicked: %v", r))
+			}
+		}()
+		if err := suspension.SweepSearch(app, client); err != nil {
+			app.Logger().Error(fmt.Sprintf("Suspension search sweep failed: %v", err))
+		}
 	})
 }
 

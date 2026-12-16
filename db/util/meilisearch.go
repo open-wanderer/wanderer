@@ -264,11 +264,23 @@ func TrailSearchDocuments(app core.App, records []*core.Record) (documents []map
 }
 
 // Search totals obey the list author's access, including explicitly shared
-// private trails. Lookup shares in bounded batches instead of one per trail.
+// private trails, and leave out the trails of hidden authors. Lookup shares in
+// bounded batches instead of one per trail.
 func listTrailsReadableByAuthor(app core.App, authorID string, trails []*core.Record) ([]*core.Record, error) {
+	authors := make([]string, 0, len(trails))
+	for _, trail := range trails {
+		authors = append(authors, trail.GetString("author"))
+	}
+	hidden, err := HiddenActorIDs(app, slices.Compact(slices.Sorted(slices.Values(authors))))
+	if err != nil {
+		return nil, err
+	}
 	privateIDs := []string{}
 	allowed := map[string]bool{}
 	for _, trail := range trails {
+		if hidden[trail.GetString("author")] {
+			continue
+		}
 		if trail.GetBool("public") || trail.GetString("author") == authorID {
 			allowed[trail.Id] = true
 		} else {
@@ -360,16 +372,24 @@ func TrailSearchDocument(app core.App, r *core.Record) (map[string]any, error) {
 	})
 }
 
+// IndexTrails writes the full documents of trails. Trails of a hidden author
+// are left out, so no writer can bring one back.
 func IndexTrails(app core.App, trails []*core.Record, client meilisearch.ServiceManager) error {
-	documents := make([]map[string]any, len(trails))
+	documents := make([]map[string]any, 0, len(trails))
 
-	for i, r := range trails {
+	for _, r := range trails {
 		doc, err := TrailSearchDocument(app, r)
 		if err != nil {
 			return err
 		}
+		if ActorHidden(r.ExpandedOne("author")) {
+			continue
+		}
 
-		documents[i] = doc
+		documents = append(documents, doc)
+	}
+	if len(documents) == 0 {
+		return nil
 	}
 
 	if _, err := client.Index("trails").AddDocuments(documents, SearchWriteOptions); err != nil {
@@ -380,6 +400,12 @@ func IndexTrails(app core.App, trails []*core.Record, client meilisearch.Service
 }
 
 func UpdateTrail(app core.App, r *core.Record, author *core.Record, client meilisearch.ServiceManager) error {
+	if author != nil {
+		// The partial update below would create a document that is missing.
+		if hidden, err := ActorHiddenByID(app, author.Id); err != nil || hidden {
+			return err
+		}
+	}
 	errs := app.ExpandRecord(r, []string{"tags"}, nil)
 	if len(errs) > 0 {
 		return fmt.Errorf("meilisearch update trail: failed to expand tags: %v", errs)
@@ -434,8 +460,13 @@ func withoutBlockingShares(app core.App, r *core.Record, build func() (map[strin
 	return document, nil
 }
 
-// UpdateTrailLikes writes a trail's likes, sorted as a rebuild writes them.
-func UpdateTrailLikes(trailId string, likes []string, client meilisearch.ServiceManager) error {
+// UpdateTrailLikes writes a trail's likes, sorted as a rebuild writes them. A
+// trail of a hidden author is left alone, because the update would create a
+// document for it.
+func UpdateTrailLikes(app core.App, trailId string, likes []string, client meilisearch.ServiceManager) error {
+	if hidden, err := RecordAuthorHidden(app, "trails", trailId); err != nil || hidden {
+		return err
+	}
 	likes = slices.Sorted(slices.Values(likes))
 	documents := []map[string]interface{}{
 		{
@@ -471,15 +502,23 @@ func ListSearchDocument(app core.App, r *core.Record) (map[string]any, error) {
 	})
 }
 
+// IndexLists writes the full documents of lists. Lists of a hidden author are
+// left out.
 func IndexLists(app core.App, lists []*core.Record, client meilisearch.ServiceManager) error {
-	documents := make([]map[string]any, len(lists))
+	documents := make([]map[string]any, 0, len(lists))
 
-	for i, r := range lists {
+	for _, r := range lists {
 		doc, err := ListSearchDocument(app, r)
 		if err != nil {
 			return err
 		}
-		documents[i] = doc
+		if ActorHidden(r.ExpandedOne("author")) {
+			continue
+		}
+		documents = append(documents, doc)
+	}
+	if len(documents) == 0 {
+		return nil
 	}
 	if _, err := client.Index("lists").AddDocuments(documents, SearchWriteOptions); err != nil {
 		return err
@@ -489,6 +528,11 @@ func IndexLists(app core.App, lists []*core.Record, client meilisearch.ServiceMa
 }
 
 func UpdateList(app core.App, r *core.Record, author *core.Record, client meilisearch.ServiceManager) error {
+	if author != nil {
+		if hidden, err := ActorHiddenByID(app, author.Id); err != nil || hidden {
+			return err
+		}
+	}
 	errs := app.ExpandRecord(r, []string{"trails"}, nil)
 	if len(errs) > 0 {
 		return fmt.Errorf("failed to expand trails: %v", errs)
@@ -506,16 +550,26 @@ func UpdateList(app core.App, r *core.Record, author *core.Record, client meilis
 	return nil
 }
 
-func IndexActors(actors []*core.Record, client meilisearch.ServiceManager) error {
-	documents := make([]map[string]any, len(actors))
+// IndexActors writes actor documents. Hidden actors are left out; the state is
+// read from the database, as the records may be older than a suspension.
+func IndexActors(app core.App, actors []*core.Record, client meilisearch.ServiceManager) error {
+	documents := make([]map[string]any, 0, len(actors))
 
-	for i, r := range actors {
-
+	for _, r := range actors {
+		if hidden, err := ActorHiddenByID(app, r.Id); err != nil || hidden {
+			if err != nil {
+				return err
+			}
+			continue
+		}
 		doc, err := documentFromActorRecord(r)
 		if err != nil {
 			return err
 		}
-		documents[i] = doc
+		documents = append(documents, doc)
+	}
+	if len(documents) == 0 {
+		return nil
 	}
 	if _, err := client.Index("actors").AddDocuments(documents, SearchWriteOptions); err != nil {
 		return err
@@ -524,7 +578,11 @@ func IndexActors(actors []*core.Record, client meilisearch.ServiceManager) error
 	return nil
 }
 
-func UpdateActor(r *core.Record, client meilisearch.ServiceManager) error {
+// UpdateActor rewrites the document of an actor, unless the actor is hidden.
+func UpdateActor(app core.App, r *core.Record, client meilisearch.ServiceManager) error {
+	if hidden, err := ActorHiddenByID(app, r.Id); err != nil || hidden {
+		return err
+	}
 	documents, err := documentFromActorRecord(r)
 	if err != nil {
 		return err

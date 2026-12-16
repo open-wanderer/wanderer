@@ -99,12 +99,18 @@ func searchIndexSources(app core.App) []searchIndexSource {
 			documents: func(records []*core.Record) ([]map[string]any, []error) {
 				return util.TrailSearchDocuments(app, records)
 			},
+			// The documents of a page expand the author, so the state of a
+			// page of authors is read once.
+			skip:       func(r *core.Record) bool { return util.ActorHidden(r.ExpandedOne("author")) },
+			searchable: dbx.NewExp("COALESCE(author, '') NOT IN (" + util.HiddenActorsSQL + ")"),
 		},
 		{
 			index: "lists", collection: "lists", pageLabel: "list", pageSize: 100,
 			documents: func(records []*core.Record) ([]map[string]any, []error) {
 				return util.ListSearchDocuments(app, records)
 			},
+			skip:       func(r *core.Record) bool { return util.ActorHidden(r.ExpandedOne("author")) },
+			searchable: dbx.NewExp("COALESCE(author, '') NOT IN (" + util.HiddenActorsSQL + ")"),
 		},
 		{
 			// Actor documents hold only the actor's own fields, so they do
@@ -117,9 +123,10 @@ func searchIndexSources(app core.App) []searchIndexSource {
 			index: "actors", collection: "activitypub_actors", pageLabel: "actor", pageSize: 1000,
 			documents:    util.ActorSearchDocuments,
 			repairFields: []string{"preferred_username"},
-			// The instance actor federates the instance, it is not a profile.
-			skip:       util.IsInstanceActor,
-			searchable: dbx.NewExp("actor_type IS NOT 'instance'"),
+			// The instance actor federates the instance, it is not a profile,
+			// and a hidden actor is not listed.
+			skip:       func(r *core.Record) bool { return util.IsInstanceActor(r) || util.ActorHidden(r) },
+			searchable: dbx.NewExp("actor_type IS NOT 'instance' AND id NOT IN (" + util.HiddenActorsSQL + ")"),
 		},
 	}
 }
@@ -614,7 +621,9 @@ func verifySearchRepairWrite(app core.App, client meilisearch.ServiceManager, so
 		exists := make(map[string]bool, len(records))
 		current, errs := source.documents(records)
 		for i, r := range records {
-			exists[r.Id] = true
+			// A record the source skips, such as one whose author was
+			// suspended meanwhile, has no document.
+			exists[r.Id] = source.skip == nil || !source.skip(r)
 			if errs[i] == nil {
 				rebuilt[r.Id] = current[i]
 			}
@@ -684,7 +693,7 @@ func unchangedSearchDocuments(app core.App, source searchIndexSource, documents 
 	rebuilt := make(map[string]map[string]any, len(records))
 	current, errs := source.documents(records)
 	for i, r := range records {
-		if errs[i] == nil {
+		if errs[i] == nil && (source.skip == nil || !source.skip(r)) {
 			rebuilt[r.Id] = current[i]
 		}
 	}

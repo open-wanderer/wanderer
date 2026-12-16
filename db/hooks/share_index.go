@@ -53,6 +53,11 @@ func syncShareIndex(app core.App, collection, relation, index, id string, client
 	} else if err != nil {
 		return err
 	}
+	// The patch below would create a document that is missing, so a hidden
+	// author's trail or list is left alone.
+	if hidden, err := util.ActorHiddenByID(app, parent.GetString("author")); err != nil || hidden {
+		return err
+	}
 	shares, err := app.FindAllRecords(collection, dbx.HashExp{relation: id})
 	if err != nil {
 		return err

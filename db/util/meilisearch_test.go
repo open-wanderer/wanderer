@@ -309,6 +309,8 @@ func setupTrailIndexApp(t *testing.T) (*core.BaseApp, *core.Record) {
 		&core.TextField{Name: "domain"},
 		&core.TextField{Name: "icon"},
 		&core.BoolField{Name: "is_local"},
+		&core.DateField{Name: "suspended_at"},
+		&core.BoolField{Name: "origin_suspended"},
 	)
 	categories := core.NewBaseCollection("categories")
 	categories.Fields.Add(&core.TextField{Name: "name"}, &core.TextField{Name: "icon"})
@@ -487,6 +489,8 @@ func setupListIndexApp(t *testing.T) (*core.BaseApp, *core.Record) {
 		&core.TextField{Name: "domain"},
 		&core.TextField{Name: "icon"},
 		&core.BoolField{Name: "is_local"},
+		&core.DateField{Name: "suspended_at"},
+		&core.BoolField{Name: "origin_suspended"},
 	)
 	trails := core.NewBaseCollection("trails")
 	trails.Fields.Add(

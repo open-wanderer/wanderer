@@ -3,6 +3,7 @@ package util
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/pocketbase/dbx"
@@ -43,6 +44,45 @@ func ActorHiddenByID(app core.App, actorID string) (bool, error) {
 	}
 	return queryHidden(app, "SELECT 1 FROM activitypub_actors WHERE id = {:id} AND ("+hiddenActorCondition+") LIMIT 1",
 		dbx.Params{"id": actorID})
+}
+
+// HiddenActorIDs returns which of the actor ids are hidden. Empty ids are not
+// looked up.
+func HiddenActorIDs(app core.App, ids []string) (map[string]bool, error) {
+	hidden := map[string]bool{}
+	args := make([]any, 0, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			args = append(args, id)
+		}
+	}
+	if len(args) == 0 {
+		return hidden, nil
+	}
+	var found []string
+	err := app.DB().Select("id").From("activitypub_actors").
+		Where(dbx.In("id", args...)).
+		AndWhere(dbx.NewExp("(" + hiddenActorCondition + ")")).
+		Column(&found)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range found {
+		hidden[id] = true
+	}
+	return hidden, nil
+}
+
+// RecordAuthorHidden reports whether the author of a trail or a list is
+// hidden. A record that does not exist, or has no author, is not.
+func RecordAuthorHidden(app core.App, collection, id string) (bool, error) {
+	switch collection {
+	case "trails", "lists":
+	default:
+		return false, fmt.Errorf("%s have no author to look up", collection)
+	}
+	return queryHidden(app, "SELECT 1 FROM "+collection+" WHERE id = {:id} AND author IN ("+HiddenActorsSQL+") LIMIT 1",
+		dbx.Params{"id": id})
 }
 
 // UserSuspended reports whether the local actor of a user is hidden. A user

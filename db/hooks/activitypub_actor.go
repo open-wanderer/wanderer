@@ -21,7 +21,7 @@ func CreateActorHandler(client meilisearch.ServiceManager) func(e *core.RecordEv
 			return nil
 		}
 
-		return util.IndexActors([]*core.Record{e.Record}, client)
+		return util.IndexActors(e.App, []*core.Record{e.Record}, client)
 	}
 }
 
@@ -36,7 +36,13 @@ func UpdateActorHandler(client meilisearch.ServiceManager) func(e *core.RecordEv
 			return nil
 		}
 
-		return util.UpdateActor(e.Record, client)
+		// A change of the hidden state removes or restores the documents of the
+		// actor as a whole, and this write must not fail what changed it.
+		if util.ActorHidden(e.Record.Original()) != util.ActorHidden(e.Record) {
+			return nil
+		}
+
+		return util.UpdateActor(e.App, e.Record, client)
 	}
 }
 

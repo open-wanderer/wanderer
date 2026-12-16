@@ -47,7 +47,7 @@ func CreateTrailLikeHandler(client meilisearch.ServiceManager) func(e *core.Reco
 		for i, r := range likes {
 			actorIds[i] = r.GetString("actor")
 		}
-		err = util.UpdateTrailLikes(trailId, actorIds, client)
+		err = util.UpdateTrailLikes(e.App, trailId, actorIds, client)
 		if err != nil {
 			return err
 		}
@@ -98,7 +98,7 @@ func DeleteTrailLikeHandler(client meilisearch.ServiceManager) func(e *core.Reco
 		for i, r := range likes {
 			actorIds[i] = r.GetString("actor")
 		}
-		err = util.UpdateTrailLikes(trailId, actorIds, client)
+		err = util.UpdateTrailLikes(e.App, trailId, actorIds, client)
 		if err != nil {
 			return err
 		}

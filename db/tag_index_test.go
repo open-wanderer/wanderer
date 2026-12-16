@@ -65,7 +65,8 @@ func newTagIndexFixture(t *testing.T, count int) *tagIndexFixture {
 	tags := core.NewBaseCollection("tags")
 	tags.Fields.Add(&core.TextField{Name: "name"})
 	actors := core.NewBaseCollection("activitypub_actors")
-	actors.Fields.Add(&core.TextField{Name: "preferred_username"}, &core.BoolField{Name: "is_local"})
+	actors.Fields.Add(&core.TextField{Name: "preferred_username"}, &core.BoolField{Name: "is_local"},
+		&core.DateField{Name: "suspended_at"}, &core.BoolField{Name: "origin_suspended"})
 	categories := core.NewBaseCollection("categories")
 	categories.Fields.Add(&core.TextField{Name: "name"})
 	trails := core.NewBaseCollection("trails")

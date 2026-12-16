@@ -48,6 +48,9 @@ func KeepConcurrentChanges() func(e *core.RecordEvent) error {
 // later. Bind it on OnRecordAfterUpdateSuccess of activitypub_actors.
 func ApplyChange(client meilisearch.ServiceManager) func(e *core.RecordEvent) error {
 	return func(e *core.RecordEvent) error {
+		if change := ChangeOf(e.Record); change.WasHidden != change.Hidden {
+			updateSearch(e.App, client, e.Record.Id, change.Hidden)
+		}
 		return e.Next()
 	}
 }

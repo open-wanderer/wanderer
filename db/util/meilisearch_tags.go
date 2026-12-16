@@ -23,8 +23,21 @@ func UpdateTagReferences(app core.App, tagID string, client meilisearch.ServiceM
 		if len(trails) == 0 {
 			return nil
 		}
+		authors := make([]string, len(trails))
+		for i, trail := range trails {
+			authors[i] = trail.GetString("author")
+		}
+		// A partial update creates a document that is missing, so trails of a
+		// hidden author are not touched.
+		hidden, err := HiddenActorIDs(app, authors)
+		if err != nil {
+			return err
+		}
 		patches := make([]map[string]any, 0, len(trails))
 		for _, trail := range trails {
+			if hidden[trail.GetString("author")] {
+				continue
+			}
 			var existing map[string]any
 			err := index.GetDocument(trail.Id, &meilisearch.DocumentQuery{Fields: []string{"id"}}, &existing)
 			if err != nil {
