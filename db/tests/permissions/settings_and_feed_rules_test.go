@@ -155,3 +155,75 @@ func TestProfileFeedHidesPrivateAccounts(t *testing.T) {
 		t.Errorf("anonymous feed filtered to the private actor: status %d, body %s", response.Code, response.Body.String())
 	}
 }
+
+func TestProfileFeedListsSummitLogsOnPublicTrails(t *testing.T) {
+	app := newRulesTestApp(t)
+	mux := newRulesTestMux(t, app)
+
+	user := saveRulesTestRecord(t, app, "users", map[string]any{
+		"username": "hiker", "password": "test-password", "email": "hiker@example.com",
+	})
+	actor := saveRulesTestRecord(t, app, "activitypub_actors", map[string]any{
+		"username": "hiker", "preferred_username": "hiker", "domain": "example.com", "user": user.Id,
+		"is_local": true, "public_key": "test-key",
+		"iri": "https://example.com/hiker", "inbox": "https://example.com/hiker/inbox",
+	})
+	publicTrail := saveRulesTestRecord(t, app, "trails", map[string]any{
+		"name": "public", "author": actor.Id, "public": true,
+	})
+	privateTrail := saveRulesTestRecord(t, app, "trails", map[string]any{
+		"name": "private", "author": actor.Id, "public": false,
+	})
+	publicLog := saveRulesTestRecord(t, app, "summit_logs", map[string]any{
+		"author": actor.Id, "trail": publicTrail.Id, "date": "2026-12-01 00:00:00.000Z",
+	})
+	saveRulesTestRecord(t, app, "summit_logs", map[string]any{
+		"author": actor.Id, "trail": privateTrail.Id, "date": "2026-12-02 00:00:00.000Z",
+	})
+
+	type entry struct {
+		ID   string `json:"id"`
+		Item string `json:"item"`
+		Type string `json:"type"`
+	}
+	list := func() []entry {
+		t.Helper()
+		response := rulesTestRequest(t, mux, nil, http.MethodGet,
+			"/api/collections/profile_feed/records?perPage=100&filter=actor%3D%27"+actor.Id+"%27", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("list profile_feed: status %d: %s", response.Code, response.Body.String())
+		}
+		var result struct {
+			Items []entry `json:"items"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Items
+	}
+
+	before := list()
+	var logs []entry
+	for _, e := range before {
+		if e.Type == "summit_log" {
+			logs = append(logs, e)
+		}
+	}
+	if len(logs) != 1 || logs[0].Item != publicLog.Id {
+		t.Fatalf("summit logs in the profile feed = %v, want only %s", logs, publicLog.Id)
+	}
+
+	// A newer entry must not change the ids of the entries already listed.
+	saveRulesTestRecord(t, app, "trails", map[string]any{
+		"name": "newer", "author": actor.Id, "public": true,
+	})
+	ids := map[string]string{}
+	for _, e := range list() {
+		ids[e.Type+":"+e.Item] = e.ID
+	}
+	for _, e := range before {
+		if got := ids[e.Type+":"+e.Item]; got != e.ID {
+			t.Errorf("id of %s %s changed from %q to %q", e.Type, e.Item, e.ID, got)
+		}
+	}
+}
