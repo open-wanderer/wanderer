@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 
@@ -26,23 +27,60 @@ var skipped = []string{
 	"1749831369_update_sortable_attributes.go",
 }
 
+type snapshot struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
 var (
-	once        sync.Once
-	snapshotDir string
-	snapshotErr error
+	mu        sync.Mutex
+	snapshots = map[string]*snapshot{}
 )
 
 // NewApp returns a bootstrapped app whose data dir is a fresh copy of the
 // migrated snapshot. The app's bootstrap state is reset when the test ends.
 func NewApp(t testing.TB) *core.BaseApp {
 	t.Helper()
-	once.Do(func() { snapshotDir, snapshotErr = buildSnapshot() })
-	if snapshotErr != nil {
-		t.Fatalf("build schema snapshot: %v", snapshotErr)
+	return newApp(t, "all", func(string) bool { return true })
+}
+
+// NewAppBefore is NewApp for the schema of the migrations whose file sorts
+// before prefix, which is the database an upgrade to that migration starts
+// from.
+func NewAppBefore(t testing.TB, prefix string) *core.BaseApp {
+	t.Helper()
+	return newApp(t, "before\x00"+prefix, func(file string) bool { return file < prefix })
+}
+
+// NewAppWithout is NewApp for the schema without the migrations in files.
+func NewAppWithout(t testing.TB, files ...string) *core.BaseApp {
+	t.Helper()
+	key := slices.Clone(files)
+	slices.Sort(key)
+	return newApp(t, "without\x00"+strings.Join(key, "\x00"), func(file string) bool {
+		return !slices.Contains(files, file)
+	})
+}
+
+// newApp copies the snapshot named key, building it once from the migrations
+// that include accepts.
+func newApp(t testing.TB, key string, include func(file string) bool) *core.BaseApp {
+	t.Helper()
+	mu.Lock()
+	snap, ok := snapshots[key]
+	if !ok {
+		snap = &snapshot{}
+		snapshots[key] = snap
+	}
+	mu.Unlock()
+	snap.once.Do(func() { snap.dir, snap.err = buildSnapshot(include) })
+	if snap.err != nil {
+		t.Fatalf("build schema snapshot: %v", snap.err)
 	}
 
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS(snapshotDir)); err != nil {
+	if err := os.CopyFS(dir, os.DirFS(snap.dir)); err != nil {
 		t.Fatalf("copy schema snapshot: %v", err)
 	}
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: dir})
@@ -62,15 +100,19 @@ func Skipped(file string) bool {
 	return slices.Contains(skipped, file)
 }
 
-// RemoveSnapshot deletes the snapshot directory. Call it from TestMain after
+// RemoveSnapshot deletes the snapshot directories. Call it from TestMain after
 // m.Run.
 func RemoveSnapshot() {
-	if snapshotDir != "" {
-		_ = os.RemoveAll(snapshotDir)
+	mu.Lock()
+	defer mu.Unlock()
+	for _, snap := range snapshots {
+		if snap.dir != "" {
+			_ = os.RemoveAll(snap.dir)
+		}
 	}
 }
 
-func buildSnapshot() (string, error) {
+func buildSnapshot(include func(file string) bool) (string, error) {
 	buildDir, err := os.MkdirTemp("", "testschema-build-")
 	if err != nil {
 		return "", err
@@ -99,7 +141,7 @@ func buildSnapshot() (string, error) {
 		return migrations[i].File < migrations[j].File
 	})
 	for _, migration := range migrations {
-		if Skipped(migration.File) {
+		if Skipped(migration.File) || !include(migration.File) {
 			continue
 		}
 		if err := app.RunInTransaction(migration.Up); err != nil {

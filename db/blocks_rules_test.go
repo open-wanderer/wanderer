@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"pocketbase/tests/testschema"
 	"time"
 
 	"pocketbase/util"
@@ -878,27 +880,8 @@ func TestBlockKeepsOrder(t *testing.T) {
 func newSchemaApp(t *testing.T, skip ...string) *core.BaseApp {
 	t.Helper()
 	t.Setenv("ORIGIN", "https://example.com")
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := testschema.NewAppWithout(t, skip...)
 	app.Settings().Logs.MaxDays = 0
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := app.ResetBootstrapState(); err != nil {
-			t.Error(err)
-		}
-	})
-	skip = append(skip, "1742167033_init_meilisearch.go", "1744651602_add_polyline.go", "1749831369_update_sortable_attributes.go")
-	migrations := slices.Clone(core.AppMigrations.Items())
-	sort.Slice(migrations, func(i, j int) bool { return migrations[i].File < migrations[j].File })
-	for _, migration := range migrations {
-		if slices.Contains(skip, migration.File) {
-			continue
-		}
-		if err := app.RunInTransaction(migration.Up); err != nil {
-			t.Fatalf("apply %s: %v", migration.File, err)
-		}
-	}
 	return app
 }
 
