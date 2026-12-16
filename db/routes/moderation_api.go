@@ -26,7 +26,8 @@ func moderationAPIRoutes() []moderationRoute {
 		{http.MethodPost, "/moderation/api/resolve", moderationResolve},
 		{http.MethodPost, "/moderation/api/report/{id}/reopen", moderationReopen},
 	}
-	return append(routes, moderationDeleteRoutes()...)
+	routes = append(routes, moderationDeleteRoutes()...)
+	return append(routes, moderationSuspendRoutes()...)
 }
 
 func moderationState(e *core.RequestEvent) error {

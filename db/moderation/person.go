@@ -20,6 +20,11 @@ type Person struct {
 	IsLocal bool   `json:"is_local"`
 }
 
+// PersonOfActor names an activitypub_actors record the way the review page does.
+func PersonOfActor(actor *core.Record) *Person {
+	return personFromActor(actor)
+}
+
 func personFromActor(actor *core.Record) *Person {
 	handle := hooks.ActorHandle(actor)
 	at := strings.LastIndex(handle, "@")
