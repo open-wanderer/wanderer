@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"pocketbase/util"
 	"time"
 
 	"github.com/pocketbase/pocketbase/apis"
@@ -40,12 +41,28 @@ func AuthToken(e *core.RequestEvent) error {
 		return apis.NewUnauthorizedError("Key has expired", nil)
 	}
 
+	userRecord, err := e.App.FindRecordById("users", tokenRecord.GetString("user"))
+	if errors.Is(err, sql.ErrNoRows) {
+		return apis.NewUnauthorizedError("Invalid or revoked API token", nil)
+	}
+	if err != nil {
+		return apis.NewInternalServerError("Failed to look up API token", err)
+	}
+
+	// A suspended user is told so before the key counts as used.
+	suspended, err := util.UserSuspended(e.App, userRecord.Id)
+	if err != nil {
+		return apis.NewInternalServerError("Failed to check the account state", err)
+	}
+	if suspended {
+		return util.SuspendedRefusal()
+	}
+
 	tokenRecord.Set("last_used", time.Now())
 	if err := e.App.Save(tokenRecord); err != nil {
 		return err
 	}
 
-	userRecord, _ := e.App.FindRecordById("users", tokenRecord.GetString("user"))
 	token, err := userRecord.NewAuthToken()
 	if err != nil {
 		return err

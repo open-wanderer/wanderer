@@ -38,6 +38,21 @@ func setupAuthTokenTest(t *testing.T) *pbtests.TestApp {
 		t.Fatal(err)
 	}
 
+	actors := core.NewBaseCollection("activitypub_actors")
+	actors.Fields.Add(
+		&core.RelationField{Name: "user", CollectionId: users.Id, MaxSelect: 1},
+		&core.DateField{Name: "suspended_at", Hidden: true},
+		&core.BoolField{Name: "origin_suspended", Hidden: true},
+	)
+	if err := app.Save(actors); err != nil {
+		t.Fatal(err)
+	}
+	actor := core.NewRecord(actors)
+	actor.Set("user", user.Id)
+	if err := app.Save(actor); err != nil {
+		t.Fatal(err)
+	}
+
 	tokens := core.NewBaseCollection("api_tokens")
 	tokens.Fields.Add(
 		&core.TextField{Name: "token"},
@@ -118,5 +133,47 @@ func TestAuthTokenLookupFailureIsServerError(t *testing.T) {
 
 	if got := postAuthToken(t, app, `{"api_token":"wanderer_key_valid"}`); got != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", got)
+	}
+}
+
+func TestAuthTokenSuspendedUser(t *testing.T) {
+	app := setupAuthTokenTest(t)
+	lastUsed := func() string {
+		t.Helper()
+		var value string
+		if err := app.DB().NewQuery("SELECT last_used FROM api_tokens WHERE token = {:hash}").
+			Bind(map[string]any{"hash": security.SHA256("wanderer_key_valid")}).Row(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	setSuspended := func(at string) {
+		t.Helper()
+		if _, err := app.DB().NewQuery("UPDATE activitypub_actors SET suspended_at = {:at}").
+			Bind(map[string]any{"at": at}).Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	setSuspended("2026-01-01 00:00:00.000Z")
+	if got := postAuthToken(t, app, `{"api_token":"wanderer_key_valid"}`); got != http.StatusForbidden {
+		t.Fatalf("status = %d for a suspended user, want 403", got)
+	}
+	if got := lastUsed(); got != "" {
+		t.Errorf("last_used = %q, the key counted as used", got)
+	}
+	// An expired or unknown key says nothing about the account.
+	for _, key := range []string{"wanderer_key_expired", "wanderer_key_bogus"} {
+		if got := postAuthToken(t, app, `{"api_token":"`+key+`"}`); got != http.StatusUnauthorized {
+			t.Errorf("%s answers %d, want 401", key, got)
+		}
+	}
+
+	setSuspended("")
+	if got := postAuthToken(t, app, `{"api_token":"wanderer_key_valid"}`); got != http.StatusOK {
+		t.Fatalf("status = %d after the lift, want 200", got)
+	}
+	if lastUsed() == "" {
+		t.Error("last_used stayed empty after a successful exchange")
 	}
 }

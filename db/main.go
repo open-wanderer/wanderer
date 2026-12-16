@@ -24,6 +24,7 @@ import (
 	"pocketbase/pluginsystem"
 	"pocketbase/routes"
 	"pocketbase/services/regions"
+	"pocketbase/suspension"
 
 	_ "pocketbase/migrations"
 	"pocketbase/util"
@@ -191,6 +192,7 @@ func registerMigrations(app *pocketbase.PocketBase) {
 func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceManager) {
 	registerSearchBackupHooks(app)
 	trustedOIDC := oidcTrustedProviders()
+	app.OnRecordAuthRequest("users").BindFunc(suspension.RefuseSignIn())
 	app.OnRecordAuthWithOAuth2Request().BindFunc(hooks.OAuth2UsernameHandler(trustedOIDC))
 	app.OnRecordAuthWithOAuth2Request().BindFunc(hooks.OAuth2EmailHandler(trustedOIDC))
 	app.OnRecordCreateRequest("users").BindFunc(hooks.GenerateUserRecordIdentity())
@@ -349,6 +351,8 @@ func onBeforeServeHandler(client meilisearch.ServiceManager) func(se *core.Serve
 }
 
 func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
+	se.Router.Bind(suspension.Middleware())
+
 	se.Router.GET("/health", routes.Health)
 	se.Router.GET("/trail/gpx-limit", routes.TrailGpxLimit)
 
