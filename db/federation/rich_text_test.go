@@ -49,7 +49,7 @@ func TestIncomingActivitiesExplicitlyBoundRichText(t *testing.T) {
 				err = processCreateOrUpdateCommentActivity(*activity, f.app, author)
 			case "summit-log":
 				collection, field = "summit_logs", "text"
-				err = processCreateOrUpdateSummitLogActivity(*activity, f.app, author)
+				err = processCreateOrUpdateSummitLogActivity(*activity, f.app, author, nil)
 			}
 			if err != nil {
 				t.Fatal(err)
