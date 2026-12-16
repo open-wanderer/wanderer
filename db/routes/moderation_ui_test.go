@@ -437,8 +437,8 @@ func TestModerationContrast(t *testing.T) {
 		selector string
 		badges   map[string]string
 	}{
-		{"light", ":root", map[string]string{".badge-blue": ".badge-blue", ".badge-amber": ".badge-amber"}},
-		{"dark", "html.dark", map[string]string{".badge-blue": "html.dark .badge-blue", ".badge-amber": "html.dark .badge-amber"}},
+		{"light", ":root", map[string]string{".badge-blue": ".badge-blue", ".badge-amber": ".badge-amber", ".badge-purple": ".badge-purple"}},
+		{"dark", "html.dark", map[string]string{".badge-blue": "html.dark .badge-blue", ".badge-amber": "html.dark .badge-amber", ".badge-purple": "html.dark .badge-purple"}},
 	} {
 		t.Run(theme.name, func(t *testing.T) {
 			// A variable is the one the theme sets, else the one of the light theme.

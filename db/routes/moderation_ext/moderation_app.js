@@ -40,6 +40,16 @@ document.addEventListener('alpine:init', function () {
       note: 'After logging in, come back to this page. It loads by itself.'
     }
   };
+  var FIELD_LABELS = {
+    name: 'Name', username: 'Name', description: 'Description', location: 'Location', category: 'Category',
+    difficulty: 'Difficulty', tags: 'Tags', distance: 'Distance', elevation_gain: 'Elevation gain',
+    elevation_loss: 'Elevation loss', duration: 'Duration', date: 'Date', public: 'Visibility',
+    waypoints: 'Waypoints', photos: 'Photos', gpx: 'GPX file', trail_count: 'Trails', avatar: 'Photo',
+    text: 'Text', parent: 'On trail', created: 'Posted', handle: 'Handle', summary: 'Bio'
+  };
+  var VISIBLE_PHOTOS = 6;
+  var CLAMP_LINES = 8;
+  var TOKEN_RENEW_MARGIN = 15000;
   var ERROR_SERVER = 'The server reported an error. Refresh the case to see what changed, then try again.';
   var ERROR_NO_ANSWER = 'No answer from the server. Refresh the case to see whether it went through.';
 
@@ -91,10 +101,20 @@ document.addEventListener('alpine:init', function () {
       result: '',
       newReports: 0,
 
+      clampable: {},
+      expanded: {},
+      reveal: {},
+      imageTries: {},
+      imageGone: {},
+      photosShown: false,
+      fileToken: '',
+      tokenTimer: null,
+
       init() {
         var self = this;
         this.readToken();
         window.addEventListener('hashchange', function () { self.route(); });
+        window.addEventListener('resize', function () { self.measureClamps(); });
         window.addEventListener('storage', function (event) {
           if (event.key !== null && event.key !== TOKEN_KEY) { return; }
           self.readToken();
@@ -212,6 +232,12 @@ document.addEventListener('alpine:init', function () {
         this.result = '';
         this.newReports = 0;
         this.actionError = '';
+        this.reveal = {};
+        this.imageTries = {};
+        this.imageGone = {};
+        this.expanded = {};
+        this.clampable = {};
+        this.photosShown = false;
       },
 
       refresh() {
@@ -311,6 +337,7 @@ document.addEventListener('alpine:init', function () {
           this.current = found;
           this.screen = 'case';
           this.liveStatus = 'Case loaded';
+          this.afterCaseRender();
           if (focusTitle) {
             var self = this;
             await this.$nextTick();
@@ -429,6 +456,207 @@ document.addEventListener('alpine:init', function () {
 
       get newReportsText() {
         return plural(this.newReports, 'new report', 'new reports') + ' arrived while you were reading and still open.';
+      },
+
+
+      get authorLine() {
+        var author = this.current.author;
+        if (!author) { return 'by an unknown author'; }
+        return this.current.kind === 'actor' ? author.handle : 'by ' + author.handle;
+      },
+
+      get showAuthorReach() { return this.current.kind !== 'actor' && !!this.current.author; },
+      get authorReach() {
+        if (!this.current.author) { return ''; }
+        return plural(this.current.author.open_reports, 'open report', 'open reports') + ' on this author and their content';
+      },
+
+      get originText() {
+        var found = this.current;
+        if (!found.exists || found.kind === 'actor') { return ''; }
+        if (found.is_local) {
+          return 'This content is on this server. Deleting it also deletes it on servers that follow its author.';
+        }
+        return 'This is a copy of content from ' + found.host + '. You can remove the copy here. The original stays on ' + found.host + '.';
+      },
+
+      get websiteUrl() { return this.current.exists ? this.safeUrl(this.current.website_url) : ''; },
+
+      // The server only sends http, https or dashboard addresses; anything else is dropped.
+      safeUrl(url) { return /^(https?:\/\/|\/_\/)/.test(url || '') ? url : ''; },
+
+      get goneText() {
+        return 'This ' + KIND_WORDS[this.current.kind] + ' is not on this server any more. It may have been deleted by its author, removed by the origin server, or deleted by an admin.';
+      },
+
+      get savedCaption() {
+        return this.current.last_saved ? 'Saved when it was reported, ' + this.fullTime(this.current.last_saved.taken_at) + '.' : '';
+      },
+
+      // ── Fields ─────────────────────────────────────────
+      fieldLabel(key) { return has(FIELD_LABELS, key) ? FIELD_LABELS[key] : key; },
+
+      number(value) { return value.toLocaleString(undefined, { maximumFractionDigits: 1 }); },
+
+      duration(seconds) {
+        var minutes = Math.round(seconds / 60);
+        if (minutes < 1) { return Math.round(seconds) + ' s'; }
+        var hours = Math.floor(minutes / 60);
+        return hours > 0 ? hours + ' h ' + (minutes % 60) + ' min' : minutes + ' min';
+      },
+
+      formatField(key, value) {
+        switch (key) {
+          case 'public': return value ? 'Public' : 'Private';
+          case 'tags': return value.join(', ');
+          case 'distance': return value >= 1000 ? this.number(value / 1000) + ' km' : this.number(value) + ' m';
+          case 'elevation_gain':
+          case 'elevation_loss': return this.number(value) + ' m';
+          case 'duration': return this.duration(value);
+          case 'date': return new Date(value).toLocaleDateString(undefined, { timeZone: 'UTC' });
+          case 'created': return this.fullTime(value);
+          case 'trail_count': return String(value);
+          case 'photos': return value === 0 ? 'No photos' : plural(value, 'photo', 'photos');
+          case 'avatar': return value === 0 ? 'No photo' : plural(value, 'photo', 'photos');
+          case 'waypoints':
+            var lines = String(value).split('\n');
+            return plural(parseInt(lines[0], 10) || 0, 'waypoint', 'waypoints') + (lines.length > 1 ? '\n' + lines.slice(1).join('\n') : '');
+          case 'name':
+          case 'username': return value === '' ? 'No name' : value;
+          case 'text': return value === '' ? 'Empty' : value;
+          default: return String(value);
+        }
+      },
+
+      rowsOf(fields, prefix) {
+        var self = this;
+        return fields.map(function (field) {
+          return { id: prefix + field.key, key: field.key, label: self.fieldLabel(field.key), text: self.formatField(field.key, field.value) };
+        });
+      },
+
+      get nowRows() { return this.current.current ? this.rowsOf(this.current.current.fields, 'now-') : []; },
+      get savedRows() { return this.current.last_saved ? this.rowsOf(this.current.last_saved.fields, 'saved-') : []; },
+      changedRows(report) { return this.rowsOf(report.changed, 'report-' + report.id + '-'); },
+
+      markupOnlyLine(key) { return this.fieldLabel(key) + ': the text is the same, but its formatting or a link target changed.'; },
+      tooLongLine(key) { return this.fieldLabel(key) + ': too long to compare here.'; },
+
+      reportTime(report) { return this.ageText(report.created) + ' (' + this.fullTime(report.created) + ')'; },
+      resolvedAge(report) { return 'Resolved ' + this.ageText(report.resolved_at); },
+      commentId(report) { return 'comment-' + report.id; },
+
+      get firstResolved() {
+        var reports = this.current.reports;
+        for (var i = 0; i < reports.length; i++) {
+          if (reports[i].status === 'resolved') { return i; }
+        }
+        return -1;
+      },
+
+      // ── Long text ──────────────────────────────────────
+      // A block longer than eight lines is cut and gets a button. Only the
+      // browser knows the number of lines, so the blocks are measured once they
+      // are on screen.
+      clampClass(id) { return this.expanded[id] ? '' : 'clamp-8'; },
+      isClampable(id) { return !!this.clampable[id]; },
+      isExpanded(id) { return !!this.expanded[id]; },
+      clampLabel(id) { return this.expanded[id] ? 'Show less' : 'Show all'; },
+      toggleClamp(id) { this.expanded[id] = !this.expanded[id]; },
+
+      measureClamps() {
+        var found = {};
+        var blocks = this.$root.querySelectorAll('[data-clamp]');
+        for (var i = 0; i < blocks.length; i++) {
+          var id = blocks[i].getAttribute('data-clamp');
+          if (this.expanded[id]) { found[id] = true; continue; }
+          var style = getComputedStyle(blocks[i]);
+          var line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5;
+          if (blocks[i].scrollHeight > line * CLAMP_LINES + 1) { found[id] = true; }
+        }
+        this.clampable = found;
+      },
+
+      async afterCaseRender() {
+        await this.$nextTick();
+        var self = this;
+        requestAnimationFrame(function () { self.measureClamps(); });
+        if (document.fonts) { document.fonts.ready.then(function () { self.measureClamps(); }); }
+        if (this.imageFiles.length > 0) { this.ensureFileToken(false); }
+      },
+
+      // ── Images ─────────────────────────────────────────
+      get photoFiles() { return this.current.current ? this.current.current.photos : []; },
+      get visiblePhotos() { return this.photosShown ? this.photoFiles : this.photoFiles.slice(0, VISIBLE_PHOTOS); },
+      get hiddenPhotoCount() { return this.photosShown ? 0 : Math.max(0, this.photoFiles.length - VISIBLE_PHOTOS); },
+      get morePhotosLabel() { return 'Show ' + plural(this.hiddenPhotoCount, 'more photo', 'more photos'); },
+      get photoLabel() { return this.current.kind === 'trail' || this.current.kind === 'summit_log' ? 'Photos' : 'Photo'; },
+      get remotePhotoText() {
+        return 'The photo is hosted on ' + this.current.posted_image_host + ' and is not loaded here. Open the profile on the website to see it.';
+      },
+      showAllPhotos() { this.photosShown = true; },
+
+      // Every image the case can show: the visible photos and the reporters' pictures.
+      get imageFiles() {
+        if (!this.current) { return []; }
+        var files = this.visiblePhotos.slice();
+        this.current.reports.forEach(function (report) { if (report.attachment) { files.push(report.attachment); } });
+        return files;
+      },
+
+      imageKey(file) { return file.collection + '/' + file.record + '/' + file.file; },
+      photoAlt(file, index) { return this.isRevealed(file) ? 'Photo ' + (index + 1) : ''; },
+      isRevealed(file) { return !!this.reveal[this.imageKey(file)]; },
+      revealImage(file) { this.reveal[this.imageKey(file)] = true; },
+      hideImage(file) { this.reveal[this.imageKey(file)] = false; },
+      imageMissing(file) { return !!this.imageGone[this.imageKey(file)]; },
+      thumbClass(file) { return this.isRevealed(file) ? '' : 'thumb-blurred'; },
+
+      imageSrc(file, thumb) {
+        var key = this.imageKey(file);
+        if (!this.fileToken || this.imageGone[key]) { return null; }
+        var tries = this.imageTries[key] || 0;
+        return '/api/files/' + encodeURIComponent(file.collection) + '/' + encodeURIComponent(file.record) + '/' +
+          encodeURIComponent(file.file) + '?' + (thumb ? 'thumb=100x100&' : '') + 'token=' + encodeURIComponent(this.fileToken) +
+          (tries > 0 ? '&retry=' + tries : '');
+      },
+
+      // A picture that does not load gets one more try with a fresh token; a
+      // second failure replaces it by a box of the same size.
+      async imageFailed(file) {
+        var key = this.imageKey(file);
+        if (this.imageGone[key]) { return; }
+        var tries = (this.imageTries[key] || 0) + 1;
+        this.imageTries[key] = tries;
+        if (tries >= 2) { this.imageGone[key] = true; return; }
+        await this.ensureFileToken(true);
+      },
+
+      // Keeps one file token in memory. It is asked for when the first picture
+      // of a case needs it and renewed shortly before it runs out.
+      async ensureFileToken(renew) {
+        if (this.fileToken && !renew) { return; }
+        try {
+          var answer = await this.api('POST', '/api/files/token');
+          this.fileToken = answer.token;
+        } catch (_) { return; }
+        var payload = tokenPayload(this.fileToken);
+        clearTimeout(this.tokenTimer);
+        if (payload && payload.exp) {
+          var self = this;
+          var wait = Math.max(1000, payload.exp * 1000 - Date.now() - TOKEN_RENEW_MARGIN);
+          this.tokenTimer = setTimeout(function () {
+            if (self.current && self.imageFiles.length > 0) { self.ensureFileToken(true); } else { self.fileToken = ''; }
+          }, wait);
+        }
+      },
+
+      goToActions() {
+        var heading = document.getElementById('actions-title');
+        if (heading) {
+          heading.scrollIntoView({ block: 'start' });
+          heading.focus();
+        }
       },
 
       // ── Actions ────────────────────────────────────────

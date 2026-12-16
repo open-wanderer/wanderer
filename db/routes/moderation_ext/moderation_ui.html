@@ -203,14 +203,15 @@
 
       <!-- ── Case ───────────────────────────────────────── -->
       <section x-show="screen === 'case' || screen === 'gone'" class="case" aria-label="Case">
-        <div>
+        <div class="case-top">
           <button type="button" class="btn btn-outline btn-sm" @click="backToList()">
             <i class="ri-arrow-left-line" aria-hidden="true"></i>
             <span x-text="backLabel"></span>
           </button>
+          <button type="button" class="link-button" x-show="current" @click="goToActions()">Go to actions</button>
         </div>
 
-        <div class="state-cell card" x-show="loading && !current && screen === 'case'">
+        <div class="state-cell card" role="status" x-show="loading && !current && screen === 'case'">
           <span class="spinner spinner-accent spinner-lg" aria-hidden="true"></span>
           <span class="sr-only">Loading case</span>
         </div>
@@ -219,14 +220,14 @@
           <i class="ri-error-warning-line state-icon" aria-hidden="true"></i>
           <p class="state-title">Could not load the case</p>
           <p>The server could not be reached or answered with an error. Check the connection and try again.</p>
-          <button type="button" class="btn btn-outline" @click="refresh()">Try again</button>
+          <button type="button" class="btn btn-outline state-button" @click="refresh()">Try again</button>
         </div>
 
         <div class="state-cell card" x-show="screen === 'gone'">
           <i class="ri-error-warning-line state-icon" aria-hidden="true"></i>
           <p class="state-title">This case no longer exists.</p>
           <p>Its reports may have been removed together with an account.</p>
-          <button type="button" class="btn btn-outline" @click="backToList()" x-text="backLabel"></button>
+          <button type="button" class="btn btn-outline state-button" @click="backToList()" x-text="backLabel"></button>
         </div>
 
         <template x-if="current">
@@ -234,9 +235,12 @@
             <div class="case-head">
               <h2 class="case-title" tabindex="-1" x-ref="title" x-text="caseTitle"></h2>
               <div class="case-meta">
-                <span x-show="current.author" x-text="byLine(current.author)"></span>
+                <span x-text="authorLine"></span>
                 <span class="badge badge-blue" x-show="current.author && current.author.is_local">Local</span>
                 <span class="badge badge-grey" x-show="current.author && !current.author.is_local">Remote</span>
+                <span class="badge badge-amber" x-show="current.author && current.author.suspended_here">Suspended by this server</span>
+                <span class="badge badge-purple" x-show="current.author && current.author.suspended_by_origin">Suspended by origin server</span>
+                <span x-show="showAuthorReach" x-text="authorReach"></span>
               </div>
               <div class="result" role="status" tabindex="-1" id="case-result">
                 <div class="callout" x-show="result">
@@ -252,19 +256,179 @@
               </div>
             </div>
 
+            <div class="callout" x-show="originText || current.locked">
+              <i class="ri-information-line" aria-hidden="true"></i>
+              <div>
+                <p x-show="originText" x-text="originText"></p>
+                <p class="callout-line" x-show="current.locked">
+                  <i class="ri-lock-line" aria-hidden="true"></i>
+                  <span>This copy is locked. It can't come back until you allow it again.</span>
+                </p>
+              </div>
+            </div>
+
+            <p class="links-row" x-show="websiteUrl">
+              <a class="link-button" :href="websiteUrl" target="_blank" rel="noopener noreferrer">
+                Open on the website
+                <i class="ri-arrow-right-up-line" aria-hidden="true"></i>
+                <span class="sr-only">(opens in a new tab)</span>
+              </a>
+            </p>
+
+            <!-- Content that is still here -->
+            <div class="card" x-show="current.exists">
+              <div class="card-body">
+                <h3 class="block-title">Now</h3>
+                <p class="caption">What is on this server at the moment. Formatting is removed and links show where they point.</p>
+                <dl class="dl-grid">
+                  <template x-for="row in nowRows" :key="row.id">
+                    <div class="dl-row">
+                      <dt x-text="row.label"></dt>
+                      <dd>
+                        <div class="text-block" :class="clampClass(row.id)" :data-clamp="row.id" x-text="row.text"></div>
+                        <button type="button" class="link-button" x-show="isClampable(row.id)" @click="toggleClamp(row.id)"
+                          :aria-expanded="isExpanded(row.id)" x-text="clampLabel(row.id)"></button>
+                      </dd>
+                    </div>
+                  </template>
+                  <div class="dl-row" x-show="photoFiles.length > 0">
+                    <dt x-text="photoLabel"></dt>
+                    <dd>
+                      <div class="thumbs">
+                        <template x-for="(photo, index) in visiblePhotos" :key="imageKey(photo)">
+                          <div class="thumb-item">
+                            <div class="thumb-box">
+                              <span class="thumb thumb-missing" x-show="imageMissing(photo)">Image not available</span>
+                              <img class="thumb" :class="thumbClass(photo)" x-show="!imageMissing(photo)" :src="imageSrc(photo, true)"
+                                :alt="photoAlt(photo, index)" @error="imageFailed(photo)">
+                              <button type="button" class="thumb-cover" aria-label="Show image"
+                                x-show="!imageMissing(photo) && !isRevealed(photo)" @click="revealImage(photo)"></button>
+                            </div>
+                            <div class="thumb-actions" x-show="isRevealed(photo) && !imageMissing(photo)">
+                              <button type="button" class="link-button" @click="hideImage(photo)">Hide image</button>
+                              <a class="link-button" :href="imageSrc(photo, false)" target="_blank" rel="noopener noreferrer">
+                                Open full size<span class="sr-only"> (opens in a new tab)</span>
+                              </a>
+                            </div>
+                          </div>
+                        </template>
+                      </div>
+                      <button type="button" class="link-button" x-show="hiddenPhotoCount > 0" @click="showAllPhotos()"
+                        x-text="morePhotosLabel"></button>
+                    </dd>
+                  </div>
+                  <div class="dl-row" x-show="current.posted_image_host">
+                    <dt>Photo</dt>
+                    <dd x-text="remotePhotoText"></dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+
+            <!-- Content that is gone -->
+            <div class="card" x-show="!current.exists">
+              <div class="card-body">
+                <h3 class="block-title">Content no longer exists</h3>
+                <p class="stack" x-text="goneText"></p>
+                <p class="stack" x-show="current.open_count > 0">The reports stay open until you resolve them.</p>
+                <p class="stack" x-show="!current.last_saved">The saved copy was deleted 30 days after the reports were resolved. Nothing is left to show.</p>
+              </div>
+            </div>
+            <div class="card" x-show="!current.exists && current.last_saved">
+              <div class="card-body">
+                <h3 class="block-title">Last saved copy</h3>
+                <p class="caption" x-text="savedCaption"></p>
+                <dl class="dl-grid">
+                  <template x-for="row in savedRows" :key="row.id">
+                    <div class="dl-row">
+                      <dt x-text="row.label"></dt>
+                      <dd>
+                        <div class="text-block" :class="clampClass(row.id)" :data-clamp="row.id" x-text="row.text"></div>
+                        <button type="button" class="link-button" x-show="isClampable(row.id)" @click="toggleClamp(row.id)"
+                          :aria-expanded="isExpanded(row.id)" x-text="clampLabel(row.id)"></button>
+                      </dd>
+                    </div>
+                  </template>
+                </dl>
+              </div>
+            </div>
+
+            <!-- Reports -->
             <div class="card">
               <div class="card-body">
                 <h3 class="block-title" x-text="reportsHeading"></h3>
                 <template x-for="(report, index) in current.reports" :key="report.id">
                   <article class="report" :aria-labelledby="reportTitleId(report)">
+                    <p class="caption" x-show="firstResolved === index">Reopening a report only opens it again. It does not undo anything done to the content.</p>
                     <div class="report-head">
-                      <h4 :id="reportTitleId(report)" x-text="reportTitle(index)"></h4>
+                      <h4 :id="reportTitleId(report)" tabindex="-1" x-text="reportTitle(index)"></h4>
                       <span class="badge badge-grey" x-text="categoryLabel(report.category)"></span>
                       <span x-text="reporterLine(report)"></span>
-                      <time class="report-time" :datetime="report.created" x-text="fullTime(report.created)"></time>
-                      <span class="badge badge-grey report-status" x-text="statusLabel(report)"></span>
+                      <time class="report-time" :datetime="report.created" x-text="reportTime(report)"></time>
+                      <span class="report-end">
+                        <span class="badge badge-grey" x-text="statusLabel(report)"></span>
+                        <span class="report-time" x-show="report.status === 'resolved'" x-text="resolvedAge(report)"></span>
+                      </span>
                     </div>
-                    <p class="quote" x-text="report.comment"></p>
+
+                    <div>
+                      <div class="quote text-block" :class="clampClass(commentId(report))" :data-clamp="commentId(report)" x-text="report.comment"></div>
+                      <button type="button" class="link-button" x-show="isClampable(commentId(report))" @click="toggleClamp(commentId(report))"
+                        :aria-expanded="isExpanded(commentId(report))" x-text="clampLabel(commentId(report))"></button>
+                    </div>
+
+                    <template x-if="report.attachment">
+                      <div class="thumb-item">
+                        <div class="thumb-box">
+                          <span class="thumb thumb-missing" x-show="imageMissing(report.attachment)">Image not available</span>
+                          <img class="thumb" :class="thumbClass(report.attachment)" x-show="!imageMissing(report.attachment)"
+                            :src="imageSrc(report.attachment, false)" alt="Image from the reporter" @error="imageFailed(report.attachment)">
+                          <button type="button" class="thumb-cover" aria-label="Show image"
+                            x-show="!imageMissing(report.attachment) && !isRevealed(report.attachment)" @click="revealImage(report.attachment)"></button>
+                        </div>
+                        <p class="caption">Image from the reporter</p>
+                        <div class="thumb-actions" x-show="isRevealed(report.attachment) && !imageMissing(report.attachment)">
+                          <button type="button" class="link-button" @click="hideImage(report.attachment)">Hide image</button>
+                          <a class="link-button" :href="imageSrc(report.attachment, false)" target="_blank" rel="noopener noreferrer">
+                            Open full size<span class="sr-only"> (opens in a new tab)</span>
+                          </a>
+                        </div>
+                      </div>
+                    </template>
+                    <p x-show="report.attachment_dropped">The image was deleted 30 days after the report was resolved.</p>
+
+                    <p class="same-line" x-show="report.compare === 'same'">
+                      <i class="ri-check-line" aria-hidden="true"></i>
+                      The content is the same as now.
+                    </p>
+                    <p x-show="report.compare === 'dropped'">The saved copy of this content was deleted 30 days after this report was resolved, so it can't be compared.</p>
+                    <div class="changes" x-show="report.compare === 'changed'">
+                      <p>Changed since this report:</p>
+                      <dl class="dl-grid">
+                        <template x-for="field in changedRows(report)" :key="field.id">
+                          <div class="dl-row">
+                            <dt>
+                              <span x-text="field.label"></span>
+                              <span class="badge badge-amber">Changed</span>
+                            </dt>
+                            <dd>
+                              <div class="snapshot">
+                                <p class="caption">At the time of the report</p>
+                                <div class="text-block" :class="clampClass(field.id)" :data-clamp="field.id" x-text="field.text"></div>
+                                <button type="button" class="link-button" x-show="isClampable(field.id)" @click="toggleClamp(field.id)"
+                                  :aria-expanded="isExpanded(field.id)" x-text="clampLabel(field.id)"></button>
+                              </div>
+                            </dd>
+                          </div>
+                        </template>
+                      </dl>
+                      <template x-for="key in report.markup_only" :key="key">
+                        <p x-text="markupOnlyLine(key)"></p>
+                      </template>
+                      <template x-for="key in report.too_long" :key="key">
+                        <p x-text="tooLongLine(key)"></p>
+                      </template>
+                    </div>
                   </article>
                 </template>
               </div>
