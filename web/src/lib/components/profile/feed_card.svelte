@@ -31,7 +31,7 @@
 
     const descriptionPreview = $derived(
         formatHTMLAsTextPreview(
-            feedItem.expand.item.description,
+            (feedItem.expand.item as Trail | List).description,
             DESCRIPTION_PREVIEW_LENGTH,
         ),
     );
@@ -102,7 +102,7 @@
     >
         <div class="feed-card-body">
             <h3 class="text-2xl font-semibold mb-2">
-                {feedItem.expand.item.name}
+                {(feedItem.expand.item as Trail | List).name}
             </h3>
             <div class="flex flex-wrap gap-x-8 gap-y-1">
                 {#if category}
@@ -201,11 +201,11 @@
                     {/each}
                 </div>
             {/if}
-            {#if feedItem.expand.item.description?.length}
+            {#if (feedItem.expand.item as Trail | List).description?.length}
                 <p class="text-sm whitespace-pre-wrap mt-6">
                     {!fullDescription
                         ? descriptionPreview.text
-                        : formatHTMLAsText(feedItem.expand.item.description)}
+                        : formatHTMLAsText((feedItem.expand.item as Trail | List).description)}
                     {#if descriptionPreview.truncated && !fullDescription}
                         <button
                             onclick={(e) => {
