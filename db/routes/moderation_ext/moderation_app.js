@@ -100,6 +100,7 @@ document.addEventListener('alpine:init', function () {
       actionError: '',
       result: '',
       newReports: 0,
+      reopenErrors: {},
 
       clampable: {},
       expanded: {},
@@ -232,6 +233,7 @@ document.addEventListener('alpine:init', function () {
         this.result = '';
         this.newReports = 0;
         this.actionError = '';
+        this.reopenErrors = {};
         this.reveal = {};
         this.imageTries = {};
         this.imageGone = {};
@@ -664,7 +666,7 @@ document.addEventListener('alpine:init', function () {
       // said in words under the Actions heading, and after a success the case is
       // read again and the focus moves to the result line. fn returns the
       // sentence to show, or throws what api throws.
-      async runAction(name, fn) {
+      async runAction(name, fn, onError) {
         if (this.busy !== '') { return false; }
         this.busy = name;
         this.actionError = '';
@@ -677,7 +679,9 @@ document.addEventListener('alpine:init', function () {
             this.screen = 'gone';
             return false;
           }
-          this.actionError = error.status === 0 ? ERROR_NO_ANSWER : ERROR_SERVER;
+          if (!onError || !(await onError(error))) {
+            this.actionError = error.status === 0 ? ERROR_NO_ANSWER : ERROR_SERVER;
+          }
           return false;
         } finally {
           this.busy = '';
@@ -713,6 +717,74 @@ document.addEventListener('alpine:init', function () {
           if (done.resolved === 0) { return 'These reports were already resolved. Nothing changed.'; }
           return 'Resolved without action. ' + plural(done.resolved, 'report', 'reports') + ' closed.';
         });
+      },
+
+      reopen(report) {
+        var self = this;
+        delete this.reopenErrors[report.id];
+        return this.runAction('reopen:' + report.id, async function () {
+          var done = await self.api('POST', '/moderation/api/report/' + encodeURIComponent(report.id) + '/reopen');
+          return done.reopened
+            ? 'Report reopened. Nothing that was done to the content was undone.'
+            : 'This report was already open. Nothing changed.';
+        }, async function (error) {
+          self.reopenErrors[report.id] = {
+            message: error.status === 409 ? 'Can\'t reopen. The same person already has a newer open report on this item in the same category.'
+              : (error.status === 0 ? ERROR_NO_ANSWER : ERROR_SERVER),
+            conflict: error.status === 409 ? error.body : null
+          };
+          if (error.status === 409) {
+            await self.loadCase(false);
+            await self.$nextTick();
+            self.focusFirst(self.reopenId(report));
+          }
+          return true;
+        });
+      },
+
+      reopenId(report) { return 'reopen-' + report.id; },
+      isReopening(report) { return this.busy === 'reopen:' + report.id; },
+      hasReopenError(report) { return !!this.reopenErrors[report.id]; },
+      reopenMessage(report) { return this.reopenErrors[report.id] ? this.reopenErrors[report.id].message : ''; },
+
+      // The refusal names the open report that stands in the way: in this case
+      // the link goes to it, otherwise to the case that holds it.
+      reopenLink(report) {
+        var error = this.reopenErrors[report.id];
+        if (!error || !error.conflict) { return ''; }
+        return this.sameCase(error.conflict) ? 'Go to the open report' : 'Open the case';
+      },
+
+      sameCase(conflict) { return conflict.kind === this.caseKind && conflict.iri === this.caseIri; },
+
+      followReopenLink(report) {
+        var conflict = this.reopenErrors[report.id].conflict;
+        if (!this.sameCase(conflict)) {
+          this.openedKey = '';
+          window.location.hash = '#/case/open/' + conflict.kind + '/' + encodeURIComponent(conflict.iri);
+          return;
+        }
+        var heading = document.getElementById('report-title-' + conflict.report);
+        if (heading) {
+          heading.scrollIntoView({ block: 'center' });
+          heading.focus();
+        }
+      },
+
+      get busyText() {
+        if (this.busy === 'resolve') { return 'Resolving reports'; }
+        return this.busy.indexOf('reopen:') === 0 ? 'Reopening report' : '';
+      },
+
+      get dashboardUrl() {
+        var author = this.current.author;
+        return author ? this.safeUrl(author.dashboard_url) : '';
+      },
+      get dashboardLabel() { return this.current.kind === 'actor' ? 'Edit user in dashboard' : 'Open author in dashboard'; },
+      get dashboardSentence() {
+        return this.current.kind === 'actor'
+          ? 'Change their name, photo or bio in the dashboard.'
+          : 'Look at their account record in the dashboard.';
       },
 
       showNewReports() {

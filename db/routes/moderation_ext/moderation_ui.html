@@ -368,6 +368,11 @@
                       <span class="report-end">
                         <span class="badge badge-grey" x-text="statusLabel(report)"></span>
                         <span class="report-time" x-show="report.status === 'resolved'" x-text="resolvedAge(report)"></span>
+                        <button type="button" class="btn btn-outline btn-sm" x-show="report.status === 'resolved'" :id="reopenId(report)"
+                          :disabled="busy !== ''" :aria-busy="isReopening(report)" @click="reopen(report)">
+                          <span class="spinner spinner-accent spinner-sm" x-show="isReopening(report)" aria-hidden="true"></span>
+                          Reopen
+                        </button>
                       </span>
                     </div>
 
@@ -375,6 +380,15 @@
                       <div class="quote text-block" :class="clampClass(commentId(report))" :data-clamp="commentId(report)" x-text="report.comment"></div>
                       <button type="button" class="link-button" x-show="isClampable(commentId(report))" @click="toggleClamp(commentId(report))"
                         :aria-expanded="isExpanded(commentId(report))" x-text="clampLabel(commentId(report))"></button>
+                      <div role="alert">
+                        <p class="error-msg" x-show="hasReopenError(report)">
+                          <i class="ri-error-warning-line" aria-hidden="true"></i>
+                          <span>
+                            <span x-text="reopenMessage(report)"></span>
+                            <button type="button" class="link-button" x-show="reopenLink(report)" @click="followReopenLink(report)" x-text="reopenLink(report)"></button>
+                          </span>
+                        </p>
+                      </div>
                     </div>
 
                     <template x-if="report.attachment">
@@ -435,23 +449,34 @@
             </div>
 
             <div class="card">
-              <div class="card-body">
+              <div class="card-body" :aria-busy="busy !== ''">
                 <h3 class="block-title" id="actions-title" tabindex="-1">Actions</h3>
+                <span class="sr-only" role="status" x-text="busyText"></span>
                 <div role="alert">
                   <p class="error-msg" x-show="actionError">
                     <i class="ri-error-warning-line" aria-hidden="true"></i>
                     <span x-text="actionError"></span>
                   </p>
                 </div>
-                <div class="action-row-grid" x-show="current.open_count > 0">
-                  <button type="button" class="btn btn-primary" aria-describedby="resolve-sentence"
-                    @click="resolve()" :disabled="busy !== ''" :aria-busy="isBusy('resolve')">
-                    <span class="spinner" x-show="isBusy('resolve')" aria-hidden="true"></span>
-                    Resolve without action
-                  </button>
-                  <p id="resolve-sentence" x-text="resolveSentence"></p>
+                <div class="actions">
+                  <div class="action-row-grid" x-show="current.open_count > 0">
+                    <button type="button" class="btn btn-primary" aria-describedby="resolve-sentence"
+                      @click="resolve()" :disabled="busy !== ''" :aria-busy="isBusy('resolve')">
+                      <span class="spinner" x-show="isBusy('resolve')" aria-hidden="true"></span>
+                      Resolve without action
+                    </button>
+                    <p id="resolve-sentence" x-text="resolveSentence"></p>
+                  </div>
+                  <p x-show="current.open_count === 0">No open reports. Everything on this case is resolved.</p>
+                  <div class="action-row-grid" x-show="dashboardUrl">
+                    <a class="btn btn-outline" :href="dashboardUrl" target="_blank" rel="noopener noreferrer" aria-describedby="dashboard-sentence">
+                      <span x-text="dashboardLabel"></span>
+                      <i class="ri-arrow-right-up-line" aria-hidden="true"></i>
+                      <span class="sr-only">(opens in a new tab)</span>
+                    </a>
+                    <p id="dashboard-sentence" x-text="dashboardSentence"></p>
+                  </div>
                 </div>
-                <p x-show="current.open_count === 0">No open reports. Everything on this case is resolved.</p>
               </div>
             </div>
           </div>

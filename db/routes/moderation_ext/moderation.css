@@ -311,6 +311,8 @@ html.dark {
   overflow-wrap: anywhere;
 }
 
+.actions { display: flex; flex-direction: column; gap: 16px; }
+
 .action-row-grid {
   display: grid;
   grid-template-columns: 220px 1fr;
