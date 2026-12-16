@@ -12,6 +12,12 @@ func TrailViewableByUser(app core.App, trail *core.Record, userID string, shareT
 	if trail == nil || userID == "" {
 		return false
 	}
+	// The trail views of the records API hide a suspended author's trails from
+	// everybody, shared or public or not, and so does this.
+	hidden, err := ActorHiddenByID(app, trail.GetString("author"))
+	if err != nil || hidden {
+		return false
+	}
 	if trail.GetBool("public") {
 		return true
 	}
