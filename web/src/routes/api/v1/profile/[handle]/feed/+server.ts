@@ -1,5 +1,6 @@
 import { RecordListOptionsSchema } from '#lib/models/api/base_schema.ts';
 import { type FeedItem } from '#lib/models/feed.ts';
+import type { List } from '#lib/models/list.ts';
 import type { SummitLog } from '#lib/models/summit_log.ts';
 import type { Trail } from '#lib/models/trail.ts';
 import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
@@ -92,8 +93,12 @@ export async function GET(event: RequestEvent) {
                     if (trail && id) {
                         trail.id = id
                     }
+                } else if (f.type == "list") {
+                    const list = f.expand.item as List
+                    if (list.avatar) {
+                        list.avatar = `${origin}/api/v1/files/lists/${f.item}/${list.avatar}`
+                    }
                 }
-
             })
         }
 
