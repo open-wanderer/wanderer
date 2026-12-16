@@ -19,13 +19,14 @@ type moderationRoute struct {
 }
 
 func moderationAPIRoutes() []moderationRoute {
-	return []moderationRoute{
+	routes := []moderationRoute{
 		{http.MethodGet, "/moderation/api/state", moderationState},
 		{http.MethodGet, "/moderation/api/queue", moderationQueue},
 		{http.MethodGet, "/moderation/api/case", moderationCase},
 		{http.MethodPost, "/moderation/api/resolve", moderationResolve},
 		{http.MethodPost, "/moderation/api/report/{id}/reopen", moderationReopen},
 	}
+	return append(routes, moderationDeleteRoutes()...)
 }
 
 func moderationState(e *core.RequestEvent) error {
