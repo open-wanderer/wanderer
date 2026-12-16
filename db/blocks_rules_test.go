@@ -929,8 +929,10 @@ func TestBlockMigrationDownRestoresRules(t *testing.T) {
 		return out
 	}
 
-	pre := rules(newSchemaApp(t, file))
-	app := newRealSchemaApp(t)
+	// Down of this migration is defined against the rules it left, so both
+	// databases are built without the later migration that edits the same rules.
+	pre := rules(newSchemaApp(t, file, suspensionMigrationFile))
+	app := newSchemaAppBefore(t, suspensionMigrationFile)
 	up := rules(app)
 	for _, key := range wrapped {
 		if !strings.Contains(up[key], "user_blocked_actors") {
