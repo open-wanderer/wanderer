@@ -193,7 +193,7 @@ func TestLegacyBareAndArrayAttachmentsImportAfterWireParsing(t *testing.T) {
 				case "trail photo", "trail GPX":
 					record, err = util.TrailFromActivity(*decoded, f.app, author)
 				case "summit log photo", "summit log GPX":
-					err = processCreateOrUpdateSummitLogActivity(*decoded, f.app, author)
+					err = processCreateOrUpdateSummitLogActivity(*decoded, f.app, author, nil)
 					if err == nil {
 						record, err = f.app.FindFirstRecordByData("summit_logs", "iri", object.ID.String())
 					}

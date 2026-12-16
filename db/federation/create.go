@@ -3,6 +3,7 @@ package federation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -478,7 +479,7 @@ func ProcessCreateOrUpdateActivity(app core.App, actor *core.Record, recipient *
 	case util.ObjectKindTrail:
 		err = processCreateOrUpdateTrailActivity(activity, app, actor, recipient)
 	case util.ObjectKindSummitLog:
-		err = processCreateOrUpdateSummitLogActivity(activity, app, actor)
+		err = processCreateOrUpdateSummitLogActivity(activity, app, actor, recipient)
 	case util.ObjectKindList:
 		err = processCreateOrUpdateListActivity(activity, app, actor, recipient)
 	default:
@@ -678,13 +679,15 @@ func processCreateOrUpdateCommentActivity(activity pub.Activity, app core.App, a
 	return nil
 }
 
-func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App, actor *core.Record) error {
+func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App, actor *core.Record, recipient *core.Record) error {
 	logObject, err := pub.ToObject(activity.Object)
 	if err != nil {
 		return err
 	}
 	if actor.GetBool("is_local") {
-		return nil
+		// A local author's log is already stored; delivering it to a local
+		// follower only adds it to that follower's feed.
+		return insertSummitLogIntoFeed(app, actor, recipient, logObject.ID.String())
 	}
 	if err := validateInboundObjectAuthor(actor, logObject); err != nil {
 		return err
@@ -719,7 +722,7 @@ func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App,
 	// A peer's summit log reaches a user inbox and the instance inbox. A Create of
 	// one that is already stored changes nothing; edits arrive as Updates.
 	if !newSummitLog && activity.Type == pub.CreateType {
-		return nil
+		return insertSummitLogIntoFeed(app, actor, recipient, logObject.ID.String())
 	}
 
 	var distance, duration, elevation_gain, elevation_loss float64
@@ -829,6 +832,10 @@ func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App,
 		return err
 	}
 
+	if err := insertSummitLogIntoFeed(app, actor, recipient, logObject.ID.String()); err != nil {
+		return err
+	}
+
 	// Each Create or Update notifies once, through whichever inbox it reaches
 	// first.
 	if !claimMentionNotifications(app, activity) {
@@ -873,6 +880,24 @@ func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App,
 	}
 
 	return nil
+}
+
+// insertSummitLogIntoFeed adds the stored summit log with the given IRI to the
+// feed of the user whose inbox the activity reached. The instance inbox has no
+// feed.
+func insertSummitLogIntoFeed(app core.App, actor *core.Record, recipient *core.Record, iri string) error {
+	if recipient == nil || isLocalInstanceRecipient(recipient) || recipient.Id == actor.Id {
+		return nil
+	}
+	summitLog, err := app.FindFirstRecordByData("summit_logs", "iri", iri)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	_, err = util.InsertIntoFeed(app, recipient.Id, actor.Id, summitLog.Id, util.SummitLogFeed)
+	return err
 }
 
 func processCreateOrUpdateListActivity(activity pub.Activity, app core.App, actor *core.Record, recipient *core.Record) error {

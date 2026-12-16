@@ -36,6 +36,7 @@ func newRemoteReindexFixture(t *testing.T) *remoteChildFixture {
 		collection(name, &core.RelationField{Name: "trail", CollectionId: f.trails.Id, MaxSelect: 1}, &core.RelationField{Name: "actor", CollectionId: f.actors.Id, MaxSelect: 1})
 	}
 	collection("activitypub_activities", &core.TextField{Name: "type"}, &core.JSONField{Name: "object"}, &core.BoolField{Name: "hidden"})
+	collection("feed", &core.TextField{Name: "actor"}, &core.TextField{Name: "author"}, &core.TextField{Name: "item"}, &core.TextField{Name: "type"})
 	return f
 }
 
