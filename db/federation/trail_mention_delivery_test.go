@@ -22,7 +22,7 @@ func newTrailMentionFixture(t *testing.T) *trailMentionFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	actors.Fields.Add(&core.TextField{Name: "user"})
+	actors.Fields.Add(&core.TextField{Name: "user"}, &core.DateField{Name: "suspended_at"}, &core.BoolField{Name: "origin_suspended"})
 	if err := f.app.Save(actors); err != nil {
 		t.Fatal(err)
 	}

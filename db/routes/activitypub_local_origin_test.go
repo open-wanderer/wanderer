@@ -62,7 +62,7 @@ func TestInboxUsesLocalStoredKeysForOriginsWithPortsAndWWW(t *testing.T) {
 				}
 				return record
 			}
-			actors := add("activitypub_actors", &core.TextField{Name: "iri"}, &core.TextField{Name: "inbox"}, &core.TextField{Name: "domain"}, &core.TextField{Name: "public_key"}, &core.BoolField{Name: "is_local"}, &core.TextField{Name: "user"}, &core.TextField{Name: "preferred_username"})
+			actors := add("activitypub_actors", &core.TextField{Name: "iri"}, &core.TextField{Name: "inbox"}, &core.TextField{Name: "domain"}, &core.TextField{Name: "public_key"}, &core.BoolField{Name: "is_local"}, &core.TextField{Name: "user"}, &core.TextField{Name: "preferred_username"}, &core.DateField{Name: "suspended_at"}, &core.BoolField{Name: "origin_suspended"})
 			parsed, _ := url.Parse(origin)
 			localDomain := strings.TrimPrefix(parsed.Hostname(), "www.")
 			iri := origin + "/api/v1/activitypub/user/alice"

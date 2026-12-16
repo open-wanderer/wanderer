@@ -156,8 +156,11 @@ func ResetInterruptedPluginSyncs(app core.App) error {
 	return err
 }
 
+// pluginInstances returns the enabled instances of a plugin, without those of
+// suspended users. Their settings and stored connections stay as they are, so
+// the next run after the suspension is lifted syncs them again.
 func pluginInstances(app core.App, pluginID string) ([]*core.Record, error) {
-	return app.FindRecordsByFilter(
+	instances, err := app.FindRecordsByFilter(
 		"plugin_instances",
 		"plugin_id={:plugin_id} && enabled=true",
 		"",
@@ -165,6 +168,20 @@ func pluginInstances(app core.App, pluginID string) ([]*core.Record, error) {
 		0,
 		dbx.Params{"plugin_id": pluginID},
 	)
+	if err != nil {
+		return nil, err
+	}
+	active := instances[:0]
+	for _, instance := range instances {
+		suspended, err := util.UserSuspended(app, instance.GetString("user"))
+		if err != nil {
+			return nil, err
+		}
+		if !suspended {
+			active = append(active, instance)
+		}
+	}
+	return active, nil
 }
 
 // runPluginInstanceSync is syncPluginInstance. Tests replace it to check the
@@ -205,7 +222,7 @@ func syncFreshPluginInstance(ctx context.Context, app core.App, client meilisear
 	if err != nil {
 		return nil, false, err
 	}
-	if !instance.GetBool("enabled") || shouldSkipPluginInstance(instance) {
+	if !instance.GetBool("enabled") || shouldSkipPluginInstance(instance) || pluginInstanceSuspended(app, instance) {
 		return nil, true, nil
 	}
 	app.Logger().Info("plugin instance sync started", "plugin", plugin.Manifest.ID, "instance", instanceID)
@@ -235,10 +252,11 @@ func syncPluginInstance(ctx context.Context, app core.App, client meilisearch.Se
 			if err != nil {
 				return err
 			}
-			if fresh.GetBool("enabled") || fresh.GetString("status") != "syncing" {
+			if (fresh.GetBool("enabled") && !pluginInstanceSuspended(txApp, fresh)) || fresh.GetString("status") != "syncing" {
 				return nil
 			}
-			// A switch-off can leave the sync's temporary status on the record.
+			// A switch-off or a suspension can leave the sync's temporary status
+			// on the record.
 			fresh.Set("status", previousStatus)
 			return txApp.Save(fresh)
 		})
@@ -806,14 +824,22 @@ var (
 )
 
 // pluginInstanceSwitchedOff reports whether the user switched the instance off
-// or deleted it since the sync started. A failed lookup for any other reason
-// lets the sync go on.
+// or deleted it since the sync started, or whether the user was suspended. A
+// suspension stops a sync the way switching off does, without changing the
+// instance. A failed lookup for any other reason lets the sync go on.
 func pluginInstanceSwitchedOff(app core.App, instanceID string) bool {
 	fresh, err := app.FindRecordById("plugin_instances", instanceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true
 	}
-	return err == nil && !fresh.GetBool("enabled")
+	return err == nil && (!fresh.GetBool("enabled") || pluginInstanceSuspended(app, fresh))
+}
+
+// pluginInstanceSuspended reports whether the instance's user is suspended. A
+// failed lookup lets the sync go on.
+func pluginInstanceSuspended(app core.App, instance *core.Record) bool {
+	suspended, err := util.UserSuspended(app, instance.GetString("user"))
+	return err == nil && suspended
 }
 
 // savePluginInstanceSyncState writes the fields a sync owns onto a fresh copy
@@ -827,7 +853,7 @@ func savePluginInstanceSyncState(app core.App, instance *core.Record, fields map
 		return err
 	}
 	for key, value := range fields {
-		if key == "status" && !fresh.GetBool("enabled") {
+		if key == "status" && (!fresh.GetBool("enabled") || pluginInstanceSuspended(app, fresh)) {
 			continue
 		}
 		fresh.Set(key, value)
@@ -884,7 +910,7 @@ func saveIncompletePluginSync(ctx context.Context, app core.App, instanceID stri
 	outcome := errPluginSyncIncomplete
 	err := app.RunInTransaction(func(txApp core.App) error {
 		fresh, err := txApp.FindRecordById("plugin_instances", instanceID)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && !fresh.GetBool("enabled")) {
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && (!fresh.GetBool("enabled") || pluginInstanceSuspended(txApp, fresh))) {
 			return errPluginInstanceSwitchedOff
 		}
 		if err != nil {

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 
+	"pocketbase/util"
+
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -61,7 +63,7 @@ func buildNodeInfo21(app core.App) (map[string]any, error) {
 		Select("COUNT(*) AS c").
 		From("trails t").
 		InnerJoin("activitypub_actors aa", dbx.NewExp("t.author = aa.id")).
-		Where(dbx.NewExp("t.public = 1 AND aa.is_local = 1")).
+		Where(dbx.NewExp("t.public = 1 AND aa.is_local = 1 AND t.author NOT IN (" + util.HiddenActorsSQL + ")")).
 		Row(&localPosts); err != nil {
 		return nil, fmt.Errorf("counting local trails: %w", err)
 	}

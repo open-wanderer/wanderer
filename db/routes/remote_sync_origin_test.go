@@ -134,7 +134,7 @@ func newRemoteSyncFixture(t *testing.T) *remoteSyncFixture {
 	settings := collection("settings", &core.TextField{Name: "user"}, &core.TextField{Name: "privacy"})
 	f.save(settings, map[string]any{"user": user.Id})
 	collection("follows", &core.TextField{Name: "follower"}, &core.TextField{Name: "followee"}, &core.TextField{Name: "status"})
-	f.actors = collection("activitypub_actors", &core.BoolField{Name: "is_local"}, &core.TextField{Name: "iri"}, &core.TextField{Name: "domain"}, &core.TextField{Name: "public_key"}, &core.TextField{Name: "user"}, &core.DateField{Name: "last_fetched"})
+	f.actors = collection("activitypub_actors", &core.BoolField{Name: "is_local"}, &core.TextField{Name: "iri"}, &core.TextField{Name: "domain"}, &core.TextField{Name: "public_key"}, &core.TextField{Name: "user"}, &core.DateField{Name: "last_fetched"}, &core.DateField{Name: "suspended_at"}, &core.BoolField{Name: "origin_suspended"})
 	f.localActor = f.save(f.actors, map[string]any{"is_local": true, "iri": "https://local.example/api/v1/actor/alice", "user": user.Id})
 	f.remoteActor = f.save(f.actors, map[string]any{"iri": "https://remote.example/api/v1/actor/riley", "last_fetched": time.Now()})
 	f.trails = collection("trails",

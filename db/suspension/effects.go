@@ -42,14 +42,19 @@ func KeepConcurrentChanges() func(e *core.RecordEvent) error {
 
 // ApplyChange is the one place that reacts to a changed hidden state of an
 // actor, whoever changed it: the service, an edit in the dashboard or the
-// marker of the actor's own server. The reactions run after the change is
+// marker of the actor's own server. A new suspension of a local actor also
+// ends the live connections of its user. The reactions run after the change is
 // committed. A failure is logged with the actor's id and never returned, so
 // it can't undo or fail the change; whatever it leaves behind is caught up
 // later. Bind it on OnRecordAfterUpdateSuccess of activitypub_actors.
 func ApplyChange(client meilisearch.ServiceManager) func(e *core.RecordEvent) error {
 	return func(e *core.RecordEvent) error {
-		if change := ChangeOf(e.Record); change.WasHidden != change.Hidden {
+		change := ChangeOf(e.Record)
+		if change.WasHidden != change.Hidden {
 			updateSearch(e.App, client, e.Record.Id, change.Hidden)
+		}
+		if userID := e.Record.GetString("user"); userID != "" && !change.WasSuspended && change.Suspended {
+			closeConnections(e.App, userID)
 		}
 		return e.Next()
 	}

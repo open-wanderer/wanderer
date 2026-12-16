@@ -22,7 +22,7 @@ func TestLocalDeliveryMaintainsFeedFollowLikeAndShareWithoutOriginHTTP(t *testin
 	t.Cleanup(origin.Close)
 	t.Setenv("ORIGIN", origin.URL)
 	actors, _ := f.app.FindCollectionByNameOrId("activitypub_actors")
-	actors.Fields.Add(&core.TextField{Name: "user"})
+	actors.Fields.Add(&core.TextField{Name: "user"}, &core.DateField{Name: "suspended_at"}, &core.BoolField{Name: "origin_suspended"})
 	if err := f.app.Save(actors); err != nil {
 		t.Fatal(err)
 	}

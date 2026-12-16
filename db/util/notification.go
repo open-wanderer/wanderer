@@ -73,6 +73,15 @@ func SendNotification(app core.App, notification Notification, recipient *core.R
 	if EitherBlocks(app, recipient.Id, notification.Author) {
 		return nil
 	}
+	// A suspended account goes silent: what it did before stays in the bell,
+	// nothing new is added.
+	authorHidden, err := ActorHiddenByID(app, notification.Author)
+	if err != nil {
+		return err
+	}
+	if authorHidden {
+		return nil
+	}
 	permissions, err := getNotificationPermissions(app, recipient.GetString("user"), notification.Type)
 	if err != nil {
 		return err
@@ -97,6 +106,13 @@ func SendNotification(app core.App, notification Notification, recipient *core.R
 	}
 
 	if permissions.Email {
+		recipientSuspended, err := UserSuspended(app, recipient.GetString("user"))
+		if err != nil {
+			return err
+		}
+		if recipientSuspended {
+			return nil
+		}
 		recipientActor, err := app.FindRecordById("activitypub_actors", recipient.Id)
 		if err != nil {
 			return err

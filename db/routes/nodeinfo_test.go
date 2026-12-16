@@ -35,7 +35,9 @@ func newNodeInfoTestApp(t *testing.T) core.App {
 			"listRule": null, "viewRule": null, "createRule": null, "updateRule": null, "deleteRule": null,
 			"fields": [
 				{"autogeneratePattern":"[a-z0-9]{15}","hidden":false,"id":"text3208210256","max":15,"min":15,"name":"id","pattern":"^[a-z0-9]+$","presentable":false,"primaryKey":true,"required":true,"system":true,"type":"text"},
-				{"hidden":false,"id":"bool_islocal_001","name":"is_local","presentable":false,"required":false,"system":false,"type":"bool"}
+				{"hidden":false,"id":"bool_islocal_001","name":"is_local","presentable":false,"required":false,"system":false,"type":"bool"},
+				{"hidden":true,"id":"date_suspended_001","max":"","min":"","name":"suspended_at","presentable":false,"required":false,"system":false,"type":"date"},
+				{"hidden":true,"id":"bool_originsusp_001","name":"origin_suspended","presentable":false,"required":false,"system":false,"type":"bool"}
 			],
 			"indexes": []
 		},

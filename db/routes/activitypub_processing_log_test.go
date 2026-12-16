@@ -63,7 +63,7 @@ func testInboxProcessingWarning(t *testing.T, mailFailure bool) {
 	t.Cleanup(base.Cleanup)
 	drainTestAppStartupLogs(t, base)
 	actors := core.NewBaseCollection("activitypub_actors")
-	actors.Fields.Add(&core.TextField{Name: "iri"}, &core.TextField{Name: "inbox"}, &core.TextField{Name: "domain"}, &core.TextField{Name: "public_key"}, &core.BoolField{Name: "is_local"}, &core.TextField{Name: "user"}, &core.TextField{Name: "username"}, &core.TextField{Name: "preferred_username"})
+	actors.Fields.Add(&core.TextField{Name: "iri"}, &core.TextField{Name: "inbox"}, &core.TextField{Name: "domain"}, &core.TextField{Name: "public_key"}, &core.BoolField{Name: "is_local"}, &core.TextField{Name: "user"}, &core.TextField{Name: "username"}, &core.TextField{Name: "preferred_username"}, &core.DateField{Name: "suspended_at"}, &core.BoolField{Name: "origin_suspended"})
 	if err := base.Save(actors); err != nil {
 		t.Fatal(err)
 	}
