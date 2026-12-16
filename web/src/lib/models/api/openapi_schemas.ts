@@ -1268,6 +1268,10 @@
  *             lists:
  *               type: string
  *               enum: [public, private]
+ *             nearby:
+ *               type: string
+ *               enum: ["off", device, location]
+ *               description: Where the home page takes the location for nearby trails from. Missing means off. An update without it keeps the stored value.
  *           nullable: true
  *         created:
  *           type: string
@@ -1337,6 +1341,10 @@
  *             lists:
  *               type: string
  *               enum: [public, private]
+ *             nearby:
+ *               type: string
+ *               enum: ["off", device, location]
+ *               description: Where the home page takes the location for nearby trails from. Missing means off. An update without it keeps the stored value.
  *           nullable: true
  *
  *     TrailMergeSettings:

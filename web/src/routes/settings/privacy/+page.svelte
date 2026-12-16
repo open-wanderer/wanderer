@@ -3,20 +3,15 @@
     import RadioGroup, {
         type RadioItem,
     } from "#lib/components/base/radio_group.svelte";
-    import Search, {
-        type SearchItem,
-    } from "#lib/components/base/search.svelte";
+    import SettingsLocationSearch from "#lib/components/settings/settings_location_search.svelte";
     import type { NearbyTrailsSource, Settings } from "#lib/models/settings.ts";
     import { settings_update } from "#lib/stores/settings_store.ts";
-    import {
-        searchLocations,
-        type LocationSearchResult,
-    } from "#lib/stores/search_store.ts";
-    import { getIconForLocation } from "#lib/util/icon_util.ts";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import {
         devicePosition,
         locationPermission,
         nearbyTrailsSource,
+        watchLocationPermission,
         type LocationPermission,
     } from "#lib/util/geolocation_util.ts";
     import { onMount } from "svelte";
@@ -82,29 +77,28 @@
     ];
 
     let nearby: NearbyTrailsSource = $derived(nearbyTrailsSource(settings));
-    let permission: LocationPermission = $state("prompt");
-    let placeQuery = $state("");
-    let placeItems: SearchItem[] = $state([]);
+    let nearbyIndex = $derived(nearbyItems.findIndex((i) => i.value === nearby));
+    // Unknown until the browser answers, so neither the hint nor the place
+    // search flashes for users who already granted access.
+    let permission: LocationPermission | undefined = $state();
 
-    onMount(async () => {
-        placeQuery = settings?.location?.name ?? "";
-        permission = await locationPermission();
+    onMount(() => {
+        let stop: (() => void) | undefined;
+        let destroyed = false;
+        watchLocationPermission((state) => (permission = state)).then((s) => {
+            if (destroyed) s();
+            else stop = s;
+        });
+        return () => {
+            destroyed = true;
+            stop?.();
+        };
     });
 
     async function handleNearbySelection(e: RadioItem) {
         const value = e.value as NearbyTrailsSource;
-        await settings_update({
-            id: settings!.id,
-            privacy: {
-                ...settings.privacy,
-                trails: settings.privacy?.trails ?? "private",
-                lists: settings.privacy?.lists ?? "private",
-                account: settings.privacy?.account ?? "public",
-                nearby: value,
-            },
-        });
         if (value === "device") {
-            // Choosing the device's location is the moment to ask for it.
+            // Ask while the click is still the user's own action.
             try {
                 await devicePosition();
             } catch {
@@ -112,28 +106,26 @@
             }
             permission = await locationPermission();
         }
-    }
-
-    async function searchPlaces(q: string) {
-        const r = await searchLocations(q, 5);
-        placeItems = r.map((h: LocationSearchResult) => ({
-            text: h.name,
-            description: h.description,
-            value: h,
-            icon: getIconForLocation(h),
-        }));
-    }
-
-    async function handlePlaceClick(item: SearchItem) {
-        placeQuery = item.text;
-        await settings_update({
-            id: settings!.id,
-            location: {
-                name: item.value.name,
-                lat: item.value.lat,
-                lon: item.value.lon,
-            },
-        });
+        try {
+            await settings_update({
+                id: settings!.id,
+                privacy: {
+                    ...settings.privacy,
+                    trails: settings.privacy?.trails ?? "private",
+                    lists: settings.privacy?.lists ?? "private",
+                    account: settings.privacy?.account ?? "public",
+                    nearby: value,
+                },
+            });
+        } catch (err) {
+            nearbyIndex = nearbyItems.findIndex((i) => i.value === nearby);
+            show_toast({
+                type: "error",
+                icon: "close",
+                text: $_("error-saving-settings"),
+            });
+            console.error(err);
+        }
     }
 
     async function handleAccountSelection(e: RadioItem) {
@@ -167,7 +159,7 @@
                 ...settings.privacy,
                 trails: settings.privacy?.trails ?? "private",
                 lists: e.value as "public" | "private",
-                account: settings.privacy?.account ?? "private",
+                account: settings.privacy?.account ?? "public",
             },
         });
     }
@@ -218,7 +210,7 @@
 <RadioGroup
     name="nearby"
     items={nearbyItems}
-    selected={nearbyItems.findIndex((i) => i.value === nearby)}
+    bind:selected={nearbyIndex}
     onchange={handleNearbySelection}
 ></RadioGroup>
 {#if nearby === "device" && (permission === "denied" || permission === "unsupported")}
@@ -230,15 +222,11 @@
         )}
     </p>
 {/if}
-{#if nearby === "location" || (nearby === "device" && permission !== "granted")}
+{#if nearby === "location" || (nearby === "device" && permission !== undefined && permission !== "granted")}
     <div class="mt-4 max-w-md">
-        <Search
-            items={placeItems}
-            placeholder="{$_('settings-privacy-nearby-place')}..."
-            clearAfterSelect={false}
-            bind:value={placeQuery}
-            onupdate={searchPlaces}
-            onclick={handlePlaceClick}
-        ></Search>
+        <SettingsLocationSearch
+            {settings}
+            placeholder={$_("settings-privacy-nearby-place")}
+        ></SettingsLocationSearch>
     </div>
 {/if}
