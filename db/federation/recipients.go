@@ -9,16 +9,32 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// followerInboxes returns inbox URLs for all accepted followers of actorId
-// in a single JOIN query instead of one query per follower.
+// followerInboxes returns inbox URLs for the accepted followers of actorId
+// that new content is delivered to, in a single JOIN query instead of one query
+// per follower. Followers that are suspended here or by their own server are
+// left out: their follows stay as they are and are dormant.
 func followerInboxes(app core.App, actorId string) ([]string, error) {
-	rows, err := app.DB().
+	return queryFollowerInboxes(app, actorId, true)
+}
+
+// retractionFollowerInboxes is followerInboxes for a retraction. A suspended
+// follower's server still holds what it was sent, so it is told like any
+// other.
+func retractionFollowerInboxes(app core.App, actorId string) ([]string, error) {
+	return queryFollowerInboxes(app, actorId, false)
+}
+
+func queryFollowerInboxes(app core.App, actorId string, withoutHidden bool) ([]string, error) {
+	query := app.DB().
 		Select("aa.inbox").
 		From("follows f").
 		InnerJoin("activitypub_actors aa", dbx.NewExp("f.follower = aa.id")).
 		Where(dbx.NewExp("f.followee = {:followee} AND f.status = 'accepted' AND aa.inbox != ''",
-			dbx.Params{"followee": actorId})).
-		Rows()
+			dbx.Params{"followee": actorId}))
+	if withoutHidden {
+		query = query.AndWhere(dbx.NewExp("aa.id NOT IN (" + util.HiddenActorsSQL + ")"))
+	}
+	rows, err := query.Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +229,7 @@ func deleteRecipients(app core.App, record *core.Record, public bool, holders st
 	}
 
 	if public {
-		audience.Followers, err = followerInboxes(app, author.Id)
+		audience.Followers, err = retractionFollowerInboxes(app, author.Id)
 		if err != nil {
 			return audience, err
 		}

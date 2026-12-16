@@ -58,7 +58,7 @@ func setupAddressingTestApp(t *testing.T) *addressingFixture {
 	}
 
 	actors := add("activitypub_actors", append(text("iri", "inbox", "followers", "preferred_username", "domain", "private_key", "actor_type"),
-		&core.BoolField{Name: "is_local"})...)
+		&core.BoolField{Name: "is_local"}, &core.DateField{Name: "suspended_at"}, &core.BoolField{Name: "origin_suspended"})...)
 	rel := func(name, collectionId string) core.Field {
 		return &core.RelationField{Name: name, CollectionId: collectionId, MaxSelect: 1}
 	}

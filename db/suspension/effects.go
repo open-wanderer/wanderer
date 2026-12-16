@@ -1,6 +1,7 @@
 package suspension
 
 import (
+	"pocketbase/federation"
 	"pocketbase/util"
 
 	"github.com/meilisearch/meilisearch-go"
@@ -43,8 +44,9 @@ func KeepConcurrentChanges() func(e *core.RecordEvent) error {
 // ApplyChange is the one place that reacts to a changed hidden state of an
 // actor, whoever changed it: the service, an edit in the dashboard or the
 // marker of the actor's own server. A new suspension of a local actor also
-// ends the live connections of its user. The reactions run after the change is
-// committed. A failure is logged with the actor's id and never returned, so
+// ends the live connections of its user, and every server that knows a local
+// actor is sent its document again when its suspension was set or cleared. The
+// reactions run after the change is committed. A failure is logged with the actor's id and never returned, so
 // it can't undo or fail the change; whatever it leaves behind is caught up
 // later. Bind it on OnRecordAfterUpdateSuccess of activitypub_actors.
 func ApplyChange(client meilisearch.ServiceManager) func(e *core.RecordEvent) error {
@@ -56,6 +58,26 @@ func ApplyChange(client meilisearch.ServiceManager) func(e *core.RecordEvent) er
 		if userID := e.Record.GetString("user"); userID != "" && !change.WasSuspended && change.Suspended {
 			closeConnections(e.App, userID)
 		}
+		if change.WasSuspended != change.Suspended {
+			announce(e.App, e.Record)
+		}
 		return e.Next()
+	}
+}
+
+// announce sends the document of a local actor to every server that knows it.
+// It is the audience of an account's deletion without this server's own inboxes.
+// A failure is logged and leaves the change as it is.
+func announce(app core.App, actor *core.Record) {
+	if !actor.GetBool("is_local") || util.IsInstanceActor(actor) {
+		return
+	}
+	recipients, err := federation.ActorDeleteRecipients(app, actor)
+	if err != nil {
+		app.Logger().Error("could not collect the recipients of an account update", "actor", actor.Id, "error", err)
+		return
+	}
+	if err := federation.CreateActorUpdateActivity(app, actor, recipients); err != nil {
+		app.Logger().Error("could not announce an account update", "actor", actor.Id, "error", err)
 	}
 }

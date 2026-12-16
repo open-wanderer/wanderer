@@ -328,7 +328,7 @@ func CreateSummitLogDeleteActivity(app core.App, r *core.Record) error {
 	// they are told regardless of what happened to the trail. So were the
 	// actors its text mentioned, whose inboxes the Create and Update
 	// activities recorded.
-	recipients, err := followerInboxes(app, author.Id)
+	recipients, err := retractionFollowerInboxes(app, author.Id)
 	if err != nil {
 		return err
 	}
