@@ -1,7 +1,10 @@
 import type { Activity } from '#lib/models/activitypub/activity.ts';
+import type { Actor } from '#lib/models/activitypub/actor.ts';
 import { Collection, handleError, show } from "#lib/util/api_util.ts";
+import { suspendedAnswer } from '#lib/util/suspended_answer.ts';
 import type { RequestEvent } from "@sveltejs/kit";
 import type { APActivity, APRoot } from 'activitypub-types';
+import { ClientResponseError } from 'pocketbase';
 
 /**
  * @swagger
@@ -32,6 +35,17 @@ import type { APActivity, APRoot } from 'activitypub-types';
 export async function GET(event: RequestEvent) {
     try {
         const a = await show<Activity>(event, Collection.activitypub_activities)
+
+        // An activity whose actor is not stored is served as it is.
+        const actor = await event.locals.pb.collection(Collection.activitypub_actors)
+            .getFirstListItem<Actor>(event.locals.pb.filter("iri={:iri}", { iri: a.actor }))
+            .catch((e) => {
+                if (e instanceof ClientResponseError && e.status === 404) return undefined;
+                throw e;
+            });
+        if (actor?.suspended === true) {
+            return suspendedAnswer();
+        }
 
         const activity: APRoot<APActivity> = {
             id: a.iri,

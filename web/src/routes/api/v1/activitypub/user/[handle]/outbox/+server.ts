@@ -5,6 +5,7 @@ import type { Actor } from '#lib/models/activitypub/actor.ts';
 import { RecordListOptionsSchema } from '#lib/models/api/base_schema.ts';
 import { splitUsername } from '#lib/util/activitypub_util.ts';
 import { handleError } from '#lib/util/api_util.ts';
+import { suspendedAnswer } from '#lib/util/suspended_answer.ts';
 import { error, type RequestEvent } from '@sveltejs/kit';
 import type { APActivity, APOrderedCollectionPage, APRoot } from 'activitypub-types';
 import type { ListResult } from 'pocketbase';
@@ -62,6 +63,10 @@ export async function GET(event: RequestEvent) {
 
 
         const actor: Actor = await event.locals.pb.collection("activitypub_actors").getFirstListItem(event.locals.pb.filter("preferred_username:lower={:username} && is_local=true && actor_type!='instance'", { username: username?.toLowerCase() ?? "" }))
+
+        if (actor.suspended === true) {
+            return suspendedAnswer();
+        }
 
         const filter = `actor='${actor.iri}'&&type='Create'${safeSearchParams.filter ? '&&' + safeSearchParams.filter : ''}`
         const activities: ListResult<Activity> = await event.locals.pb.collection("activitypub_activities").getList(page, perPage, { sort: safeSearchParams.sort ?? "-created", filter })

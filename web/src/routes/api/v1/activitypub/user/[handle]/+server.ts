@@ -52,27 +52,31 @@ export async function GET(event: RequestEvent) {
 
         const id = `${ORIGIN}/api/v1/activitypub/user/${username}`
 
-        const r: APRoot<APActor & { manuallyApprovesFollowers: boolean, publicKey: { id: string, owner: string, publicKeyPem: string } }> = {
+        const suspended = actor.suspended === true
+
+        const r: APRoot<APActor & { manuallyApprovesFollowers: boolean, suspended?: boolean, publicKey: { id: string, owner: string, publicKeyPem: string } }> = {
             "@context": [
                 "https://www.w3.org/ns/activitystreams",
                 "https://w3id.org/security/v1",
-            ],
+                ...(suspended ? [{ toot: "http://joinmastodon.org/ns#", suspended: "toot:suspended" }] : []),
+            ] as APRoot<APActor>["@context"],
             id: id,
             type: "Person",
             inbox: id + '/inbox',
             outbox: id + '/outbox',
-            summary: user.bio,
-            name: actor.username,
+            ...(suspended ? {} : { summary: user.bio, name: actor.username }),
             preferredUsername: actor.preferred_username,
             followers: id + '/followers',
             following: id + '/following',
             manuallyApprovesFollowers: false,
             url: `${ORIGIN}/profile/@${username}`,
             published: new Date(user.created ?? "").toISOString(),
-            icon: {
-                type: "Image",
-                url: user.avatar ? `${ORIGIN}/api/v1/files/users/${user.id}/${user.avatar}` : undefined
-            },
+            ...(suspended ? { suspended: true } : {
+                icon: {
+                    type: "Image",
+                    url: user.avatar ? `${ORIGIN}/api/v1/files/users/${user.id}/${user.avatar}` : undefined
+                }
+            }),
             publicKey: {
                 id: id + '#main-key',
                 owner: id,

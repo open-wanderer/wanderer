@@ -19,6 +19,7 @@ export interface Actor {
     actor_type?: "person" | "instance";
     public_key: string;
     last_fetched: string;
+    suspended?: boolean;
     user?: string
     expand?: {
         user?: User

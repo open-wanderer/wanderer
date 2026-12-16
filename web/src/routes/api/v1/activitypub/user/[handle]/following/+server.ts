@@ -4,6 +4,7 @@ import type { Actor } from '#lib/models/activitypub/actor.ts';
 import type { Follow } from '#lib/models/follow.ts';
 import { splitUsername } from '#lib/util/activitypub_util.ts';
 import { handleError } from '#lib/util/api_util.ts';
+import { suspendedAnswer } from '#lib/util/suspended_answer.ts';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { APOrderedCollectionPage, APRoot } from 'activitypub-types';
 import type { ListResult } from 'pocketbase';
@@ -57,6 +58,10 @@ export async function GET(event: RequestEvent) {
         const [username, domain] = splitUsername(fullUsername, ORIGIN)
 
         const actor: Actor = await event.locals.pb.collection("activitypub_actors").getFirstListItem(event.locals.pb.filter("preferred_username:lower={:username} && is_local=true && actor_type!='instance'", { username: username?.toLowerCase() ?? "" }))
+
+        if (actor.suspended === true) {
+            return suspendedAnswer();
+        }
 
         const followers: ListResult<Follow> = await event.locals.pb.collection("follows").getList(intPage, 10, { sort: "-created", filter: `follower='${actor.id}'&&status='accepted'`, expand: "followee" })
 
