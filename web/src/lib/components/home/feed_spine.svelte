@@ -1,5 +1,7 @@
 <script lang="ts">
     import type { FeedItem } from "#lib/models/feed.ts";
+    import type { Trail } from "#lib/models/trail.ts";
+    import { dayKey, groupByDay, previousDay } from "#lib/util/feed_util.ts";
     import type { Snippet } from "svelte";
     import { _, locale } from "svelte-i18n";
     import FeedEntry from "./feed_entry.svelte";
@@ -10,9 +12,16 @@
         entries: FeedItem[];
         /** Content shown on the spine after the entry at index `after`. */
         inserts?: SpineInsert[];
+        /**
+         * Days in UTC rather than the browser's time zone, so that the server
+         * and the hydrating browser group entries the same way.
+         */
+        utc?: boolean;
+        ontraildelete?: (trailId: string) => void;
+        ontrailupdate?: (trail: Trail) => void;
     }
 
-    let { entries, inserts = [] }: Props = $props();
+    let { entries, inserts = [], utc = false, ontraildelete, ontrailupdate }: Props = $props();
 
     let positions = $derived(new Map(entries.map((entry, i) => [entry.id, i])));
 
@@ -22,39 +31,25 @@
         summit_log: "fa-mountain",
     };
 
-    function dayKey(date: Date) {
-        return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-    }
-
-    let days = $derived.by(() => {
-        const groups: { key: string; date: Date; entries: FeedItem[] }[] = [];
-        for (const entry of entries) {
-            const date = new Date(entry.created);
-            const key = dayKey(date);
-            const last = groups.at(-1);
-            if (last?.key === key) {
-                last.entries.push(entry);
-            } else {
-                groups.push({ key, date, entries: [entry] });
-            }
-        }
-        return groups;
-    });
+    let days = $derived(groupByDay(entries, utc));
 
     function dayLabel(date: Date) {
         const today = new Date();
-        const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-        if (dayKey(date) === dayKey(today)) {
+        if (dayKey(date, utc) === dayKey(today, utc)) {
             return $_("today");
         }
-        if (dayKey(date) === dayKey(yesterday)) {
+        if (dayKey(date, utc) === dayKey(previousDay(today, utc), utc)) {
             return $_("yesterday");
         }
+        const sameYear = utc
+            ? date.getUTCFullYear() === today.getUTCFullYear()
+            : date.getFullYear() === today.getFullYear();
         return date.toLocaleDateString($locale ?? undefined, {
             weekday: "long",
             day: "numeric",
             month: "long",
-            year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
+            year: sameYear ? undefined : "numeric",
+            timeZone: utc ? "UTC" : undefined,
         });
     }
 </script>
@@ -71,7 +66,7 @@
                         <span class="spine-node" aria-hidden="true">
                             <i class="fa fa-fw {ICONS[entry.type]}"></i>
                         </span>
-                        <FeedEntry {entry}></FeedEntry>
+                        <FeedEntry {entry} {ontraildelete} {ontrailupdate}></FeedEntry>
                     </li>
                     {#each inserts.filter((insert) => insert.after === positions.get(entry.id)) as insert}
                         <li class="spine-entry spine-insert">

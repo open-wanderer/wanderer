@@ -1,10 +1,12 @@
 <script lang="ts">
     import type { FeedItem } from "#lib/models/feed.ts";
     import type { Settings } from "#lib/models/settings.ts";
+    import type { Trail } from "#lib/models/trail.ts";
     import { feed_index, feed_timeline, type FeedTimelineScope } from "#lib/stores/feed_store.ts";
-    import { nearbyTrailsSource } from "#lib/util/geolocation_util.ts";
+    import { HomeDiscovery } from "#lib/stores/home_discovery_store.svelte.ts";
+    import { appendFeedItems, countPostedToday } from "#lib/util/feed_util.ts";
     import type { ListResult } from "pocketbase";
-    import { onDestroy, untrack, type Snippet } from "svelte";
+    import { onMount, tick, untrack, type Snippet } from "svelte";
     import { _ } from "svelte-i18n";
     import { MediaQuery } from "svelte/reactivity";
     import FeedSkeleton from "./feed_skeleton.svelte";
@@ -53,7 +55,7 @@
     let tabs: Record<Tab, TabState> = $state({
         following: untrack(() => ({
             ...freshTab(),
-            items: feed.items,
+            items: appendFeedItems([], feed.items),
             loaded: true,
             page: 1,
             done: feed.page >= feed.totalPages,
@@ -63,16 +65,29 @@
     });
 
     // A member who follows nobody yet starts on this instance's posts.
-    let selected: Tab = $state(untrack(() => (feed.items.length === 0 ? "local" : "following")));
+    let selected: Tab = $state(untrack(() => (tabs.following.items.length === 0 ? "local" : "following")));
     let current = $derived(tabs[selected]);
+
+    // Anything that depends on the browser (screen width, time zone) waits
+    // until after hydration, so that it cannot differ from the server's HTML.
+    let mounted = $state(false);
 
     // Below this width the side column would sit under an endless feed, so its
     // discovery sections move into the feed instead.
-    const wide = new MediaQuery("min-width: 1024px", true);
+    const wideQuery = new MediaQuery("min-width: 1024px");
+    let wide = $derived(mounted && wideQuery.current);
+    let narrow = $derived(mounted && !wideQuery.current);
+
+    const discovery = untrack(() => new HomeDiscovery(settings, actor));
+
+    onMount(() => {
+        mounted = true;
+        discovery.load();
+    });
 
     let inserts = $derived.by((): SpineInsert[] => {
         const n = current.items.length;
-        if (wide.current || n === 0) {
+        if (!narrow || n === 0) {
             return [];
         }
         return [
@@ -81,12 +96,7 @@
         ];
     });
 
-    let newToday = $derived.by(() => {
-        const today = new Date().toDateString();
-        return feed.items.filter(
-            (i) => i.expand.item?.author !== actor && new Date(i.created).toDateString() === today,
-        ).length;
-    });
+    let newToday = $derived(countPostedToday(feed.items, actor, !mounted));
 
     let localLabel = $derived(instanceName || $_("this-instance"));
 
@@ -95,6 +105,11 @@
         { id: "local", label: localLabel },
         ...(connected ? [{ id: "connected" as Tab, label: $_("connected-instances") }] : []),
     ]);
+
+    let sentinel: HTMLElement | undefined = $state();
+    // Last reported by the observer, which reports only changes: a page that
+    // leaves the sentinel in view would otherwise end the scrolling.
+    let sentinelVisible = false;
 
     async function loadMore(tab: Tab) {
         const state = tabs[tab];
@@ -106,12 +121,12 @@
         try {
             if (tab === "following") {
                 const page = await feed_index(state.page + 1, PER_PAGE);
-                state.items = [...state.items, ...page.items];
+                state.items = appendFeedItems(state.items, page.items);
                 state.page = page.page;
                 state.done = page.page >= page.totalPages;
             } else {
                 const page = await feed_timeline(tab, state.next, PER_PAGE);
-                state.items = [...state.items, ...page.items];
+                state.items = appendFeedItems(state.items, page.items);
                 state.next = page.next;
                 state.done = page.next === null;
             }
@@ -122,6 +137,15 @@
             state.loaded = true;
             state.loading = false;
         }
+        await continueIfVisible(tab);
+    }
+
+    async function continueIfVisible(tab: Tab) {
+        await tick();
+        const state = tabs[tab];
+        if (sentinelVisible && selected === tab && !state.failed && !state.done) {
+            loadMore(tab);
+        }
     }
 
     function select(tab: Tab) {
@@ -131,33 +155,55 @@
     $effect(() => {
         const tab = selected;
         untrack(() => {
-            if (!tabs[tab].loaded) {
+            if (tabs[tab].loaded) {
+                continueIfVisible(tab);
+            } else {
                 loadMore(tab);
             }
         });
     });
 
-    let sentinel: HTMLElement | undefined = $state();
-    let observer: IntersectionObserver | undefined;
-
     $effect(() => {
         if (!sentinel) {
             return;
         }
-        observer?.disconnect();
-        observer = new IntersectionObserver(
+        const observer = new IntersectionObserver(
             (entries) => {
-                if (entries.some((e) => e.isIntersecting)) {
+                sentinelVisible = entries[entries.length - 1].isIntersecting;
+                if (sentinelVisible) {
                     loadMore(selected);
                 }
             },
             { rootMargin: "600px 0px" },
         );
         observer.observe(sentinel);
-        return () => observer?.disconnect();
+        return () => observer.disconnect();
     });
 
-    onDestroy(() => observer?.disconnect());
+    function removeTrail(trailId: string) {
+        for (const state of Object.values(tabs)) {
+            state.items = state.items.filter(
+                (entry) =>
+                    !(entry.type === "trail" && entry.item === trailId) &&
+                    !(entry.type === "summit_log" && (entry.expand.item as { trail?: string }).trail === trailId),
+            );
+        }
+    }
+
+    function updateTrail(trail: Trail) {
+        for (const [tab, state] of Object.entries(tabs) as [Tab, TabState][]) {
+            state.items = state.items.flatMap((entry) => {
+                if (entry.type !== "trail" || entry.item !== trail.id) {
+                    return [entry];
+                }
+                // The other tabs show public posts only.
+                if (tab !== "following" && !trail.public) {
+                    return [];
+                }
+                return [{ ...entry, expand: { ...entry.expand, item: trail } }];
+            });
+        }
+    }
 
     function onTabKeydown(e: KeyboardEvent, index: number) {
         if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") {
@@ -205,7 +251,13 @@
             aria-busy={current.loading || !current.loaded}
         >
             {#if current.items.length > 0}
-                <FeedSpine entries={current.items} {inserts}></FeedSpine>
+                <FeedSpine
+                    entries={current.items}
+                    {inserts}
+                    utc={!mounted}
+                    ontraildelete={removeTrail}
+                    ontrailupdate={updateTrail}
+                ></FeedSpine>
                 {#if current.loading}
                     <FeedSkeleton count={1}></FeedSkeleton>
                 {/if}
@@ -229,7 +281,7 @@
                 {:else}
                     <p class="home-feed-note">{$_("feed-empty-public")}</p>
                 {/if}
-                {#if !wide.current}
+                {#if narrow}
                     <div class="home-inline-sections">
                         {@render people()}
                         {@render nearby()}
@@ -256,7 +308,7 @@
         </div>
     </div>
 
-    {#if wide.current}
+    {#if wide}
         <aside class="home-feed-side">
             <MyItems {username} {actor}></MyItems>
             {@render nearby()}
@@ -266,8 +318,8 @@
 </div>
 
 {#snippet nearby()}
-    {#if nearbyTrailsSource(settings) !== "off"}
-        <NearbyTrails {settings}></NearbyTrails>
+    {#if discovery.nearbyEnabled}
+        <NearbyTrails nearby={discovery.nearby}></NearbyTrails>
     {:else}
         <SideSection id="nearby" title={$_("near-you")}>
             <p class="side-note">{$_("near-you-off")}</p>
@@ -277,10 +329,22 @@
 {/snippet}
 
 {#snippet people()}
-    <PeopleSuggestions></PeopleSuggestions>
+    <PeopleSuggestions {discovery}></PeopleSuggestions>
 {/snippet}
 
 <style>
+    :global(.dark) .home-feed {
+        --home-surface: #1e2028;
+        --home-route-ground: #171a23;
+        --home-finish: #4ade80;
+    }
+
+    :global(.light) .home-feed {
+        --home-surface: #ffffff;
+        --home-route-ground: #eff1f6;
+        --home-finish: #16a34a;
+    }
+
     .home-feed {
         width: min(1104px, 100% - 2.5rem);
         margin-inline: auto;
@@ -499,17 +563,6 @@
         min-width: 0;
         gap: 2rem;
         align-content: start;
-    }
-
-    .home-feed :global(.side-heading) {
-        font-size: 0.8125rem;
-        font-weight: 600;
-        color: var(--home-fog);
-        margin-bottom: 0.75rem;
-    }
-
-    .home-feed :global(.side-summary .side-heading) {
-        margin-bottom: 0;
     }
 
     .home-feed :global(.skel) {

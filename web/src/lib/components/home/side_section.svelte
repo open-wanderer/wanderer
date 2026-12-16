@@ -22,8 +22,8 @@
         }
     });
 
-    function persist(event: Event) {
-        open = (event.currentTarget as HTMLDetailsElement).open;
+    function toggle() {
+        open = !open;
         try {
             if (open) {
                 localStorage.removeItem(storageKey);
@@ -36,37 +36,45 @@
     }
 </script>
 
-<details class="side-section" {open} ontoggle={persist} aria-busy={busy}>
-    <summary class="side-summary">
-        <h2 class="side-heading" id="home-{id}-heading">{title}</h2>
-        <i class="fa fa-chevron-down side-chevron" aria-hidden="true"></i>
-    </summary>
-    <div class="side-body">
+<section class="side-section" class:closed={!open} aria-labelledby="home-{id}-heading" aria-busy={busy}>
+    <h2 class="side-title">
+        <button
+            class="side-summary"
+            type="button"
+            aria-expanded={open}
+            aria-controls="home-{id}-body"
+            onclick={toggle}
+        >
+            <span class="side-heading" id="home-{id}-heading">{title}</span>
+            <i class="fa fa-chevron-down side-chevron" aria-hidden="true"></i>
+        </button>
+    </h2>
+    <div class="side-body" id="home-{id}-body" hidden={!open}>
         {@render children()}
     </div>
-</details>
+</section>
 
 <style>
     .side-summary {
         display: flex;
+        width: 100%;
         align-items: center;
         justify-content: space-between;
         gap: 0.5rem;
         margin-bottom: 0.75rem;
-        list-style: none;
+        text-align: left;
         cursor: pointer;
         color: var(--home-fog);
     }
 
-    .side-summary::-webkit-details-marker {
-        display: none;
+    .side-heading {
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--home-fog);
     }
 
-    .side-summary:hover {
-        color: var(--home-text);
-    }
-
-    .side-summary:hover :global(.side-heading) {
+    .side-summary:hover,
+    .side-summary:hover .side-heading {
         color: var(--home-text);
     }
 
@@ -81,11 +89,11 @@
         transition: transform 0.15s ease;
     }
 
-    details:not([open]) .side-chevron {
+    .closed .side-chevron {
         transform: rotate(-90deg);
     }
 
-    details:not([open]) .side-summary {
+    .closed .side-summary {
         margin-bottom: 0;
     }
 
