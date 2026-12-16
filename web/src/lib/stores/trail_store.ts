@@ -59,6 +59,21 @@ export async function trails_recommend(size: number, f: (url: RequestInfo | URL,
 
 }
 
+/** The most recently created trails by author. */
+export async function trails_recent(author: string, size: number, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch): Promise<Trail[]> {
+    const r = await f("/api/v1/trail?" + new URLSearchParams({
+        filter: `author="${author.replace(/[^A-Za-z0-9]/g, "")}"`,
+        sort: "-created",
+        perPage: size.toString(),
+    }), { method: "GET" });
+    if (!r.ok) {
+        const response = await r.json();
+        throw new APIError(r.status, response.message, response.detail);
+    }
+    const response: ListResult<Trail> = await r.json();
+    return response.items;
+}
+
 /**
  * Public trails whose start lies within radius meters of a point, the most
  * liked first, leaving out those by excludeAuthor.

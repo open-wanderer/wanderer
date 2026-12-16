@@ -1,3 +1,4 @@
+import type { Actor } from "#lib/models/activitypub/actor.ts";
 import type { FeedItem } from "#lib/models/feed.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import type { ListResult } from "pocketbase";
@@ -5,6 +6,11 @@ import type { ListResult } from "pocketbase";
 type Fetch = (url: RequestInfo | URL, config?: RequestInit) => Promise<Response>;
 
 export type FeedTimelineScope = "local" | "connected";
+
+export type PersonSuggestion = {
+    actor: Actor;
+    publicTrails: number;
+};
 
 export type FeedTimelinePage = {
     items: FeedItem[];
@@ -35,6 +41,17 @@ export async function feed_timeline(scope: FeedTimelineScope, before: string | n
         params.set("before", before);
     }
     const r = await f(`/api/v1/feed/timeline?` + params, { method: 'GET' });
+    if (!r.ok) {
+        const response = await r.json();
+        throw new APIError(r.status, response.message, response.detail)
+    }
+
+    return r.json();
+}
+
+/** People on this instance whom the signed-in user might follow. */
+export async function feed_people(f: Fetch = fetch): Promise<PersonSuggestion[]> {
+    const r = await f("/api/v1/feed/people", { method: 'GET' });
     if (!r.ok) {
         const response = await r.json();
         throw new APIError(r.status, response.message, response.detail)

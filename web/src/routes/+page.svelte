@@ -415,9 +415,6 @@
         --home-ground: #12141c;
         --home-band: #242734;
         --home-input: rgba(30, 32, 40, 0.85);
-        --home-surface: #1e2028;
-        --home-route-ground: #171a23;
-        --home-finish: #4ade80;
         --home-line: #374151;
         --home-text: #ffffff;
         --home-fog: #94a3b8;
@@ -439,9 +436,6 @@
         --home-ground: #f8f9fc;
         --home-band: #eff1f6;
         --home-input: rgba(255, 255, 255, 0.9);
-        --home-surface: #ffffff;
-        --home-route-ground: #eff1f6;
-        --home-finish: #16a34a;
         --home-line: #b9c1ce;
         --home-text: #12141c;
         --home-fog: #4b5567;

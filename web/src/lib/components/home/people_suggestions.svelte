@@ -1,37 +1,24 @@
 <script lang="ts">
-    import type { Actor } from "#lib/models/activitypub/actor.ts";
-    import { follows_create } from "#lib/stores/follow_store.ts";
+    import type { HomeDiscovery, Suggestion } from "#lib/stores/home_discovery_store.svelte.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
-    import { onMount } from "svelte";
     import { _ } from "svelte-i18n";
     import SideSection from "./side_section.svelte";
     import SkeletonRows from "./skeleton_rows.svelte";
     import PersonAvatar from "./person_avatar.svelte";
 
-    type Suggestion = { actor: Actor; publicTrails: number; followed?: boolean };
+    interface Props {
+        discovery: HomeDiscovery;
+    }
 
-    let people: Suggestion[] = $state([]);
+    let { discovery }: Props = $props();
+
+    let people = $derived(discovery.people);
     let pending: string | null = $state(null);
-    let loaded = $state(false);
-
-    onMount(async () => {
-        try {
-            const r = await fetch("/api/v1/feed/people");
-            if (r.ok) {
-                people = await r.json();
-            }
-        } catch (e) {
-            console.warn(e);
-        } finally {
-            loaded = true;
-        }
-    });
 
     async function follow(person: Suggestion) {
         pending = person.actor.id!;
         try {
-            await follows_create(person.actor.id!);
-            person.followed = true;
+            await discovery.follow(person);
         } catch (e) {
             console.error(e);
             show_toast({ type: "error", icon: "close", text: $_("error-following") });
@@ -39,15 +26,25 @@
             pending = null;
         }
     }
+
+    function label(person: Suggestion) {
+        if (person.follow === "accepted") {
+            return $_("following");
+        }
+        if (person.follow === "pending") {
+            return $_("follow-request-pending");
+        }
+        return $_("follow");
+    }
 </script>
 
-{#if !loaded || people.length > 0}
-    <SideSection id="people" title={$_("people-on-instance")} busy={!loaded}>
-        {#if !loaded}
+{#if !people || people.length > 0}
+    <SideSection id="people" title={$_("people-on-instance")} busy={!people}>
+        {#if !people}
             <SkeletonRows thumb="round"></SkeletonRows>
         {/if}
         <ul class="side-list">
-            {#each people as person (person.actor.id)}
+            {#each people ?? [] as person (person.actor.id)}
                 <li class="side-row">
                     <a class="person" href="/profile/@{person.actor.preferred_username}">
                         <PersonAvatar actor={person.actor} size={32}></PersonAvatar>
@@ -61,9 +58,9 @@
                     <button
                         class="follow"
                         type="button"
-                        disabled={person.followed || pending === person.actor.id}
+                        disabled={!!person.follow || pending === person.actor.id}
                         onclick={() => follow(person)}
-                        >{person.followed ? $_("following") : $_("follow")}</button
+                        >{label(person)}</button
                     >
                 </li>
             {/each}

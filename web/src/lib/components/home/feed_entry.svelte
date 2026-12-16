@@ -8,6 +8,7 @@
         displayCategoryName,
         displaySubcategoryLabel,
     } from "#lib/util/category_util.ts";
+    import { coverFirst } from "#lib/util/feed_util.ts";
     import { getFileURL, isVideoURL } from "#lib/util/file_util.ts";
     import {
         formatDistance,
@@ -16,15 +17,18 @@
         formatTimeHHMM,
         formatTimeSince,
     } from "#lib/util/format_util.ts";
+    import { trails_show } from "#lib/stores/trail_store.ts";
     import { _, locale } from "svelte-i18n";
     import TrailDropdown from "../trail/trail_dropdown.svelte";
     import PersonAvatar from "./person_avatar.svelte";
 
     interface Props {
         entry: FeedItem;
+        ontraildelete?: (trailId: string) => void;
+        ontrailupdate?: (trail: Trail) => void;
     }
 
-    let { entry }: Props = $props();
+    let { entry, ontraildelete, ontrailupdate }: Props = $props();
 
     let author = $derived(entry.expand.item.expand?.author as Actor | undefined);
     let handle = $derived(
@@ -38,9 +42,7 @@
         entry.type === "summit_log" ? (entry.expand.item as SummitLog) : null,
     );
 
-    let photos = $derived(
-        (trail?.photos ?? []).slice(0, 3),
-    );
+    let photos = $derived(coverFirst(trail?.photos, trail?.thumbnail).slice(0, 3));
 
     let logTrail = $derived(log?.expand?.trail);
     let logTrailAuthor = $derived(
@@ -63,6 +65,23 @@
 
     let category = $derived(trail?.expand?.category);
     let subcategory = $derived(trail?.expand?.subcategory);
+
+    async function reloadTrail(updated?: Trail[]) {
+        const id = trail?.id;
+        if (!id) {
+            return;
+        }
+        const fresh = updated?.find((t) => t.id === id);
+        if (fresh) {
+            ontrailupdate?.(fresh);
+            return;
+        }
+        try {
+            ontrailupdate?.(await trails_show(id));
+        } catch (e) {
+            console.warn(e);
+        }
+    }
 
     function dateLabel(value?: string) {
         if (!value) {
@@ -141,7 +160,12 @@
             </a>
             <footer class="entry-foot">
                 <span>{#if trail.date}{dateLabel(trail.date)}{/if}</span>
-                <TrailDropdown trails={new Set<Trail>([trail])} mode="overview">
+                <TrailDropdown
+                    trails={new Set<Trail>([trail])}
+                    mode="overview"
+                    onDelete={() => ontraildelete?.(trail.id!)}
+                    onUpdate={reloadTrail}
+                >
                     {#snippet toggle({ toggleMenu })}
                         <button
                             class="entry-more"
