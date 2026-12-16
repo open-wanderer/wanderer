@@ -48,6 +48,7 @@ trustworthy.
 For specific configuration guides see:
 
 - [SMTP settings](./smtp/)
+- [Moderation](./moderation/)
 - [Auth providers](./auth-providers/)
 - [Backup server](./backup-server/)
 - [Custom categories](./custom-categories/)
