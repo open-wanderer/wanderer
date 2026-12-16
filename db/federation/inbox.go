@@ -1,6 +1,7 @@
 package federation
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -21,10 +22,62 @@ func ProcessInboxActivity(app core.App, actor, recipient *core.Record, activity 
 // ProcessReceivedInboxActivity dispatches a delivery using the time it reached
 // the inbox, before any wait for the sender's key.
 func ProcessReceivedInboxActivity(app core.App, actor, recipient *core.Record, activity pub.Activity, received time.Time) error {
+	hiddenSender, hiddenRecipient, err := currentSuspension(app, actor, recipient)
+	if err != nil {
+		return err
+	}
+	if droppedWhileSuspended(hiddenSender, hiddenRecipient, activity) {
+		return nil
+	}
 	if actor != nil && !actor.GetBool("is_local") {
 		return processOrderedInboxActivity(app, actor, recipient, activity, received)
 	}
 	return dispatchInboxActivity(app, actor, recipient, activity)
+}
+
+// currentSuspension loads the stored rows of the sender and the recipient. The
+// sender that verified the signature may have been read before it was
+// suspended, and a delivery that waited for the sender's key can be older still.
+func currentSuspension(app core.App, actor, recipient *core.Record) (*core.Record, *core.Record, error) {
+	current := func(record *core.Record) (*core.Record, error) {
+		if record == nil || record.Id == "" {
+			return record, nil
+		}
+		stored, err := app.FindRecordById("activitypub_actors", record.Id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return record, nil
+		}
+		return stored, err
+	}
+	sender, err := current(actor)
+	if err != nil {
+		return nil, nil, err
+	}
+	target, err := current(recipient)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sender, target, nil
+}
+
+// droppedWhileSuspended tells whether a delivery is dropped without a trace,
+// answered like any other so that nothing tells the sender. A suspended sender
+// can only withdraw what it sent and update its own account; a suspended local
+// recipient takes nothing new from other servers either. Dropping the message
+// is all: no follow is rejected or removed, no Accept is sent, and what the
+// sender did before stays as it is.
+func droppedWhileSuspended(actor, recipient *core.Record, activity pub.Activity) bool {
+	switch activity.Type {
+	case pub.DeleteType, pub.UndoType:
+		return false
+	}
+	if util.ActorHidden(actor) {
+		return !updatesSender(actor, activity)
+	}
+	if activity.Type == pub.UpdateType || actor == nil || actor.GetBool("is_local") {
+		return false
+	}
+	return recipient != nil && recipient.GetBool("is_local") && !util.IsInstanceActor(recipient) && util.ActorHidden(recipient)
 }
 
 // dispatchInboxActivity answers a locked object like any accepted message, so
