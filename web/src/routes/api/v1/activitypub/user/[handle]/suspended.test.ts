@@ -5,11 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("$app/env/private", () => ({ ORIGIN: "https://trails.example.com" }));
 
 import { GET as getActivity } from "../../activity/[id]/+server";
-import { GET as getWebfinger } from "../../../../../.well-known/webfinger/+server";
 import { GET as getUser } from "./+server";
 import { GET as getFollowers } from "./followers/+server";
 import { GET as getFollowing } from "./following/+server";
 import { GET as getOutbox } from "./outbox/+server";
+
+// The dot directory is outside the type-checked sources, so the route is loaded at run time.
+const webfingerRoute = "../../../../../.well-known/webfinger/+server.ts";
 
 const ORIGIN = "https://trails.example.com";
 const ACTOR_IRI = `${ORIGIN}/api/v1/activitypub/user/demo`;
@@ -275,6 +277,7 @@ describe("webfinger of a suspended account", () => {
             locals: { pb: { collection: () => ({ getFirstListItem }) } },
         } as unknown as RequestEvent;
 
+        const { GET: getWebfinger } = await import(/* @vite-ignore */ webfingerRoute);
         const response = await getWebfinger(event);
 
         expect(response.status).toBe(200);
