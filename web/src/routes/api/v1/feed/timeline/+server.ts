@@ -1,4 +1,4 @@
-import { timelinePage } from "#lib/server/feed_timeline.ts";
+import { TIMELINE_CURSOR, timelinePage } from "#lib/server/feed_timeline.ts";
 import { handleError } from "#lib/util/api_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 import { z } from "zod";
@@ -6,7 +6,7 @@ import { z } from "zod";
 const TimelineQuerySchema = z.object({
     scope: z.enum(["local", "connected"]),
     perPage: z.coerce.number().int().min(1).max(50).default(10),
-    before: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?Z$/).optional(),
+    before: z.string().regex(TIMELINE_CURSOR).optional(),
 });
 
 /**
@@ -32,7 +32,7 @@ const TimelineQuerySchema = z.object({
  *           maximum: 50
  *       - in: query
  *         name: before
- *         description: The next value of the previous page; returns items created before it.
+ *         description: The next value of the previous page; returns the items that follow it.
  *         schema:
  *           type: string
  *     responses:
