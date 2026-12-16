@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Settings } from "#lib/models/settings.ts";
-import { nearbyOrigin } from "./geolocation_util";
+import { locationPermission, nearbyOrigin, watchLocationPermission } from "./geolocation_util";
 
 const place = { name: "Innsbruck", lat: 47.26, lon: 11.39 };
 
@@ -56,5 +56,61 @@ describe("nearbyOrigin", () => {
     it("is null when nothing is available", async () => {
         stubBrowser("denied");
         expect(await nearbyOrigin(settings("device", null as never))).toBeNull();
+    });
+
+    it("falls back to the chosen place when the device cannot locate itself", async () => {
+        const getCurrentPosition = vi.fn((_ok: PositionCallback, fail?: PositionErrorCallback | null) =>
+            fail?.({ code: 3, message: "timeout" } as GeolocationPositionError),
+        );
+        vi.stubGlobal("navigator", {
+            geolocation: { getCurrentPosition },
+            permissions: { query: vi.fn(async () => ({ state: "granted" })) },
+        });
+        expect(await nearbyOrigin(settings("device"))).toEqual(place);
+        expect(getCurrentPosition).toHaveBeenCalledOnce();
+    });
+});
+
+describe("locationPermission", () => {
+    it("is unsupported without geolocation", async () => {
+        vi.stubGlobal("navigator", {});
+        expect(await locationPermission()).toBe("unsupported");
+    });
+
+    it("treats a missing or failing Permissions API as not yet granted", async () => {
+        vi.stubGlobal("navigator", { geolocation: { getCurrentPosition: vi.fn() } });
+        expect(await locationPermission()).toBe("prompt");
+        vi.stubGlobal("navigator", {
+            geolocation: { getCurrentPosition: vi.fn() },
+            permissions: { query: vi.fn(async () => { throw new TypeError("unsupported name"); }) },
+        });
+        expect(await locationPermission()).toBe("prompt");
+    });
+});
+
+describe("watchLocationPermission", () => {
+    it("reports the current state and later changes until stopped", async () => {
+        const status = new EventTarget() as EventTarget & { state: PermissionState };
+        status.state = "prompt";
+        vi.stubGlobal("navigator", {
+            geolocation: { getCurrentPosition: vi.fn() },
+            permissions: { query: vi.fn(async () => status) },
+        });
+        const seen: string[] = [];
+        const stop = await watchLocationPermission((state) => seen.push(state));
+        status.state = "granted";
+        status.dispatchEvent(new Event("change"));
+        stop();
+        status.state = "denied";
+        status.dispatchEvent(new Event("change"));
+        expect(seen).toEqual(["prompt", "granted"]);
+    });
+
+    it("reports once without the Permissions API", async () => {
+        vi.stubGlobal("navigator", {});
+        const seen: string[] = [];
+        const stop = await watchLocationPermission((state) => seen.push(state));
+        stop();
+        expect(seen).toEqual(["unsupported"]);
     });
 });

@@ -1,5 +1,6 @@
 import { SettingsCreateSchema } from '#lib/models/api/settings_schema.ts';
 import type { Settings } from "#lib/models/settings.ts";
+import { RecordIdSchema } from "#lib/models/api/base_schema.ts";
 import { Collection, handleError, remove, show, update } from "#lib/util/api_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 
@@ -77,7 +78,18 @@ export async function GET(event: RequestEvent) {
  */
 export async function POST(event: RequestEvent) {
     try {
-        const r = await update<Settings>(event, SettingsCreateSchema, Collection.settings)
+        const { id } = RecordIdSchema.parse(event.params);
+        const data = SettingsCreateSchema.parse(await event.request.json());
+        if (data.privacy && data.privacy.nearby === undefined) {
+            // PocketBase replaces the whole JSON field, and clients that do
+            // not know the nearby option send privacy without it.
+            const stored = await event.locals.pb.collection("settings").getOne<Settings>(id, { fields: "privacy" });
+            const nearby = stored.privacy?.nearby;
+            if (nearby) {
+                data.privacy.nearby = nearby;
+            }
+        }
+        const r = await update<Settings>(event, SettingsCreateSchema, Collection.settings, data)
         return Response.json(r);
     } catch (e: any) {
         return handleError(e);

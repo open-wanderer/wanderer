@@ -28,6 +28,32 @@ export async function locationPermission(): Promise<LocationPermission> {
 }
 
 /**
+ * Reports the geolocation permission now and whenever the user changes it in
+ * the browser. Returns a function that stops listening.
+ */
+export async function watchLocationPermission(
+    callback: (permission: LocationPermission) => void,
+): Promise<() => void> {
+    let status: PermissionStatus | undefined;
+    if (typeof navigator !== "undefined" && navigator.geolocation && navigator.permissions?.query) {
+        try {
+            status = await navigator.permissions.query({ name: "geolocation" });
+        } catch {
+            status = undefined;
+        }
+    }
+    if (!status) {
+        callback(await locationPermission());
+        return () => {};
+    }
+    const current = status;
+    const onChange = () => callback(current.state);
+    callback(current.state);
+    current.addEventListener("change", onChange);
+    return () => current.removeEventListener("change", onChange);
+}
+
+/**
  * The device's approximate position. Asks for permission when it has not
  * been decided yet, so call it only in response to the user's own action or
  * once permission is granted.
