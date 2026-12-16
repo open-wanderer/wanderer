@@ -1,161 +1,67 @@
 <script lang="ts">
-    import { sanitizeHTML } from "#lib/util/sanitize_html.ts";
-    import { goto } from "$app/navigation";
     import { page } from "$app/state";
-    import emptyStateTrailDark from "#lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
-    import emptyStateTrailLight from "#lib/assets/svgs/empty_states/empty_state_trail_light.svg";
-    import FeedCard from "#lib/components/profile/feed_card.svelte";
-    import type { FeedItem } from "#lib/models/feed.ts";
-
+    import FeedTimeline from "#lib/components/home/feed_timeline.svelte";
+    import { FeedPager } from "#lib/stores/feed_pager.svelte.ts";
     import { profile_feed_index } from "#lib/stores/profile_store.ts";
-    import { theme } from "#lib/stores/theme_store.ts";
-    import { getFileURL } from "#lib/util/file_util.ts";
-    import { untrack } from "svelte";
+    import { onMount } from "svelte";
     import { _ } from "svelte-i18n";
 
     let { data } = $props();
 
-    $effect(() => {
-        data.feed;
-        feed = data.feed
-    })
+    const PER_PAGE = 10;
 
-    let feed = $state(untrack(() => data.feed));
+    function profilePager(handle: string, first: typeof data.feed) {
+        let next = first ? first.page + 1 : 1;
+        return new FeedPager(
+            async () => {
+                const result = await profile_feed_index(handle, next, PER_PAGE);
+                next = result.page + 1;
+                return { items: result.items, done: result.page >= result.totalPages };
+            },
+            first ? { items: first.items, done: first.page >= first.totalPages } : undefined,
+        );
+    }
 
-    let loading: boolean = false;
+    // Another profile reuses this page, so the pager follows the handle.
+    let pager = $derived(profilePager(page.params.handle!, data.feed));
 
-    let pagination = $derived({
-        page: feed.page,
-        totalPages: feed.totalItems,
+    // Days are grouped in UTC until hydration, so that server and browser agree.
+    let mounted = $state(false);
+    onMount(() => {
+        mounted = true;
     });
 
-    async function onListScroll(e: Event) {
-        if (
-            window.innerHeight + window.scrollY >=
-                0.8 * document.body.offsetHeight &&
-            pagination.page !== pagination.totalPages &&
-            !loading
-        ) {
-            loading = true;
-            await loadNextPage();
-            loading = false;
-        }
-    }
-
-    async function loadNextPage() {
-        pagination.page += 1;
-        feed = await profile_feed_index(page.params.handle!, pagination.page);
-    }
-
-    function handleFeedItemClick(f: FeedItem) {
-        const author = f.expand.item.expand?.author;
-        if (f.type == "trail") {
-            goto(
-                `/trail/view/@${author?.preferred_username}@${author?.domain}/${f.item}`,
-            );
-        } else {
-            goto(
-                `/lists/@${author?.preferred_username}@${author?.domain}/${f.item}`,
-            );
-        }
-    }
+    let username = $derived(data.profile.preferredUsername);
 </script>
 
-<svelte:window onscroll={onListScroll} />
-
-<svelte:head>
-    <title>{$_("profile")} | wanderer</title>
-</svelte:head>
-
-<div class="space-y-6">
-    <div class="space-y-4">
-        <h4 class="text-xl font-semibold">
-            {$_("about")}
-            {data.profile.username}
-            {#if data.isOwnProfile && data.profile.bio.length}
-                <a aria-label="Edit bio" class="ml-4" href="/settings/profile"
-                    ><i class="fa fa-pen text-base"></i></a
-                >
-            {/if}
-        </h4>
-        {#if data.profile.bio.length}
-            <div class="prose dark:prose-invert">{@html sanitizeHTML(data.profile.bio)}</div>
-        {:else if data.isOwnProfile}
-            <a class="btn-primary inline-block" href="/settings/profile"
-                >+ {$_("add-bio")}</a
-            >
-        {:else}
-            <p class="w-full text-center text-gray-500 text-sm">
-                {$_("empty-bio", {
-                    values: { username: data.profile.preferredUsername },
-                })}
-            </p>
-        {/if}
-    </div>
-    <div class="space-y-4">
-        <h4 class="text-xl font-semibold">
-            {$_("list", { values: { n: 2 } })}
-        </h4>
-        <div class="flex gap-x-4 overflow-x-scroll">
-            {#if !data.lists.length && data.isOwnProfile}
-                <a class="btn-primary inline-block" href="/lists/edit/new"
-                    >+ {$_("new-list")}</a
-                >
-            {:else if !data.lists.length}
-                <p class="w-full text-center text-gray-500 text-sm">
-                    {$_("empty-lists", {
-                        values: { username: data.profile.preferredUsername },
-                    })}
-                </p>
-            {/if}
-            {#each data.lists as list}
-                <a
-                    href="/lists/{page.params.handle}/{list.id}"
-                    class="relative w-64 h-48 rounded-xl overflow-hidden group shrink-0"
-                >
-                    <img
-                        class="w-full h-full object-cover transition-transform group-hover:scale-110"
-                        src={list.avatar
-                            ? getFileURL(list, list.avatar, "600x0")
-                            : $theme === "light"
-                              ? emptyStateTrailLight
-                              : emptyStateTrailDark}
-                        alt="avatar"
-                    />
-
-                    <div
-                        class="absolute bottom-0 w-full h-2/3 bg-gradient-to-b from-transparent to-black opacity-50"
-                    ></div>
-                    <h5
-                        class="absolute bottom-4 left-4 font-semibold text-white"
-                    >
-                        {list.name}
-                    </h5>
-                </a>
-            {/each}
-        </div>
-    </div>
-    <div class="space-y-4">
-        <h4 class="text-xl font-semibold">Timeline</h4>
-        {#if !feed.items?.length && data.isOwnProfile}
-            <a class="btn-primary inline-block" href="/trail/edit/new"
-                >+ {$_("new-trail")}</a
-            >
-        {:else if !feed.items?.length}
-            <p class="w-full text-center text-gray-500 text-sm">
-                {$_("empty-activities", {
-                    values: { username: data.profile.preferredUsername },
-                })}
-            </p>
-        {/if}
-        {#each feed.items as item}
-            <div
-                class="py-1 cursor-pointer"
-                role="presentation"
-                onclick={() => handleFeedItemClick(item)}
-            >
-                <FeedCard feedItem={item}></FeedCard>
+<FeedTimeline
+    {pager}
+    utc={!mounted}
+    ontraildelete={(id) => pager.removeTrail(id)}
+    ontrailupdate={(trail) => pager.updateTrail(trail, !data.isOwnProfile)}
+>
+    {#snippet empty()}
+        {#if data.isOwnProfile}
+            <div class="profile-empty">
+                <p>{$_("empty-activities", { values: { username } })}</p>
+                <a class="feed-btn primary" href="/trail/edit/new" data-sveltekit-reload>{$_("new-trail")}</a>
             </div>
-        {/each}
-    </div>
-</div>
+        {:else}
+            <p class="side-note">{$_("empty-activities", { values: { username } })}</p>
+        {/if}
+    {/snippet}
+</FeedTimeline>
+
+<style>
+    .profile-empty {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 1.25rem 1.5rem;
+        border: 1px dashed var(--home-line);
+        border-radius: 0.5rem;
+        color: var(--home-fog);
+    }
+</style>

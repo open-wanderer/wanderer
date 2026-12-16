@@ -1,16 +1,16 @@
 <script lang="ts">
     import { refreshAll } from "$app/navigation";
     import { page } from "$app/state";
-    import Button from "#lib/components/base/button.svelte";
-    import type { DropdownItem } from "#lib/components/base/dropdown.svelte";
-    import ProfileShareModal from "#lib/components/profile/profile_share_modal.svelte";
-    import { follows_create, follows_delete } from "#lib/stores/follow_store.ts";
-    import { theme } from "#lib/stores/theme_store.ts";
-    import { currentUser } from "#lib/stores/user_store.ts";
-    import { _ } from "svelte-i18n";
-    import errorDark from "#lib/assets/svgs/empty_states/error_dark.svg";
-    import errorLight from "#lib/assets/svgs/empty_states/error_light.svg";
     import MetaTags from "#lib/components/base/meta_tags.svelte";
+    import "#lib/components/home/feed_theme.css";
+    import SideRow, { thumbURL } from "#lib/components/home/side_row.svelte";
+    import SideSection from "#lib/components/home/side_section.svelte";
+    import ProfileShareModal from "#lib/components/profile/profile_share_modal.svelte";
+    import type { List } from "#lib/models/list.ts";
+    import { follows_create, follows_delete } from "#lib/stores/follow_store.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
+    import { sanitizeHTML } from "#lib/util/sanitize_html.ts";
+    import { _, locale } from "svelte-i18n";
 
     let { data, children } = $props();
 
@@ -18,46 +18,50 @@
 
     let followLoading: boolean = $state(false);
 
-    const profileLinks: DropdownItem[] = $derived([
-        {
-            text: $_("profile"),
-            value: `/profile/${page.params.handle}`,
-            icon: "user",
-        },
-        {
-            text: $_("trail", { values: { n: 2 } }),
-            value: `/profile/${page.params.handle}/trails`,
-            icon: "route",
-        },
-        {
-            text: $_("statistics"),
-            value: `/profile/${page.params.handle}/stats`,
-            icon: "chart-pie",
-        },
+    let base = $derived(`/profile/${page.params.handle}`);
+    let tabs = $derived([
+        { label: $_("timeline"), href: base },
+        { label: $_("trail", { values: { n: 2 } }), href: `${base}/trails` },
+        { label: $_("statistics"), href: `${base}/stats` },
     ]);
 
-    let activeIndex = $derived(
-        profileLinks.findIndex((l) => l.value === page.url.pathname),
+    let avatar = $derived(
+        data.profile.icon ||
+            `https://api.dicebear.com/7.x/initials/svg?seed=${data.profile.preferredUsername}&backgroundType=gradientLinear`,
     );
+
+    let joined = $derived(
+        data.profile.createdAt
+            ? new Date(data.profile.createdAt as string).toLocaleDateString($locale ?? undefined, {
+                  month: "long",
+                  year: "numeric",
+                  timeZone: "UTC",
+              })
+            : "",
+    );
+
+    let lists = $derived(data.lists as List[]);
 
     async function follow() {
         if (!$currentUser) {
             return;
         }
         followLoading = true;
-
-        if (data.follow) {
-            await follows_delete(data.follow);
-        } else {
-            await follows_create(data.profile.id);
+        try {
+            if (data.follow) {
+                await follows_delete(data.follow);
+            } else {
+                await follows_create(data.profile.id);
+            }
+            await refreshAll();
+        } finally {
+            followLoading = false;
         }
-        await refreshAll();
-        followLoading = false;
     }
 </script>
 
 <MetaTags
-    title={`${$_("profile")} | wanderer`}
+    title={`${data.profile.username ?? $_("profile")} | wanderer`}
     openGraph={{
         title: data.profile.username,
         description: data.profile.bio,
@@ -66,125 +70,285 @@
         profile: {
             username: data.profile.preferredUsername,
         },
-        images: [
-            {
-                url:
-                    data.profile.icon ||
-                    `https://api.dicebear.com/7.x/initials/svg?seed=${data.profile.preferredUsername}&backgroundType=gradientLinear`,
-            },
-        ],
+        images: [{ url: avatar }],
     }}
 />
 
-<div
-    class="grid grid-cols-1 md:grid-cols-[356px_minmax(0,_1fr)] gap-6 max-w-6xl mx-4 md:mx-auto items-start"
->
-    <div class="border border-input-border rounded-xl md:sticky top-8 md:ml-6">
-        {#if data.profile}
-            <div class="flex items-center gap-x-6 px-6 mt-6">
-                <img
-                    class="rounded-full w-16 aspect-square overflow-hidden shrink-0"
-                    src={data.profile.icon ||
-                        `https://api.dicebear.com/7.x/initials/svg?seed=${data.profile.preferredUsername}&backgroundType=gradientLinear`}
-                    alt="avatar"
-                />
-                <div>
-                    <h4 class="text-2xl font-semibold col-start-2">
-                        {data.profile.username ?? "?"}
-                    </h4>
-                    <p class="text-sm text-gray-500 mb-4 break-all">
-                        {data.profile.acct}
-                    </p>
-                </div>
+<div class="profile feed-theme">
+    <aside class="profile-side">
+        <div class="profile-identity">
+            <img class="profile-avatar" src={avatar} alt="" />
+            <div class="profile-identity-text">
+                <h1 class="profile-name">{data.profile.username ?? "?"}</h1>
+                <p class="profile-handle">{data.profile.acct}</p>
             </div>
-        {/if}
-        <div class="px-6 mb-4">
-            <p class="text-sm">
-                <span class="text-gray-500">{$_("joined")}:</span>
-                {new Date(data.profile.createdAt ?? "").toLocaleDateString(
-                    undefined,
-                    {
-                        month: "2-digit",
-                        day: "2-digit",
-                        year: "numeric",
-                        timeZone: "UTC",
-                    },
-                )}
-            </p>
         </div>
+        {#if joined}
+            <p class="profile-joined">{$_("joined")} {joined}</p>
+        {/if}
+
         {#if data.profile.error}
-            <p class="px-6 py-4 text-xs bg-red-200">
-                <span class="font-semibold">{data.profile.acct}</span> could not
-                be fetched from the remote server. Showing cached data.
+            <p class="profile-warning" role="status">
+                <i class="fa fa-triangle-exclamation" aria-hidden="true"></i>
+                {$_("profile-remote-cached", { values: { handle: data.profile.acct } })}
             </p>
         {/if}
-        <hr class="mb-4 border-input-border" />
-        <div class="flex gap-x-6 items-center text-sm px-6">
+
+        <dl class="profile-counts">
             <a
-                class:font-bold={page.url.pathname.endsWith("followers")}
                 href="/profile/{data.profile.acct}/users/followers"
+                aria-current={page.url.pathname.endsWith("/users/followers") ? "page" : undefined}
             >
-                <p class="font-semibold">{data.profile.followers}</p>
-                <p>{$_("followers")}</p>
+                <dt>{$_("followers")}</dt>
+                <dd>{data.profile.followers}</dd>
             </a>
             <a
-                class:font-bold={page.url.pathname.endsWith("following")}
                 href="/profile/{data.profile.acct}/users/following"
+                aria-current={page.url.pathname.endsWith("/users/following") ? "page" : undefined}
             >
-                <p class="font-semibold">{data.profile.following}</p>
-                <p>{$_("following")}</p>
+                <dt>{$_("following")}</dt>
+                <dd>{data.profile.following}</dd>
             </a>
-            {#if !data.isOwnProfile && data.user}
-                <div class="px-6 mt-2">
-                    <Button
-                        loading={followLoading}
-                        disabled={followLoading}
-                        primary={!data.follow}
-                        secondary={!!data.follow}
-                        icon={data.follow ? "check" : ""}
-                        onclick={() => follow()}
-                    >
-                        {#if data.follow}
-                            {data.follow.status == "accepted"
-                                ? $_("following")
-                                : $_("follow-request-pending")}
-                        {:else}
-                            {$_("follow")}
-                        {/if}
-                    </Button>
-                </div>
-            {/if}
-        </div>
+        </dl>
 
-        <hr class="mt-4 border-input-border" />
-
-        <div class="mt-6 mb-4">
-            {#each profileLinks as link, i}
-                <a
-                    class="block mx-4 px-4 py-3 my-1 cursor-pointer hover:bg-menu-item-background-hover focus:bg-menu-item-background-focus transition-colors rounded-md"
-                    class:bg-menu-item-background-hover={i == activeIndex}
-                    href={link.value}
-                    ><i class="fa fa-{link.icon} mr-2"></i>{link.text}</a
-                >
-            {/each}
-        </div>
         {#if data.isOwnProfile}
-            <div class="px-4 mb-4 flex flex-col gap-2">
-                <button
-                    class="btn-secondary basis-full"
-                    onclick={() => profileShareModal?.openModal()}
-                    >{$_("share-profile")}</button
-                >
-                <a
-                    class="btn-secondary text-center basis-full"
-                    href="/settings/profile">{$_("settings")}</a
-                >
+            <div class="profile-actions">
+                <button class="feed-btn" type="button" onclick={() => profileShareModal?.openModal()}>
+                    <i class="fa fa-share-nodes" aria-hidden="true"></i>{$_("share-profile")}
+                </button>
+                <a class="feed-btn" href="/settings/profile">
+                    <i class="fa fa-gear" aria-hidden="true"></i>{$_("settings")}
+                </a>
             </div>
-            <ProfileShareModal bind:this={profileShareModal}
-            ></ProfileShareModal>
+        {:else if $currentUser}
+            <div class="profile-actions">
+                <button
+                    class="feed-btn"
+                    class:primary={!data.follow}
+                    type="button"
+                    disabled={followLoading}
+                    aria-busy={followLoading}
+                    onclick={follow}
+                >
+                    {#if data.follow}
+                        <i class="fa fa-check" aria-hidden="true"></i>{data.follow.status == "accepted"
+                            ? $_("following")
+                            : $_("follow-request-pending")}
+                    {:else}
+                        {$_("follow")}
+                    {/if}
+                </button>
+            </div>
         {/if}
-    </div>
-    <div class="md:mr-6">
+
+        <SideSection id="profile-about" title={$_("about")}>
+            {#if data.profile.bio?.length}
+                <div class="profile-bio">{@html sanitizeHTML(data.profile.bio)}</div>
+            {:else if data.isOwnProfile}
+                <a class="side-link" href="/settings/profile">{$_("add-bio")}</a>
+            {:else}
+                <p class="side-note">
+                    {$_("empty-bio", { values: { username: data.profile.preferredUsername } })}
+                </p>
+            {/if}
+        </SideSection>
+
+        <SideSection id="profile-lists" title={$_("list", { values: { n: 2 } })}>
+            {#if lists.length}
+                <ul class="side-list">
+                    {#each lists as list (list.id)}
+                        <li>
+                            <SideRow
+                                href="/lists/{page.params.handle}/{list.id}"
+                                title={list.name}
+                                meta={$_("trail", { values: { n: list.trails?.length ?? 0 } })}
+                                image={thumbURL({ collectionId: "lists", id: list.id }, list.avatar)}
+                                placeholder={{ icon: "fa-list-ul" }}
+                            ></SideRow>
+                        </li>
+                    {/each}
+                </ul>
+            {:else if data.isOwnProfile}
+                <a class="side-link" href="/lists/edit/new">{$_("new-list")}</a>
+            {:else}
+                <p class="side-note">
+                    {$_("empty-lists", { values: { username: data.profile.preferredUsername } })}
+                </p>
+            {/if}
+        </SideSection>
+    </aside>
+
+    <div class="profile-main">
+        <nav class="feed-tabs profile-tabs" aria-label={$_("profile")}>
+            {#each tabs as tab (tab.href)}
+                <a href={tab.href} aria-current={page.url.pathname === tab.href ? "page" : undefined}>{tab.label}</a>
+            {/each}
+        </nav>
         {@render children?.()}
     </div>
 </div>
+
+{#if data.isOwnProfile}
+    <ProfileShareModal bind:this={profileShareModal}></ProfileShareModal>
+{/if}
+
+<style>
+    /* On narrow screens the profile comes before the page content. */
+    .profile {
+        width: min(1104px, 100% - 2.5rem);
+        margin-inline: auto;
+        padding: 2.5rem 0 4rem;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "side" "main";
+        gap: 2.5rem;
+        color: var(--home-text);
+    }
+
+    .profile-side {
+        grid-area: side;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.5rem;
+        align-content: start;
+        min-width: 0;
+    }
+
+    .profile-main {
+        grid-area: main;
+        min-width: 0;
+    }
+
+    @media (min-width: 1024px) {
+        .profile {
+            width: min(1104px, 100% - 5rem);
+            grid-template-columns: minmax(0, 1fr) 18.75rem;
+            grid-template-areas: "main side";
+            gap: 4.5rem;
+        }
+
+        .profile-side {
+            position: sticky;
+            top: 7.5rem;
+            align-self: start;
+        }
+    }
+
+    .profile-identity {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+    }
+
+    .profile-identity-text {
+        min-width: 0;
+    }
+
+    .profile-avatar {
+        flex: none;
+        width: 4rem;
+        height: 4rem;
+        border-radius: 9999px;
+        object-fit: cover;
+        background: var(--home-band);
+    }
+
+    .profile-name {
+        font-size: 1.5rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.15;
+        overflow-wrap: anywhere;
+    }
+
+    .profile-handle,
+    .profile-joined {
+        color: var(--home-fog);
+        font-size: 0.875rem;
+        overflow-wrap: anywhere;
+    }
+
+    .profile-handle {
+        margin-top: 0.25rem;
+    }
+
+    .profile-joined {
+        margin-top: -0.75rem;
+    }
+
+    .profile-warning {
+        display: flex;
+        gap: 0.5rem;
+        align-items: baseline;
+        padding: 0.625rem 0.75rem;
+        border: 1px solid var(--home-line);
+        border-radius: 0.5rem;
+        font-size: 0.8125rem;
+        color: var(--home-fog);
+    }
+
+    .profile-counts {
+        display: flex;
+        gap: 1.5rem;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .profile-counts a {
+        display: flex;
+        flex-direction: column-reverse;
+        color: var(--home-text);
+    }
+
+    .profile-counts dd {
+        font-size: 1.125rem;
+        font-weight: 600;
+        line-height: 1.2;
+    }
+
+    .profile-counts dt {
+        font-size: 0.75rem;
+        color: var(--home-fog);
+    }
+
+    .profile-counts a:hover dt,
+    .profile-counts a[aria-current="page"] dt {
+        color: var(--home-text);
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+    }
+
+    .profile-counts a:focus-visible {
+        outline: 2px solid var(--home-text);
+        outline-offset: 2px;
+        border-radius: 0.25rem;
+    }
+
+    .profile-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .profile-actions > :global(*) {
+        flex: 1 1 8rem;
+    }
+
+    .profile-bio {
+        font-size: 0.875rem;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+    }
+
+    .profile-bio :global(p + p) {
+        margin-top: 0.5rem;
+    }
+
+    .profile-bio :global(a) {
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+    }
+
+    .profile-tabs {
+        margin-bottom: 1.5rem;
+    }
+</style>
