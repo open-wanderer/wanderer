@@ -69,6 +69,131 @@ document.addEventListener('alpine:init', function () {
     } catch (_) { return null; }
   }
 
+  function capital(text) {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  function countLine(count, one, many) {
+    return count === 1 ? one : count + ' ' + many;
+  }
+
+  // The dialogs are data: what each one says and does. app is the component.
+  // lines returns the list of the dialog; a line is { text, strong, sub, type }
+  // where type is 'loading' or 'failed' for the lookup of numbers.
+  var DIALOGS = {
+    delete_local: {
+      destructive: true,
+      noun: 'deletion',
+      title: function (app) { return 'Delete this ' + app.kindWord + '?'; },
+      dismiss: function () { return 'Don\'t delete'; },
+      confirm: function (app) { return 'Delete ' + app.kindWord; },
+      status: function (app) { return 'Deleting ' + app.kindWord; },
+      counts: false,
+      lines: function (app) {
+        var lines = [{ text: 'It is deleted from this server. Servers that follow ' + app.authorHandle + ' are told to delete it too.' }];
+        if (app.current.kind === 'trail') {
+          lines.push({ text: 'Its waypoints, photos, summit logs, comments, likes and shares are deleted with it.' });
+        }
+        if (app.current.kind === 'list') {
+          lines.push({ text: 'Its shares are deleted with it. The trails in it are not deleted.' });
+        }
+        lines.push({ text: 'The open reports on it, and on anything deleted with it, are closed.' });
+        lines.push({ text: 'The author and the reporters are not told.' });
+        lines.push({ text: 'This can\'t be undone.', strong: true });
+        return lines;
+      },
+      run: async function (app) {
+        var done = await app.api('POST', '/moderation/api/delete', { kind: app.caseKind, iri: app.caseIri });
+        app.closeDialog(false);
+        return app.deleteResult(done);
+      }
+    },
+
+    delete_remote: {
+      destructive: true,
+      noun: 'deletion',
+      title: function (app) { return 'Delete this copy of the ' + app.kindWord + '?'; },
+      dismiss: function () { return 'Don\'t delete'; },
+      confirm: function () { return 'Delete remote copy'; },
+      status: function () { return 'Deleting remote copy'; },
+      counts: true,
+      lines: function (app) {
+        var host = app.current.host;
+        var kind = app.current.kind;
+        var lines = [
+          { text: 'The copy is deleted from this server and locked. It can\'t come back through a visit, a sync or a message from ' + host + ' until you allow it again.' },
+          { text: 'The original on ' + host + ' and the copies on other servers are not touched.' }
+        ];
+        var counts = app.dialog.counts;
+        var items = [];
+        if (kind === 'trail') {
+          if (app.dialog.countsState === 'loading') {
+            lines.push({ text: 'Checking what goes with the copy.', type: 'loading' });
+          } else if (app.dialog.countsState === 'failed') {
+            lines.push({ text: 'Could not check what goes with the copy.', type: 'failed' });
+          } else if (counts) {
+            items = app.countItems(counts);
+            if (items.length === 0) {
+              lines.push({ text: 'Nothing from users of this server is attached to it.' });
+            } else {
+              lines.push({ text: 'These are deleted with the copy:' });
+              items.forEach(function (item) { lines.push({ text: item, sub: true }); });
+            }
+          }
+        }
+        if (kind === 'list') {
+          lines.push({ text: 'Shares of the copy to users of this server are deleted with it.' });
+        }
+        if (counts && (counts.comments > 0 || counts.summit_logs > 0)) {
+          lines.push({ text: 'Servers that received them are told to delete them.' });
+        }
+        lines.push({ text: 'The open reports on the copy, and on anything deleted with it, are closed.' });
+        lines.push({
+          text: 'You can allow the copy again later.' + (items.length > 0 ? ' The items listed above do not come back.' : ''),
+          strong: true
+        });
+        return lines;
+      },
+      run: async function (app) {
+        var done = await app.api('POST', '/moderation/api/delete', {
+          kind: app.caseKind, iri: app.caseIri, expected: app.dialog.counts
+        });
+        app.closeDialog(false);
+        return app.deleteResult(done);
+      }
+    },
+
+    allow_again: {
+      destructive: false,
+      noun: 'change',
+      title: function (app) { return 'Allow this ' + app.kindWord + ' again?'; },
+      dismiss: function () { return 'Don\'t allow again'; },
+      confirm: function () { return 'Allow again'; },
+      status: function (app) { return 'Allowing ' + app.kindWord + ' again'; },
+      counts: false,
+      lines: function (app) {
+        var kind = app.current.kind;
+        var lines = [
+          { text: 'The lock is lifted. Nothing is fetched right now.' },
+          { text: app.comeBackSentence('for it') }
+        ];
+        if (kind === 'trail') {
+          lines.push({ text: 'Local comments, summit logs and likes that were deleted with the copy do not come back.' });
+        }
+        if (kind === 'list') {
+          lines.push({ text: 'Shares of the copy that were deleted with it do not come back.' });
+        }
+        lines.push({ text: 'You can delete the copy again at any time.' });
+        return lines;
+      },
+      run: async function (app) {
+        var done = await app.api('POST', '/moderation/api/allow-again', { kind: app.caseKind, iri: app.caseIri });
+        app.closeDialog(false);
+        return done.lifted ? 'Lock lifted. ' + app.comeBackSentence('') : 'The lock was already lifted. Nothing changed.';
+      }
+    }
+  };
+
   Alpine.data('moderationApp', function () {
     return {
       token: null,
@@ -110,6 +235,9 @@ document.addEventListener('alpine:init', function () {
       photosShown: false,
       fileToken: '',
       tokenTimer: null,
+
+      dialog: { open: false, kind: '', busy: false, error: '', counts: null, countsState: 'idle', opener: null },
+      countsRun: 0,
 
       init() {
         var self = this;
@@ -204,6 +332,7 @@ document.addEventListener('alpine:init', function () {
         if (target.invalid) { history.replaceState(null, '', '#/open'); }
         var previousScreen = this.screen;
         var previousOffset = this.offset;
+        this.closeDialog(false);
         this.view = target.view;
         this.loadState();
         if (target.screen === 'case') {
@@ -785,6 +914,243 @@ document.addEventListener('alpine:init', function () {
         return this.current.kind === 'actor'
           ? 'Change their name, photo or bio in the dashboard.'
           : 'Look at their account record in the dashboard.';
+      },
+
+      // ── Delete and lock ────────────────────────────────
+      get kindWord() { return KIND_WORDS[this.current.kind]; },
+      get authorHandle() { return this.current.author ? this.current.author.handle : 'its author'; },
+
+      get canDeleteLocal() {
+        var found = this.current;
+        return found.exists && found.is_local && found.kind !== 'actor';
+      },
+      get canDeleteRemote() {
+        var found = this.current;
+        return found.exists && !found.is_local && found.kind !== 'actor';
+      },
+      get canAllowAgain() {
+        var found = this.current;
+        return found.locked && found.open_count === 0 && found.kind !== 'actor';
+      },
+
+      get deleteLocalLabel() { return 'Delete ' + this.kindWord; },
+      get deleteLocalSentence() {
+        return 'Deletes the ' + this.kindWord + ' from this server and tells other servers to delete it, as when its author deletes it. ' +
+          'Closes the open reports on it. This can\'t be undone.';
+      },
+      get deleteRemoteSentence() {
+        return 'Removes this copy from this server and locks it, so it can\'t come back. The original on ' + this.current.host +
+          ' stays. Closes the open reports on it. You can allow it again later.';
+      },
+      get allowAgainSentence() {
+        var found = this.current;
+        var host = found.host;
+        if (found.kind === 'trail') {
+          return 'Lifts the lock. The trail can come back when someone opens it here or ' + host + ' sends an update. ' +
+            'Local comments, summit logs and likes that were deleted with it do not come back.';
+        }
+        if (found.kind === 'list') {
+          return 'Lifts the lock. The list can come back when someone opens it here or ' + host + ' sends an update. ' +
+            'Shares of it that were deleted with it do not come back.';
+        }
+        return 'Lifts the lock. The ' + this.kindWord + ' comes back only with the next sync of its trail or when ' + host + ' sends an update.';
+      },
+
+      // How the object returns once its lock is lifted. suffix is added to the
+      // update for the sentence of the dialog.
+      comeBackSentence(suffix) {
+        var word = this.kindWord;
+        var host = this.current.host;
+        var update = suffix ? ' sends an update ' + suffix + '.' : ' sends an update.';
+        if (this.current.kind === 'trail' || this.current.kind === 'list') {
+          return 'The ' + word + ' can come back when someone opens it here or ' + host + update;
+        }
+        return 'The ' + word + ' comes back only with the next sync of its trail or when ' + host + update;
+      },
+
+      // The numbers of a remote copy as lines, those above zero only.
+      countItems(counts) {
+        var items = [];
+        if (counts.comments > 0) {
+          items.push(countLine(counts.comments, '1 comment from a user of this server', 'comments from users of this server'));
+        }
+        if (counts.summit_logs > 0) {
+          items.push(countLine(counts.summit_logs, '1 summit log from a user of this server', 'summit logs from users of this server'));
+        }
+        if (counts.likes > 0) {
+          items.push(countLine(counts.likes, '1 like from a user of this server', 'likes from users of this server'));
+        }
+        if (counts.lists > 0) {
+          items.push(countLine(counts.lists, '1 list of a user of this server that contains it', 'lists of users of this server that contain it'));
+        }
+        if (counts.remote_comments > 0) {
+          items.push(countLine(counts.remote_comments, '1 comment from a user of another server', 'comments from users of other servers'));
+        }
+        return items;
+      },
+
+      deleteResult(done) {
+        var closed = plural(done.resolved, 'report', 'reports') + ' closed.';
+        if (done.outcome === 'tombstoned') {
+          return 'Copy deleted and locked. ' + closed + ' You can allow it again from this case.';
+        }
+        if (done.outcome === 'already_deleted') {
+          return 'The ' + this.kindWord + ' was already deleted. ' + closed;
+        }
+        return capital(this.kindWord) + ' deleted. ' + closed;
+      },
+
+      // ── Dialogs ────────────────────────────────────────
+      get dialogSpec() { return this.dialog.open ? DIALOGS[this.dialog.kind] : null; },
+      get dialogTitle() { return this.dialogSpec ? this.dialogSpec.title(this) : ''; },
+      get dialogDismiss() { return this.dialogSpec ? this.dialogSpec.dismiss(this) : ''; },
+      get dialogConfirm() { return this.dialogSpec ? this.dialogSpec.confirm(this) : ''; },
+      get dialogLines() {
+        if (!this.dialogSpec) { return []; }
+        return this.dialogSpec.lines(this).map(function (line, index) {
+          return { id: index + ':' + line.text, text: line.text, strong: !!line.strong, sub: !!line.sub, type: line.type || 'text' };
+        });
+      },
+      get dialogLead() {
+        var found = this.current;
+        if (!this.dialog.open || !found) { return ''; }
+        return '"' + (found.title || 'No name') + '" by ' + this.authorHandle;
+      },
+      get dialogIcon() { return this.dialogSpec && !this.dialogSpec.destructive ? 'ri-information-line' : 'ri-error-warning-line'; },
+      get dialogIconClass() { return this.dialogSpec && !this.dialogSpec.destructive ? 'modal-icon-accent' : ''; },
+      get dialogConfirmClass() { return this.dialogSpec && !this.dialogSpec.destructive ? 'btn-primary' : 'btn-danger'; },
+      get dialogCanConfirm() {
+        var d = this.dialog;
+        if (!this.dialogSpec || d.busy) { return false; }
+        return !this.dialogSpec.counts || d.countsState === 'ready';
+      },
+      get dialogStatus() {
+        var d = this.dialog;
+        if (!this.dialogSpec) { return ''; }
+        if (d.busy) { return this.dialogSpec.status(this); }
+        return d.countsState === 'loading' ? 'Checking what goes with the copy' : '';
+      },
+      lineClass(line) {
+        if (line.type === 'loading') { return 'dialog-status'; }
+        if (line.type === 'failed') { return 'dialog-status dialog-failed'; }
+        return (line.sub ? 'dialog-sub' : '') + (line.strong ? ' dialog-strong' : '');
+      },
+
+      // The open dialog takes the focus, and the page behind it is inert.
+      openDialog(kind, event) {
+        if (this.busy !== '' || !this.current) { return; }
+        var spec = DIALOGS[kind];
+        this.dialog = {
+          open: true, kind: kind, busy: false, error: '', counts: null, countsState: 'idle',
+          opener: event && event.currentTarget ? event.currentTarget : null
+        };
+        if (spec.counts) {
+          if (this.current.kind === 'trail') {
+            this.loadDialogCounts();
+          } else {
+            this.dialog.counts = { comments: 0, summit_logs: 0, likes: 0, lists: 0, remote_comments: 0 };
+            this.dialog.countsState = 'ready';
+          }
+        }
+        this.focusFirst('dialog-dismiss');
+      },
+
+      async loadDialogCounts() {
+        var d = this.dialog;
+        var run = ++this.countsRun;
+        d.countsState = 'loading';
+        d.counts = null;
+        d.error = '';
+        try {
+          var counts = await this.api('GET', '/moderation/api/impact?kind=' + encodeURIComponent(this.caseKind) +
+            '&iri=' + encodeURIComponent(this.caseIri));
+          if (run !== this.countsRun || !d.open) { return; }
+          d.counts = counts;
+          d.countsState = 'ready';
+        } catch (error) {
+          if (run !== this.countsRun || !d.open) { return; }
+          if (this.endedSession(error)) { this.closeDialog(false); return; }
+          d.countsState = 'failed';
+        }
+      },
+
+      // Closing gives the focus back to what opened the dialog, or to the line
+      // that reports the outcome when that button is gone.
+      closeDialog(returnFocus) {
+        var d = this.dialog;
+        if (!d.open) { return; }
+        var opener = d.opener;
+        this.countsRun++;
+        this.dialog = { open: false, kind: '', busy: false, error: '', counts: null, countsState: 'idle', opener: null };
+        if (!returnFocus) { return; }
+        this.focusSoon(function () {
+          if (opener && document.body.contains(opener) && opener.offsetParent !== null) { return opener; }
+          return document.getElementById('case-result') || document.getElementById('actions-title');
+        });
+      },
+
+      escapeClose() {
+        if (this.dialog.open && !this.dialog.busy) { this.closeDialog(true); }
+      },
+
+      backdropClose() {
+        if (!this.dialog.busy) { this.closeDialog(true); }
+      },
+
+      trapTab(event) {
+        var box = document.querySelector('.modal');
+        if (!this.dialog.open || !box) { return; }
+        var items = Array.prototype.filter.call(box.querySelectorAll('button, a[href], input, select, textarea, [tabindex]'), function (el) {
+          return !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null;
+        });
+        if (items.length === 0) { event.preventDefault(); return; }
+        var first = items[0];
+        var last = items[items.length - 1];
+        var active = document.activeElement;
+        if (event.shiftKey && (active === first || !box.contains(active))) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && (active === last || !box.contains(active))) {
+          event.preventDefault();
+          first.focus();
+        }
+      },
+
+      async confirmDialog() {
+        var d = this.dialog;
+        var spec = this.dialogSpec;
+        if (!spec || !this.dialogCanConfirm) { return; }
+        var self = this;
+        d.busy = true;
+        d.error = '';
+        var done = await this.runAction(d.kind, function () { return spec.run(self); },
+          function (error) { return self.dialogFailed(error, spec); });
+        if (done) { return; }
+        d.busy = false;
+        if (!this.authenticated || this.screen === 'gone') { this.closeDialog(false); return; }
+        if (!d.error) { return; }
+        this.focusFirst(d.changed ? 'dialog-alert' : 'dialog-confirm');
+      },
+
+      // A refusal stays in the dialog, which stays open. The numbers of a remote
+      // copy that changed are shown again and wait for a new confirmation.
+      async dialogFailed(error, spec) {
+        var d = this.dialog;
+        d.changed = false;
+        if (error.status === 409 && error.code === 'case_changed' && error.body && error.body.impact) {
+          d.counts = error.body.impact;
+          d.countsState = 'ready';
+          d.changed = true;
+          d.error = 'The numbers changed while this dialog was open. Check them and confirm again.';
+          return true;
+        }
+        if (error.status === 409 && error.code === 'case_open') {
+          this.loadCase(false);
+        }
+        if (error.status === 0) { d.error = ERROR_NO_ANSWER; }
+        else if (error.status >= 500) { d.error = ERROR_SERVER; }
+        else { d.error = 'The ' + spec.noun + ' could not be completed. Nothing was changed. Try again.'; }
+        return true;
       },
 
       showNewReports() {

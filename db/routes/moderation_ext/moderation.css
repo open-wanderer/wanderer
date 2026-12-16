@@ -483,6 +483,77 @@ html.dark {
 .callout-warning i { color: #9a4408; }
 html.dark .callout-warning i { color: #fcd34d; }
 
+/* ── Delete and lock ─────────────────────────────────── */
+.btn-danger-outline {
+  background: transparent;
+  color: var(--danger-text);
+  border-color: var(--danger-text);
+}
+
+.btn-danger-outline:not(:disabled):hover { background: var(--surface2); }
+
+/* ── Dialogs ─────────────────────────────────────────── */
+.modal-backdrop {
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  max-width: 480px;
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+}
+
+.modal-icon i { font-size: 24px; color: var(--danger-text); }
+.modal-icon-accent { background: var(--accent-fade); }
+.modal-icon-accent i { color: var(--link); }
+
+.modal h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-bottom: 16px;
+}
+
+.modal p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+
+.modal p strong { font-weight: 600; }
+
+.dialog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 20px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dialog-list .dialog-sub { margin-left: 16px; }
+.dialog-list .dialog-strong { font-weight: 600; }
+.dialog-list .dialog-status { list-style: none; margin-left: -20px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dialog-list .dialog-failed { color: var(--danger-text); }
+
+.modal-alert { margin-bottom: 16px; }
+.modal-alert:focus { outline: none; }
+.modal-alert .error-msg { align-items: flex-start; }
+
+.modal-actions { flex-shrink: 0; }
+
 /* ── Narrow screens ──────────────────────────────────── */
 @media (max-width: 640px) {
   .header-email { display: none; }
@@ -498,4 +569,6 @@ html.dark .callout-warning i { color: #fcd34d; }
   .report-end { margin-left: 0; }
   .dl-row { grid-template-columns: minmax(0, 1fr); }
   .row-line { flex-direction: column; align-items: flex-start; }
+  .modal-actions { flex-direction: column; }
+  .modal-actions .btn { width: 100%; justify-content: center; }
 }

@@ -20,7 +20,7 @@
 <body x-data="moderationApp">
 
   <!-- ── Header ──────────────────────────────────────────── -->
-  <header class="app-header">
+  <header class="app-header" :inert="dialog.open">
     <svg aria-hidden="true" width="21" height="21" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
       <path
         d="M282.194 510.676C411.274 497.557 512 388.542 512 256C512 114.615 397.385 0 256 0C114.615 0 0 114.615 0 256C0 352.324 53.199 436.222 131.818 479.917C180.739 464.052 227.195 443.583 237.5 421C244.301 406.097 233.287 391.002 223.456 377.528C216.971 368.639 211 360.456 211 353.5C211 320.569 300.5 310 300.5 310H331.5C331.5 310 248.5 320.5 252.5 353.5C253.84 364.557 262.721 373.406 272.808 383.458C282.974 393.588 294.364 404.939 300.5 421C315.277 459.681 289.253 500.629 282.194 510.676Z"
@@ -102,7 +102,7 @@
   </div>
 
   <!-- ── Main content ──────────────────────────────────── -->
-  <main x-show="authenticated" x-cloak>
+  <main x-show="authenticated" x-cloak :inert="dialog.open">
     <div class="page-wrap">
 
       <div class="page-title">
@@ -468,6 +468,21 @@
                     <p id="resolve-sentence" x-text="resolveSentence"></p>
                   </div>
                   <p x-show="current.open_count === 0">No open reports. Everything on this case is resolved.</p>
+                  <div class="action-row-grid" x-show="canDeleteLocal">
+                    <button type="button" class="btn btn-danger-outline" aria-describedby="delete-local-sentence"
+                      @click="openDialog('delete_local', $event)" :disabled="busy !== ''" x-text="deleteLocalLabel"></button>
+                    <p id="delete-local-sentence" x-text="deleteLocalSentence"></p>
+                  </div>
+                  <div class="action-row-grid" x-show="canDeleteRemote">
+                    <button type="button" class="btn btn-danger-outline" aria-describedby="delete-remote-sentence"
+                      @click="openDialog('delete_remote', $event)" :disabled="busy !== ''">Delete remote copy</button>
+                    <p id="delete-remote-sentence" x-text="deleteRemoteSentence"></p>
+                  </div>
+                  <div class="action-row-grid" x-show="canAllowAgain">
+                    <button type="button" class="btn btn-outline" aria-describedby="allow-again-sentence"
+                      @click="openDialog('allow_again', $event)" :disabled="busy !== ''">Allow again</button>
+                    <p id="allow-again-sentence" x-text="allowAgainSentence"></p>
+                  </div>
                   <div class="action-row-grid" x-show="dashboardUrl">
                     <a class="btn btn-outline" :href="dashboardUrl" target="_blank" rel="noopener noreferrer" aria-describedby="dashboard-sentence">
                       <span x-text="dashboardLabel"></span>
@@ -485,6 +500,45 @@
 
     </div>
   </main>
+
+  <!-- ── Dialog ────────────────────────────────────────── -->
+  <div class="modal-backdrop" x-show="dialog.open" x-cloak @click.self="backdropClose()" @keydown.escape.window="escapeClose()" @keydown.tab.window="trapTab($event)">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-lead"
+      :aria-busy="dialog.busy">
+      <div class="modal-icon" :class="dialogIconClass">
+        <i :class="dialogIcon" aria-hidden="true"></i>
+      </div>
+      <h2 id="dialog-title" x-text="dialogTitle"></h2>
+      <span class="sr-only" role="status" x-text="dialogStatus"></span>
+      <div class="modal-body">
+        <p id="dialog-lead" x-text="dialogLead"></p>
+        <ul class="dialog-list">
+          <template x-for="line in dialogLines" :key="line.id">
+            <li :class="lineClass(line)">
+              <span class="spinner spinner-accent spinner-sm" x-show="line.type === 'loading'" aria-hidden="true"></span>
+              <span x-text="line.text"></span>
+              <button type="button" class="link-button" x-show="line.type === 'failed'" @click="loadDialogCounts()">Try again</button>
+            </li>
+          </template>
+        </ul>
+      </div>
+      <div class="modal-alert" role="alert" id="dialog-alert" tabindex="-1">
+        <p class="error-msg" x-show="dialog.error">
+          <i class="ri-error-warning-line" aria-hidden="true"></i>
+          <span x-text="dialog.error"></span>
+        </p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="dialog-dismiss" @click="closeDialog(true)"
+          :disabled="dialog.busy" x-text="dialogDismiss"></button>
+        <button type="button" class="btn" id="dialog-confirm" :class="dialogConfirmClass" @click="confirmDialog()"
+          :disabled="!dialogCanConfirm">
+          <span class="spinner" x-show="dialog.busy" aria-hidden="true"></span>
+          <span x-text="dialogConfirm"></span>
+        </button>
+      </div>
+    </div>
+  </div>
 
 </body>
 
