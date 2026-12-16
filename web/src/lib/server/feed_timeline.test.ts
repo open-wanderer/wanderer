@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type Client from "pocketbase";
-import { connectedInstanceDomains, timelinePage } from "./feed_timeline";
+import { connectedInstanceDomains, timelinePage, type TimelinePage } from "./feed_timeline";
 
 type Row = { id: string; created: string; [key: string]: unknown };
 
@@ -17,10 +17,12 @@ function fakePb(data: Record<string, Row[]>, follows: { domain: string }[] = [],
                     if (name === "activitypub_actors") {
                         return { items: instance ? [{ id: "instanceactor00" }] : [] };
                     }
-                    const before = opts.filter.match(/created < "([^"]+)"/)?.[1];
+                    const cursor = opts.filter.match(/created < "([^"]+)".*id < "([^"]+)"/);
+                    const after = (r: Row) =>
+                        !cursor || r.created < cursor[1] || (r.created === cursor[1] && r.id < cursor[2]);
                     const rows = (data[name] ?? [])
-                        .filter((r) => !before || r.created < before)
-                        .sort((a, b) => (a.created < b.created ? 1 : -1))
+                        .filter(after)
+                        .sort((a, b) => (a.created !== b.created ? (a.created < b.created ? 1 : -1) : a.id < b.id ? 1 : -1))
                         .slice(0, perPage);
                     return { items: rows };
                 },
@@ -47,11 +49,33 @@ describe("timelinePage", () => {
         const first = await timelinePage(pb, "local", 3);
         expect(first.items.map((i) => i.id)).toEqual(["trail:t1", "summit_log:s1", "list:l1"]);
         expect(first.items[1]).toMatchObject({ type: "summit_log", item: "s1", created: at(45) });
-        expect(first.next).toBe(at(40));
+        expect(first.next).toBe(`${at(40)}|l1`);
 
         const second = await timelinePage(pb, "local", 3, first.next!);
         expect(second.items.map((i) => i.id)).toEqual(["trail:t2", "summit_log:s2"]);
         expect(second.next).toBeNull();
+    });
+
+    it("pages through items created in the same millisecond without losing any", async () => {
+        const { pb } = fakePb({
+            trails: [{ id: "ta", created: at(30) }, { id: "tc", created: at(30) }],
+            lists: [{ id: "lb", created: at(30) }],
+            summit_logs: [{ id: "sd", created: at(30) }],
+        });
+
+        const seen: string[] = [];
+        let next: string | null | undefined;
+        do {
+            const page: TimelinePage = await timelinePage(pb, "local", 1, next ?? undefined);
+            seen.push(...page.items.map((i) => i.id));
+            next = page.next;
+        } while (next);
+        expect(seen).toEqual(["trail:tc", "trail:ta", "summit_log:sd", "list:lb"]);
+    });
+
+    it("rejects a cursor it did not issue", async () => {
+        const { pb } = fakePb({});
+        await expect(timelinePage(pb, "local", 5, at(10))).rejects.toThrow();
     });
 
     it("reads only public content by local authors in the local scope", async () => {

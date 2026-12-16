@@ -1,7 +1,6 @@
 import type { FeedItem } from "#lib/models/feed.ts";
 import { Collection } from "#lib/util/api_util.ts";
 import type Client from "pocketbase";
-import type { RecordModel } from "pocketbase";
 
 export type TimelineScope = "local" | "connected";
 
@@ -10,6 +9,34 @@ export type TimelinePage = {
     /** Pass as `before` to load the next page; null when nothing is left. */
     next: string | null;
 };
+
+/**
+ * A cursor is the creation time and id of the last item of a page. The id
+ * breaks ties between items created in the same millisecond.
+ */
+export const TIMELINE_CURSOR = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\|([A-Za-z0-9_-]+)$/;
+
+type TimelineRecord = FeedItem["expand"]["item"] & { id: string; created: string };
+
+function cursorOf(item: FeedItem): string {
+    return `${item.created}|${item.item}`;
+}
+
+function cursorFilter(pb: Client, before: string): string {
+    const match = TIMELINE_CURSOR.exec(before);
+    if (!match) {
+        throw new Error(`invalid timeline cursor: ${before}`);
+    }
+    const [, created, id] = match;
+    return pb.filter("(created < {:created} || (created = {:created} && id < {:id}))", { created, id });
+}
+
+function newestFirst(a: FeedItem, b: FeedItem): number {
+    if (a.created !== b.created) {
+        return a.created < b.created ? 1 : -1;
+    }
+    return a.item < b.item ? 1 : a.item > b.item ? -1 : 0;
+}
 
 const SOURCES = [
     { type: "trail", collection: Collection.trails, visible: "public = true", expand: "author,category,subcategory" },
@@ -69,11 +96,11 @@ export async function timelinePage(
         return { items: [], next: null };
     }
     const author = authorFilter(pb, scope, domains);
-    const cursor = before ? " && " + pb.filter("created < {:before}", { before }) : "";
+    const cursor = before ? " && " + cursorFilter(pb, before) : "";
 
     const pages = await Promise.all(
         SOURCES.map(async (source) => {
-            const page = await pb.collection(source.collection).getList<RecordModel>(1, perPage, {
+            const page = await pb.collection(source.collection).getList<TimelineRecord>(1, perPage, {
                 filter: `${source.visible} && ${author}${cursor}`,
                 sort: "-created,-id",
                 expand: source.expand,
@@ -92,13 +119,13 @@ export async function timelinePage(
                 item: record.id,
                 type: source.type,
                 created: record.created,
-                expand: { item: record as never },
+                expand: { item: record },
             })),
         )
-        .sort((a, b) => (a.created < b.created ? 1 : a.created > b.created ? -1 : 0));
+        .sort(newestFirst);
 
     const items = merged.slice(0, perPage);
     const exhausted = pages.every(({ page }) => page.items.length < perPage) && merged.length <= perPage;
-    const next = exhausted || items.length === 0 ? null : items[items.length - 1].created;
+    const next = exhausted || items.length === 0 ? null : cursorOf(items[items.length - 1]);
     return { items, next };
 }
