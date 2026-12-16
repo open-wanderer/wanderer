@@ -158,8 +158,11 @@ func resolveReportTarget(app core.App, info *core.RequestInfo, kind, id string) 
 
 // reportProfileViewable applies the privacy rule of the profile route to a
 // local profile: a private or unreadable setting hides it from everybody but
-// its owner.
+// its owner. A suspended profile of either kind can't be reported.
 func reportProfileViewable(app core.App, info *core.RequestInfo, actor *core.Record) error {
+	if util.ActorHidden(actor) {
+		return fmt.Errorf("profile is suspended")
+	}
 	if !actor.GetBool("is_local") {
 		return nil
 	}
@@ -262,6 +265,12 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 			}
 			if err := findOpenReport(txApp, reporter.Id, target.kind, target.iri, category); err != nil {
 				return err
+			}
+			// A suspension that committed since the target was resolved has
+			// already closed the reports it saw; one stored now would stay open
+			// unseen.
+			if hidden, err := util.ActorHiddenByID(txApp, target.author.Id); err != nil || hidden {
+				return reportUnavailable()
 			}
 
 			// The create rule does not match field modifiers such as status+,
