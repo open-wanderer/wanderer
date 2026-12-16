@@ -60,6 +60,12 @@ func RemoteListGet(e *core.RequestEvent) error {
 			return e.InternalServerError("Failed to resolve list", err)
 		}
 
+		if locked, err := dropLockedRemoteRecord(e.App, "lists", record); err != nil {
+			return e.InternalServerError("Failed to resolve list", err)
+		} else if locked {
+			return e.NotFoundError("List not found", nil)
+		}
+
 		if record.Id == "" || record.GetBool("needs_full_sync") && (!hasCompletedFullSync(record) || util.IsLocalIRI(record.GetString("iri")) || remoteRecordHasLocalAuthor(e.App, record)) {
 			cachedID := record.Id
 			record, err = performFullListSync(e.App, ctx, e.Request.URL, record)
@@ -206,7 +212,8 @@ func performFullListSync(app core.App, ctx context.Context, reqURL *url.URL, loc
 	})
 }
 
-func performFullListSyncDocument(app core.App, ctx context.Context, reqURL *url.URL, localList *core.Record) (*core.Record, error) {
+func performFullListSyncDocument(app core.App, ctx context.Context, reqURL *url.URL, localList *core.Record) (record *core.Record, err error) {
+	defer lockedAsGone(&err)
 	ctx, cancel := context.WithTimeout(ctx, remoteSyncBudget)
 	defer cancel()
 	iri := localList.GetString("iri")
@@ -220,6 +227,10 @@ func performFullListSyncDocument(app core.App, ctx context.Context, reqURL *url.
 			}
 		}
 		return localList, nil
+	}
+
+	if err := util.RefuseIfTombstoned(app, iri); err != nil {
+		return localList, err
 	}
 
 	client := newRemoteSyncHTTPClient()
@@ -319,6 +330,10 @@ func syncListRecordFiles(ctx context.Context, record *core.Record, collection, r
 
 func syncTrails(txApp core.App, ctx context.Context, list *core.Record, origin string, trails []any) error {
 	col, _ := txApp.FindCollectionByNameOrId("trails")
+	locked, err := lockedRemoteChildren(txApp, trails, origin, "trail")
+	if err != nil {
+		return err
+	}
 
 	localTrails := make([]string, 0, len(trails))
 
@@ -331,6 +346,9 @@ func syncTrails(txApp core.App, ctx context.Context, list *core.Record, origin s
 		iri, _ := raw["iri"].(string)
 		if iri == "" {
 			iri = fmt.Sprintf("%s/api/v1/trail/%s", origin, tID)
+		}
+		if locked[iri] {
+			continue
 		}
 		trail, _ := txApp.FindFirstRecordByData("trails", "iri", iri)
 		fromOrigin := remoteSyncIRIMatchesOrigin(iri, origin)
@@ -425,6 +443,12 @@ func remoteListReferenceRecord(txApp core.App, ctx context.Context, col *core.Co
 	}
 	if stored, _ := txApp.FindFirstRecordByData("trails", "iri", reference.iri); stored != nil {
 		return stored, nil
+	}
+	if err := util.RefuseIfTombstoned(txApp, reference.iri); err != nil {
+		if errors.Is(err, util.ErrTombstoned) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	actor, err := txApp.FindRecordById("activitypub_actors", reference.author)
 	if err != nil || actor.GetBool("is_local") || !remoteSyncIRIMatchesOrigin(actor.GetString("iri"), reference.iri) {

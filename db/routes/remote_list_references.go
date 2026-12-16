@@ -117,6 +117,17 @@ func prepareRemoteListReferences(app core.App, ctx context.Context, list *core.R
 		objects = append(objects, iri)
 		forms = append(forms, iri)
 	}
+	if len(objects) > 0 {
+		locked, err := util.TombstonedIRIs(app, objects)
+		if err != nil {
+			app.Logger().Warn("could not read the locked addresses; list references are not fetched", "list", list.GetString("iri"), "error", err)
+			return context.WithValue(ctx, remoteListReferencesKey{}, state)
+		}
+		if len(locked) > 0 {
+			objects = slices.DeleteFunc(objects, func(iri string) bool { return locked[iri] })
+			forms = slices.DeleteFunc(forms, func(form any) bool { iri, _ := form.(string); return locked[iri] })
+		}
+	}
 	stored := storedRemoteListReferences(app, forms)
 	unknown, refresh := []remoteListReferenceJob{}, []remoteListReferenceJob{}
 	for _, iri := range objects {

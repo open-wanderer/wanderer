@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+
+	"pocketbase/util"
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/pocketbase/pocketbase/core"
@@ -23,6 +26,28 @@ func saveRemoteSyncChild(app core.App, record *core.Record) (bool, error) {
 		return false, nil
 	}
 	return false, err
+}
+
+// lockedRemoteChildren returns the addresses of a batch of children that are
+// locked, with one query. kind is the path segment of the child's address.
+func lockedRemoteChildren(app core.App, items []any, origin, kind string) (map[string]bool, error) {
+	iris := make([]string, 0, len(items))
+	for _, item := range items {
+		raw, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		iri, _ := raw["iri"].(string)
+		if iri == "" {
+			id, _ := raw["id"].(string)
+			if strings.TrimSpace(id) == "" {
+				continue
+			}
+			iri = fmt.Sprintf("%s/api/v1/%s/%s", origin, kind, id)
+		}
+		iris = append(iris, iri)
+	}
+	return util.TombstonedIRIs(app, iris)
 }
 
 func interruptedRemoteChildren(err error) bool {

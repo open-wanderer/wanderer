@@ -117,6 +117,12 @@ func RemoteTrailGet(e *core.RequestEvent) error {
 			return e.InternalServerError("Failed to resolve trail", err)
 		}
 
+		if locked, err := dropLockedRemoteRecord(e.App, "trails", record); err != nil {
+			return e.InternalServerError("Failed to resolve trail", err)
+		} else if locked {
+			return e.NotFoundError("Trail not found", nil)
+		}
+
 		// If the record has no ID, it's a new Shell
 		if record.Id == "" || record.GetBool("needs_full_sync") && (!hasCompletedFullSync(record) || util.IsLocalIRI(record.GetString("iri")) || remoteRecordHasLocalAuthor(e.App, record)) {
 			// Blocking sync for new records
@@ -275,7 +281,8 @@ func performFullSync(app core.App, ctx context.Context, reqURL *url.URL, localTr
 	})
 }
 
-func performFullSyncDocument(app core.App, ctx context.Context, reqURL *url.URL, localTrail *core.Record) (*core.Record, error) {
+func performFullSyncDocument(app core.App, ctx context.Context, reqURL *url.URL, localTrail *core.Record) (record *core.Record, err error) {
+	defer lockedAsGone(&err)
 	ctx, cancel := context.WithTimeout(ctx, remoteSyncBudget)
 	defer cancel()
 	iri := localTrail.GetString("iri")
@@ -292,6 +299,10 @@ func performFullSyncDocument(app core.App, ctx context.Context, reqURL *url.URL,
 			}
 		}
 		return localTrail, nil
+	}
+
+	if err := util.RefuseIfTombstoned(app, iri); err != nil {
+		return localTrail, err
 	}
 
 	client := newRemoteSyncHTTPClient()
@@ -613,6 +624,10 @@ func syncSummitLogs(txApp core.App, ctx context.Context, trail *core.Record, ori
 
 func syncSummitLogsWithCleanup(txApp core.App, ctx context.Context, trail *core.Record, origin string, summitLogs []any, canonical map[string]canonicalRemoteSummitLog, cleanup *util.RemoteSummitLogCleanup) error {
 	col, _ := txApp.FindCollectionByNameOrId("summit_logs")
+	locked, err := lockedRemoteChildren(txApp, summitLogs, origin, "summit-log")
+	if err != nil {
+		return err
+	}
 
 	for _, slData := range summitLogs {
 		raw, ok := slData.(map[string]any)
@@ -627,7 +642,7 @@ func syncSummitLogsWithCleanup(txApp core.App, ctx context.Context, trail *core.
 		if iri == "" {
 			iri = fmt.Sprintf("%s/api/v1/summit-log/%s", origin, slID)
 		}
-		if util.IsLocalIRI(iri) {
+		if util.IsLocalIRI(iri) || locked[iri] {
 			continue
 		}
 		childOrigin := origin

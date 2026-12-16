@@ -172,6 +172,18 @@ func syncRemoteComments(e *core.RequestEvent, trail *core.Record) error {
 	} else {
 		complete = complete && len(remoteData.Items) < canonicalRemoteRecordLimit
 	}
+	itemIRIs := make([]string, 0, len(remoteData.Items))
+	for _, raw := range remoteData.Items {
+		iri, _ := raw["iri"].(string)
+		if id, _ := raw["id"].(string); iri == "" && id != "" {
+			iri = fmt.Sprintf("%s://%s/api/v1/comment/%s", u.Scheme, u.Host, id)
+		}
+		itemIRIs = append(itemIRIs, iri)
+	}
+	locked, err := util.TombstonedIRIs(e.App, itemIRIs)
+	if err != nil {
+		return err
+	}
 	listed := map[string]bool{}
 	references := []canonicalCommentReference{}
 	referenced := map[string]struct{}{}
@@ -192,7 +204,7 @@ func syncRemoteComments(e *core.RequestEvent, trail *core.Record) error {
 			continue
 		}
 		listed[iri] = true
-		if util.IsLocalIRI(iri) {
+		if util.IsLocalIRI(iri) || locked[iri] {
 			continue
 		}
 		if !remoteSyncIRIMatchesOrigin(iri, trailIRI) {
@@ -219,7 +231,19 @@ func syncRemoteComments(e *core.RequestEvent, trail *core.Record) error {
 		prepared = append(prepared, preparedComment{iri: iri, author: author, data: raw})
 	}
 	if complete {
-		for _, reference := range omittedRemoteCommentReferences(e.App, trail, listed) {
+		omitted := omittedRemoteCommentReferences(e.App, trail, listed)
+		omittedIRIs := make([]string, 0, len(omitted))
+		for _, reference := range omitted {
+			omittedIRIs = append(omittedIRIs, reference.iri)
+		}
+		lockedOmitted, err := util.TombstonedIRIs(e.App, omittedIRIs)
+		if err != nil {
+			return err
+		}
+		for _, reference := range omitted {
+			if lockedOmitted[reference.iri] {
+				continue
+			}
 			references = append(references, reference)
 			prepared = append(prepared, preparedComment{iri: reference.iri, canonical: true})
 		}

@@ -85,6 +85,21 @@ func drainTestAppStartupLogs(t *testing.T, app core.App) {
 	if err := app.Logger().Handler().(*logger.BatchHandler).WriteAll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	addTombstonesCollection(t, app)
+}
+
+// addTombstonesCollection gives a fixture that builds its own schema the table
+// the sync paths consult before they store a remote object.
+func addTombstonesCollection(t *testing.T, app core.App) {
+	t.Helper()
+	if _, err := app.FindCollectionByNameOrId("tombstones"); err == nil {
+		return
+	}
+	tombstones := core.NewBaseCollection("tombstones")
+	tombstones.Fields.Add(&core.TextField{Name: "iri"}, &core.TextField{Name: "kind"}, &core.TextField{Name: "author_iri"})
+	if err := app.Save(tombstones); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func newRemoteSyncFixture(t *testing.T) *remoteSyncFixture {

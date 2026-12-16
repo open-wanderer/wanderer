@@ -98,6 +98,26 @@ func dropGoneRemoteRecord(app core.App, collection, id string) {
 	app.Logger().Info("dropped copy of a remote object reported gone", "collection", collection, "iri", iri)
 }
 
+// dropLockedRemoteRecord reports whether the address of a remote object is
+// locked, and removes a stray copy of it that a sync saved while the lock was
+// being written.
+func dropLockedRemoteRecord(app core.App, collection string, record *core.Record) (bool, error) {
+	locked, err := util.IsTombstoned(app, record.GetString("iri"))
+	if err != nil || !locked {
+		return false, err
+	}
+	dropGoneRemoteRecord(app, collection, record.Id)
+	return true, nil
+}
+
+// lockedAsGone lets a lock that appears while a sync runs end it like an
+// object the origin no longer has.
+func lockedAsGone(err *error) {
+	if errors.Is(*err, util.ErrTombstoned) {
+		*err = errRemoteGone
+	}
+}
+
 func remoteRecordHasLocalAuthor(app core.App, record *core.Record) bool {
 	author, err := app.FindRecordById("activitypub_actors", record.GetString("author"))
 	return err == nil && author.GetBool("is_local")

@@ -100,6 +100,10 @@ func collectRemoteTrailMedia(app core.App, trail *core.Record, origin, remoteID 
 	for _, target := range []string{"waypoint", "summit_log"} {
 		relation := map[string]string{"waypoint": "waypoints_via_trail", "summit_log": "summit_logs_via_trail"}[target]
 		children, _ := expand[relation].([]any)
+		kind := strings.ReplaceAll(target, "_", "-")
+		// A lookup that fails is left to the save of the child, which refuses
+		// a locked address as well.
+		locked, _ := lockedRemoteChildren(app, children, origin, kind)
 		for _, value := range children {
 			raw, _ := value.(map[string]any)
 			id, _ := raw["id"].(string)
@@ -107,11 +111,10 @@ func collectRemoteTrailMedia(app core.App, trail *core.Record, origin, remoteID 
 				continue
 			}
 			iri, _ := raw["iri"].(string)
-			kind := strings.ReplaceAll(target, "_", "-")
 			if iri == "" {
 				iri = fmt.Sprintf("%s/api/v1/%s/%s", origin, kind, id)
 			}
-			if util.IsLocalIRI(iri) || !remoteSyncIRIMatchesOrigin(iri, origin) {
+			if util.IsLocalIRI(iri) || !remoteSyncIRIMatchesOrigin(iri, origin) || locked[iri] {
 				continue
 			}
 			c.record(app, target, id, origin, iri, raw)
