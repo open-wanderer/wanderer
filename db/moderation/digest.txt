@@ -1,0 +1,11 @@
+Reports to review
+
+New reports: {{.New}}
+Open reports: {{.Open}}
+
+Review them here: {{.Link}}
+{{if .LocalOnly}}
+This address only works from the server itself, for example through an SSH tunnel. To change it, set POCKETBASE_ADMIN_URL to the address of the backend.
+{{end}}
+This email contains no details of the reports. Sign in as a superuser to read them.
+You get at most one email an hour, and none when nothing new arrived.

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f9f9f9;
+            color: #333333;
+        }
+
+        .email-container {
+            margin: 20px auto;
+            padding: 20px;
+            max-width: 600px;
+            background-color: #ffffff;
+            border-radius: 10px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .header {
+            background-color: #242734;
+            color: #ffffff;
+            text-align: center;
+            padding: 20px;
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
+        }
+
+        .header img {
+            max-width: 150px;
+        }
+
+        .header span {
+            font-size: 24px;
+            color: #ffffff;
+        }
+
+        .content {
+            margin: 20px 0;
+            font-size: 16px;
+            line-height: 1.6;
+            background: #f1f1f1;
+            padding: 12px;
+            border-radius: 5px;
+        }
+
+        .content h1 {
+            font-size: 20px;
+            margin: 0 0 12px 0;
+        }
+
+        .content p {
+            margin: 4px 0;
+        }
+
+        .button {
+            display: inline-block;
+            background-color: #242734;
+            color: #ffffff !important;
+            padding: 10px 20px;
+            border-radius: 5px;
+            text-decoration: none;
+            font-weight: bold;
+            margin: 12px 0 8px 0;
+        }
+
+        .address {
+            font-size: 14px;
+            word-break: break-all;
+        }
+
+        .footer {
+            text-align: center;
+            font-size: 14px;
+            color: #777777;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="email-container">
+        <div class="header">
+            {{if .LogoURL}}<img src="{{.LogoURL}}" alt="wanderer" />{{else}}<span>wanderer</span>{{end}}
+        </div>
+        <div class="content">
+            <h1>Reports to review</h1>
+            <p>New reports: {{.New}}</p>
+            <p>Open reports: {{.Open}}</p>
+            <div>
+                <a class="button" href="{{.Link}}">Open the review page</a>
+            </div>
+            <p class="address">If the button does not work, open this address:<br>{{.Link}}</p>
+        </div>
+        {{if .LocalOnly}}<div class="footer">
+            <p>This address only works from the server itself, for example through an SSH tunnel. To change it, set POCKETBASE_ADMIN_URL to the address of the backend.</p>
+        </div>
+        {{end}}<div class="footer">
+            <p>This email contains no details of the reports. Sign in as a superuser to read them.</p>
+            <p>You get at most one email an hour, and none when nothing new arrived.</p>
+        </div>
+    </div>
+</body>
+
+</html>

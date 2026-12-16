@@ -21,6 +21,7 @@ import (
 	"pocketbase/commands"
 	"pocketbase/federation"
 	"pocketbase/hooks"
+	"pocketbase/moderation"
 	"pocketbase/pluginsystem"
 	"pocketbase/routes"
 	"pocketbase/services/regions"
@@ -293,6 +294,7 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordAfterDeleteSuccess("blocks").BindFunc(hooks.UnblockShareIndexHandler(client))
 
 	app.OnRecordCreateRequest("reports").BindFunc(hooks.CreateReportHandler())
+	app.OnRecordAfterCreateSuccess("reports").BindFunc(moderation.NotifyNewReport())
 	app.OnRecordEnrich("reports").BindFunc(hooks.EnrichReport())
 	app.OnRecordEnrich("activitypub_actors").BindFunc(suspension.EnrichActor())
 	app.OnRecordEnrich("users_anonymous").BindFunc(suspension.EnrichAnonymousUser())
@@ -473,6 +475,10 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	se.Router.GET("/regions/{id}/geometry", routes.RegionGeometryGet).Bind(apis.RequireSuperuserAuth())
 }
 
+// reportDigestSchedule runs the check that sends the hourly digest of new
+// reports.
+const reportDigestSchedule = "*/5 * * * *"
+
 // suspensionSearchSchedule runs the sweep that removes documents of suspended
 // accounts from the search indexes.
 const suspensionSearchSchedule = "*/5 * * * *"
@@ -502,6 +508,12 @@ func registerCronJobs(app core.App, client meilisearch.ServiceManager) {
 
 	app.Cron().MustAdd("search-repair", repairSchedule, func() {
 		runSearchRepair(app, client)
+	})
+
+	app.Cron().MustAdd("report-digest", reportDigestSchedule, func() {
+		if _, err := moderation.SendDueDigest(app, time.Now()); err != nil {
+			app.Logger().Error(fmt.Sprintf("Report digest failed: %v", err))
+		}
 	})
 
 	app.Cron().MustAdd("suspension-search", suspensionSearchSchedule, func() {
