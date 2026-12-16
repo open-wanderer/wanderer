@@ -13,6 +13,7 @@ import (
 	"path"
 	"pocketbase/federation"
 	"pocketbase/services/routeimage"
+	"pocketbase/suspension"
 	"pocketbase/util"
 	"regexp"
 	"slices"
@@ -123,6 +124,14 @@ func RemoteTrailGet(e *core.RequestEvent) error {
 			return e.NotFoundError("Trail not found", nil)
 		}
 
+		// A stored copy of a hidden author's trail is answered before any
+		// sync, so a visit costs the origin nothing.
+		if record.Id != "" {
+			if refusal, hidden := suspension.HiddenContentRefusal(e.App, "trails", record); hidden {
+				return refusal
+			}
+		}
+
 		// If the record has no ID, it's a new Shell
 		if record.Id == "" || record.GetBool("needs_full_sync") && (!hasCompletedFullSync(record) || util.IsLocalIRI(record.GetString("iri")) || remoteRecordHasLocalAuthor(e.App, record)) {
 			// Blocking sync for new records
@@ -207,6 +216,11 @@ func RemoteTrailGet(e *core.RequestEvent) error {
 	canAccess, err := e.App.CanAccessRecord(record, reqInfo, record.Collection().ViewRule)
 
 	if err != nil || !canAccess {
+		if err == nil {
+			if refusal, hidden := suspension.HiddenContentRefusal(e.App, "trails", record); hidden {
+				return refusal
+			}
+		}
 		return e.ForbiddenError("forbidden", err)
 	}
 

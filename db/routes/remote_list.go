@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"pocketbase/federation"
+	"pocketbase/suspension"
 	"pocketbase/util"
 	"slices"
 	"strings"
@@ -64,6 +65,12 @@ func RemoteListGet(e *core.RequestEvent) error {
 			return e.InternalServerError("Failed to resolve list", err)
 		} else if locked {
 			return e.NotFoundError("List not found", nil)
+		}
+
+		if record.Id != "" {
+			if refusal, hidden := suspension.HiddenContentRefusal(e.App, "lists", record); hidden {
+				return refusal
+			}
 		}
 
 		if record.Id == "" || record.GetBool("needs_full_sync") && (!hasCompletedFullSync(record) || util.IsLocalIRI(record.GetString("iri")) || remoteRecordHasLocalAuthor(e.App, record)) {
@@ -140,6 +147,11 @@ func RemoteListGet(e *core.RequestEvent) error {
 	canAccess, err := e.App.CanAccessRecord(record, reqInfo, record.Collection().ViewRule)
 
 	if err != nil || !canAccess {
+		if err == nil {
+			if refusal, hidden := suspension.HiddenContentRefusal(e.App, "lists", record); hidden {
+				return refusal
+			}
+		}
 		return e.ForbiddenError("forbidden", err)
 	}
 

@@ -65,6 +65,8 @@ func setupGoneTest(t *testing.T, status int, collection, path string, handler fu
 		&core.TextField{Name: "iri"},
 		&core.BoolField{Name: "is_local"},
 		&core.DateField{Name: "last_fetched"},
+		&core.DateField{Name: "suspended_at"},
+		&core.BoolField{Name: "origin_suspended"},
 	)
 	if err := app.Save(actors); err != nil {
 		t.Fatal(err)

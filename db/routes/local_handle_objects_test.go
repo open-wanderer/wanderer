@@ -26,7 +26,8 @@ func localHandleObjectFixture(t *testing.T) (*pbtests.TestApp, *core.Record, *co
 	drainTestAppStartupLogs(t, app)
 	actors := core.NewBaseCollection("activitypub_actors")
 	actors.Fields.Add(&core.TextField{Name: "user"}, &core.BoolField{Name: "is_local"},
-		&core.TextField{Name: "preferred_username"}, &core.TextField{Name: "domain"}, &core.TextField{Name: "iri"})
+		&core.TextField{Name: "preferred_username"}, &core.TextField{Name: "domain"}, &core.TextField{Name: "iri"},
+		&core.DateField{Name: "suspended_at"}, &core.BoolField{Name: "origin_suspended"})
 	settings := core.NewBaseCollection("settings")
 	settings.Fields.Add(&core.TextField{Name: "user"}, &core.TextField{Name: "bio"})
 	follows := core.NewBaseCollection("follows")

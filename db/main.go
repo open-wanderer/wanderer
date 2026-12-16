@@ -294,6 +294,8 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 
 	app.OnRecordCreateRequest("reports").BindFunc(hooks.CreateReportHandler())
 	app.OnRecordEnrich("reports").BindFunc(hooks.EnrichReport())
+	app.OnRecordEnrich("activitypub_actors").BindFunc(suspension.EnrichActor())
+	app.OnRecordEnrich("users_anonymous").BindFunc(suspension.EnrichAnonymousUser())
 
 	app.OnRecordsListRequest("plugin_instances").BindFunc(hooks.ListPluginInstanceHandler())
 	app.OnRecordViewRequest("plugin_instances").BindFunc(hooks.ViewPluginInstanceHandler())
@@ -356,6 +358,7 @@ func onBeforeServeHandler(client meilisearch.ServiceManager) func(se *core.Serve
 
 func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	se.Router.Bind(suspension.Middleware())
+	se.Router.Bind(suspension.RefuseHiddenRecords())
 
 	se.Router.GET("/health", routes.Health)
 	se.Router.GET("/trail/gpx-limit", routes.TrailGpxLimit)

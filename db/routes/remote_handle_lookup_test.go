@@ -83,7 +83,8 @@ func setupHandleLookupTest(t *testing.T, origin string, status int) *handleLooku
 	save(settings)
 	actors := core.NewBaseCollection("activitypub_actors")
 	actors.Fields.Add(&core.TextField{Name: "preferred_username"}, &core.TextField{Name: "domain"}, &core.TextField{Name: "iri"}, &core.TextField{Name: "public_key"},
-		&core.BoolField{Name: "is_local"}, &core.DateField{Name: "last_fetched"}, &core.RelationField{Name: "user", CollectionId: users.Id, MaxSelect: 1})
+		&core.BoolField{Name: "is_local"}, &core.DateField{Name: "last_fetched"}, &core.RelationField{Name: "user", CollectionId: users.Id, MaxSelect: 1},
+		&core.DateField{Name: "suspended_at"}, &core.BoolField{Name: "origin_suspended"})
 	save(actors)
 	follows := core.NewBaseCollection("follows")
 	follows.Fields.Add(&core.RelationField{Name: "follower", CollectionId: actors.Id, MaxSelect: 1},

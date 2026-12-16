@@ -61,6 +61,15 @@ func RemoteProfileFollowsList(e *core.RequestEvent) error {
 		return e.NotFoundError("Actor not found", err)
 	}
 
+	if util.ActorHidden(actor) {
+		// Nobody enumerates the followers of a suspended account, and its
+		// server is not asked.
+		return e.JSON(http.StatusOK, map[string]any{
+			"page": page, "perPage": 10, "totalItems": 0, "totalPages": 0,
+			"items": []*core.Record{}, "next": "",
+		})
+	}
+
 	collectionIRI := actor.GetString(followType)
 	if collectionIRI == "" {
 		return e.BadRequestError(fmt.Sprintf("Actor has no %s collection", followType), nil)
@@ -151,7 +160,7 @@ func RemoteProfileFollowsList(e *core.RequestEvent) error {
 	}
 	resolvedItems := make([]*core.Record, 0, len(items))
 	for _, itemActor := range slots {
-		if itemActor != nil && !blocked[itemActor.Id] {
+		if itemActor != nil && !blocked[itemActor.Id] && !util.ActorHidden(itemActor) {
 			resolvedItems = append(resolvedItems, itemActor)
 		}
 	}

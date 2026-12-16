@@ -30,7 +30,7 @@ func TestRemoteGetHandlersApplyExpansionViewRules(t *testing.T) {
 	users := core.NewAuthCollection("xt_remote_users")
 	save(users)
 	actors := core.NewBaseCollection("activitypub_actors")
-	actors.Fields.Add(&core.RelationField{Name: "user", CollectionId: users.Id, MaxSelect: 1})
+	actors.Fields.Add(&core.RelationField{Name: "user", CollectionId: users.Id, MaxSelect: 1}, &core.DateField{Name: "suspended_at"}, &core.BoolField{Name: "origin_suspended"})
 	actors.ViewRule = types.Pointer("")
 	save(actors)
 	trails := core.NewBaseCollection("trails")

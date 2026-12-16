@@ -67,6 +67,8 @@ func newBackgroundPanicFixture(t *testing.T, collectionName, path string) (core.
 		&core.TextField{Name: "iri"},
 		&core.BoolField{Name: "is_local"},
 		&core.DateField{Name: "last_fetched"},
+		&core.DateField{Name: "suspended_at"},
+		&core.BoolField{Name: "origin_suspended"},
 	)
 	save(actors)
 	actor := core.NewRecord(actors)

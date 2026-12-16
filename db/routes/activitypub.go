@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"pocketbase/federation"
+	"pocketbase/suspension"
 	"pocketbase/util"
 	"regexp"
 	"runtime/debug"
@@ -73,7 +74,13 @@ func ActivitypubActor(e *core.RequestEvent) error {
 			return e.NotFoundError("Not found", err)
 		}
 		return err
-	} else if err != nil && actor != nil {
+	}
+	if util.ActorHidden(actor) {
+		// A suspended account answers with its handle only, also when its
+		// profile is private or its server can't be reached.
+		return e.JSON(http.StatusOK, map[string]any{"actor": suspension.RedactedActor(actor), "error": nil})
+	}
+	if err != nil {
 		if errors.Is(err, federation.ErrProfilePrivate) {
 			// this is our own profile
 			if e.Auth != nil && actor.GetString("user") == e.Auth.Id {
@@ -301,6 +308,9 @@ func ActivitypubActorFollow(e *core.RequestEvent) error {
 	if err != nil {
 		return err
 	}
+	if util.ActorHidden(actor) {
+		return suspension.ContentRefusal()
+	}
 
 	var userActor *core.Record
 	if e.Auth != nil {
@@ -358,6 +368,11 @@ func ActivitypubTrail(e *core.RequestEvent) error {
 	}
 	canAccess, err := e.App.CanAccessRecord(trail, reqInfo, trail.Collection().ViewRule)
 	if err != nil || !canAccess {
+		if err == nil {
+			if refusal, hidden := suspension.HiddenContentRefusal(e.App, "trails", trail); hidden {
+				return refusal
+			}
+		}
 		return e.NotFoundError("trail not found", nil)
 	}
 
@@ -382,6 +397,11 @@ func ActivitypubComment(e *core.RequestEvent) error {
 	}
 	canAccess, err := e.App.CanAccessRecord(comment, reqInfo, comment.Collection().ViewRule)
 	if err != nil || !canAccess {
+		if err == nil {
+			if refusal, hidden := suspension.HiddenContentRefusal(e.App, "comments", comment); hidden {
+				return refusal
+			}
+		}
 		return e.NotFoundError("comment not found", nil)
 	}
 
