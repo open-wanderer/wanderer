@@ -502,10 +502,8 @@ func processCreateOrUpdateTrailActivity(activity pub.Activity, app core.App, act
 		return err
 	}
 
-	if recipient != nil && !isLocalInstanceRecipient(recipient) {
-		if _, err := util.InsertIntoFeed(app, recipient.Id, actor.Id, trail.Id, util.TrailFeed); err != nil {
-			return err
-		}
+	if err := insertIntoRecipientFeed(app, actor, recipient, trail.Id, util.TrailFeed); err != nil {
+		return err
 	}
 
 	// Among parallel deliveries of the same activity, only the delivery
@@ -722,7 +720,7 @@ func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App,
 	// A peer's summit log reaches a user inbox and the instance inbox. A Create of
 	// one that is already stored changes nothing; edits arrive as Updates.
 	if !newSummitLog && activity.Type == pub.CreateType {
-		return insertSummitLogIntoFeed(app, actor, recipient, logObject.ID.String())
+		return insertIntoRecipientFeed(app, actor, recipient, record.Id, util.SummitLogFeed)
 	}
 
 	var distance, duration, elevation_gain, elevation_loss float64
@@ -828,11 +826,16 @@ func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App,
 
 	util.SanitizeHTMLFieldsWithLimits(record)
 	err = app.Save(record)
+	if util.RemoteObjectStoredMeanwhile(app, "summit_logs", record, err) {
+		// A parallel delivery of the same Create stored the log and sends its
+		// notifications; this delivery only feeds its own recipient.
+		return insertSummitLogIntoFeed(app, actor, recipient, logObject.ID.String())
+	}
 	if err != nil {
 		return err
 	}
 
-	if err := insertSummitLogIntoFeed(app, actor, recipient, logObject.ID.String()); err != nil {
+	if err := insertIntoRecipientFeed(app, actor, recipient, record.Id, util.SummitLogFeed); err != nil {
 		return err
 	}
 
@@ -882,11 +885,25 @@ func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App,
 	return nil
 }
 
+// recipientHasFeed reports whether the user whose inbox an activity reached
+// gets the activity's object in their feed. The instance inbox has no feed,
+// and an author's own items enter their feed when they create them.
+func recipientHasFeed(actor, recipient *core.Record) bool {
+	return recipient != nil && !isLocalInstanceRecipient(recipient) && recipient.Id != actor.Id
+}
+
+func insertIntoRecipientFeed(app core.App, actor, recipient *core.Record, itemID string, feedType util.FeedType) error {
+	if !recipientHasFeed(actor, recipient) {
+		return nil
+	}
+	_, err := util.InsertIntoFeed(app, recipient.Id, actor.Id, itemID, feedType)
+	return err
+}
+
 // insertSummitLogIntoFeed adds the stored summit log with the given IRI to the
-// feed of the user whose inbox the activity reached. The instance inbox has no
-// feed.
-func insertSummitLogIntoFeed(app core.App, actor *core.Record, recipient *core.Record, iri string) error {
-	if recipient == nil || isLocalInstanceRecipient(recipient) || recipient.Id == actor.Id {
+// recipient's feed.
+func insertSummitLogIntoFeed(app core.App, actor, recipient *core.Record, iri string) error {
+	if !recipientHasFeed(actor, recipient) {
 		return nil
 	}
 	summitLog, err := app.FindFirstRecordByData("summit_logs", "iri", iri)
@@ -896,8 +913,7 @@ func insertSummitLogIntoFeed(app core.App, actor *core.Record, recipient *core.R
 		}
 		return err
 	}
-	_, err = util.InsertIntoFeed(app, recipient.Id, actor.Id, summitLog.Id, util.SummitLogFeed)
-	return err
+	return insertIntoRecipientFeed(app, actor, recipient, summitLog.Id, util.SummitLogFeed)
 }
 
 func processCreateOrUpdateListActivity(activity pub.Activity, app core.App, actor *core.Record, recipient *core.Record) error {
@@ -906,10 +922,8 @@ func processCreateOrUpdateListActivity(activity pub.Activity, app core.App, acto
 		return err
 	}
 
-	if recipient != nil && !isLocalInstanceRecipient(recipient) {
-		if _, err := util.InsertIntoFeed(app, recipient.Id, actor.Id, list.Id, util.ListFeed); err != nil {
-			return err
-		}
+	if err := insertIntoRecipientFeed(app, actor, recipient, list.Id, util.ListFeed); err != nil {
+		return err
 	}
 
 	return nil
