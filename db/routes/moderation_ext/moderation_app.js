@@ -23,6 +23,7 @@ document.addEventListener('alpine:init', function () {
     suspended: 'Author suspended'
   };
   var VIEWS = ['open', 'resolved'];
+  var LIST_VIEWS = ['open', 'resolved', 'suspended'];
   var LOGIN = {
     none: {
       title: 'Admin login required',
@@ -52,6 +53,12 @@ document.addEventListener('alpine:init', function () {
   var TOKEN_RENEW_MARGIN = 15000;
   var ERROR_SERVER = 'The server reported an error. Refresh the case to see what changed, then try again.';
   var ERROR_NO_ANSWER = 'No answer from the server. Refresh the case to see whether it went through.';
+  var LOOKUP_ERRORS = {
+    handle_invalid: 'No user with this handle is known to this server. Check the spelling, including the server name.',
+    unknown_user: 'No user with this handle is known to this server. Check the spelling, including the server name.',
+    instance_account: 'This is the account of the server itself. It can\'t be suspended.'
+  };
+  var LOOKUP_ERROR_NETWORK = 'The server could not be reached. Try again.';
 
   function has(map, key) {
     return Object.prototype.hasOwnProperty.call(map, key);
@@ -75,6 +82,139 @@ document.addEventListener('alpine:init', function () {
 
   function countLine(count, one, many) {
     return count === 1 ? one : count + ' ' + many;
+  }
+
+  // The line of a suspend dialog about the open reports, in the state of the
+  // lookup of their number.
+  function reportsLine(app) {
+    var d = app.dialog;
+    if (d.countsState === 'loading') { return { text: 'Counting open reports.', type: 'loading' }; }
+    if (d.countsState === 'failed') { return { text: 'Could not count the open reports.', type: 'failed' }; }
+    var open = d.counts ? d.counts.open_reports : 0;
+    if (open === 0) { return { text: 'There are no open reports on them.' }; }
+    return {
+      text: open === 1
+        ? '1 open report on them and on everything they posted is closed.'
+        : open + ' open reports on them and on everything they posted are closed.'
+    };
+  }
+
+  // Asks again for the number of open reports on the account of a dialog, from
+  // the case it was opened on or by its handle.
+  async function fetchOpenReports(app) {
+    var subject = app.dialog.subject;
+    var found;
+    if (app.dialog.from === 'case') {
+      var loaded = await app.api('GET', '/moderation/api/case?kind=' + encodeURIComponent(app.caseKind) +
+        '&iri=' + encodeURIComponent(app.caseIri));
+      found = loaded.author ? { actor: loaded.author.id, open_reports: loaded.author.open_reports } : null;
+    } else {
+      var looked = await app.api('GET', '/moderation/api/lookup?handle=' + encodeURIComponent(subject.handle));
+      found = { actor: looked.actor, open_reports: looked.open_reports };
+    }
+    if (!found || found.actor !== subject.id) { throw { status: 404, code: '', body: null }; }
+    return { open_reports: found.open_reports };
+  }
+
+  function suspendDialog(local) {
+    return {
+      destructive: true,
+      noun: 'suspension',
+      counts: true,
+      loadingText: 'Counting open reports',
+      title: function (app) { return 'Suspend ' + app.dialog.subject.handle + '?'; },
+      lead: function (app) { return app.dialog.subject.handle; },
+      dismiss: function () { return 'Don\'t suspend'; },
+      confirm: function () { return 'Suspend user'; },
+      status: function () { return 'Suspending user'; },
+      fetchCounts: fetchOpenReports,
+      changedCounts: function (body) {
+        return body && typeof body.open_reports === 'number' ? { open_reports: body.open_reports } : null;
+      },
+      lines: function (app) {
+        var subject = app.dialog.subject;
+        var handle = subject.handle;
+        var lines;
+        if (local) {
+          lines = [
+            { text: handle + ' can\'t sign in. Open sessions and API tokens stop working. With the right password they see "This account is suspended".' },
+            { text: 'Their profile, trails, lists, comments and summit logs are hidden on this server. So are the comments and summit logs other people wrote on their trails.' },
+            { text: 'Nothing is deleted. Other servers are told that the account is suspended. Newer wanderer servers then hide the account too. A server that can\'t be reached misses the message, and servers on older wanderer versions keep showing the copies they already have.' },
+            reportsLine(app),
+            { text: 'While suspended they can\'t delete their account. If they ask, you can delete it in the dashboard. That can\'t be undone, and other servers are told to delete the account too.' },
+            { text: 'You can unsuspend them at any time. On this server, everything they posted shows again.', strong: true }
+          ];
+        } else {
+          lines = [
+            { text: 'Their profile, trails, lists, comments and summit logs are hidden on this server.' },
+            { text: 'Whatever they send from ' + subject.host + ' while they are suspended is dropped. It is not delivered later, not even after you unsuspend them.' },
+            { text: 'People here who follow them keep the follow. It pauses and works again after you unsuspend.' },
+            { text: 'Nothing is deleted and nothing is sent to ' + subject.host + '.' },
+            reportsLine(app),
+            { text: 'You can unsuspend them at any time. Their content shows again on this server. What was dropped in the meantime does not come back.', strong: true }
+          ];
+        }
+        return lines;
+      },
+      run: async function (app) {
+        var subject = app.dialog.subject;
+        var done = await app.api('POST', '/moderation/api/suspend', {
+          actor: subject.id, expected_reports: app.dialog.counts.open_reports
+        });
+        app.closeDialog(false);
+        var closed = plural(done.resolved, 'report', 'reports') + ' closed.';
+        return done.outcome === 'already_suspended'
+          ? subject.handle + ' was already suspended. ' + closed
+          : subject.handle + ' suspended. ' + closed;
+      },
+      after: function (app, subject) { return app.afterSuspended(subject); }
+    };
+  }
+
+  function unsuspendDialog(local) {
+    return {
+      destructive: false,
+      noun: 'change',
+      counts: false,
+      title: function (app) { return 'Unsuspend ' + app.dialog.subject.handle + '?'; },
+      lead: function (app) { return app.dialog.subject.handle; },
+      dismiss: function () { return 'Don\'t unsuspend'; },
+      confirm: function () { return 'Unsuspend user'; },
+      status: function () { return 'Unsuspending user'; },
+      lines: function (app) {
+        var subject = app.dialog.subject;
+        if (local) {
+          return [
+            { text: subject.handle + ' can sign in again.' },
+            { text: 'On this server, their profile and everything the suspension hid is shown again.' },
+            { text: 'Other servers are told that the account is active again. A server that can\'t be reached misses the message and keeps hiding the account until it next refreshes it. Servers on older wanderer versions never hid it.' },
+            { text: 'Reports that were closed by the suspension stay closed.' },
+            { text: 'You can suspend them again at any time.' }
+          ];
+        }
+        var lines = [
+          { text: 'Their profile and content show on this server again.' },
+          { text: 'Activities from ' + subject.host + ' for them are accepted again. Anything sent while they were suspended is not replayed.' },
+          { text: 'Follows of them work again.' }
+        ];
+        if (subject.origin) {
+          lines.push({ text: subject.host + ' has also suspended them. They stay hidden until ' + subject.host + ' lifts it.' });
+        }
+        lines.push({ text: 'Reports that were closed by the suspension stay closed.' });
+        return lines;
+      },
+      run: async function (app) {
+        var subject = app.dialog.subject;
+        var done = await app.api('POST', '/moderation/api/unsuspend', { actor: subject.id });
+        app.closeDialog(false);
+        if (done.outcome !== 'unsuspended') {
+          return subject.handle + ' was not suspended by this server. Nothing changed.';
+        }
+        return subject.handle + ' unsuspended.' +
+          (done.origin_suspended ? ' ' + subject.host + ' has also suspended them and has to lift that itself.' : '');
+      },
+      after: function (app, subject) { return app.afterUnsuspended(subject); }
+    };
   }
 
   // The dialogs are data: what each one says and does. app is the component.
@@ -191,7 +331,12 @@ document.addEventListener('alpine:init', function () {
         app.closeDialog(false);
         return done.lifted ? 'Lock lifted. ' + app.comeBackSentence('') : 'The lock was already lifted. Nothing changed.';
       }
-    }
+    },
+
+    suspend_local: suspendDialog(true),
+    suspend_remote: suspendDialog(false),
+    unsuspend_local: unsuspendDialog(true),
+    unsuspend_remote: unsuspendDialog(false)
   };
 
   Alpine.data('moderationApp', function () {
@@ -210,6 +355,10 @@ document.addEventListener('alpine:init', function () {
       queue: { items: [], total: 0 },
       queueView: '',
       queueLoaded: false,
+      suspended: { items: [], total: 0 },
+      suspendedLoaded: false,
+      lookupHandle: '',
+      lookup: { busy: false, error: '', result: null, run: 0 },
       pendingFocus: '',
       openedKey: '',
 
@@ -236,7 +385,7 @@ document.addEventListener('alpine:init', function () {
       fileToken: '',
       tokenTimer: null,
 
-      dialog: { open: false, kind: '', busy: false, error: '', counts: null, countsState: 'idle', opener: null },
+      dialog: { open: false, kind: '', busy: false, error: '', counts: null, countsState: 'idle', opener: null, from: '', subject: null },
       countsRun: 0,
 
       init() {
@@ -315,13 +464,13 @@ document.addEventListener('alpine:init', function () {
           try { iri = decodeURIComponent(parts.slice(3).join('/')); } catch (_) { }
           if (iri) { return { screen: 'case', view: parts[1], kind: parts[2], iri: iri }; }
         }
-        if (VIEWS.indexOf(parts[0]) >= 0 && parts.length <= 2) {
+        if (LIST_VIEWS.indexOf(parts[0]) >= 0 && parts.length <= 2) {
           var offset = 0;
           if (parts.length === 2) {
             if (!/^\d+$/.test(parts[1])) { return { screen: 'queue', view: 'open', offset: 0, invalid: true }; }
             offset = parseInt(parts[1], 10);
           }
-          return { screen: 'queue', view: parts[0], offset: offset };
+          return { screen: parts[0] === 'suspended' ? 'suspended' : 'queue', view: parts[0], offset: offset };
         }
         return { screen: 'queue', view: 'open', offset: 0, invalid: hash !== '' && hash !== '#' };
       },
@@ -348,8 +497,14 @@ document.addEventListener('alpine:init', function () {
         }
         this.caseKey = '';
         this.current = null;
-        this.screen = 'queue';
+        this.result = '';
+        this.screen = target.screen;
         this.offset = target.offset;
+        if (target.screen === 'suspended') {
+          if (previousOffset !== target.offset || previousScreen === 'case' || previousScreen === 'gone') { this.pendingFocus = 'first'; }
+          this.loadSuspended();
+          return;
+        }
         if (previousScreen === 'case' || previousScreen === 'gone') {
           this.pendingFocus = this.openedKey || 'first';
         } else if (previousOffset !== target.offset) {
@@ -375,6 +530,9 @@ document.addEventListener('alpine:init', function () {
         this.loadState();
         if (this.screen === 'queue') {
           this.loadQueue();
+        } else if (this.screen === 'suspended') {
+          this.result = '';
+          this.loadSuspended();
         } else {
           this.resetCase();
           this.loadCase(false);
@@ -424,6 +582,35 @@ document.addEventListener('alpine:init', function () {
         }
       },
 
+      async loadSuspended() {
+        var id = ++this.sequence;
+        this.loading = true;
+        this.loadError = false;
+        try {
+          var page = await this.api('GET', '/moderation/api/suspended?offset=' + this.offset);
+          if (id !== this.sequence) { return; }
+          if (page.items.length === 0 && page.total > 0 && this.offset > 0) {
+            var last = Math.floor((page.total - 1) / PAGE_SIZE) * PAGE_SIZE;
+            history.replaceState(null, '', '#/suspended' + (last > 0 ? '/' + last : ''));
+            this.offset = last;
+            this.pendingFocus = 'first';
+            this.loading = false;
+            return this.loadSuspended();
+          }
+          this.suspended = page;
+          this.suspendedLoaded = true;
+          this.liveStatus = this.pagerVisible
+            ? this.pagerText
+            : plural(page.total, 'suspended user', 'suspended users');
+          await this.$nextTick();
+          this.applyPendingFocus();
+        } catch (error) {
+          if (id === this.sequence && !this.endedSession(error)) { this.loadError = true; this.liveStatus = 'Could not load'; }
+        } finally {
+          if (id === this.sequence) { this.loading = false; }
+        }
+      },
+
       // Moves focus to the row that was opened, else to the first row, else to
       // the title of the empty state, so focus never drops to the page.
       applyPendingFocus() {
@@ -431,6 +618,12 @@ document.addEventListener('alpine:init', function () {
         this.pendingFocus = '';
         if (!wanted) { return; }
         var self = this;
+        if (this.screen === 'suspended') {
+          this.focusSoon(function () {
+            return self.$root.querySelector('.suspended-row .btn') || document.getElementById('suspended-help');
+          });
+          return;
+        }
         this.focusSoon(function () {
           var rows = self.$root.querySelectorAll('.queue-row');
           if (wanted !== 'first') {
@@ -517,11 +710,13 @@ document.addEventListener('alpine:init', function () {
           ? 'Nothing to review. New reports appear after you refresh.'
           : 'Resolved reports stay until the reporter\'s or the reported account is deleted. Their saved copies are deleted 30 days after resolving.';
       },
-      get pagerVisible() { return this.queue.total > PAGE_SIZE; },
-      get hasNextPage() { return this.offset + PAGE_SIZE < this.queue.total; },
+      get pagedList() { return this.screen === 'suspended' ? this.suspended : this.queue; },
+      get pagerVisible() { return this.pagedList.total > PAGE_SIZE; },
+      get hasNextPage() { return this.offset + PAGE_SIZE < this.pagedList.total; },
       get pagerText() {
-        var last = Math.min(this.offset + this.queue.items.length, this.queue.total);
-        return 'Showing ' + (this.offset + 1) + ' to ' + last + ' of ' + this.queue.total;
+        var list = this.pagedList;
+        var last = Math.min(this.offset + list.items.length, list.total);
+        return 'Showing ' + (this.offset + 1) + ' to ' + last + ' of ' + list.total;
       },
 
       rowKey(row) { return row.kind + ' ' + row.iri; },
@@ -794,8 +989,9 @@ document.addEventListener('alpine:init', function () {
       // Runs one action: all action buttons wait while it runs, a refusal is
       // said in words under the Actions heading, and after a success the case is
       // read again and the focus moves to the result line. fn returns the
-      // sentence to show, or throws what api throws.
-      async runAction(name, fn, onError) {
+      // sentence to show, or throws what api throws. A caller that does not act on
+      // a case passes after, which takes the place of reading the case again.
+      async runAction(name, fn, onError, after) {
         if (this.busy !== '') { return false; }
         this.busy = name;
         this.actionError = '';
@@ -803,7 +999,7 @@ document.addEventListener('alpine:init', function () {
           this.result = await fn();
         } catch (error) {
           if (this.endedSession(error)) { return false; }
-          if (error.status === 404) {
+          if (error.status === 404 && this.screen === 'case') {
             this.current = null;
             this.screen = 'gone';
             return false;
@@ -814,6 +1010,10 @@ document.addEventListener('alpine:init', function () {
           return false;
         } finally {
           this.busy = '';
+        }
+        if (after) {
+          await after();
+          return true;
         }
         await this.loadCase(false);
         this.loadState();
@@ -903,6 +1103,44 @@ document.addEventListener('alpine:init', function () {
       get busyText() {
         if (this.busy === 'resolve') { return 'Resolving reports'; }
         return this.busy.indexOf('reopen:') === 0 ? 'Reopening report' : '';
+      },
+
+      // ── Suspend and lift ───────────────────────────────
+      get canSuspend() { return !!this.current.author && !this.current.author.suspended_here; },
+      get canUnsuspend() { return !!this.current.author && this.current.author.suspended_here; },
+
+      get suspendSentence() {
+        var author = this.current.author;
+        var closes = ' Closes ' + plural(author.open_reports, 'open report', 'open reports') + ' on them and their content.';
+        if (author.is_local) {
+          return author.handle + ' can\'t sign in and everything they posted is hidden. Nothing is deleted. You can undo it.' + closes;
+        }
+        return 'Hides ' + author.handle + ' and everything from them on this server. Nothing is deleted and nothing is sent to ' +
+          author.host + '. You can undo it.' + closes;
+      },
+
+      get unsuspendSentence() {
+        var author = this.current.author;
+        return 'Shows ' + author.handle + ' and their content again.' +
+          (author.suspended_by_origin ? ' ' + author.host + ' has also suspended them and has to lift that itself.' : '');
+      },
+
+      subjectOfAuthor(author) {
+        return { id: author.id, handle: author.handle, host: author.host, isLocal: author.is_local, origin: author.suspended_by_origin };
+      },
+
+      subjectOfEntry(entry) {
+        return { id: entry.actor, handle: entry.handle, host: entry.host, isLocal: entry.is_local, origin: entry.origin };
+      },
+
+      openSuspend(event) {
+        var author = this.current.author;
+        this.openDialog(author.is_local ? 'suspend_local' : 'suspend_remote', event, 'case', this.subjectOfAuthor(author));
+      },
+
+      openUnsuspend(event) {
+        var author = this.current.author;
+        this.openDialog(author.is_local ? 'unsuspend_local' : 'unsuspend_remote', event, 'case', this.subjectOfAuthor(author));
       },
 
       get dashboardUrl() {
@@ -1013,6 +1251,7 @@ document.addEventListener('alpine:init', function () {
       },
       get dialogLead() {
         var found = this.current;
+        if (this.dialogSpec && this.dialogSpec.lead) { return this.dialogSpec.lead(this); }
         if (!this.dialog.open || !found) { return ''; }
         return '"' + (found.title || 'No name') + '" by ' + this.authorHandle;
       },
@@ -1028,7 +1267,7 @@ document.addEventListener('alpine:init', function () {
         var d = this.dialog;
         if (!this.dialogSpec) { return ''; }
         if (d.busy) { return this.dialogSpec.status(this); }
-        return d.countsState === 'loading' ? 'Checking what goes with the copy' : '';
+        return d.countsState === 'loading' ? this.dialogSpec.loadingText || 'Checking what goes with the copy' : '';
       },
       lineClass(line) {
         if (line.type === 'loading') { return 'dialog-status'; }
@@ -1037,15 +1276,17 @@ document.addEventListener('alpine:init', function () {
       },
 
       // The open dialog takes the focus, and the page behind it is inert.
-      openDialog(kind, event) {
-        if (this.busy !== '' || !this.current) { return; }
+      // from is where the dialog was opened ('case', 'list' or 'lookup'); an
+      // account dialog carries the account it is about as subject.
+      openDialog(kind, event, from, subject) {
+        if (this.busy !== '' || (!subject && !this.current)) { return; }
         var spec = DIALOGS[kind];
         this.dialog = {
           open: true, kind: kind, busy: false, error: '', counts: null, countsState: 'idle',
-          opener: event && event.currentTarget ? event.currentTarget : null
+          opener: event && event.currentTarget ? event.currentTarget : null, from: from || 'case', subject: subject || null
         };
         if (spec.counts) {
-          if (this.current.kind === 'trail') {
+          if (spec.fetchCounts || this.current.kind === 'trail') {
             this.loadDialogCounts();
           } else {
             this.dialog.counts = { comments: 0, summit_logs: 0, likes: 0, lists: 0, remote_comments: 0 };
@@ -1062,8 +1303,10 @@ document.addEventListener('alpine:init', function () {
         d.counts = null;
         d.error = '';
         try {
-          var counts = await this.api('GET', '/moderation/api/impact?kind=' + encodeURIComponent(this.caseKind) +
-            '&iri=' + encodeURIComponent(this.caseIri));
+          var spec = this.dialogSpec;
+          var counts = spec.fetchCounts ? await spec.fetchCounts(this) :
+            await this.api('GET', '/moderation/api/impact?kind=' + encodeURIComponent(this.caseKind) +
+              '&iri=' + encodeURIComponent(this.caseIri));
           if (run !== this.countsRun || !d.open) { return; }
           d.counts = counts;
           d.countsState = 'ready';
@@ -1081,11 +1324,12 @@ document.addEventListener('alpine:init', function () {
         if (!d.open) { return; }
         var opener = d.opener;
         this.countsRun++;
-        this.dialog = { open: false, kind: '', busy: false, error: '', counts: null, countsState: 'idle', opener: null };
+        this.dialog = { open: false, kind: '', busy: false, error: '', counts: null, countsState: 'idle', opener: null, from: '', subject: null };
         if (!returnFocus) { return; }
         this.focusSoon(function () {
           if (opener && document.body.contains(opener) && opener.offsetParent !== null) { return opener; }
-          return document.getElementById('case-result') || document.getElementById('actions-title');
+          return document.getElementById('case-result') || document.getElementById('actions-title') ||
+            document.getElementById('suspended-help');
         });
       },
 
@@ -1123,8 +1367,11 @@ document.addEventListener('alpine:init', function () {
         var self = this;
         d.busy = true;
         d.error = '';
+        var from = d.from;
+        var subject = d.subject;
+        var after = spec.after && from !== 'case' ? function () { return spec.after(self, subject); } : null;
         var done = await this.runAction(d.kind, function () { return spec.run(self); },
-          function (error) { return self.dialogFailed(error, spec); });
+          function (error) { return self.dialogFailed(error, spec); }, after);
         if (done) { return; }
         d.busy = false;
         if (!this.authenticated || this.screen === 'gone') { this.closeDialog(false); return; }
@@ -1137,8 +1384,10 @@ document.addEventListener('alpine:init', function () {
       async dialogFailed(error, spec) {
         var d = this.dialog;
         d.changed = false;
-        if (error.status === 409 && error.code === 'case_changed' && error.body && error.body.impact) {
-          d.counts = error.body.impact;
+        var fresh = error.status === 409 && error.code === 'case_changed' && error.body
+          ? (spec.changedCounts ? spec.changedCounts(error.body) : error.body.impact) : null;
+        if (fresh) {
+          d.counts = fresh;
           d.countsState = 'ready';
           d.changed = true;
           d.error = 'The numbers changed while this dialog was open. Check them and confirm again.';
@@ -1156,6 +1405,122 @@ document.addEventListener('alpine:init', function () {
       showNewReports() {
         this.newReports = 0;
         this.loadCase(false);
+      },
+
+      // ── Suspended view ─────────────────────────────────
+      entryLine(entry) {
+        if (entry.here && entry.origin) {
+          return entry.host + ' has also suspended this user and has to lift that itself.';
+        }
+        return entry.here ? '' : 'Only ' + entry.host + ' can lift this.';
+      },
+      entryAge(entry) { return entry.here ? 'Suspended ' + this.ageText(entry.suspended_at) : ''; },
+      entryKey(entry) { return entry.actor; },
+      unsuspendId(entry) { return 'unsuspend-' + entry.actor; },
+      unsuspendLabel(entry) { return 'Unsuspend ' + entry.handle; },
+      get suspendedEmpty() { return this.suspendedLoaded && !this.loadError && this.suspended.items.length === 0; },
+
+      openUnsuspendRow(entry, event) {
+        this.openDialog(entry.is_local ? 'unsuspend_local' : 'unsuspend_remote', event, 'list', this.subjectOfEntry(entry));
+      },
+
+      // After a suspension from the list or by handle: the list is read again
+      // and the focus goes to the row of the account, or to the result line when
+      // that row is on another page.
+      async afterSuspended(subject) {
+        this.lookupReset();
+        this.loadState();
+        await this.loadSuspended();
+        await this.$nextTick();
+        var listed = this.suspended.items.some(function (entry) { return entry.actor === subject.id && entry.here; });
+        this.focusFirst(listed ? 'unsuspend-' + subject.id : 'suspended-result');
+      },
+
+      // After a lift from the list the focus goes to the button of the next row,
+      // else the previous one, else the help line of the card.
+      async afterUnsuspended(subject) {
+        var items = this.suspended.items;
+        var index = -1;
+        items.forEach(function (entry, i) { if (entry.actor === subject.id) { index = i; } });
+        var next = [];
+        var before = [];
+        items.forEach(function (entry, i) {
+          if (entry.here && entry.actor !== subject.id) { (i > index ? next : before).push(entry.actor); }
+        });
+        before.reverse();
+        this.loadState();
+        await this.loadSuspended();
+        await this.$nextTick();
+        var kept = {};
+        this.suspended.items.forEach(function (entry) { if (entry.here) { kept[entry.actor] = true; } });
+        var target = next.concat(before).filter(function (actor) { return kept[actor]; })[0];
+        this.focusFirst(target ? 'unsuspend-' + target : 'suspended-help');
+      },
+
+      // ── Suspend without a report ───────────────────────
+      get lookupStatus() { return this.lookup.busy ? 'Looking up user' : ''; },
+      get lookupDisabled() { return this.lookup.busy || this.lookupHandle.trim() === ''; },
+      get previewKind() { return this.lookup.result.is_local ? 'Local user' : 'Remote user, ' + this.lookup.result.host; },
+      get previewReports() {
+        return plural(this.lookup.result.open_reports, 'open report', 'open reports') + ' on them and their content';
+      },
+
+      lookupEdited() {
+        this.lookup.run++;
+        this.lookup.result = null;
+        this.lookup.error = '';
+      },
+
+      lookupReset() {
+        this.lookup.run++;
+        this.lookup.result = null;
+        this.lookup.error = '';
+        this.lookupHandle = '';
+      },
+
+      dismissLookup() {
+        this.lookup.result = null;
+        this.focusFirst('lookup-handle');
+      },
+
+      // One lookup runs at a time. An answer for a handle that was edited while
+      // it was on its way is dropped.
+      async findUser() {
+        var lookup = this.lookup;
+        if (lookup.busy) { return; }
+        var handle = this.lookupHandle.trim();
+        lookup.result = null;
+        lookup.error = '';
+        this.result = '';
+        if (handle === '') {
+          lookup.error = 'Enter a handle.';
+          this.focusFirst('lookup-handle');
+          return;
+        }
+        var run = ++lookup.run;
+        lookup.busy = true;
+        try {
+          var found = await this.api('GET', '/moderation/api/lookup?handle=' + encodeURIComponent(handle));
+          if (run !== lookup.run) { return; }
+          if (found.here) {
+            lookup.error = found.handle + ' is already suspended by this server.';
+            return;
+          }
+          lookup.result = found;
+          await this.$nextTick();
+          this.focusFirst('lookup-suspend');
+        } catch (error) {
+          if (run !== lookup.run || this.endedSession(error)) { return; }
+          lookup.error = has(LOOKUP_ERRORS, error.code) ? LOOKUP_ERRORS[error.code] : LOOKUP_ERROR_NETWORK;
+          this.focusFirst('lookup-handle');
+        } finally {
+          lookup.busy = false;
+        }
+      },
+
+      openSuspendFound(event) {
+        var found = this.lookup.result;
+        this.openDialog(found.is_local ? 'suspend_local' : 'suspend_remote', event, 'lookup', this.subjectOfEntry(found));
       }
     };
   });

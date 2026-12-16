@@ -131,6 +131,10 @@
           :aria-current="view === 'resolved' ? 'page' : null">
           Resolved
         </button>
+        <button type="button" class="view-tab" @click="showView('suspended')"
+          :aria-current="view === 'suspended' ? 'page' : null">
+          Suspended
+        </button>
       </nav>
 
       <!-- ── Queue ──────────────────────────────────────── -->
@@ -197,6 +201,111 @@
               <button type="button" class="btn btn-outline btn-sm" @click="previousPage()" :disabled="offset === 0">Previous</button>
               <button type="button" class="btn btn-outline btn-sm" @click="nextPage()" :disabled="!hasNextPage">Next</button>
             </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Suspended ──────────────────────────────────── -->
+      <section x-show="screen === 'suspended'" class="suspended" aria-label="Suspended users">
+        <div class="result" role="status" tabindex="-1" id="suspended-result" x-show="result">
+          <div class="callout">
+            <i class="ri-check-line" aria-hidden="true"></i>
+            <p x-text="result"></p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-body">
+            <h2 class="block-title">Suspend a user without a report</h2>
+            <p class="stack">Enter the handle of a user this server already knows.</p>
+            <label class="field-label" for="lookup-handle">Handle</label>
+            <div class="input-row">
+              <input class="input" id="lookup-handle" type="text" autocomplete="off" spellcheck="false"
+                placeholder="@name@server.example" x-model="lookupHandle" @input="lookupEdited()"
+                @keydown.enter.prevent="findUser()" aria-describedby="lookup-hint lookup-error">
+              <button type="button" class="btn btn-outline" @click="findUser()" :disabled="lookupDisabled"
+                :aria-busy="lookup.busy">
+                <span class="spinner spinner-accent" x-show="lookup.busy" aria-hidden="true"></span>
+                <i class="ri-search-line" x-show="!lookup.busy" aria-hidden="true"></i>
+                Find user
+              </button>
+            </div>
+            <span class="sr-only" role="status" x-text="lookupStatus"></span>
+            <p class="hint" id="lookup-hint">On this server: @name. On another server: @name@server.example.</p>
+            <div role="alert" id="lookup-error">
+              <p class="error-msg" x-show="lookup.error">
+                <i class="ri-error-warning-line" aria-hidden="true"></i>
+                <span x-text="lookup.error"></span>
+              </p>
+            </div>
+
+            <div class="preview-card" x-show="lookup.result">
+              <div class="preview-main">
+                <div class="preview-domain" x-text="lookup.result && lookup.result.handle"></div>
+                <p class="preview-meta" x-text="lookup.result && previewKind"></p>
+                <p class="preview-meta" x-text="lookup.result && previewReports"></p>
+              </div>
+              <div class="preview-actions">
+                <button type="button" class="btn btn-outline btn-sm" id="lookup-dismiss" @click="dismissLookup()">Don't suspend</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" id="lookup-suspend"
+                  @click="openSuspendFound($event)" :disabled="busy !== ''">Suspend user</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <p class="sort-note">Sorted by handle.</p>
+          <div class="card">
+            <div class="card-body list-help">
+              <p id="suspended-help" tabindex="-1">A user suspended by their own server stays hidden until that server lifts it, even if you unsuspend them here. A suspended user can't delete their own account. If they ask, you can delete it in the dashboard. That can't be undone, and other servers are told to delete the account too.</p>
+            </div>
+
+            <div class="state-cell" role="status" x-show="loading && !suspendedLoaded">
+              <span class="spinner spinner-accent spinner-lg" aria-hidden="true"></span>
+              <span class="sr-only">Loading cases</span>
+            </div>
+
+            <div class="state-cell" x-show="loadError && !loading">
+              <i class="ri-error-warning-line state-icon" aria-hidden="true"></i>
+              <p class="state-title">Could not load the cases</p>
+              <p>The server could not be reached or answered with an error. Check the connection and try again.</p>
+              <button type="button" class="btn btn-outline state-button" @click="refresh()">Try again</button>
+            </div>
+
+            <div class="state-cell" x-show="suspendedEmpty">
+              <i class="ri-check-line state-icon" aria-hidden="true"></i>
+              <p class="state-title">Nobody is suspended</p>
+              <p>Suspend a user from a report, or enter a handle above.</p>
+            </div>
+
+            <ul class="queue-list" x-show="suspended.items.length > 0 && !loadError">
+              <template x-for="entry in suspended.items" :key="entryKey(entry)">
+                <li class="suspended-row" :data-actor="entry.actor">
+                  <div class="row-main">
+                    <span class="row-name" x-text="entry.handle"></span>
+                    <span class="row-meta">
+                      <span class="badge badge-blue" x-show="entry.is_local">Local</span>
+                      <span class="badge badge-grey" x-show="!entry.is_local">Remote</span>
+                      <span class="badge badge-amber" x-show="entry.here">Suspended by this server</span>
+                      <span class="badge badge-purple" x-show="entry.origin">Suspended by origin server</span>
+                      <span x-show="entry.here" x-text="entryAge(entry)"></span>
+                    </span>
+                    <span class="row-note" x-show="entryLine(entry)" x-text="entryLine(entry)"></span>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" x-show="entry.here" :id="unsuspendId(entry)"
+                    :aria-label="unsuspendLabel(entry)" :disabled="busy !== ''" @click="openUnsuspendRow(entry, $event)">Unsuspend</button>
+                </li>
+              </template>
+            </ul>
+
+            <div class="table-footer pager" x-show="pagerVisible">
+              <span class="tabular" x-text="pagerText"></span>
+              <span class="pager-buttons">
+                <button type="button" class="btn btn-outline btn-sm" @click="previousPage()" :disabled="offset === 0">Previous</button>
+                <button type="button" class="btn btn-outline btn-sm" @click="nextPage()" :disabled="!hasNextPage">Next</button>
+              </span>
+            </div>
           </div>
         </div>
       </section>
@@ -482,6 +591,16 @@
                     <button type="button" class="btn btn-outline" aria-describedby="allow-again-sentence"
                       @click="openDialog('allow_again', $event)" :disabled="busy !== ''">Allow again</button>
                     <p id="allow-again-sentence" x-text="allowAgainSentence"></p>
+                  </div>
+                  <div class="action-row-grid" x-show="canSuspend">
+                    <button type="button" class="btn btn-danger-outline" aria-describedby="suspend-sentence"
+                      @click="openSuspend($event)" :disabled="busy !== ''">Suspend user</button>
+                    <p id="suspend-sentence" x-text="suspendSentence"></p>
+                  </div>
+                  <div class="action-row-grid" x-show="canUnsuspend">
+                    <button type="button" class="btn btn-outline" aria-describedby="unsuspend-sentence"
+                      @click="openUnsuspend($event)" :disabled="busy !== ''">Unsuspend user</button>
+                    <p id="unsuspend-sentence" x-text="unsuspendSentence"></p>
                   </div>
                   <div class="action-row-grid" x-show="dashboardUrl">
                     <a class="btn btn-outline" :href="dashboardUrl" target="_blank" rel="noopener noreferrer" aria-describedby="dashboard-sentence">
