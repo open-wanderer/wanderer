@@ -21,7 +21,7 @@ func TestActorAndWebfingerMissingResponsesKeepTheirNotFoundClassification(t *tes
 				})}
 			}
 			newActorFetchHTTPClient, newWebfingerHTTPClient = client, client
-			_, _, _, actorErr := fetchRemoteActor(app, t.Context(), "https://remote.example/users/alice", false)
+			_, _, _, _, actorErr := fetchRemoteActor(app, t.Context(), "https://remote.example/users/alice", false)
 			_, webfingerErr := iriFromHandle(t.Context(), "remote.example", "alice")
 			missing := status == http.StatusNotFound || status == http.StatusGone
 			if errors.Is(actorErr, ErrActorNotFound) != missing || errors.Is(webfingerErr, ErrActorNotFound) != missing {
@@ -67,7 +67,7 @@ func TestActorFetchPreservesTransportErrorCause(t *testing.T) {
 			return nil, cause
 		})}
 	}
-	_, _, _, err := fetchRemoteActor(app, t.Context(), "https://remote.example/users/alice", false)
+	_, _, _, _, err := fetchRemoteActor(app, t.Context(), "https://remote.example/users/alice", false)
 	if !errors.Is(err, cause) || errors.Is(err, ErrActorNotFound) {
 		t.Fatalf("transport error cause changed: %v", err)
 	}

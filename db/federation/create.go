@@ -473,6 +473,12 @@ func ProcessCreateOrUpdateActivity(app core.App, actor *core.Record, recipient *
 		return fmt.Errorf("activity has no object")
 	}
 
+	// An account is updated by fetching it again, never from the message, and
+	// never falls into the comment branch below.
+	if activity.Type == pub.UpdateType && (updatesSender(actor, activity) || concernsAccount(app, activity)) {
+		return processActorUpdate(app, actor, recipient, activity)
+	}
+
 	var err error
 	switch util.ObjectKindFromIRI(activity.Object.GetID().String()) {
 	case util.ObjectKindTrail:

@@ -67,7 +67,7 @@ func TestFederationFetchersBoundCompleteBodies(t *testing.T) {
 				var err error
 				switch kind {
 				case "actor":
-					_, _, _, err = fetchRemoteActor(app, context.Background(), iri, false)
+					_, _, _, _, err = fetchRemoteActor(app, context.Background(), iri, false)
 				case "collection":
 					_, err = FetchCollection(app, context.Background(), iri+"/followers")
 				case "webfinger":
@@ -107,7 +107,7 @@ func TestFederationFetchersCloseErrorResponseBodies(t *testing.T) {
 			var err error
 			switch kind {
 			case "actor":
-				_, _, _, err = fetchRemoteActor(app, context.Background(), "https://remote.example/users/alice", false)
+				_, _, _, _, err = fetchRemoteActor(app, context.Background(), "https://remote.example/users/alice", false)
 			case "collection":
 				_, err = FetchCollection(app, context.Background(), "https://remote.example/followers")
 			case "webfinger":

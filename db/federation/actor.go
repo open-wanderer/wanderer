@@ -1,6 +1,7 @@
 package federation
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"database/sql"
@@ -353,7 +354,7 @@ func assembleActor(app core.App, ctx context.Context, dbActor *core.Record, incl
 			}
 			return dbActor, nil
 		}
-		pubActor, followers, following, err := fetchRemoteActor(app, ctx, dbActor.GetString("iri"), includeFollows)
+		pubActor, originSuspended, followers, following, err := fetchRemoteActor(app, ctx, dbActor.GetString("iri"), includeFollows)
 		if err != nil {
 			if dbActor.Id != "" {
 				return dbActor, err
@@ -391,12 +392,25 @@ func assembleActor(app core.App, ctx context.Context, dbActor *core.Record, incl
 		// Keep the requested identity stable after a same-host HTTPS upgrade.
 		// The new document and key were validated; rewriting the stored IRI
 		// would split existing follows and later activities into two actors.
-		dbActor.Set("username", pubActor.Name.String())
 		dbActor.Set("preferred_username", pubActor.PreferredUsername.String())
 		dbActor.Set("following", util.ItemID(pubActor.Following))
-		dbActor.Set("summary", pubActor.Summary.String())
 		dbActor.Set("outbox", util.ItemID(pubActor.Outbox))
-		dbActor.Set("icon", icon)
+		// The marker is the account's own server's word and is read from
+		// every document; it never touches suspended_at.
+		dbActor.Set("origin_suspended", originSuspended)
+		// A suspended account's document carries blank profile values. The
+		// stored ones stay, so the lift brings the real name, bio and picture
+		// back.
+		switch {
+		case !originSuspended:
+			dbActor.Set("username", pubActor.Name.String())
+			dbActor.Set("summary", pubActor.Summary.String())
+			dbActor.Set("icon", icon)
+		case dbActor.IsNew():
+			dbActor.Set("username", suspendedActorHandle(pubActor.PreferredUsername.String(), domain))
+			dbActor.Set("summary", "")
+			dbActor.Set("icon", "")
+		}
 		dbActor.Set("published", pubActor.Published.String())
 		dbActor.Set("public_key", pubActor.PublicKey.PublicKeyPem)
 		// A key confirmed at the origin ends the pre-upgrade key for good.
@@ -438,6 +452,13 @@ func assembleActor(app core.App, ctx context.Context, dbActor *core.Record, incl
 	}
 
 	return dbActor, nil
+}
+
+func suspendedActorHandle(preferredUsername, domain string) string {
+	if preferredUsername == "" {
+		return domain
+	}
+	return preferredUsername + "@" + domain
 }
 
 func completeActorFollowCounts(app core.App, ctx context.Context, actor *core.Record) (*core.Record, error) {
@@ -482,11 +503,34 @@ func completeActorFollowCounts(app core.App, ctx context.Context, actor *core.Re
 	return app.FindRecordById("activitypub_actors", actor.Id)
 }
 
-// Fetches an AP actor and optionally followers/following collections
-func fetchRemoteActor(app core.App, ctx context.Context, iri string, includeFollows bool) (*pub.Actor, *pub.OrderedCollectionPage, *pub.OrderedCollectionPage, error) {
+// actorDocument reads an actor document twice from the same bytes: the typed
+// actor drops properties it does not know, and the suspended marker of the
+// account's own server is one of them.
+type actorDocument struct {
+	actor     pub.Actor
+	suspended bool
+}
+
+func (d *actorDocument) UnmarshalJSON(data []byte) error {
+	if err := d.actor.UnmarshalJSON(data); err != nil {
+		return err
+	}
+	var properties map[string]json.RawMessage
+	if err := json.Unmarshal(data, &properties); err != nil {
+		return err
+	}
+	// Only the JSON value true counts; a string, a number or null does not.
+	d.suspended = string(bytes.TrimSpace(properties["suspended"])) == "true"
+	return nil
+}
+
+// Fetches an AP actor and optionally followers/following collections. The
+// second result tells whether the document carries the suspended marker of the
+// account's own server.
+func fetchRemoteActor(app core.App, ctx context.Context, iri string, includeFollows bool) (*pub.Actor, bool, *pub.OrderedCollectionPage, *pub.OrderedCollectionPage, error) {
 	encryptionKey := os.Getenv("POCKETBASE_ENCRYPTION_KEY")
 	if len(encryptionKey) == 0 {
-		return nil, nil, nil, fmt.Errorf("POCKETBASE_ENCRYPTION_KEY not set")
+		return nil, false, nil, nil, fmt.Errorf("POCKETBASE_ENCRYPTION_KEY not set")
 	}
 
 	// Preserve the caller's client and redirect policy; a fetched identity
@@ -511,7 +555,7 @@ func fetchRemoteActor(app core.App, ctx context.Context, iri string, includeFoll
 
 	req, err := http.NewRequestWithContext(ctx, "GET", iri, nil)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, false, nil, nil, err
 	}
 
 	headers := map[string]string{
@@ -537,49 +581,50 @@ func fetchRemoteActor(app core.App, ctx context.Context, iri string, includeFoll
 
 		signer, _, err := httpsig.NewSigner(algs, httpsig.DigestSha256, postHeaders, httpsig.Signature, int64(expiresIn))
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, false, nil, nil, err
 		}
 
 		decryptedPrivateKey, err := security.Decrypt(dbPrivateKey, encryptionKey)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, false, nil, nil, err
 		}
 		privateKey, err := x509.ParsePKCS1PrivateKey(decryptedPrivateKey)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, false, nil, nil, err
 		}
 
 		pubID := userActor.GetString("iri") + "#main-key"
 
 		if err := signer.SignRequest(privateKey, pubID, req, []byte{}); err != nil {
-			return nil, nil, nil, err
+			return nil, false, nil, nil, err
 		}
 
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%w: actor fetch failed: %w", ErrActorUnreachable, err)
+		return nil, false, nil, nil, fmt.Errorf("%w: actor fetch failed: %w", ErrActorUnreachable, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-			return nil, nil, nil, ErrActorNotFound
+			return nil, false, nil, nil, ErrActorNotFound
 		}
-		return nil, nil, nil, fmt.Errorf("%w: actor fetch failed: status %v", ErrActorUnreachable, resp.StatusCode)
+		return nil, false, nil, nil, fmt.Errorf("%w: actor fetch failed: status %v", ErrActorUnreachable, resp.StatusCode)
 	}
 
-	var pubActor pub.Actor
-	if err := util.DecodeFederationJSON(resp.Body, util.FederationActorBodyLimit, &pubActor); err != nil {
-		return nil, nil, nil, err
+	var document actorDocument
+	if err := util.DecodeFederationJSON(resp.Body, util.FederationActorBodyLimit, &document); err != nil {
+		return nil, false, nil, nil, err
 	}
+	pubActor := document.actor
 
 	// Validate actor response has required fields
 	if err := validateActorResponse(&pubActor); err != nil {
-		return nil, nil, nil, fmt.Errorf("actor validation failed for %s: %w", iri, err)
+		return nil, false, nil, nil, fmt.Errorf("actor validation failed for %s: %w", iri, err)
 	}
 	if err := validateFetchedActorIdentity(iri, &pubActor); err != nil {
-		return nil, nil, nil, err
+		return nil, false, nil, nil, err
 	}
 
 	// A nil result records an unread or failed collection, distinct from zero.
@@ -595,7 +640,7 @@ func fetchRemoteActor(app core.App, ctx context.Context, iri string, includeFoll
 		}
 	}
 
-	return &pubActor, followers, following, nil
+	return &pubActor, document.suspended, followers, following, nil
 }
 
 func validateFetchedActorIdentity(requested string, actor *pub.Actor) error {
