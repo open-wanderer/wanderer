@@ -7,6 +7,7 @@ import (
 	"pocketbase/util"
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/hook"
 	"github.com/pocketbase/pocketbase/tools/router"
@@ -102,4 +103,28 @@ func RefuseHiddenRecords() *hook.Handler[*core.RequestEvent] {
 			return e.Next()
 		},
 	}
+}
+
+// DropHiddenChildren takes the summit logs out of the expand of a trail when
+// the suspension hides at least one of them. Another server deletes the stored
+// logs that a complete list lacks, and a list without the key counts as
+// unknown, so nothing is deleted. Callers use it for requests that are neither
+// signed in nor ask for a partial list.
+func DropHiddenChildren(app core.App, trail *core.Record) error {
+	expanded := trail.Expand()
+	if _, ok := expanded["summit_logs_via_trail"]; !ok || trail.Id == "" {
+		return nil
+	}
+	var one int
+	err := app.DB().NewQuery("SELECT 1 FROM summit_logs WHERE trail = {:trail} AND author IN (" + util.HiddenActorsSQL + ") LIMIT 1").
+		Bind(dbx.Params{"trail": trail.Id}).Row(&one)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	}
+	delete(expanded, "summit_logs_via_trail")
+	trail.SetExpand(expanded)
+	return nil
 }

@@ -228,6 +228,13 @@ func RemoteTrailGet(e *core.RequestEvent) error {
 		return err
 	}
 	completeRequestedTrailChildren(e, record)
+	// Other servers sync without credentials and without allow_partial; a
+	// list of summit logs that lacks hidden ones must not read as complete.
+	if e.Auth == nil && e.Request.URL.Query().Get("allow_partial") != "1" {
+		if err := suspension.DropHiddenChildren(e.App, record); err != nil {
+			return e.InternalServerError("Failed to check the summit logs", err)
+		}
+	}
 	return e.JSON(http.StatusOK, record)
 }
 
