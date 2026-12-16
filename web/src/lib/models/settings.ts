@@ -28,7 +28,7 @@ class Settings {
   tilesets?: ({ name: string, url: string }[]) | null
   terrain?: { terrain?: string, hillshading?: string } | null;
   user?: string;
-  privacy?: { account: "public" | "private", trails: "public" | "private", lists: "public" | "private" } | null
+  privacy?: { account: "public" | "private", trails: "public" | "private", lists: "public" | "private", nearby?: NearbyTrailsSource } | null
   notifications?: Record<NotificationType, { web: boolean, email: boolean }> | null
   behavior?: Behavior | null;
 
@@ -52,6 +52,9 @@ class Settings {
     this.terrain = params?.terrain;
   }
 }
+
+/** Where the home page takes the location for trails near the user from. */
+export type NearbyTrailsSource = "off" | "device" | "location";
 
 export type Behavior = {
     allowAutoGeolocate: boolean;
