@@ -22,7 +22,7 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 // activity stored the trail while this one tried to insert it.
 func TrailFromConcurrentActivity(activity pub.Activity, app core.App, actor *core.Record) (*core.Record, bool, error) {
 	record, err := trailFromActivity(activity, app, actor)
-	if remoteObjectStoredMeanwhile(app, "trails", record, err) {
+	if RemoteObjectStoredMeanwhile(app, "trails", record, err) {
 		record, err = trailFromActivity(activity, app, actor)
 		return record, err == nil, err
 	}
@@ -31,13 +31,15 @@ func TrailFromConcurrentActivity(activity pub.Activity, app core.App, actor *cor
 
 func ListFromActivity(activity pub.Activity, app core.App, actor *core.Record) (*core.Record, error) {
 	record, err := listFromActivity(activity, app, actor)
-	if remoteObjectStoredMeanwhile(app, "lists", record, err) {
+	if RemoteObjectStoredMeanwhile(app, "lists", record, err) {
 		return listFromActivity(activity, app, actor)
 	}
 	return record, err
 }
 
-func remoteObjectStoredMeanwhile(app core.App, collection string, record *core.Record, err error) bool {
+// RemoteObjectStoredMeanwhile reports whether err is the unique IRI index
+// refusing record because a parallel delivery stored the same object first.
+func RemoteObjectStoredMeanwhile(app core.App, collection string, record *core.Record, err error) bool {
 	if err == nil || record == nil || !record.IsNew() || record.GetString("iri") == "" || !remoteObjectIRITaken(err, collection) {
 		return false
 	}
