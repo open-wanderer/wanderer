@@ -131,6 +131,9 @@ func ProcessAnnounceActivity(app core.App, actor *core.Record, activity pub.Acti
 }
 
 func processTrailAnnounceActivity(app core.App, actor *core.Record, activity pub.Activity) error {
+	if err := refuseTombstonedObject(app, activity); err != nil {
+		return err
+	}
 	if len(activity.To) == 0 {
 		return fmt.Errorf("announce has no recipient")
 	}
@@ -215,6 +218,9 @@ func processTrailAnnounceActivity(app core.App, actor *core.Record, activity pub
 }
 
 func processListAnnounceActivity(app core.App, actor *core.Record, activity pub.Activity) error {
+	if err := refuseTombstonedObject(app, activity); err != nil {
+		return err
+	}
 	if len(activity.To) == 0 {
 		return fmt.Errorf("announce has no recipient")
 	}

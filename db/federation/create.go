@@ -495,7 +495,19 @@ func ProcessCreateOrUpdateActivity(app core.App, actor *core.Record, recipient *
 
 }
 
+// refuseTombstonedObject stops an activity for a locked object before any
+// record is built or any request leaves this server.
+func refuseTombstonedObject(app core.App, activity pub.Activity) error {
+	if pub.IsNil(activity.Object) {
+		return nil
+	}
+	return util.RefuseIfTombstoned(app, activity.Object.GetID().String())
+}
+
 func processCreateOrUpdateTrailActivity(activity pub.Activity, app core.App, actor *core.Record, recipient *core.Record) error {
+	if err := refuseTombstonedObject(app, activity); err != nil {
+		return err
+	}
 	trail, storedElsewhere, err := util.TrailFromConcurrentActivity(activity, app, actor)
 	if err != nil {
 		return err
@@ -570,7 +582,9 @@ func inboundCommentIsPublic(activity pub.Activity, object *pub.Object) bool {
 }
 
 func processCreateOrUpdateCommentActivity(activity pub.Activity, app core.App, actor *core.Record) error {
-
+	if err := refuseTombstonedObject(app, activity); err != nil {
+		return err
+	}
 	commentObject, err := pub.ToObject(activity.Object)
 	if err != nil {
 		return err
@@ -679,6 +693,9 @@ func processCreateOrUpdateCommentActivity(activity pub.Activity, app core.App, a
 }
 
 func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App, actor *core.Record) error {
+	if err := refuseTombstonedObject(app, activity); err != nil {
+		return err
+	}
 	logObject, err := pub.ToObject(activity.Object)
 	if err != nil {
 		return err
@@ -876,6 +893,9 @@ func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App,
 }
 
 func processCreateOrUpdateListActivity(activity pub.Activity, app core.App, actor *core.Record, recipient *core.Record) error {
+	if err := refuseTombstonedObject(app, activity); err != nil {
+		return err
+	}
 	list, err := util.ListFromActivity(activity, app, actor)
 	if err != nil {
 		return err
@@ -903,6 +923,9 @@ var fetchTrailObject = util.TrailObjectFromIRI
 // Wanderer trail is always its author's, and a host naming an actor
 // elsewhere would otherwise file content under a stranger's name.
 func fetchTrail(app core.App, sender *core.Record, iri string) (*core.Record, error) {
+	if err := util.RefuseIfTombstoned(app, iri); err != nil {
+		return nil, err
+	}
 	trailObject, authorIRI, err := fetchAttributedTrail(iri)
 	if err != nil {
 		return nil, err

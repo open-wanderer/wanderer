@@ -1,8 +1,11 @@
 package federation
 
 import (
+	"errors"
 	"fmt"
 	"time"
+
+	"pocketbase/util"
 
 	pub "github.com/go-ap/activitypub"
 	"github.com/pocketbase/dbx"
@@ -24,7 +27,16 @@ func ProcessReceivedInboxActivity(app core.App, actor, recipient *core.Record, a
 	return dispatchInboxActivity(app, actor, recipient, activity)
 }
 
+// dispatchInboxActivity answers a locked object like any accepted message, so
+// the sender neither retries nor learns that it was removed.
 func dispatchInboxActivity(app core.App, actor, recipient *core.Record, activity pub.Activity) error {
+	if err := routeInboxActivity(app, actor, recipient, activity); err != nil && !errors.Is(err, util.ErrTombstoned) {
+		return err
+	}
+	return nil
+}
+
+func routeInboxActivity(app core.App, actor, recipient *core.Record, activity pub.Activity) error {
 	switch activity.Type {
 	case pub.FollowType:
 		return ProcessFollowActivity(app, actor, activity)

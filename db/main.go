@@ -220,6 +220,8 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordCreateRequest("user_subcategory_preferences").BindFunc(hooks.ValidateUserSubcategoryPreferenceHandler())
 	app.OnRecordUpdateRequest("user_subcategory_preferences").BindFunc(hooks.ValidateUserSubcategoryPreferenceHandler())
 
+	app.OnRecordCreate("trails", "lists", "comments", "summit_logs").Bind(hooks.RefuseTombstonedHandler())
+
 	app.OnRecordCreateRequest("trails", "lists").BindFunc(hooks.PreserveLocalObjectSyncState())
 	app.OnRecordUpdateRequest("trails", "lists").BindFunc(hooks.PreserveLocalObjectSyncState())
 	app.OnRecordCreateRequest("trails").BindFunc(hooks.ValidateTrailSubcategoryHandler())

@@ -118,6 +118,7 @@ func newInboxTestApp(t *testing.T) core.App {
 	if err := app.ImportCollectionsByMarshaledJSON([]byte(activitiesJSON), false); err != nil {
 		t.Fatalf("create activitypub_activities collection: %v", err)
 	}
+	addTombstonesCollection(t, app)
 
 	t.Cleanup(func() {
 		app.ResetBootstrapState()

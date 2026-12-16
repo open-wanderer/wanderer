@@ -46,6 +46,7 @@ func TestFetchTrailAttributesToTrailAuthor(t *testing.T) {
 	if err := app.Save(trails); err != nil {
 		t.Fatal(err)
 	}
+	addTombstonesCollection(t, app)
 	for _, name := range []string{"tags", "feed"} {
 		c := core.NewBaseCollection(name)
 		c.Fields.Add(&core.TextField{Name: "name"}, &core.TextField{Name: "item"})
