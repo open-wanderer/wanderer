@@ -18,11 +18,31 @@ html.dark {
 }
 
 /* ── Icons ───────────────────────────────────────────── */
-/* federation.css is pinned at a fixed set of icons, so the ones this page adds
-   are declared here. TestModerationIconFontMatchesPocketBase fails if PocketBase
-   changes their codepoints. */
+/* The font is declared here as well as in federation.css, so this page does not
+   depend on the other one for its glyphs. TestModerationIconFontMatchesPocketBase
+   fails if PocketBase moves the font or renumbers an icon. */
+@font-face {
+  font-family: 'remixicon';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('/_/fonts/remixicon/remixicon.woff2') format('woff2');
+}
+
+.ri-arrow-left-line:before { content: "\ea60"; }
 .ri-arrow-right-s-line:before { content: "\ea6e"; }
+.ri-arrow-right-up-line:before { content: "\ea70"; }
+.ri-check-line:before { content: "\eb7b"; }
+.ri-close-line:before { content: "\eb99"; }
+.ri-error-warning-line:before { content: "\eca1"; }
+.ri-eye-line:before { content: "\ecb5"; }
+.ri-eye-off-line:before { content: "\ecb7"; }
 .ri-flag-line:before { content: "\ed3b"; }
+.ri-information-line:before { content: "\ee59"; }
+.ri-lock-line:before { content: "\eece"; }
+.ri-refresh-line:before { content: "\f064"; }
+.ri-search-line:before { content: "\f0d1"; }
+.ri-shield-keyhole-line:before { content: "\f107"; }
 
 /* ── Scale corrections ───────────────────────────────── */
 .app-header { height: 40px; }
@@ -41,6 +61,7 @@ html.dark {
 .btn-sm { height: 32px; padding: 0 12px; font-size: 14px; font-weight: 600; }
 .btn-danger { background: var(--danger-fill); border-color: var(--danger-fill); }
 .btn-outline { border-color: var(--border-strong); }
+.btn-full { width: 100%; justify-content: center; }
 
 .card { border-radius: 8px; }
 .card-body { padding: 20px 24px; }
@@ -72,9 +93,8 @@ html.dark {
   outline: 2px solid var(--link);
   outline-offset: 2px;
 }
-.input:focus { outline: none; }
 
-*, *::before, *::after { transition: none; }
+*, *::before, *::after { transition: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .spinner, .spin-on { animation: none; }
@@ -138,6 +158,7 @@ html.dark {
 }
 
 .queue-row:hover { background: var(--surface2); }
+.queue-row:focus-visible { outline-offset: -2px; }
 
 .row-main {
   flex: 1;
@@ -178,6 +199,17 @@ html.dark {
 }
 
 .row-line { justify-content: space-between; gap: 4px 16px; }
+
+.row-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.badge i { font-size: 14px; }
+
+.state-button { margin-top: 16px; }
 
 .row-age {
   font-size: 12px;
@@ -286,12 +318,25 @@ html.dark {
   gap: 16px;
 }
 
+/* ── Banner ──────────────────────────────────────────── */
+.callout-warning {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.callout-warning i { color: #9a4408; }
+html.dark .callout-warning i { color: #fcd34d; }
+
 /* ── Narrow screens ──────────────────────────────────── */
 @media (max-width: 640px) {
   .header-email { display: none; }
   .btn { height: 44px; }
   .btn-sm { height: 44px; }
-  .page-wrap { padding: 20px 16px 48px; }
+  .page-wrap { padding: 16px 16px 32px; }
+  .card-body { padding: 16px; }
+  .views { display: flex; }
+  .view-tab { flex: 1; justify-content: center; padding: 0 8px; }
+  .input-row { flex-direction: column; align-items: stretch; }
   .action-row-grid { grid-template-columns: 1fr; gap: 8px; }
   .action-row-grid .btn { width: 100%; justify-content: center; }
   .report-status { margin-left: 0; }

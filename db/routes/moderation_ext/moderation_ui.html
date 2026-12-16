@@ -88,8 +88,8 @@
 
   <div class="sr-only" role="status" x-text="liveStatus"></div>
 
-  <!-- ── Login prompt ──────────────────────────────────── -->
-  <div x-show="!authenticated" class="login-wrap">
+  <!-- ── Signed-out card ───────────────────────────────── -->
+  <div x-show="!authenticated" x-cloak class="login-wrap">
     <div class="login-card">
       <i class="ri-shield-keyhole-line login-icon" aria-hidden="true"></i>
       <h2 x-text="loginTitle"></h2>
@@ -116,11 +116,16 @@
         </button>
       </div>
 
+      <div class="callout callout-warning" role="note" x-show="smtpEnabled === false">
+        <i class="ri-error-warning-line" aria-hidden="true"></i>
+        <p>Email alerts are off. This server has no mail settings, so no email is sent when reports arrive. Check this page yourself, or set up SMTP for the server to get an email.</p>
+      </div>
+
       <nav class="views" aria-label="Views">
         <button type="button" class="view-tab" @click="showView('open')"
           :aria-current="view === 'open' ? 'page' : null">
           Open
-          <span class="count-badge" x-show="openTotal !== null" x-text="openTotal"></span>
+          <span class="count-badge tabular" x-show="openTotal !== null" x-text="openTotal"></span>
         </button>
         <button type="button" class="view-tab" @click="showView('resolved')"
           :aria-current="view === 'resolved' ? 'page' : null">
@@ -129,10 +134,10 @@
       </nav>
 
       <!-- ── Queue ──────────────────────────────────────── -->
-      <section x-show="screen === 'list'" aria-label="Cases">
+      <section x-show="screen === 'queue'" aria-label="Cases">
         <p class="sort-note" x-text="sortNote"></p>
         <div class="card">
-          <div class="state-cell" x-show="loading && queue.items.length === 0">
+          <div class="state-cell" role="status" x-show="loading && !queueLoaded">
             <span class="spinner spinner-accent spinner-lg" aria-hidden="true"></span>
             <span class="sr-only">Loading cases</span>
           </div>
@@ -141,32 +146,43 @@
             <i class="ri-error-warning-line state-icon" aria-hidden="true"></i>
             <p class="state-title">Could not load the cases</p>
             <p>The server could not be reached or answered with an error. Check the connection and try again.</p>
-            <button type="button" class="btn btn-outline" @click="refresh()">Try again</button>
+            <button type="button" class="btn btn-outline state-button" @click="refresh()">Try again</button>
           </div>
 
           <div class="state-cell" x-show="queueEmpty">
             <i class="ri-check-line state-icon" aria-hidden="true"></i>
-            <p class="state-title" x-text="emptyTitle"></p>
+            <p class="state-title" tabindex="-1" x-ref="emptyTitle" x-text="emptyTitle"></p>
             <p x-text="emptyText"></p>
           </div>
 
-          <ul class="queue-list" x-show="queue.items.length > 0">
+          <ul class="queue-list" x-show="queue.items.length > 0 && !loadError">
             <template x-for="row in queue.items" :key="rowKey(row)">
               <li>
-                <button type="button" class="queue-row" @click="openCase(row)">
+                <button type="button" class="queue-row" :data-row="rowKey(row)" @click="openCase(row)">
                   <span class="row-main">
                     <span class="row-title">
                       <span class="badge badge-grey" x-text="typeLabel(row.kind)"></span>
                       <span class="row-name" :class="row.title ? '' : 'muted'" x-text="rowTitle(row)"></span>
                     </span>
                     <span class="row-meta">
-                      <span x-show="row.author" x-text="byLine(row.author)"></span>
+                      <span x-text="rowAuthor(row)"></span>
                       <span class="badge badge-blue" x-show="row.author && row.author.is_local">Local</span>
                       <span class="badge badge-grey" x-show="row.author && !row.author.is_local">Remote</span>
+                      <span class="badge badge-grey" x-show="!row.exists">
+                        <i class="ri-error-warning-line" aria-hidden="true"></i>
+                        Content gone
+                      </span>
                     </span>
                     <span class="row-line">
                       <span x-text="reportsLine(row)"></span>
-                      <span class="row-age" x-text="rowAge(row)"></span>
+                      <span class="row-end">
+                        <span class="badge badge-grey" x-show="row.locked">
+                          <i class="ri-lock-line" aria-hidden="true"></i>
+                          Locked
+                        </span>
+                        <span class="badge badge-grey" x-show="view === 'resolved' && row.action" x-text="outcomeLabel(row.action)"></span>
+                        <time class="row-age" :datetime="rowTime(row)" x-text="rowAge(row)"></time>
+                      </span>
                     </span>
                   </span>
                   <i class="ri-arrow-right-s-line row-chevron" aria-hidden="true"></i>
@@ -186,7 +202,7 @@
       </section>
 
       <!-- ── Case ───────────────────────────────────────── -->
-      <section x-show="screen === 'case'" class="case" aria-label="Case">
+      <section x-show="screen === 'case' || screen === 'gone'" class="case" aria-label="Case">
         <div>
           <button type="button" class="btn btn-outline btn-sm" @click="backToList()">
             <i class="ri-arrow-left-line" aria-hidden="true"></i>
@@ -194,19 +210,19 @@
           </button>
         </div>
 
-        <div class="state-cell card" x-show="loading && !current && !caseGone">
+        <div class="state-cell card" x-show="loading && !current && screen === 'case'">
           <span class="spinner spinner-accent spinner-lg" aria-hidden="true"></span>
           <span class="sr-only">Loading case</span>
         </div>
 
-        <div class="state-cell card" x-show="loadError && !loading && !current && !caseGone">
+        <div class="state-cell card" x-show="loadError && !loading && !current && screen === 'case'">
           <i class="ri-error-warning-line state-icon" aria-hidden="true"></i>
           <p class="state-title">Could not load the case</p>
           <p>The server could not be reached or answered with an error. Check the connection and try again.</p>
           <button type="button" class="btn btn-outline" @click="refresh()">Try again</button>
         </div>
 
-        <div class="state-cell card" x-show="caseGone">
+        <div class="state-cell card" x-show="screen === 'gone'">
           <i class="ri-error-warning-line state-icon" aria-hidden="true"></i>
           <p class="state-title">This case no longer exists.</p>
           <p>Its reports may have been removed together with an account.</p>
@@ -222,7 +238,7 @@
                 <span class="badge badge-blue" x-show="current.author && current.author.is_local">Local</span>
                 <span class="badge badge-grey" x-show="current.author && !current.author.is_local">Remote</span>
               </div>
-              <div class="result" role="status" tabindex="-1" x-ref="result">
+              <div class="result" role="status" tabindex="-1" id="case-result">
                 <div class="callout" x-show="result">
                   <i class="ri-check-line" aria-hidden="true"></i>
                   <div>
@@ -265,8 +281,8 @@
                 </div>
                 <div class="action-row-grid" x-show="current.open_count > 0">
                   <button type="button" class="btn btn-primary" aria-describedby="resolve-sentence"
-                    @click="resolve()" :disabled="resolving">
-                    <span class="spinner" x-show="resolving" aria-hidden="true"></span>
+                    @click="resolve()" :disabled="busy !== ''" :aria-busy="isBusy('resolve')">
+                    <span class="spinner" x-show="isBusy('resolve')" aria-hidden="true"></span>
                     Resolve without action
                   </button>
                   <p id="resolve-sentence" x-text="resolveSentence"></p>

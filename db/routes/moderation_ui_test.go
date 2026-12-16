@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -251,12 +253,39 @@ func TestModerationDashboardHeaders(t *testing.T) {
 	}
 }
 
-// The review page declares the icons federation.css does not have, with the
+// moderationIcons are the icons of the review page with the codepoints of the
+// font that PocketBase serves.
+var moderationIcons = map[string]rune{
+	"ri-arrow-left-line":     0xea60,
+	"ri-arrow-right-s-line":  0xea6e,
+	"ri-arrow-right-up-line": 0xea70,
+	"ri-check-line":          0xeb7b,
+	"ri-close-line":          0xeb99,
+	"ri-error-warning-line":  0xeca1,
+	"ri-eye-line":            0xecb5,
+	"ri-eye-off-line":        0xecb7,
+	"ri-flag-line":           0xed3b,
+	"ri-information-line":    0xee59,
+	"ri-lock-line":           0xeece,
+	"ri-refresh-line":        0xf064,
+	"ri-search-line":         0xf0d1,
+	"ri-shield-keyhole-line": 0xf107,
+}
+
+// The review page declares the font and exactly the icons it uses, with the
 // codepoints of the font PocketBase serves.
 func TestModerationIconFontMatchesPocketBase(t *testing.T) {
+	if _, err := fs.Stat(ui.DistDirFS, "fonts/remixicon/remixicon.woff2"); err != nil {
+		t.Fatalf("PocketBase's embedded UI no longer has fonts/remixicon/remixicon.woff2: %v", err)
+	}
 	css := readModerationExtFile(t, "moderation.css")
-	if strings.Contains(css, "@font-face") {
-		t.Fatalf("moderation.css declares a font; the icon font comes from federation.css")
+
+	face := fontFaceURLs.FindString(css)
+	if face == "" {
+		t.Fatalf("moderation.css has no @font-face for family remixicon")
+	}
+	if !strings.Contains(face, "url('/_/fonts/remixicon/remixicon.woff2')") {
+		t.Errorf("remixicon @font-face does not use url('/_/fonts/remixicon/remixicon.woff2'): %s", face)
 	}
 
 	bundles, err := fs.Glob(ui.DistDirFS, "assets/index-*.css")
@@ -280,45 +309,182 @@ func TestModerationIconFontMatchesPocketBase(t *testing.T) {
 			}
 		}
 	}
+	if len(pbIcons) == 0 {
+		t.Fatalf("found no .ri-*:before rules in PocketBase's CSS; the rule format changed")
+	}
 
 	ours := iconRuleRe.FindAllStringSubmatch(css, -1)
-	if len(ours) == 0 {
-		t.Fatalf("moderation.css declares no ri-* rules")
+	if len(ours) != len(moderationIcons) {
+		t.Fatalf("moderation.css declares %d ri-* rules, want exactly %d", len(ours), len(moderationIcons))
 	}
 	declared := map[string]bool{}
-	for _, m := range iconRuleRe.FindAllStringSubmatch(readFederationExtFile(t, "federation.css"), -1) {
-		declared[m[1]] = true
-	}
 	for _, m := range ours {
 		name := m[1]
-		if declared[name] {
-			t.Errorf("%s is declared in federation.css already", name)
+		declared[name] = true
+		got := decodeCSSContent(t, name, m[2])
+		if want, ok := moderationIcons[name]; !ok {
+			t.Errorf("moderation.css declares %s, which the page does not list", name)
+		} else if got != want {
+			t.Errorf("%s: moderation.css has U+%04X, want U+%04X", name, got, want)
 		}
-		want, ok := pbIcons[name]
-		if !ok {
+		if want, ok := pbIcons[name]; !ok {
 			t.Errorf("PocketBase's CSS has no .%s:before rule", name)
-			continue
-		}
-		if got := decodeCSSContent(t, name, m[2]); got != want {
+		} else if got != want {
 			t.Errorf("%s: moderation.css has U+%04X, PocketBase has U+%04X", name, got, want)
 		}
 	}
 
 	html := readModerationExtFile(t, "moderation_ui.html")
-	iconUse := regexp.MustCompile(`\bri-[a-z0-9-]+`)
-	used := map[string]bool{}
-	for _, name := range iconUse.FindAllString(html, -1) {
-		used[name] = true
+	known := map[string]bool{}
+	for _, m := range iconRuleRe.FindAllStringSubmatch(readFederationExtFile(t, "federation.css"), -1) {
+		known[m[1]] = true
 	}
-	for name := range used {
-		if !declared[name] {
-			found := false
-			for _, m := range ours {
-				found = found || m[1] == name
-			}
-			if !found {
-				t.Errorf("the page uses %s, which no stylesheet it loads declares", name)
-			}
+	for name := range declared {
+		known[name] = true
+	}
+	for _, name := range regexp.MustCompile(`\bri-[a-z0-9-]+`).FindAllString(html, -1) {
+		if !known[name] {
+			t.Errorf("the page uses %s, which no stylesheet it loads declares", name)
 		}
+	}
+}
+
+// ruleBody returns the declarations of the first rule with exactly this
+// selector, or "" when there is none.
+func ruleBody(css, selector string) string {
+	re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(selector) + `\s*\{([^}]*)\}`)
+	if m := re.FindStringSubmatch(css); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// declaration reads the value of one property from a rule body.
+func declaration(body, property string) string {
+	re := regexp.MustCompile(`(?:^|[\s;])` + regexp.QuoteMeta(property) + `\s*:\s*([^;]+)`)
+	if m := re.FindStringSubmatch(body); m != nil {
+		return strings.TrimSpace(m[1])
+	}
+	return ""
+}
+
+type rgba struct{ r, g, b, a float64 }
+
+var colorRe = regexp.MustCompile(`^(?:#([0-9a-fA-F]{6})|rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([0-9.]+)\s*)?\))$`)
+
+func parseColor(t *testing.T, value string) rgba {
+	t.Helper()
+	m := colorRe.FindStringSubmatch(strings.TrimSpace(value))
+	if m == nil {
+		t.Fatalf("cannot read the colour %q", value)
+	}
+	if m[1] != "" {
+		n, err := strconv.ParseUint(m[1], 16, 32)
+		if err != nil {
+			t.Fatalf("colour %q: %v", value, err)
+		}
+		return rgba{float64(n >> 16 & 0xff), float64(n >> 8 & 0xff), float64(n & 0xff), 1}
+	}
+	number := func(s string) float64 {
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			t.Fatalf("colour %q: %v", value, err)
+		}
+		return f
+	}
+	alpha := 1.0
+	if m[5] != "" {
+		alpha = number(m[5])
+	}
+	return rgba{number(m[2]), number(m[3]), number(m[4]), alpha}
+}
+
+// over blends a translucent colour onto an opaque ground.
+func (c rgba) over(ground rgba) rgba {
+	mix := func(front, back float64) float64 { return front*c.a + back*(1-c.a) }
+	return rgba{mix(c.r, ground.r), mix(c.g, ground.g), mix(c.b, ground.b), 1}
+}
+
+func (c rgba) luminance() float64 {
+	channel := func(v float64) float64 {
+		v /= 255
+		if v <= 0.03928 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	return 0.2126*channel(c.r) + 0.7152*channel(c.g) + 0.0722*channel(c.b)
+}
+
+func contrast(a, b rgba) float64 {
+	la, lb := a.luminance(), b.luminance()
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
+}
+
+// The colours the review page overrides reach the contrast that WCAG 2.1 AA
+// asks for, computed from the values in the stylesheets: 4.5 for text, badges
+// and error lines on each ground, 4.5 for white on the danger fill, and 3 for
+// the boundary of a control.
+func TestModerationContrast(t *testing.T) {
+	base := readFederationExtFile(t, "federation.css")
+	css := readModerationExtFile(t, "moderation.css")
+
+	for _, theme := range []struct {
+		name     string
+		selector string
+		badges   map[string]string
+	}{
+		{"light", ":root", map[string]string{".badge-blue": ".badge-blue", ".badge-amber": ".badge-amber"}},
+		{"dark", "html.dark", map[string]string{".badge-blue": "html.dark .badge-blue", ".badge-amber": "html.dark .badge-amber"}},
+	} {
+		t.Run(theme.name, func(t *testing.T) {
+			// A variable is the one the theme sets, else the one of the light theme.
+			variable := func(name string) rgba {
+				t.Helper()
+				for _, body := range []string{
+					ruleBody(css, theme.selector), ruleBody(base, theme.selector),
+					ruleBody(css, ":root"), ruleBody(base, ":root"),
+				} {
+					if value := declaration(body, name); value != "" {
+						if strings.HasPrefix(value, "var(") {
+							return parseColor(t, declaration(ruleBody(base, ":root"), strings.TrimSuffix(strings.TrimPrefix(value, "var("), ")")))
+						}
+						return parseColor(t, value)
+					}
+				}
+				t.Fatalf("no value for %s in the %s theme", name, theme.name)
+				return rgba{}
+			}
+			grounds := map[string]rgba{"--bg": variable("--bg"), "--surface": variable("--surface"), "--surface2": variable("--surface2")}
+
+			for groundName, ground := range grounds {
+				for _, text := range []string{"--text2", "--danger-text", "--link"} {
+					if got := contrast(variable(text), ground); got < 4.5 {
+						t.Errorf("%s on %s is %.2f:1, want 4.5:1", text, groundName, got)
+					}
+				}
+				for class, selector := range theme.badges {
+					tint := parseColor(t, declaration(ruleBody(base, selector), "background")).over(ground)
+					textColor := ""
+					for _, source := range []string{css, base} {
+						if textColor = declaration(ruleBody(source, selector), "color"); textColor != "" {
+							break
+						}
+					}
+					if got := contrast(parseColor(t, textColor), tint); got < 4.5 {
+						t.Errorf("%s text on its tint over %s is %.2f:1, want 4.5:1", class, groundName, got)
+					}
+				}
+			}
+			if got := contrast(rgba{255, 255, 255, 1}, variable("--danger-fill")); got < 4.5 {
+				t.Errorf("white on --danger-fill is %.2f:1, want 4.5:1", got)
+			}
+			if got := contrast(variable("--border-strong"), grounds["--bg"]); got < 3 {
+				t.Errorf("--border-strong on --bg is %.2f:1, want 3:1", got)
+			}
+		})
 	}
 }

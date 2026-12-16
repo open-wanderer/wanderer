@@ -16,6 +16,13 @@ document.addEventListener('alpine:init', function () {
     sexual: 'sexual content',
     other: 'other'
   };
+  var OUTCOME_LABELS = {
+    dismissed: 'Resolved without action',
+    deleted: 'Content deleted',
+    tombstoned: 'Remote copy deleted',
+    suspended: 'Author suspended'
+  };
+  var VIEWS = ['open', 'resolved'];
   var LOGIN = {
     none: {
       title: 'Admin login required',
@@ -33,6 +40,8 @@ document.addEventListener('alpine:init', function () {
       note: 'After logging in, come back to this page. It loads by itself.'
     }
   };
+  var ERROR_SERVER = 'The server reported an error. Refresh the case to see what changed, then try again.';
+  var ERROR_NO_ANSWER = 'No answer from the server. Refresh the case to see whether it went through.';
 
   function has(map, key) {
     return Object.prototype.hasOwnProperty.call(map, key);
@@ -57,14 +66,17 @@ document.addEventListener('alpine:init', function () {
       loginState: 'none',
       email: '',
       liveStatus: '',
+      smtpEnabled: null,
+      openTotal: null,
 
-      screen: 'list',
+      screen: 'queue',
       view: 'open',
       offset: 0,
       queue: { items: [], total: 0 },
       queueView: '',
       queueLoaded: false,
-      openTotal: null,
+      pendingFocus: '',
+      openedKey: '',
 
       loading: false,
       loadError: false,
@@ -74,11 +86,10 @@ document.addEventListener('alpine:init', function () {
       caseKind: '',
       caseIri: '',
       current: null,
-      caseGone: false,
+      busy: '',
+      actionError: '',
       result: '',
       newReports: 0,
-      actionError: '',
-      resolving: false,
 
       init() {
         var self = this;
@@ -111,71 +122,114 @@ document.addEventListener('alpine:init', function () {
       endSession(state) {
         this.authenticated = false;
         this.loginState = state;
+        this.busy = '';
       },
 
-      async apiFetch(path, opts) {
-        opts = opts || {};
-        var res = await fetch(path, Object.assign({}, opts, {
-          headers: Object.assign({ 'Authorization': this.token }, opts.headers || {})
-        }));
-        if (res.status === 401) { this.endSession('ended'); return null; }
-        if (res.status === 403) { this.endSession('forbidden'); return null; }
-        return res;
+      // Sends a request with the superuser token and returns the parsed answer.
+      // A refused request throws { status, code, body }; status 0 means that no
+      // answer arrived. A 401 or 403 also replaces the page by the signed-out card.
+      async api(method, path, body) {
+        var options = { method: method, headers: { 'Authorization': this.token } };
+        if (body !== undefined) {
+          options.headers['Content-Type'] = 'application/json';
+          options.body = JSON.stringify(body);
+        }
+        var res;
+        try {
+          res = await fetch(path, options);
+        } catch (_) {
+          throw { status: 0, code: 'network', body: null };
+        }
+        var parsed = null;
+        try { parsed = await res.json(); } catch (_) { }
+        if (res.status === 401) { this.endSession('ended'); }
+        if (res.status === 403) { this.endSession('forbidden'); }
+        if (!res.ok) {
+          throw { status: res.status, code: parsed && parsed.code ? parsed.code : '', body: parsed };
+        }
+        return parsed;
       },
+
+      endedSession(error) { return error.status === 401 || error.status === 403; },
 
       get loginTitle() { return LOGIN[this.loginState].title; },
       get loginText() { return LOGIN[this.loginState].text; },
       get loginNote() { return LOGIN[this.loginState].note; },
 
+      // ── Routing ────────────────────────────────────────
       // The location hash holds the screen, so the back button and a reload work.
       parseHash() {
-        var parts = window.location.hash.replace(/^#\//, '').split('/');
-        if (parts[0] === 'case' && parts.length >= 4 && has(KIND_WORDS, parts[2])) {
+        var hash = window.location.hash;
+        var parts = hash.replace(/^#\//, '').split('/');
+        if (parts[0] === 'case' && parts.length >= 4 && has(KIND_WORDS, parts[2]) && VIEWS.indexOf(parts[1]) >= 0) {
           var iri = '';
           try { iri = decodeURIComponent(parts.slice(3).join('/')); } catch (_) { }
-          if (iri) {
-            return { screen: 'case', view: parts[1] === 'resolved' ? 'resolved' : 'open', kind: parts[2], iri: iri };
-          }
+          if (iri) { return { screen: 'case', view: parts[1], kind: parts[2], iri: iri }; }
         }
-        var offset = parseInt(parts[1], 10);
-        return { screen: 'list', view: parts[0] === 'resolved' ? 'resolved' : 'open', offset: offset > 0 ? offset : 0 };
+        if (VIEWS.indexOf(parts[0]) >= 0 && parts.length <= 2) {
+          var offset = 0;
+          if (parts.length === 2) {
+            if (!/^\d+$/.test(parts[1])) { return { screen: 'queue', view: 'open', offset: 0, invalid: true }; }
+            offset = parseInt(parts[1], 10);
+          }
+          return { screen: 'queue', view: parts[0], offset: offset };
+        }
+        return { screen: 'queue', view: 'open', offset: 0, invalid: hash !== '' && hash !== '#' };
       },
 
       route() {
         if (!this.authenticated) { return; }
         var target = this.parseHash();
+        if (target.invalid) { history.replaceState(null, '', '#/open'); }
+        var previousScreen = this.screen;
+        var previousOffset = this.offset;
         this.view = target.view;
+        this.loadState();
         if (target.screen === 'case') {
           var key = target.kind + ' ' + target.iri;
-          if (this.caseKey !== key) {
-            this.current = null;
-            this.caseGone = false;
-            this.result = '';
-            this.newReports = 0;
-            this.actionError = '';
-          }
+          this.current = null;
+          this.screen = 'case';
+          this.resetCase();
           this.caseKey = key;
           this.caseKind = target.kind;
           this.caseIri = target.iri;
-          this.screen = 'case';
           this.loadCase(true);
           return;
         }
         this.caseKey = '';
         this.current = null;
-        this.screen = 'list';
+        this.screen = 'queue';
         this.offset = target.offset;
+        if (previousScreen === 'case' || previousScreen === 'gone') {
+          this.pendingFocus = this.openedKey || 'first';
+        } else if (previousOffset !== target.offset) {
+          this.pendingFocus = 'first';
+        }
         this.loadQueue();
       },
 
+      resetCase() {
+        this.result = '';
+        this.newReports = 0;
+        this.actionError = '';
+      },
+
       refresh() {
-        if (this.screen === 'case') {
-          this.result = '';
-          this.newReports = 0;
-          this.loadCase(false);
-        } else {
+        this.loadState();
+        if (this.screen === 'queue') {
           this.loadQueue();
+        } else {
+          this.resetCase();
+          this.loadCase(false);
         }
+      },
+
+      async loadState() {
+        try {
+          var state = await this.api('GET', '/moderation/api/state');
+          this.smtpEnabled = state.smtp_enabled;
+          this.openTotal = state.open_count;
+        } catch (_) { }
       },
 
       async loadQueue() {
@@ -187,21 +241,63 @@ document.addEventListener('alpine:init', function () {
         this.loading = true;
         this.loadError = false;
         try {
-          var res = await this.apiFetch('/moderation/api/queue?view=' + this.view + '&offset=' + this.offset);
-          if (!res || id !== this.sequence) { return; }
-          if (!res.ok) { this.loadError = true; this.liveStatus = 'Could not load'; return; }
-          var page = await res.json();
+          var page = await this.api('GET', '/moderation/api/queue?view=' + this.view + '&offset=' + this.offset);
           if (id !== this.sequence) { return; }
+          if (page.items.length === 0 && page.total > 0 && this.offset > 0) {
+            var last = Math.floor((page.total - 1) / PAGE_SIZE) * PAGE_SIZE;
+            history.replaceState(null, '', '#/' + this.view + (last > 0 ? '/' + last : ''));
+            this.offset = last;
+            this.pendingFocus = 'first';
+            this.loading = false;
+            this.loadQueue();
+            return;
+          }
           this.queue = page;
           this.queueView = this.view;
           this.queueLoaded = true;
-          if (this.view === 'open') { this.openTotal = page.total; }
-          this.liveStatus = this.pagerVisible ? this.pagerText : plural(page.total, 'case', 'cases') + (this.view === 'open' ? ' open' : ' resolved');
-        } catch (_) {
-          if (id === this.sequence) { this.loadError = true; this.liveStatus = 'Could not load'; }
+          this.liveStatus = this.pagerVisible
+            ? this.pagerText
+            : plural(page.total, 'case', 'cases') + (this.view === 'open' ? ' open' : ' resolved');
+          await this.$nextTick();
+          this.applyPendingFocus();
+        } catch (error) {
+          if (id === this.sequence && !this.endedSession(error)) { this.loadError = true; this.liveStatus = 'Could not load'; }
         } finally {
           if (id === this.sequence) { this.loading = false; }
         }
+      },
+
+      // Moves focus to the row that was opened, else to the first row, else to
+      // the title of the empty state, so focus never drops to the page.
+      applyPendingFocus() {
+        var wanted = this.pendingFocus;
+        this.pendingFocus = '';
+        if (!wanted) { return; }
+        var self = this;
+        this.focusSoon(function () {
+          var rows = self.$root.querySelectorAll('.queue-row');
+          if (wanted !== 'first') {
+            for (var i = 0; i < rows.length; i++) {
+              if (rows[i].getAttribute('data-row') === wanted) { return rows[i]; }
+            }
+          }
+          return rows.length > 0 ? rows[0] : self.$refs.emptyTitle;
+        });
+      },
+
+      // Focuses what find returns as soon as it is shown. Elements that Alpine
+      // has just rendered or revealed need a moment before they accept focus.
+      focusSoon(find) {
+        var attempts = 0;
+        var attempt = function () {
+          var element = find();
+          if (element && element.offsetParent !== null) {
+            element.focus();
+            if (document.activeElement === element) { return; }
+          }
+          if (++attempts < 30) { requestAnimationFrame(attempt); }
+        };
+        attempt();
       },
 
       async loadCase(focusTitle) {
@@ -209,22 +305,27 @@ document.addEventListener('alpine:init', function () {
         this.loading = true;
         this.loadError = false;
         try {
-          var res = await this.apiFetch('/moderation/api/case?kind=' + encodeURIComponent(this.caseKind) +
+          var found = await this.api('GET', '/moderation/api/case?kind=' + encodeURIComponent(this.caseKind) +
             '&iri=' + encodeURIComponent(this.caseIri));
-          if (!res || id !== this.sequence) { return; }
-          if (res.status === 404) { this.current = null; this.caseGone = true; return; }
-          if (!res.ok) { this.loadError = true; this.liveStatus = 'Could not load'; return; }
-          var found = await res.json();
           if (id !== this.sequence) { return; }
           this.current = found;
-          this.caseGone = false;
+          this.screen = 'case';
           this.liveStatus = 'Case loaded';
           if (focusTitle) {
+            var self = this;
             await this.$nextTick();
-            if (this.$refs.title) { this.$refs.title.focus(); }
+            this.focusSoon(function () { return self.$refs.title; });
           }
-        } catch (_) {
-          if (id === this.sequence) { this.loadError = true; this.liveStatus = 'Could not load'; }
+        } catch (error) {
+          if (id !== this.sequence || this.endedSession(error)) { return; }
+          if (error.status === 404) {
+            this.current = null;
+            this.screen = 'gone';
+            this.liveStatus = 'This case no longer exists';
+            return;
+          }
+          this.loadError = true;
+          this.liveStatus = 'Could not load';
         } finally {
           if (id === this.sequence) { this.loading = false; }
         }
@@ -233,6 +334,7 @@ document.addEventListener('alpine:init', function () {
       showView(view) { window.location.hash = '#/' + view; },
 
       openCase(row) {
+        this.openedKey = this.rowKey(row);
         window.location.hash = '#/case/' + this.view + '/' + row.kind + '/' + encodeURIComponent(row.iri);
       },
 
@@ -267,16 +369,21 @@ document.addEventListener('alpine:init', function () {
       rowKey(row) { return row.kind + ' ' + row.iri; },
       typeLabel(kind) { return has(TYPE_LABELS, kind) ? TYPE_LABELS[kind] : kind; },
       rowTitle(row) { return row.title || 'No name'; },
+      rowAuthor(row) { return row.author ? 'by ' + row.author.handle : 'by an unknown author'; },
       byLine(person) { return person ? 'by ' + person.handle : ''; },
       categoryLabel(category) { return has(CATEGORY_LABELS, category) ? CATEGORY_LABELS[category] : category; },
+      outcomeLabel(action) { return has(OUTCOME_LABELS, action) ? OUTCOME_LABELS[action] : 'Resolved'; },
 
       reportsLine(row) {
         var names = row.categories.map(function (category) { return CATEGORY_LABELS[category] || category; });
         return plural(row.report_count, 'report', 'reports') + ': ' + names.join(', ');
       },
 
+      rowTime(row) { return this.view === 'resolved' ? row.resolved_at : row.oldest; },
+
       rowAge(row) {
-        return this.view === 'resolved' ? 'Resolved ' + this.ageText(row.resolved_at) : this.ageText(row.oldest);
+        var age = this.ageText(this.rowTime(row));
+        return this.view === 'resolved' ? 'Resolved ' + age : age;
       },
 
       ageText(iso) {
@@ -313,7 +420,7 @@ document.addEventListener('alpine:init', function () {
       reportTitle(index) { return 'Report ' + (index + 1); },
       reportTitleId(report) { return 'report-title-' + report.id; },
       reporterLine(report) { return report.reporter ? 'by ' + report.reporter.handle : 'by an unknown reporter'; },
-      statusLabel(report) { return report.status === 'open' ? 'Open' : 'Resolved'; },
+      statusLabel(report) { return report.status === 'open' ? 'Open' : this.outcomeLabel(report.action); },
 
       get resolveSentence() {
         return 'Closes the ' + plural(this.current.open_count, 'open report', 'open reports') + ' on this ' +
@@ -325,39 +432,59 @@ document.addEventListener('alpine:init', function () {
       },
 
       // ── Actions ────────────────────────────────────────
-      async resolve() {
-        if (this.resolving) { return; }
-        this.resolving = true;
+      // Runs one action: all action buttons wait while it runs, a refusal is
+      // said in words under the Actions heading, and after a success the case is
+      // read again and the focus moves to the result line. fn returns the
+      // sentence to show, or throws what api throws.
+      async runAction(name, fn) {
+        if (this.busy !== '') { return false; }
+        this.busy = name;
         this.actionError = '';
         try {
-          var res = await this.apiFetch('/moderation/api/resolve', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ kind: this.caseKind, iri: this.caseIri, seen_until: this.current.seen_until })
-          });
-          if (!res) { return; }
-          if (res.status === 404) { this.current = null; this.caseGone = true; return; }
-          if (!res.ok) {
-            this.actionError = 'The server reported an error. Refresh the case to see what changed, then try again.';
-            return;
+          this.result = await fn();
+        } catch (error) {
+          if (this.endedSession(error)) { return false; }
+          if (error.status === 404) {
+            this.current = null;
+            this.screen = 'gone';
+            return false;
           }
-          var done = await res.json();
-          this.result = done.resolved === 0 && done.still_open === 0
-            ? 'These reports were already resolved. Nothing changed.'
-            : 'Resolved without action. ' + plural(done.resolved, 'report', 'reports') + ' closed.';
-          this.newReports = done.still_open;
-          var wasOpen = this.current.open_count > 0;
-          await this.loadCase(false);
-          if (wasOpen && this.current && this.current.open_count === 0 && this.openTotal !== null && this.openTotal > 0) {
-            this.openTotal -= 1;
-          }
-          await this.$nextTick();
-          if (this.$refs.result) { this.$refs.result.focus(); }
-        } catch (_) {
-          this.actionError = 'No answer from the server. Refresh the case to see whether it went through.';
+          this.actionError = error.status === 0 ? ERROR_NO_ANSWER : ERROR_SERVER;
+          return false;
         } finally {
-          this.resolving = false;
+          this.busy = '';
         }
+        await this.loadCase(false);
+        this.loadState();
+        await this.$nextTick();
+        this.focusFirst('case-result');
+        return true;
+      },
+
+      // Focuses the first of the elements named by id that exists on the page.
+      focusFirst() {
+        var ids = arguments;
+        this.focusSoon(function () {
+          for (var i = 0; i < ids.length; i++) {
+            var element = document.getElementById(ids[i]);
+            if (element && element.offsetParent !== null) { return element; }
+          }
+          return null;
+        });
+      },
+
+      isBusy(name) { return this.busy === name; },
+
+      resolve() {
+        var self = this;
+        return this.runAction('resolve', async function () {
+          var done = await self.api('POST', '/moderation/api/resolve', {
+            kind: self.caseKind, iri: self.caseIri, seen_until: self.current.seen_until
+          });
+          self.newReports = done.still_open;
+          if (done.resolved === 0) { return 'These reports were already resolved. Nothing changed.'; }
+          return 'Resolved without action. ' + plural(done.resolved, 'report', 'reports') + ' closed.';
+        });
       },
 
       showNewReports() {
