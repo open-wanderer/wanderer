@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$SummitLog {
 
- String get id; String get date; String get collectionId; String get collectionName; String get text; String? get gpx; List<String> get photos; double? get distance;@JsonKey(name: 'elevation_gain') double? get elevationGain;@JsonKey(name: 'elevation_loss') double? get elevationLoss; double? get duration; String get author; String? get trail; String? get iri; DateTime get created; DateTime get updated; SummitLogExpand? get expand;
+ String get id; String get date; String get collectionId; String get collectionName; String get text; String? get gpx; List<String> get photos; double? get distance;@JsonKey(name: 'elevation_gain') double? get elevationGain;@JsonKey(name: 'elevation_loss') double? get elevationLoss;@JsonKey(name: 'elevation_dem') bool get elevationDem;@JsonKey(name: 'file_has_elevation') bool get fileHasElevation; double? get duration; String get author; String? get trail; String? get iri; DateTime get created; DateTime get updated; SummitLogExpand? get expand;
 /// Create a copy of SummitLog
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +30,20 @@ $SummitLogCopyWith<SummitLog> get copyWith => _$SummitLogCopyWithImpl<SummitLog>
 @override
 bool operator ==(Object other) {
   final _this = this as SummitLog;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SummitLog&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.date, _this.date) || other.date == _this.date)&&(identical(other.collectionId, _this.collectionId) || other.collectionId == _this.collectionId)&&(identical(other.collectionName, _this.collectionName) || other.collectionName == _this.collectionName)&&(identical(other.text, _this.text) || other.text == _this.text)&&(identical(other.gpx, _this.gpx) || other.gpx == _this.gpx)&&const DeepCollectionEquality().equals(other.photos, _this.photos)&&(identical(other.distance, _this.distance) || other.distance == _this.distance)&&(identical(other.elevationGain, _this.elevationGain) || other.elevationGain == _this.elevationGain)&&(identical(other.elevationLoss, _this.elevationLoss) || other.elevationLoss == _this.elevationLoss)&&(identical(other.duration, _this.duration) || other.duration == _this.duration)&&(identical(other.author, _this.author) || other.author == _this.author)&&(identical(other.trail, _this.trail) || other.trail == _this.trail)&&(identical(other.iri, _this.iri) || other.iri == _this.iri)&&(identical(other.created, _this.created) || other.created == _this.created)&&(identical(other.updated, _this.updated) || other.updated == _this.updated)&&(identical(other.expand, _this.expand) || other.expand == _this.expand));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is SummitLog&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.date, _this.date) || other.date == _this.date)&&(identical(other.collectionId, _this.collectionId) || other.collectionId == _this.collectionId)&&(identical(other.collectionName, _this.collectionName) || other.collectionName == _this.collectionName)&&(identical(other.text, _this.text) || other.text == _this.text)&&(identical(other.gpx, _this.gpx) || other.gpx == _this.gpx)&&const DeepCollectionEquality().equals(other.photos, _this.photos)&&(identical(other.distance, _this.distance) || other.distance == _this.distance)&&(identical(other.elevationGain, _this.elevationGain) || other.elevationGain == _this.elevationGain)&&(identical(other.elevationLoss, _this.elevationLoss) || other.elevationLoss == _this.elevationLoss)&&(identical(other.elevationDem, _this.elevationDem) || other.elevationDem == _this.elevationDem)&&(identical(other.fileHasElevation, _this.fileHasElevation) || other.fileHasElevation == _this.fileHasElevation)&&(identical(other.duration, _this.duration) || other.duration == _this.duration)&&(identical(other.author, _this.author) || other.author == _this.author)&&(identical(other.trail, _this.trail) || other.trail == _this.trail)&&(identical(other.iri, _this.iri) || other.iri == _this.iri)&&(identical(other.created, _this.created) || other.created == _this.created)&&(identical(other.updated, _this.updated) || other.updated == _this.updated)&&(identical(other.expand, _this.expand) || other.expand == _this.expand));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as SummitLog;
-  return Object.hash(runtimeType,_this.id,_this.date,_this.collectionId,_this.collectionName,_this.text,_this.gpx,const DeepCollectionEquality().hash(_this.photos),_this.distance,_this.elevationGain,_this.elevationLoss,_this.duration,_this.author,_this.trail,_this.iri,_this.created,_this.updated,_this.expand);
+  return Object.hashAll([runtimeType,_this.id,_this.date,_this.collectionId,_this.collectionName,_this.text,_this.gpx,const DeepCollectionEquality().hash(_this.photos),_this.distance,_this.elevationGain,_this.elevationLoss,_this.elevationDem,_this.fileHasElevation,_this.duration,_this.author,_this.trail,_this.iri,_this.created,_this.updated,_this.expand]);
 }
 
 @override
 String toString() {
   final _this = this as SummitLog;
-  return 'SummitLog(id: ${_this.id}, date: ${_this.date}, collectionId: ${_this.collectionId}, collectionName: ${_this.collectionName}, text: ${_this.text}, gpx: ${_this.gpx}, photos: ${_this.photos}, distance: ${_this.distance}, elevationGain: ${_this.elevationGain}, elevationLoss: ${_this.elevationLoss}, duration: ${_this.duration}, author: ${_this.author}, trail: ${_this.trail}, iri: ${_this.iri}, created: ${_this.created}, updated: ${_this.updated}, expand: ${_this.expand})';
+  return 'SummitLog(id: ${_this.id}, date: ${_this.date}, collectionId: ${_this.collectionId}, collectionName: ${_this.collectionName}, text: ${_this.text}, gpx: ${_this.gpx}, photos: ${_this.photos}, distance: ${_this.distance}, elevationGain: ${_this.elevationGain}, elevationLoss: ${_this.elevationLoss}, elevationDem: ${_this.elevationDem}, fileHasElevation: ${_this.fileHasElevation}, duration: ${_this.duration}, author: ${_this.author}, trail: ${_this.trail}, iri: ${_this.iri}, created: ${_this.created}, updated: ${_this.updated}, expand: ${_this.expand})';
 }
 
 
@@ -54,7 +54,7 @@ abstract mixin class $SummitLogCopyWith<$Res>  {
   factory $SummitLogCopyWith(SummitLog value, $Res Function(SummitLog) _then) = _$SummitLogCopyWithImpl;
 @useResult
 $Res call({
- String id, String date, String collectionId, String collectionName, String text, String? gpx, List<String> photos, double? distance,@JsonKey(name: 'elevation_gain') double? elevationGain,@JsonKey(name: 'elevation_loss') double? elevationLoss, double? duration, String author, String? trail, String? iri, DateTime created, DateTime updated, SummitLogExpand? expand
+ String id, String date, String collectionId, String collectionName, String text, String? gpx, List<String> photos, double? distance,@JsonKey(name: 'elevation_gain') double? elevationGain,@JsonKey(name: 'elevation_loss') double? elevationLoss,@JsonKey(name: 'elevation_dem') bool elevationDem,@JsonKey(name: 'file_has_elevation') bool fileHasElevation, double? duration, String author, String? trail, String? iri, DateTime created, DateTime updated, SummitLogExpand? expand
 });
 
 
@@ -71,7 +71,7 @@ class _$SummitLogCopyWithImpl<$Res>
 
 /// Create a copy of SummitLog
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? date = null,Object? collectionId = null,Object? collectionName = null,Object? text = null,Object? gpx = freezed,Object? photos = null,Object? distance = freezed,Object? elevationGain = freezed,Object? elevationLoss = freezed,Object? duration = freezed,Object? author = null,Object? trail = freezed,Object? iri = freezed,Object? created = null,Object? updated = null,Object? expand = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? date = null,Object? collectionId = null,Object? collectionName = null,Object? text = null,Object? gpx = freezed,Object? photos = null,Object? distance = freezed,Object? elevationGain = freezed,Object? elevationLoss = freezed,Object? elevationDem = null,Object? fileHasElevation = null,Object? duration = freezed,Object? author = null,Object? trail = freezed,Object? iri = freezed,Object? created = null,Object? updated = null,Object? expand = freezed,}) {
   return _then(SummitLog(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,date: null == date ? _self.date : date // ignore: cast_nullable_to_non_nullable
@@ -83,7 +83,9 @@ as String?,photos: null == photos ? _self.photos : photos // ignore: cast_nullab
 as List<String>,distance: freezed == distance ? _self.distance : distance // ignore: cast_nullable_to_non_nullable
 as double?,elevationGain: freezed == elevationGain ? _self.elevationGain : elevationGain // ignore: cast_nullable_to_non_nullable
 as double?,elevationLoss: freezed == elevationLoss ? _self.elevationLoss : elevationLoss // ignore: cast_nullable_to_non_nullable
-as double?,duration: freezed == duration ? _self.duration : duration // ignore: cast_nullable_to_non_nullable
+as double?,elevationDem: null == elevationDem ? _self.elevationDem : elevationDem // ignore: cast_nullable_to_non_nullable
+as bool,fileHasElevation: null == fileHasElevation ? _self.fileHasElevation : fileHasElevation // ignore: cast_nullable_to_non_nullable
+as bool,duration: freezed == duration ? _self.duration : duration // ignore: cast_nullable_to_non_nullable
 as double?,author: null == author ? _self.author : author // ignore: cast_nullable_to_non_nullable
 as String,trail: freezed == trail ? _self.trail : trail // ignore: cast_nullable_to_non_nullable
 as String?,iri: freezed == iri ? _self.iri : iri // ignore: cast_nullable_to_non_nullable
@@ -187,10 +189,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String date,  String collectionId,  String collectionName,  String text,  String? gpx,  List<String> photos,  double? distance, @JsonKey(name: 'elevation_gain')  double? elevationGain, @JsonKey(name: 'elevation_loss')  double? elevationLoss,  double? duration,  String author,  String? trail,  String? iri,  DateTime created,  DateTime updated,  SummitLogExpand? expand)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String date,  String collectionId,  String collectionName,  String text,  String? gpx,  List<String> photos,  double? distance, @JsonKey(name: 'elevation_gain')  double? elevationGain, @JsonKey(name: 'elevation_loss')  double? elevationLoss, @JsonKey(name: 'elevation_dem')  bool elevationDem, @JsonKey(name: 'file_has_elevation')  bool fileHasElevation,  double? duration,  String author,  String? trail,  String? iri,  DateTime created,  DateTime updated,  SummitLogExpand? expand)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _SummitLog() when $default != null:
-return $default(_that.id,_that.date,_that.collectionId,_that.collectionName,_that.text,_that.gpx,_that.photos,_that.distance,_that.elevationGain,_that.elevationLoss,_that.duration,_that.author,_that.trail,_that.iri,_that.created,_that.updated,_that.expand);case _:
+return $default(_that.id,_that.date,_that.collectionId,_that.collectionName,_that.text,_that.gpx,_that.photos,_that.distance,_that.elevationGain,_that.elevationLoss,_that.elevationDem,_that.fileHasElevation,_that.duration,_that.author,_that.trail,_that.iri,_that.created,_that.updated,_that.expand);case _:
   return orElse();
 
 }
@@ -208,10 +210,10 @@ return $default(_that.id,_that.date,_that.collectionId,_that.collectionName,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String date,  String collectionId,  String collectionName,  String text,  String? gpx,  List<String> photos,  double? distance, @JsonKey(name: 'elevation_gain')  double? elevationGain, @JsonKey(name: 'elevation_loss')  double? elevationLoss,  double? duration,  String author,  String? trail,  String? iri,  DateTime created,  DateTime updated,  SummitLogExpand? expand)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String date,  String collectionId,  String collectionName,  String text,  String? gpx,  List<String> photos,  double? distance, @JsonKey(name: 'elevation_gain')  double? elevationGain, @JsonKey(name: 'elevation_loss')  double? elevationLoss, @JsonKey(name: 'elevation_dem')  bool elevationDem, @JsonKey(name: 'file_has_elevation')  bool fileHasElevation,  double? duration,  String author,  String? trail,  String? iri,  DateTime created,  DateTime updated,  SummitLogExpand? expand)  $default,) {final _that = this;
 switch (_that) {
 case _SummitLog():
-return $default(_that.id,_that.date,_that.collectionId,_that.collectionName,_that.text,_that.gpx,_that.photos,_that.distance,_that.elevationGain,_that.elevationLoss,_that.duration,_that.author,_that.trail,_that.iri,_that.created,_that.updated,_that.expand);case _:
+return $default(_that.id,_that.date,_that.collectionId,_that.collectionName,_that.text,_that.gpx,_that.photos,_that.distance,_that.elevationGain,_that.elevationLoss,_that.elevationDem,_that.fileHasElevation,_that.duration,_that.author,_that.trail,_that.iri,_that.created,_that.updated,_that.expand);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -228,10 +230,10 @@ return $default(_that.id,_that.date,_that.collectionId,_that.collectionName,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String date,  String collectionId,  String collectionName,  String text,  String? gpx,  List<String> photos,  double? distance, @JsonKey(name: 'elevation_gain')  double? elevationGain, @JsonKey(name: 'elevation_loss')  double? elevationLoss,  double? duration,  String author,  String? trail,  String? iri,  DateTime created,  DateTime updated,  SummitLogExpand? expand)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String date,  String collectionId,  String collectionName,  String text,  String? gpx,  List<String> photos,  double? distance, @JsonKey(name: 'elevation_gain')  double? elevationGain, @JsonKey(name: 'elevation_loss')  double? elevationLoss, @JsonKey(name: 'elevation_dem')  bool elevationDem, @JsonKey(name: 'file_has_elevation')  bool fileHasElevation,  double? duration,  String author,  String? trail,  String? iri,  DateTime created,  DateTime updated,  SummitLogExpand? expand)?  $default,) {final _that = this;
 switch (_that) {
 case _SummitLog() when $default != null:
-return $default(_that.id,_that.date,_that.collectionId,_that.collectionName,_that.text,_that.gpx,_that.photos,_that.distance,_that.elevationGain,_that.elevationLoss,_that.duration,_that.author,_that.trail,_that.iri,_that.created,_that.updated,_that.expand);case _:
+return $default(_that.id,_that.date,_that.collectionId,_that.collectionName,_that.text,_that.gpx,_that.photos,_that.distance,_that.elevationGain,_that.elevationLoss,_that.elevationDem,_that.fileHasElevation,_that.duration,_that.author,_that.trail,_that.iri,_that.created,_that.updated,_that.expand);case _:
   return null;
 
 }
@@ -243,7 +245,7 @@ return $default(_that.id,_that.date,_that.collectionId,_that.collectionName,_tha
 @JsonSerializable()
 
 class _SummitLog extends SummitLog {
-  const _SummitLog({required this.id, required this.date, required this.collectionId, required this.collectionName, this.text = "", this.gpx,  List<String> photos = const [], this.distance, @JsonKey(name: 'elevation_gain') this.elevationGain, @JsonKey(name: 'elevation_loss') this.elevationLoss, this.duration, this.author = "000000000000000", this.trail, this.iri, required this.created, required this.updated, this.expand}): _photos = photos,super._();
+  const _SummitLog({required this.id, required this.date, required this.collectionId, required this.collectionName, this.text = "", this.gpx,  List<String> photos = const [], this.distance, @JsonKey(name: 'elevation_gain') this.elevationGain, @JsonKey(name: 'elevation_loss') this.elevationLoss, @JsonKey(name: 'elevation_dem') this.elevationDem = false, @JsonKey(name: 'file_has_elevation') this.fileHasElevation = false, this.duration, this.author = "000000000000000", this.trail, this.iri, required this.created, required this.updated, this.expand}): _photos = photos,super._();
   factory _SummitLog.fromJson(Map<String, dynamic> json) => _$SummitLogFromJson(json);
 
 @override final  String id;
@@ -262,6 +264,8 @@ class _SummitLog extends SummitLog {
 @override final  double? distance;
 @override@JsonKey(name: 'elevation_gain') final  double? elevationGain;
 @override@JsonKey(name: 'elevation_loss') final  double? elevationLoss;
+@override@JsonKey(name: 'elevation_dem') final  bool elevationDem;
+@override@JsonKey(name: 'file_has_elevation') final  bool fileHasElevation;
 @override final  double? duration;
 @override@JsonKey() final  String author;
 @override final  String? trail;
@@ -283,18 +287,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _SummitLog&&(identical(other.id, id) || other.id == id)&&(identical(other.date, date) || other.date == date)&&(identical(other.collectionId, collectionId) || other.collectionId == collectionId)&&(identical(other.collectionName, collectionName) || other.collectionName == collectionName)&&(identical(other.text, text) || other.text == text)&&(identical(other.gpx, gpx) || other.gpx == gpx)&&const DeepCollectionEquality().equals(other.photos, _photos)&&(identical(other.distance, distance) || other.distance == distance)&&(identical(other.elevationGain, elevationGain) || other.elevationGain == elevationGain)&&(identical(other.elevationLoss, elevationLoss) || other.elevationLoss == elevationLoss)&&(identical(other.duration, duration) || other.duration == duration)&&(identical(other.author, author) || other.author == author)&&(identical(other.trail, trail) || other.trail == trail)&&(identical(other.iri, iri) || other.iri == iri)&&(identical(other.created, created) || other.created == created)&&(identical(other.updated, updated) || other.updated == updated)&&(identical(other.expand, expand) || other.expand == expand));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _SummitLog&&(identical(other.id, id) || other.id == id)&&(identical(other.date, date) || other.date == date)&&(identical(other.collectionId, collectionId) || other.collectionId == collectionId)&&(identical(other.collectionName, collectionName) || other.collectionName == collectionName)&&(identical(other.text, text) || other.text == text)&&(identical(other.gpx, gpx) || other.gpx == gpx)&&const DeepCollectionEquality().equals(other.photos, _photos)&&(identical(other.distance, distance) || other.distance == distance)&&(identical(other.elevationGain, elevationGain) || other.elevationGain == elevationGain)&&(identical(other.elevationLoss, elevationLoss) || other.elevationLoss == elevationLoss)&&(identical(other.elevationDem, elevationDem) || other.elevationDem == elevationDem)&&(identical(other.fileHasElevation, fileHasElevation) || other.fileHasElevation == fileHasElevation)&&(identical(other.duration, duration) || other.duration == duration)&&(identical(other.author, author) || other.author == author)&&(identical(other.trail, trail) || other.trail == trail)&&(identical(other.iri, iri) || other.iri == iri)&&(identical(other.created, created) || other.created == created)&&(identical(other.updated, updated) || other.updated == updated)&&(identical(other.expand, expand) || other.expand == expand));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,date,collectionId,collectionName,text,gpx,const DeepCollectionEquality().hash(_photos),distance,elevationGain,elevationLoss,duration,author,trail,iri,created,updated,expand);
+    return Object.hashAll([runtimeType,id,date,collectionId,collectionName,text,gpx,const DeepCollectionEquality().hash(_photos),distance,elevationGain,elevationLoss,elevationDem,fileHasElevation,duration,author,trail,iri,created,updated,expand]);
 }
 
 @override
 String toString() {
-    return 'SummitLog(id: $id, date: $date, collectionId: $collectionId, collectionName: $collectionName, text: $text, gpx: $gpx, photos: $photos, distance: $distance, elevationGain: $elevationGain, elevationLoss: $elevationLoss, duration: $duration, author: $author, trail: $trail, iri: $iri, created: $created, updated: $updated, expand: $expand)';
+    return 'SummitLog(id: $id, date: $date, collectionId: $collectionId, collectionName: $collectionName, text: $text, gpx: $gpx, photos: $photos, distance: $distance, elevationGain: $elevationGain, elevationLoss: $elevationLoss, elevationDem: $elevationDem, fileHasElevation: $fileHasElevation, duration: $duration, author: $author, trail: $trail, iri: $iri, created: $created, updated: $updated, expand: $expand)';
 }
 
 
@@ -305,7 +309,7 @@ abstract mixin class _$SummitLogCopyWith<$Res> implements $SummitLogCopyWith<$Re
   factory _$SummitLogCopyWith(_SummitLog value, $Res Function(_SummitLog) _then) = __$SummitLogCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String date, String collectionId, String collectionName, String text, String? gpx, List<String> photos, double? distance,@JsonKey(name: 'elevation_gain') double? elevationGain,@JsonKey(name: 'elevation_loss') double? elevationLoss, double? duration, String author, String? trail, String? iri, DateTime created, DateTime updated, SummitLogExpand? expand
+ String id, String date, String collectionId, String collectionName, String text, String? gpx, List<String> photos, double? distance,@JsonKey(name: 'elevation_gain') double? elevationGain,@JsonKey(name: 'elevation_loss') double? elevationLoss,@JsonKey(name: 'elevation_dem') bool elevationDem,@JsonKey(name: 'file_has_elevation') bool fileHasElevation, double? duration, String author, String? trail, String? iri, DateTime created, DateTime updated, SummitLogExpand? expand
 });
 
 
@@ -322,7 +326,7 @@ class __$SummitLogCopyWithImpl<$Res>
 
 /// Create a copy of SummitLog
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? date = null,Object? collectionId = null,Object? collectionName = null,Object? text = null,Object? gpx = freezed,Object? photos = null,Object? distance = freezed,Object? elevationGain = freezed,Object? elevationLoss = freezed,Object? duration = freezed,Object? author = null,Object? trail = freezed,Object? iri = freezed,Object? created = null,Object? updated = null,Object? expand = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? date = null,Object? collectionId = null,Object? collectionName = null,Object? text = null,Object? gpx = freezed,Object? photos = null,Object? distance = freezed,Object? elevationGain = freezed,Object? elevationLoss = freezed,Object? elevationDem = null,Object? fileHasElevation = null,Object? duration = freezed,Object? author = null,Object? trail = freezed,Object? iri = freezed,Object? created = null,Object? updated = null,Object? expand = freezed,}) {
   return _then(_SummitLog(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,date: null == date ? _self.date : date // ignore: cast_nullable_to_non_nullable
@@ -334,7 +338,9 @@ as String?,photos: null == photos ? _self._photos : photos // ignore: cast_nulla
 as List<String>,distance: freezed == distance ? _self.distance : distance // ignore: cast_nullable_to_non_nullable
 as double?,elevationGain: freezed == elevationGain ? _self.elevationGain : elevationGain // ignore: cast_nullable_to_non_nullable
 as double?,elevationLoss: freezed == elevationLoss ? _self.elevationLoss : elevationLoss // ignore: cast_nullable_to_non_nullable
-as double?,duration: freezed == duration ? _self.duration : duration // ignore: cast_nullable_to_non_nullable
+as double?,elevationDem: null == elevationDem ? _self.elevationDem : elevationDem // ignore: cast_nullable_to_non_nullable
+as bool,fileHasElevation: null == fileHasElevation ? _self.fileHasElevation : fileHasElevation // ignore: cast_nullable_to_non_nullable
+as bool,duration: freezed == duration ? _self.duration : duration // ignore: cast_nullable_to_non_nullable
 as double?,author: null == author ? _self.author : author // ignore: cast_nullable_to_non_nullable
 as String,trail: freezed == trail ? _self.trail : trail // ignore: cast_nullable_to_non_nullable
 as String?,iri: freezed == iri ? _self.iri : iri // ignore: cast_nullable_to_non_nullable

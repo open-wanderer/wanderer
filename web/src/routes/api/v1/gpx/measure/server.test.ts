@@ -82,6 +82,27 @@ describe("POST /api/v1/gpx/measure", () => {
     expect(send.mock.calls[0][1].query).toEqual({ collection: "trails" });
   });
 
+  it("forwards elevation_source dem and rejects any other value before calling the backend", async () => {
+    const terrain = makeEvent(
+      "http://localhost/api/v1/gpx/measure?elevation_source=dem",
+      { id: "u" },
+      vi.fn().mockResolvedValue(measurement),
+    );
+    await POST(terrain.event);
+    expect(terrain.send.mock.calls[0][1].query).toEqual({
+      collection: "trails",
+      elevation_source: "dem",
+    });
+
+    const unknown = makeEvent(
+      "http://localhost/api/v1/gpx/measure?elevation_source=file",
+      { id: "u" },
+    );
+    const res = await POST(unknown.event);
+    expect(res.status).toBe(400);
+    expect(unknown.send).not.toHaveBeenCalled();
+  });
+
   it("returns the validation code of a rejected GPX under detail.data.gpx.code", async () => {
     const body = {
       status: 400,

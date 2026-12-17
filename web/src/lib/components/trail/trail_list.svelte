@@ -338,11 +338,15 @@
     }
 </script>
 
-{#snippet selectionTrigger({ toggleMenu, loading }: { toggleMenu: (event: MouseEvent) => void; loading: boolean })}
+{#snippet selectionTrigger({ toggleMenu, loading, progress }: { toggleMenu: (event: MouseEvent) => void; loading: boolean; progress?: { done: number; total: number } | null })}
     <button type="button" class="btn-primary selection-trigger" class:btn-disabled={loading}
         aria-label={`${selection?.size} ${$_("selected")}`} aria-busy={loading} disabled={loading} onclick={toggleMenu}>
         <span>{selection?.size}</span><span class="selection-copy">{$_("selected")}</span>
         <i class={`fa ${loading ? "fa-spinner fa-spin" : "fa-caret-down"}`} aria-hidden="true"></i>
+        {#if loading && progress}
+            <span class="tabular-nums" aria-hidden="true">{progress.done} / {progress.total}</span>
+            <span class="sr-only" aria-live="polite">{$_("elevation-progress", { values: { done: progress.done, total: progress.total } })}</span>
+        {/if}
     </button>
 {/snippet}
 

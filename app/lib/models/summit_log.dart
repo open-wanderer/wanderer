@@ -20,6 +20,9 @@ abstract class SummitLog with _$SummitLog, RecordFunctions implements IRecord {
     double? distance,
     @JsonKey(name: 'elevation_gain') double? elevationGain,
     @JsonKey(name: 'elevation_loss') double? elevationLoss,
+    // Set by the server, as on a trail.
+    @JsonKey(name: 'elevation_dem') @Default(false) bool elevationDem,
+    @JsonKey(name: 'file_has_elevation') @Default(false) bool fileHasElevation,
     double? duration,
     @Default("000000000000000") String author,
     String? trail,

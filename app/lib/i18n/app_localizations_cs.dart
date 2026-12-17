@@ -262,7 +262,18 @@ class AppLocalizationsCs extends AppLocalizations {
   String get elevation_loss => 'Klesání';
 
   @override
+  String get elevation_no_terrain_data =>
+      'There is no usable terrain data for this track. Nothing was changed.';
+
+  @override
   String get elevation_profile => 'Výškový profil';
+
+  @override
+  String get elevation_update_failed =>
+      'The elevation could not be updated. Nothing was changed.';
+
+  @override
+  String get elevation_updated => 'Elevation updated';
 
   @override
   String get email => 'E-mail';
@@ -853,6 +864,10 @@ class AppLocalizationsCs extends AppLocalizations {
   String get units => 'Jednotky';
 
   @override
+  String get update_elevation_with_terrain_data =>
+      'Update elevation with terrain data';
+
+  @override
   String get users => 'Uživatelé';
 
   @override
@@ -1121,6 +1136,9 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get use_custom_url_instead => 'Místo toho použít vlastní URL';
+
+  @override
+  String get reset_elevation_data => 'Reset elevation data';
 
   @override
   String get select_instance => 'Vybrat instanci';

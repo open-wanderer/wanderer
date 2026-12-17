@@ -83,6 +83,10 @@ abstract class Trail with _$Trail, RecordFunctions implements TrailSummary {
     // @Default: absence is the meaningful "no moving time known" state
     // -- `duration` always means GPX-derived elapsed time.
     @JsonKey(name: 'moving_duration') double? movingDuration,
+    // Set by the server: the stored gain and loss come from terrain heights,
+    // and the stored gpx has heights of its own.
+    @JsonKey(name: 'elevation_dem') @Default(false) bool elevationDem,
+    @JsonKey(name: 'file_has_elevation') @Default(false) bool fileHasElevation,
     // Null means "unknown": PocketBase returns an unset select as "", which
     // importers write on purpose when the provider has no matching grade.
     @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue)
@@ -124,7 +128,9 @@ abstract class Trail with _$Trail, RecordFunctions implements TrailSummary {
     ///
     /// The only live consumers are thumbnail-path selection in
     /// `trail_card.dart` and `trail_list_item.dart` (local file vs network
-    /// image). **Never gate a destructive action, a badge, or tab visibility
+    /// image), and the elevation item in `trail_dropdown.dart`, because the
+    /// device row does not store `elevationDem` and `fileHasElevation`.
+    /// **Never gate a destructive action, a badge, or tab visibility
     /// on this flag** — `TrailEntity.toModel()` hardcodes it `true` for
     /// every cached row, so it cannot distinguish one
     /// account's own local capture from another account's download.
@@ -567,6 +573,8 @@ const List<String> defaultTrailSearchAttributes = [
   "distance",
   "elevation_gain",
   "elevation_loss",
+  "elevation_dem",
+  "file_has_elevation",
   "duration",
   "difficulty",
   "category_id",

@@ -31,12 +31,38 @@
         lists_add_trail,
         lists_remove_trail,
     } from "#lib/stores/list_store.ts";
+    import type { ElevationBytesPreview, ElevationDirection } from "#lib/models/elevation.ts";
+    import {
+        elevation_preview_gpx,
+        elevationErrorKey,
+        elevationRecordState,
+        hasLocalAuthor,
+        terrain_available,
+    } from "#lib/stores/elevation_store.ts";
+    import {
+        editorElevationButton,
+        editorStoredElevation,
+        elevationPreviewAnswered,
+        elevationPreviewStarted,
+        elevationRouteChanged,
+        elevationSaveErrorKey,
+        elevationSaved,
+        elevationTicketCurrent,
+        elevationUnstaged,
+        isElevationSaveError,
+        newElevationSession,
+        pendingUploadGpx,
+        previewTarget,
+        recoverFromRefusedSave,
+        type EditorElevationInput,
+    } from "#lib/util/editor_elevation.ts";
     import { summitLog } from "#lib/stores/summit_log_store.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import {
         trail,
         trails_create,
         trails_measure,
+        trails_show,
         trails_update,
     } from "#lib/stores/trail_store.ts";
     import {
@@ -48,7 +74,6 @@
         editRoute,
         insertIntoRoute,
         normalizeRouteTime,
-        recalculateHeight,
         rememberMovingDuration,
         resetRoute,
         reverseRoute,
@@ -191,7 +216,7 @@
         return cancelFilePreview;
     });
 
-    let gpxFile: File | Blob | null = null;
+    let gpxFile = $state.raw<File | Blob | null>(null);
     const manualDifficulty: NonNullable<Trail["difficulty"]> | "" = untrack(
         () => data.trail.difficulty ?? "",
     );
@@ -216,14 +241,13 @@
         }
         return "Error calculating route";
     }
-    let overwriteGPX = false;
+    let overwriteGPX = $state(false);
     let metricFacts: GpxMetricFacts = $state({
         hasFile: false,
         hasPoint: false,
         hasElevation: false,
         hasDuration: false,
     });
-    let lockedMetrics = $derived(metricLocks(metricFacts));
 
     // The route is changed in place and overwriteGPX/gpxFile are not reactive,
     // so the facts are re-read after every route change instead of derived.
@@ -335,6 +359,18 @@
     let routeSegments = $state<TrackSegment[]>([]);
 
     let savedAtLeastOnce = $state(false);
+    // Set when a refused save wrote waypoints or summit logs and the reload after it failed:
+    // saving on the old baseline would write them a second time.
+    let reloadRequired = $state(false);
+    // The elevation_source of the refused save that set reloadRequired, for the retry's message.
+    let reloadRequiredSource: ElevationDirection | undefined;
+    let terrainAvailable = $state(false);
+    let elevationSession = $state.raw(newElevationSession());
+    let previewingElevation = $state(false);
+    // The stored file exactly as the server has it, which the save measures. Elevation previews of
+    // the stored trail send it and never a file regenerated from the route.
+    let storedGpx: Blob | string | null = null;
+    let elevationStage = $derived(elevationSession.stage);
     let duplicateLegacyPhotosPromise: Promise<DuplicateLegacyPhotoClones> | undefined;
 
     let tagItems: ComboboxItem[] = $state([]);
@@ -383,7 +419,40 @@
             }),
         ],
         onSubmit: async (form) => {
+            if (reloadRequired) {
+                // Retry the reload instead of saving; only a successful reload clears the block.
+                loading = true;
+                try {
+                    const recovered = await reloadAfterRefusedSave();
+                    if (recovered) {
+                        setFields(recovered);
+                        reloadRequired = false;
+                    }
+                    show_toast({
+                        type: recovered ? "info" : "error",
+                        icon: recovered ? "check" : "close",
+                        text: $_(
+                            recovered
+                                ? "elevation-save-reloaded"
+                                : elevationSaveErrorKey(reloadRequiredSource, false),
+                        ),
+                    });
+                } finally {
+                    loading = false;
+                }
+                return;
+            }
             loading = true;
+            // A first save of a new trail writes its waypoints and summit logs after the
+            // trail request; every other save writes them before it.
+            const storedBeforeSave = !(
+                page.params.id === "new" && !savedAtLeastOnce
+            );
+            // A route without track points is uploaded empty, which the server
+            // refuses together with a terrain choice, so the choice is dropped.
+            const sentElevationSource = routeHasTrackPoints()
+                ? elevationStage?.source
+                : undefined;
             try {
                 const htmlForm = document.getElementById(
                     "trail-form",
@@ -401,14 +470,7 @@
                 );
 
                 form.expand!.gpx_data = routeToStoredGpx(valhallaStore.route);
-                if (
-                    form.expand!.gpx_data &&
-                    (overwriteGPX || (isNewTrail && !savedAtLeastOnce && !gpxFile && routeHasTrackPoints()))
-                ) {
-                    gpxFile = new Blob([form.expand!.gpx_data], {
-                        type: "text/xml",
-                    });
-                }
+                const upload = pendingUploadBlob();
 
                 // A crop, reverse or deleted leg moves the start of the route.
                 const startPoint = valhallaStore.route.flatten().at(0);
@@ -417,11 +479,14 @@
                     form.lon = startPoint.$.lon;
                 }
 
-                if (page.params.id === "new" && !savedAtLeastOnce) {
+                if (!storedBeforeSave) {
                     const createdTrail = await trails_create(
                         form as Trail,
                         photoFiles,
-                        gpxFile,
+                        upload,
+                        undefined,
+                        undefined,
+                        sentElevationSource,
                     );
                     setFields({
                         ...copyTrailEditorValues(createdTrail),
@@ -433,7 +498,9 @@
                         $trail,
                         form as Trail,
                         photoFiles,
-                        gpxFile,
+                        upload,
+                        undefined,
+                        sentElevationSource,
                     );
                     setFields({
                         ...copyTrailEditorValues(updatedTrail),
@@ -443,6 +510,11 @@
                 photoFiles = [];
 
                 savedAtLeastOnce = true;
+                // Uploading the same GPX again would end a terrain correction through the upload rule.
+                overwriteGPX = false;
+                gpxFile = null;
+                if (upload) storedGpx = upload;
+                elevationSession = elevationSaved(elevationSession);
                 savedPublic = !!form.public;
                 startPublic = !!form.public;
                 show_toast({
@@ -453,16 +525,62 @@
             } catch (e) {
                 console.error(e);
 
-                show_toast({
-                    type: "error",
-                    icon: "close",
-                    text: $_(gpxErrorMessage(e, "error-saving-trail")),
-                });
+                if (isElevationSaveError(e)) {
+                    // The terrain step refused the trail record; keep every edit for the next Save.
+                    let recovered: Trail | null = $formData as Trail;
+                    if (storedBeforeSave) {
+                        // The refused save already wrote waypoints and summit logs; reloading makes them the
+                        // baseline so the retry sends only the trail.
+                        recovered = await reloadAfterRefusedSave();
+                    }
+                    if (recovered) {
+                        if (storedBeforeSave) {
+                            setFields(recovered);
+                        }
+                        show_toast({
+                            type: "error",
+                            icon: "close",
+                            text: $_(elevationSaveErrorKey(sentElevationSource, true)),
+                        });
+                    } else {
+                        reloadRequired = true;
+                        reloadRequiredSource = sentElevationSource;
+                        show_toast({
+                            type: "error",
+                            icon: "close",
+                            text: $_(elevationSaveErrorKey(sentElevationSource, false)),
+                        });
+                    }
+                } else {
+                    show_toast({
+                        type: "error",
+                        icon: "close",
+                        text: $_(gpxErrorMessage(e, "error-saving-trail")),
+                    });
+                }
             } finally {
                 loading = false;
             }
         },
     });
+
+    /**
+     * Reloads the stored trail after a refused save and merges its waypoints and summit logs into
+     * the form as it is when the reload returns, so edits typed meanwhile survive. Null when the
+     * reload failed.
+     */
+    function reloadAfterRefusedSave(): Promise<Trail | null> {
+        return recoverFromRefusedSave(
+            () => $formData as Trail,
+            () =>
+                trails_show(
+                    $formData.id!,
+                    undefined,
+                    page.url.searchParams.get("share") ?? undefined,
+                    "gpx",
+                ),
+        );
+    }
 
     let categorySelectValue = $derived(
         $formData.subcategory
@@ -499,11 +617,13 @@
     });
 
     onMount(async () => {
+        void terrain_available().then((available) => (terrainAvailable = available));
         clearAnchors();
         clearRoute();
         clearUndoRedoStack();
 
         const initialGpxData = $formData.expand?.gpx_data;
+        storedGpx = isNewTrail ? null : initialGpxData || null;
         if (initialGpxData) {
             $formData.id ??= cryptoRandomString({ length: 15 });
             const gpx = GPX.parse(initialGpxData);
@@ -614,6 +734,8 @@
             });
             return;
         }
+
+        elevationSession = elevationRouteChanged(elevationSession);
 
         if (!replaceExistingRoute) {
             clearWaypoints();
@@ -1645,11 +1767,108 @@
         updateTrailWithRouteData();
     }
 
-    async function recalculateElevationData() {
-        await recalculateHeight();
+    let storedHoldsRoute = $derived(
+        !(isNewTrail && !savedAtLeastOnce) &&
+            Boolean($formData.gpx) &&
+            !overwriteGPX &&
+            gpxFile === null,
+    );
 
-        // New heights do not change how long the track took.
-        updateTrailWithRouteData($formData.moving_duration ?? 0);
+    // Whoever has the editor open may edit the trail.
+    let storedElevation = $derived.by(() => {
+        if ((isNewTrail && !savedAtLeastOnce) || !$formData.id) {
+            return null;
+        }
+        const local = hasLocalAuthor($formData);
+        return editorStoredElevation(elevationRecordState($formData, local), $formData, local);
+    });
+
+    let elevationInput: EditorElevationInput = $derived({
+        terrainAvailable,
+        stored: storedElevation,
+        storedHoldsRoute,
+        // The route is a class instance whose points Svelte does not track; metricFacts is
+        // refreshed on every route change.
+        hasRoute: metricFacts.hasPoint,
+        stage: elevationStage,
+    });
+    let elevationButton = $derived(editorElevationButton(elevationInput));
+    let lockedMetrics = $derived(metricLocks(metricFacts, elevationInput));
+
+    // Shared by onSubmit and the elevation preview so the preview measures what the save stores.
+    function pendingUploadBlob(): File | Blob | null {
+        return pendingUploadGpx({
+            routeGpx: routeToStoredGpx(valhallaStore.route),
+            overwriteGPX,
+            unsavedNewTrail: isNewTrail && !savedAtLeastOnce,
+            pickedFile: gpxFile,
+            routeHasTrackPoints: routeHasTrackPoints(),
+        });
+    }
+
+    // Only the editor's fields change; Save sends elevation_source to store the choice.
+    async function handleElevationButton() {
+        const button = elevationButton;
+        if (button.kind === "hidden" || button.disabled || previewingElevation) {
+            return;
+        }
+
+        if (button.action === "unstage") {
+            const { session, restore } = elevationUnstaged(elevationSession);
+            elevationSession = session;
+            if (restore) {
+                setFields("elevation_gain", restore.gain);
+                setFields("elevation_loss", restore.loss);
+            }
+            return;
+        }
+
+        const target = previewTarget(
+            button.action,
+            pendingUploadBlob(),
+            storedHoldsRoute,
+            storedGpx,
+        );
+        if (target.kind === "none") {
+            return;
+        }
+
+        const snapshot = {
+            gain: $formData.elevation_gain ?? 0,
+            loss: $formData.elevation_loss ?? 0,
+        };
+        const { session, ticket } = elevationPreviewStarted(elevationSession);
+        elevationSession = session;
+        previewingElevation = true;
+        try {
+            const result: ElevationBytesPreview = await elevation_preview_gpx(
+                target.gpx,
+                "trails",
+                target.direction,
+            );
+            const answered = elevationPreviewAnswered(elevationSession, ticket, {
+                source: button.action === "stage-file" ? "file" : "dem",
+                restore: snapshot,
+            });
+            if (answered === null) {
+                return;
+            }
+            // The route is unchanged, so the totals must not be recomputed from it.
+            setFields("elevation_gain", result.elevation_gain);
+            setFields("elevation_loss", result.elevation_loss);
+            elevationSession = answered;
+        } catch (e) {
+            console.error(e);
+            if (elevationTicketCurrent(elevationSession, ticket)) {
+                show_toast({
+                    type: "error",
+                    icon: "close",
+                    text: $_(elevationErrorKey(e)),
+                });
+            }
+        } finally {
+            previewingElevation = false;
+        }
     }
 
     // Sole entry point for the crop panel's open/closed state. Marker
@@ -1801,6 +2020,7 @@
     function updateTrailWithRouteData(movingDuration?: number) {
         cropPreview = null;
         overwriteGPX = true;
+        elevationSession = elevationRouteChanged(elevationSession);
         routeSegments = [...(valhallaStore.route.trk?.at(0)?.trkseg ?? [])];
         updateTotals(valhallaStore.route, movingDuration);
         refreshMetricLocks();
@@ -1853,7 +2073,11 @@
     }
 
     function routeHasTrackPoints() {
-        return valhallaStore.route.flatten().length > 0;
+        return (
+            valhallaStore.route.trk?.some((track) =>
+                track.trkseg?.some((segment) => (segment.trkpt?.length ?? 0) > 0),
+            ) ?? false
+        );
     }
 
     async function prepareDuplicateLegacyPhotos(
@@ -2528,7 +2752,7 @@
                 <p>{label}</p>
                 <span class="font-medium">{formatted}</span>
                 <input type="hidden" {name} {value} />
-                {#if editingBasicInfo && lockedMetrics[name]}
+                {#if editingBasicInfo && lockedMetrics[name] === "file"}
                     <p class="text-sm text-gray-500">
                         {$_("measured-from-gpx-file")}
                     </p>
@@ -2540,7 +2764,7 @@
             class="grid grid-cols-2 gap-4 justify-around"
             data-felte-keep-on-remove
         >
-            {#if editingBasicInfo && !lockedMetrics.distance}
+            {#if editingBasicInfo && lockedMetrics.distance === null}
                 <TextField
                     bind:value={$formData.distance}
                     name="distance"
@@ -2554,7 +2778,7 @@
                     $formData.distance,
                 )}
             {/if}
-            {#if editingBasicInfo && !lockedMetrics.duration}
+            {#if editingBasicInfo && lockedMetrics.duration === null}
                 <TextField
                     bind:value={$formData.duration}
                     name="duration"
@@ -2568,7 +2792,7 @@
                     $formData.duration,
                 )}
             {/if}
-            {#if editingBasicInfo && !lockedMetrics.elevation_gain}
+            {#if editingBasicInfo && lockedMetrics.elevation_gain === null}
                 <TextField
                     bind:value={$formData.elevation_gain}
                     name="elevation_gain"
@@ -2582,7 +2806,7 @@
                     $formData.elevation_gain,
                 )}
             {/if}
-            {#if editingBasicInfo && !lockedMetrics.elevation_loss}
+            {#if editingBasicInfo && lockedMetrics.elevation_loss === null}
                 <TextField
                     bind:value={$formData.elevation_loss}
                     name="elevation_loss"
@@ -2595,6 +2819,15 @@
                     formatElevation($formData.elevation_loss),
                     $formData.elevation_loss,
                 )}
+            {/if}
+            {#if editingBasicInfo && (lockedMetrics.elevation_gain === "staged" || lockedMetrics.elevation_gain === "terrain" || lockedMetrics.elevation_gain === "terrain-on-save")}
+                <p class="col-span-2 text-sm text-gray-500">
+                    {lockedMetrics.elevation_gain === "staged" || lockedMetrics.elevation_gain === "terrain-on-save"
+                        ? $_("elevation-staged-fields-hint")
+                        : elevationButton.kind === "reset"
+                          ? $_("elevation-terrain-fields-reset-hint")
+                          : $_("elevation-terrain-fields-hint")}
+                </p>
             {/if}
         </fieldset>
         <TextField name="name" label={$_("name")} error={$errors.name}
@@ -2798,7 +3031,9 @@
                     onCrop={confirmCrop}
                     onUpdateCropRange={updateCropMarkers}
                     cropPreviewTotals={cropPreview?.totals ?? null}
-                    onRecalculateElevationData={recalculateElevationData}
+                    elevationButton={elevationButton}
+                    elevationBusy={previewingElevation}
+                    onElevationButton={handleElevationButton}
                     onUndo={undoRouteEdit}
                     onRedo={redoRouteEdit}
                     bind:showWaypoints={showWaypointsWhileDrawing}
