@@ -512,10 +512,7 @@ func TestModerationAllowAgain(t *testing.T) {
 		t.Fatalf("a locked copy sent again: err %v, stored %v, want it dropped", err, stored())
 	}
 
-	reopened, err := moderation.Reopen(w.f.app, report.Id)
-	if err != nil || !reopened.Reopened {
-		t.Fatalf("reopen: %+v %v", reopened, err)
-	}
+	reopenReport(t, w.f.app, report.Id)
 	if status, answer := allow(); status != http.StatusConflict || answer["code"] != "case_open" {
 		t.Errorf("allow again with an open report = %d %v, want 409 case_open", status, answer)
 	}

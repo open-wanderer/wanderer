@@ -199,9 +199,7 @@ func TestDigestTiming(t *testing.T) {
 		if err := w.f.app.DB().NewQuery("SELECT id FROM reports").Row(&id); err != nil {
 			t.Fatal(err)
 		}
-		if result, err := moderation.Reopen(w.f.app, id); err != nil || !result.Reopened {
-			t.Fatalf("reopen = %+v, %v", result, err)
-		}
+		reopenReport(t, w.f.app, id)
 		w.smtp(true)
 		if w.run(time.Now().Add(48 * time.Hour)) {
 			t.Fatal("reopening a report made a mail due")

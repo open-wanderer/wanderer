@@ -3,13 +3,13 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"strings"
 	"sync"
 	"testing"
 
 	"pocketbase/moderation"
 
 	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
 )
 
 type storedReport struct {
@@ -36,16 +36,6 @@ func (c *caseWorld) reportState(id string) storedReport {
 		c.t.Fatal(err)
 	}
 	return state
-}
-
-func (c *caseWorld) reopen(id string) (int, map[string]any) {
-	c.t.Helper()
-	status, body := c.moderationAPI.do(http.MethodPost, "/moderation/api/report/"+id+"/reopen", c.admin, nil)
-	answer := map[string]any{}
-	if status == http.StatusOK || status == http.StatusConflict {
-		answer = decodeModeration[map[string]any](c.t, status, body, status)
-	}
-	return status, answer
 }
 
 func (c *caseWorld) resolve(kind, iri, seen string) map[string]int {
@@ -93,178 +83,6 @@ func TestModerationResolveSeenUntil(t *testing.T) {
 		}
 		if open := c.queue("open", 0); open.Total < 1 {
 			t.Errorf("open queue has %d rows, want the trail as it has an open report", open.Total)
-		}
-	})
-}
-
-func TestModerationReopen(t *testing.T) {
-	c := newCaseWorld(t)
-	trail := c.f.save("trails", map[string]any{"name": "Ridge walk", "author": c.b.Id, "public": true})
-	c.report(c.a, "trail", trail, "spam")
-	iri := trail.GetString("iri")
-	id := c.load("trail", iri).Reports[0].ID
-
-	if _, err := moderation.ResolveOpenForTarget(c.f.app, "trail", iri, moderation.ActionDeleted); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.f.app.Delete(trail); err != nil {
-		t.Fatal(err)
-	}
-	c.f.save("tombstones", map[string]any{"iri": iri, "kind": "trail", "author_iri": c.b.GetString("iri")})
-	before := c.reportState(id)
-	if before.Status != "resolved" || before.Action != moderation.ActionDeleted {
-		t.Fatalf("report before = %+v, want resolved as deleted", before)
-	}
-
-	status, answer := c.reopen(id)
-	if status != http.StatusOK || answer["reopened"] != true || answer["already_open"] != false {
-		t.Fatalf("reopen = %d %v, want 200 and reopened", status, answer)
-	}
-	after := c.reportState(id)
-	if after.Status != "open" || after.ResolvedAt != "" || after.Action != "" || after.Rest != before.Rest || after.Created != before.Created {
-		t.Errorf("report after = %+v, want it open with no outcome and nothing else changed (before %+v)", after, before)
-	}
-	if _, err := c.f.app.FindRecordById("trails", trail.Id); err == nil {
-		t.Error("reopening brought the deleted trail back")
-	}
-	if got, err := c.f.app.CountRecords("tombstones"); err != nil || got != 1 {
-		t.Errorf("%d tombstones after reopening, %v, want the one that was there", got, err)
-	}
-
-	status, answer = c.reopen(id)
-	if status != http.StatusOK || answer["reopened"] != false || answer["already_open"] != true {
-		t.Errorf("reopen of an open report = %d %v, want 200 and already_open", status, answer)
-	}
-	if again := c.reportState(id); again != after {
-		t.Errorf("reopening twice changed the report: %+v, then %+v", after, again)
-	}
-	if status, _ := c.reopen("doesnotexist000"); status != http.StatusNotFound {
-		t.Errorf("reopen of an unknown id = %d, want 404", status)
-	}
-
-	t.Run("a report without a snapshot", func(t *testing.T) {
-		if _, err := moderation.ResolveOpenForTarget(c.f.app, "trail", iri, moderation.ActionDismissed); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.f.app.DB().NewQuery("UPDATE reports SET snapshot = NULL").Execute(); err != nil {
-			t.Fatal(err)
-		}
-		if status, answer := c.reopen(id); status != http.StatusOK || answer["reopened"] != true {
-			t.Errorf("reopen = %d %v, want 200 and reopened", status, answer)
-		}
-		if got := c.reportState(id); got.Status != "open" {
-			t.Errorf("status = %q, want open", got.Status)
-		}
-	})
-
-	t.Run("a report without a reporter", func(t *testing.T) {
-		stored := c.storeReport("2026-03-01 10:00:00.000Z", map[string]any{"target_iri": "https://example.com/api/v1/trail/nobody",
-			"reporter": "", "target_actor": "", "status": "resolved", "action": moderation.ActionDismissed, "resolved_at": "2026-03-02 10:00:00.000Z"})
-		if status, answer := c.reopen(stored.Id); status != http.StatusOK || answer["reopened"] != true {
-			t.Errorf("reopen = %d %v, want 200 and reopened", status, answer)
-		}
-	})
-}
-
-func TestModerationReopenConflict(t *testing.T) {
-	c := newCaseWorld(t)
-	trail := c.f.save("trails", map[string]any{"name": "Ridge walk", "author": c.b.Id, "public": true})
-	iri := trail.GetString("iri")
-
-	c.report(c.a, "trail", trail, "spam")
-	old := c.load("trail", iri).Reports[0].ID
-	if _, err := moderation.ResolveOpenForTarget(c.f.app, "trail", iri, moderation.ActionDismissed); err != nil {
-		t.Fatal(err)
-	}
-	c.report(c.a, "trail", trail, "spam")
-	var newer string
-	for _, report := range c.load("trail", iri).Reports {
-		if report.ID != old {
-			newer = report.ID
-		}
-	}
-	before := c.reportState(old)
-
-	status, answer := c.reopen(old)
-	if status != http.StatusConflict || answer["code"] != "reopen_conflict" || answer["report"] != newer ||
-		answer["kind"] != "trail" || answer["iri"] != iri {
-		t.Fatalf("reopen = %d %v, want 409 reopen_conflict naming the newer report %s", status, answer, newer)
-	}
-	if got := c.reportState(old); got != before {
-		t.Errorf("a refused reopen changed the report: %+v, was %+v", got, before)
-	}
-
-	t.Run("without a reporter on both", func(t *testing.T) {
-		const address = "https://example.com/api/v1/trail/nobody"
-		closed := c.storeReport("2026-03-01 10:00:00.000Z", map[string]any{"target_iri": address, "reporter": "", "status": "resolved",
-			"action": moderation.ActionDismissed, "resolved_at": "2026-03-02 10:00:00.000Z"})
-		open := c.storeReport("2026-03-03 10:00:00.000Z", map[string]any{"target_iri": address, "reporter": ""})
-		status, answer := c.reopen(closed.Id)
-		if status != http.StatusConflict || answer["report"] != open.Id {
-			t.Errorf("reopen = %d %v, want 409 naming %s", status, answer, open.Id)
-		}
-	})
-
-	t.Run("in another category", func(t *testing.T) {
-		const address = "https://example.com/api/v1/trail/other"
-		closed := c.storeReport("2026-03-01 10:00:00.000Z", map[string]any{"target_iri": address, "status": "resolved",
-			"action": moderation.ActionDismissed, "resolved_at": "2026-03-02 10:00:00.000Z"})
-		c.storeReport("2026-03-03 10:00:00.000Z", map[string]any{"target_iri": address, "category": "other"})
-		if status, answer := c.reopen(closed.Id); status != http.StatusOK || answer["reopened"] != true {
-			t.Errorf("reopen = %d %v, want 200 and reopened", status, answer)
-		}
-	})
-
-	t.Run("by another reporter", func(t *testing.T) {
-		const address = "https://example.com/api/v1/trail/others"
-		closed := c.storeReport("2026-03-01 10:00:00.000Z", map[string]any{"target_iri": address, "status": "resolved",
-			"action": moderation.ActionDismissed, "resolved_at": "2026-03-02 10:00:00.000Z"})
-		c.storeReport("2026-03-03 10:00:00.000Z", map[string]any{"target_iri": address, "reporter": c.c.Id})
-		if status, _ := c.reopen(closed.Id); status != http.StatusOK {
-			t.Errorf("reopen = %d, want 200", status)
-		}
-	})
-
-	t.Run("parallel requests for reports that exclude each other", func(t *testing.T) {
-		const address = "https://example.com/api/v1/trail/parallel"
-		ids := []string{}
-		for i := 0; i < 2; i++ {
-			closed := c.storeReport(fmt.Sprintf("2026-03-01 10:00:0%d.000Z", i), map[string]any{"target_iri": address, "status": "resolved",
-				"action": moderation.ActionDismissed, "resolved_at": "2026-03-02 10:00:00.000Z"})
-			ids = append(ids, closed.Id)
-		}
-
-		const requests = 20
-		statuses := make([]int, requests)
-		reopened := make([]bool, requests)
-		var wait sync.WaitGroup
-		for i := 0; i < requests; i++ {
-			wait.Add(1)
-			go func() {
-				defer wait.Done()
-				status, body := c.moderationAPI.do(http.MethodPost, "/moderation/api/report/"+ids[i%2]+"/reopen", c.admin, nil)
-				statuses[i] = status
-				reopened[i] = status == http.StatusOK && strings.Contains(string(body), `"reopened":true`)
-			}()
-		}
-		wait.Wait()
-
-		won := 0
-		for i, status := range statuses {
-			if status != http.StatusOK && status != http.StatusConflict {
-				t.Errorf("request %d answered %d, want 200 or 409", i, status)
-			}
-			if reopened[i] {
-				won++
-			}
-		}
-		var open int
-		if err := c.f.app.DB().NewQuery("SELECT COUNT(*) FROM reports WHERE target_iri = {:iri} AND status = 'open'").
-			Bind(dbx.Params{"iri": address}).Row(&open); err != nil {
-			t.Fatal(err)
-		}
-		if open != 1 || won != 1 {
-			t.Errorf("%d reports open and %d requests reopened one, want exactly one of each", open, won)
 		}
 	})
 }
@@ -377,12 +195,16 @@ func TestModerationReopenMailState(t *testing.T) {
 		return c.storeReport(created, map[string]any{"target_iri": iri, "status": "resolved",
 			"action": moderation.ActionDismissed, "resolved_at": "2026-03-05 10:00:00.000Z"}).Id
 	}
+	reopen := func(iri string) {
+		t.Helper()
+		if status, answer := c.reopenCase("trail", iri); status != http.StatusOK || answer["reopened"] != float64(1) {
+			t.Fatalf("reopen = %d %v, want 200 and one reopened", status, answer)
+		}
+	}
 
 	t.Run("no mail was ever sent", func(t *testing.T) {
 		id := resolved("https://example.com/api/v1/trail/mail-a", "2026-03-01 09:00:00.000Z")
-		if status, _ := c.reopen(id); status != http.StatusOK {
-			t.Fatalf("reopen = %d, want 200", status)
-		}
+		reopen("https://example.com/api/v1/trail/mail-a")
 		if got := c.reportState(id).NotifiedAt; got != "2026-03-01 09:00:00.000Z" {
 			t.Errorf("notified_at = %q, want the creation time of the report", got)
 		}
@@ -394,9 +216,7 @@ func TestModerationReopenMailState(t *testing.T) {
 				"notified_at": mailed})
 		}
 		id := resolved("https://example.com/api/v1/trail/mail-b", "2026-03-01 09:30:00.000Z")
-		if status, _ := c.reopen(id); status != http.StatusOK {
-			t.Fatalf("reopen = %d, want 200", status)
-		}
+		reopen("https://example.com/api/v1/trail/mail-b")
 		if got := c.reportState(id).NotifiedAt; got != "2026-03-04 08:00:00.000Z" {
 			t.Errorf("notified_at = %q, want the time of the newest mail", got)
 		}
@@ -406,9 +226,7 @@ func TestModerationReopenMailState(t *testing.T) {
 		id := c.storeReport("2026-03-01 09:40:00.000Z", map[string]any{"target_iri": "https://example.com/api/v1/trail/mail-c",
 			"status": "resolved", "action": moderation.ActionDismissed, "resolved_at": "2026-03-05 10:00:00.000Z",
 			"notified_at": "2026-03-01 10:00:00.000Z"}).Id
-		if status, _ := c.reopen(id); status != http.StatusOK {
-			t.Fatalf("reopen = %d, want 200", status)
-		}
+		reopen("https://example.com/api/v1/trail/mail-c")
 		if got := c.reportState(id).NotifiedAt; got != "2026-03-01 10:00:00.000Z" {
 			t.Errorf("notified_at = %q, want the time it had", got)
 		}
@@ -492,6 +310,72 @@ func TestModerationReopenCase(t *testing.T) {
 		}
 	})
 
+	t.Run("deleted content and its lock stay", func(t *testing.T) {
+		trail := c.f.save("trails", map[string]any{"name": "Ridge walk", "author": c.b.Id, "public": true})
+		c.report(c.a, "trail", trail, "spam")
+		iri := trail.GetString("iri")
+		if _, err := moderation.ResolveOpenForTarget(c.f.app, "trail", iri, moderation.ActionDeleted); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.f.app.Delete(trail); err != nil {
+			t.Fatal(err)
+		}
+		c.f.save("tombstones", map[string]any{"iri": iri, "kind": "trail", "author_iri": c.b.GetString("iri")})
+
+		if status, answer := c.reopenCase("trail", iri); status != http.StatusOK || answer["reopened"] != float64(1) {
+			t.Fatalf("reopen = %d %v, want 200 and one reopened", status, answer)
+		}
+		if _, err := c.f.app.FindRecordById("trails", trail.Id); err == nil {
+			t.Error("reopening brought the deleted trail back")
+		}
+		var locks int
+		if err := c.f.app.DB().NewQuery("SELECT COUNT(*) FROM tombstones WHERE iri = {:iri}").Bind(dbx.Params{"iri": iri}).Row(&locks); err != nil || locks != 1 {
+			t.Errorf("%d locks after reopening, %v, want the one that was there", locks, err)
+		}
+	})
+
+	t.Run("parallel requests open the case once", func(t *testing.T) {
+		const iri = "https://example.com/api/v1/trail/case-parallel"
+		resolved(iri, "2026-03-01 09:00:00.000Z", "2026-03-04 10:00:00.000Z", nil)
+		resolved(iri, "2026-03-01 09:30:00.000Z", "2026-03-04 10:00:00.000Z", map[string]any{"reporter": c.c.Id})
+
+		const requests = 20
+		statuses := make([]int, requests)
+		reopened := make([]float64, requests)
+		var wait sync.WaitGroup
+		for i := 0; i < requests; i++ {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				status, answer := c.reopenCase("trail", iri)
+				statuses[i] = status
+				reopened[i], _ = answer["reopened"].(float64)
+			}()
+		}
+		wait.Wait()
+
+		won := 0
+		for i, status := range statuses {
+			if status != http.StatusOK {
+				t.Errorf("request %d answered %d, want 200", i, status)
+			}
+			if reopened[i] > 0 {
+				won++
+				if reopened[i] != 2 {
+					t.Errorf("request %d reopened %v reports, want both", i, reopened[i])
+				}
+			}
+		}
+		var open int
+		if err := c.f.app.DB().NewQuery("SELECT COUNT(*) FROM reports WHERE target_iri = {:iri} AND status = 'open'").
+			Bind(dbx.Params{"iri": iri}).Row(&open); err != nil {
+			t.Fatal(err)
+		}
+		if open != 2 || won != 1 {
+			t.Errorf("%d reports open and %d requests reopened, want 2 open by exactly one request", open, won)
+		}
+	})
+
 	t.Run("a case without reports or with a bad kind", func(t *testing.T) {
 		if status, _ := c.reopenCase("trail", "https://example.com/api/v1/trail/no-reports"); status != http.StatusNotFound {
 			t.Errorf("reopen of a case without reports = %d, want 404", status)
@@ -500,4 +384,22 @@ func TestModerationReopenCase(t *testing.T) {
 			t.Errorf("reopen with an unknown kind = %d, want 400", status)
 		}
 	})
+}
+
+// reopenReport opens the case of a report through ReopenCase, for tests that
+// need a resolved report open again.
+func reopenReport(t *testing.T, app core.App, id string) {
+	t.Helper()
+	var target struct {
+		Kind string `db:"target_kind"`
+		IRI  string `db:"target_iri"`
+	}
+	if err := app.DB().NewQuery("SELECT target_kind, target_iri FROM reports WHERE id = {:id}").
+		Bind(dbx.Params{"id": id}).One(&target); err != nil {
+		t.Fatal(err)
+	}
+	result, err := moderation.ReopenCase(app, target.Kind, target.IRI)
+	if err != nil || result.Reopened == 0 {
+		t.Fatalf("reopen = %+v, %v", result, err)
+	}
 }

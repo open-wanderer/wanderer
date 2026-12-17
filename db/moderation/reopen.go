@@ -1,7 +1,6 @@
 package moderation
 
 import (
-	"database/sql"
 	"errors"
 	"strings"
 
@@ -9,103 +8,8 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// ErrNoReport is returned when no report has the id.
-var ErrNoReport = errors.New("no report has this id")
-
 // errReopenCollision aborts the transaction of a reopen that lost to another.
 var errReopenCollision = errors.New("another open report took the place")
-
-// ReopenResult tells what Reopen did. When Conflict is set, it is the id of the
-// open report of the same person on the same object and category that keeps
-// this one closed; Kind and IRI name the object.
-type ReopenResult struct {
-	Reopened    bool
-	AlreadyOpen bool
-	Conflict    string
-	Kind        string
-	IRI         string
-}
-
-type reopenRow struct {
-	Status     string `db:"status"`
-	Reporter   string `db:"reporter"`
-	Kind       string `db:"target_kind"`
-	IRI        string `db:"target_iri"`
-	Category   string `db:"category"`
-	NotifiedAt string `db:"notified_at"`
-	Created    string `db:"created"`
-}
-
-// Reopen opens a resolved report again. It clears the outcome of the report and
-// changes nothing else, so nothing that was done to the content is undone. The
-// same person can have one open report per object and category: when another
-// one exists, the report stays closed and the answer names the other.
-func Reopen(app core.App, reportID string) (*ReopenResult, error) {
-	var result *ReopenResult
-	err := app.RunInTransaction(func(txApp core.App) error {
-		var row reopenRow
-		err := txApp.DB().NewQuery(`SELECT status, reporter, target_kind, target_iri, category,
-			COALESCE(notified_at, '') AS notified_at, created FROM reports WHERE id = {:id}`).
-			Bind(dbx.Params{"id": reportID}).One(&row)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNoReport
-		}
-		if err != nil {
-			return err
-		}
-		result = &ReopenResult{Kind: row.Kind, IRI: row.IRI}
-		if row.Status == "open" {
-			result.AlreadyOpen = true
-			return nil
-		}
-		if result.Conflict, err = findOpenTwin(txApp, reportID, row); err != nil || result.Conflict != "" {
-			return err
-		}
-
-		lastMail, err := lastMailTime(txApp)
-		if err != nil {
-			return err
-		}
-		if err := markOpen(txApp, reportID, row, lastMail); err != nil {
-			return err
-		}
-		result.Reopened = true
-		return nil
-	})
-	if errors.Is(err, errReopenCollision) {
-		var row reopenRow
-		if err := app.DB().NewQuery(`SELECT status, reporter, target_kind, target_iri, category, '' AS notified_at, created
-			FROM reports WHERE id = {:id}`).Bind(dbx.Params{"id": reportID}).One(&row); err != nil {
-			return nil, err
-		}
-		twin, err := findOpenTwin(app, reportID, row)
-		if err != nil {
-			return nil, err
-		}
-		if twin == "" {
-			return nil, errReopenCollision
-		}
-		return &ReopenResult{Conflict: twin, Kind: row.Kind, IRI: row.IRI}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-// findOpenTwin returns the id of another open report of the same reporter, on
-// the same object and in the same category. A missing reporter is a value like
-// any other.
-func findOpenTwin(app core.App, reportID string, row reopenRow) (string, error) {
-	var twin string
-	err := app.DB().NewQuery(`SELECT id FROM reports WHERE status = 'open' AND reporter = {:reporter}
-		AND target_kind = {:kind} AND target_iri = {:iri} AND category = {:category} AND id != {:id} LIMIT 1`).
-		Bind(dbx.Params{"reporter": row.Reporter, "kind": row.Kind, "iri": row.IRI, "category": row.Category, "id": reportID}).Row(&twin)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return twin, err
-}
 
 // lastMailTime returns the time of the newest mail about reports, or an empty
 // string when none was sent.
@@ -119,13 +23,13 @@ func lastMailTime(txApp core.App) (string, error) {
 // mail has counted is marked as mailed, with lastMail, the time of the last mail
 // before anything was reopened, or with its own creation time when there was
 // none, so reopening it never makes a mail more likely.
-func markOpen(txApp core.App, reportID string, row reopenRow, lastMail string) error {
-	mailed := row.NotifiedAt
+func markOpen(txApp core.App, reportID, notifiedAt, created, lastMail string) error {
+	mailed := notifiedAt
 	if mailed == "" {
 		mailed = lastMail
 	}
 	if mailed == "" {
-		mailed = row.Created
+		mailed = created
 	}
 	_, err := txApp.DB().NewQuery(`UPDATE reports SET status = 'open', resolved_at = '', action = '', notified_at = {:mailed}
 		WHERE id = {:id}`).Bind(dbx.Params{"mailed": mailed, "id": reportID}).Execute()
@@ -143,8 +47,8 @@ type ReopenCaseResult struct {
 }
 
 // ReopenCase opens the reports of an object that its last resolution closed,
-// so the case is back in the queue. Like Reopen it undoes nothing that was done
-// to the content. A person can have one open report per object and category,
+// so the case is back in the queue. It undoes nothing that was done to the
+// content. A person can have one open report per object and category,
 // so of several reports of one person in one category only the newest is
 // opened. A case with an open report is left as it is, also when a report
 // arrives while the reports are opened.
@@ -187,7 +91,7 @@ func ReopenCase(app core.App, kind, iri string) (*ReopenCaseResult, error) {
 				continue
 			}
 			taken[key] = true
-			if err := markOpen(txApp, row.ID, reopenRow{NotifiedAt: row.NotifiedAt, Created: row.Created}, lastMail); err != nil {
+			if err := markOpen(txApp, row.ID, row.NotifiedAt, row.Created, lastMail); err != nil {
 				return err
 			}
 			result.Reopened++

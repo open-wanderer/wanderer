@@ -191,9 +191,7 @@ func TestReportRetention(t *testing.T) {
 		c.settleReport(id, exactly)
 		before := c.retained(id)
 
-		if result, err := moderation.Reopen(c.f.app, id); err != nil || !result.Reopened {
-			t.Fatalf("reopen = %+v, %v", result, err)
-		}
+		reopenReport(t, c.f.app, id)
 		dropped, err := moderation.DropSnapshotIfDue(c.f.app, id, now)
 		if err != nil || dropped {
 			t.Fatalf("drop of a reopened report = %v, %v, want nothing", dropped, err)

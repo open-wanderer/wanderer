@@ -24,7 +24,6 @@ func moderationAPIRoutes() []moderationRoute {
 		{http.MethodGet, "/moderation/api/queue", moderationQueue},
 		{http.MethodGet, "/moderation/api/case", moderationCase},
 		{http.MethodPost, "/moderation/api/resolve", moderationResolve},
-		{http.MethodPost, "/moderation/api/report/{id}/reopen", moderationReopen},
 		{http.MethodPost, "/moderation/api/reopen", moderationReopenCase},
 	}
 	routes = append(routes, moderationDeleteRoutes()...)
@@ -99,22 +98,6 @@ func moderationResolve(e *core.RequestEvent) error {
 		return e.InternalServerError("", err)
 	}
 	return e.JSON(http.StatusOK, map[string]int64{"resolved": resolved, "still_open": stillOpen})
-}
-
-func moderationReopen(e *core.RequestEvent) error {
-	result, err := moderation.Reopen(e.App, e.Request.PathValue("id"))
-	if errors.Is(err, moderation.ErrNoReport) {
-		return e.NotFoundError("", nil)
-	}
-	if err != nil {
-		return e.InternalServerError("", err)
-	}
-	if result.Conflict != "" {
-		return e.JSON(http.StatusConflict, map[string]string{
-			"code": "reopen_conflict", "report": result.Conflict, "kind": result.Kind, "iri": result.IRI,
-		})
-	}
-	return e.JSON(http.StatusOK, map[string]bool{"reopened": result.Reopened, "already_open": result.AlreadyOpen})
 }
 
 func moderationReopenCase(e *core.RequestEvent) error {
