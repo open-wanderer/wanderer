@@ -59,6 +59,7 @@ document.addEventListener('alpine:init', function () {
     instance_account: 'This is the account of the server itself. It can\'t be suspended.'
   };
   var LOOKUP_ERROR_NETWORK = 'The server could not be reached. Try again.';
+  var LOOKUP_ERROR_SERVER = 'The server reported an error. Try again.';
 
   function has(map, key) {
     return Object.prototype.hasOwnProperty.call(map, key);
@@ -1511,7 +1512,8 @@ document.addEventListener('alpine:init', function () {
           this.focusFirst('lookup-suspend');
         } catch (error) {
           if (run !== lookup.run || this.endedSession(error)) { return; }
-          lookup.error = has(LOOKUP_ERRORS, error.code) ? LOOKUP_ERRORS[error.code] : LOOKUP_ERROR_NETWORK;
+          lookup.error = has(LOOKUP_ERRORS, error.code) ? LOOKUP_ERRORS[error.code]
+            : (error.status === 0 ? LOOKUP_ERROR_NETWORK : LOOKUP_ERROR_SERVER);
           this.focusFirst('lookup-handle');
         } finally {
           lookup.busy = false;
