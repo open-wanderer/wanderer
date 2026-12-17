@@ -183,20 +183,26 @@ final class SelectedServerIncompatibleProvider
 String _$selectedServerIncompatibleHash() =>
     r'83f31f91a4d744e1954152fb65653003f0923e18';
 
-/// Whether the currently selected server can fetch terrain heights, from its
-/// NodeInfo. False while that is unknown, so the elevation items stay hidden.
+/// Whether the signed-in user's server can fetch terrain heights, from its
+/// NodeInfo. False while that is unknown or nobody is signed in, so the
+/// elevation items stay hidden. A restored session has no selected server,
+/// so this reads the server the session belongs to.
 
 @ProviderFor(terrainElevationAvailable)
 final terrainElevationAvailableProvider = TerrainElevationAvailableProvider._();
 
-/// Whether the currently selected server can fetch terrain heights, from its
-/// NodeInfo. False while that is unknown, so the elevation items stay hidden.
+/// Whether the signed-in user's server can fetch terrain heights, from its
+/// NodeInfo. False while that is unknown or nobody is signed in, so the
+/// elevation items stay hidden. A restored session has no selected server,
+/// so this reads the server the session belongs to.
 
 final class TerrainElevationAvailableProvider
     extends $FunctionalProvider<bool, bool, bool>
     with $Provider<bool> {
-  /// Whether the currently selected server can fetch terrain heights, from its
-  /// NodeInfo. False while that is unknown, so the elevation items stay hidden.
+  /// Whether the signed-in user's server can fetch terrain heights, from its
+  /// NodeInfo. False while that is unknown or nobody is signed in, so the
+  /// elevation items stay hidden. A restored session has no selected server,
+  /// so this reads the server the session belongs to.
   TerrainElevationAvailableProvider._()
     : super(
         from: null,
@@ -231,4 +237,4 @@ final class TerrainElevationAvailableProvider
 }
 
 String _$terrainElevationAvailableHash() =>
-    r'67279aac4ae1a769ba62367ae40132c65fa65ef8';
+    r'652869c8fc1a4e74558604b42f0279df1be1d0dd';

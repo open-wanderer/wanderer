@@ -41,6 +41,7 @@
     } from "#lib/stores/elevation_store.ts";
     import {
         editorElevationButton,
+        editorStoredElevation,
         elevationPreviewAnswered,
         elevationPreviewStarted,
         elevationRouteChanged,
@@ -1774,17 +1775,21 @@
     );
 
     // Whoever has the editor open may edit the trail.
-    let storedElevation = $derived(
-        !(isNewTrail && !savedAtLeastOnce) && $formData.id
-            ? elevationRecordState($formData, hasLocalAuthor($formData))
-            : null,
-    );
+    let storedElevation = $derived.by(() => {
+        if ((isNewTrail && !savedAtLeastOnce) || !$formData.id) {
+            return null;
+        }
+        const local = hasLocalAuthor($formData);
+        return editorStoredElevation(elevationRecordState($formData, local), $formData, local);
+    });
 
     let elevationInput: EditorElevationInput = $derived({
         terrainAvailable,
         stored: storedElevation,
         storedHoldsRoute,
-        hasRoute: routeHasTrackPoints(),
+        // The route is a class instance whose points Svelte does not track; metricFacts is
+        // refreshed on every route change.
+        hasRoute: metricFacts.hasPoint,
         stage: elevationStage,
     });
     let elevationButton = $derived(editorElevationButton(elevationInput));

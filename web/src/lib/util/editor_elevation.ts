@@ -32,6 +32,19 @@ export type EditorElevationButton =
   | { kind: "recalculate" | "reset"; action: EditorElevationAction; disabled: boolean };
 
 /**
+ * The stored record's elevation state as the editor's rules see it. A local author's trail
+ * without a stored GPX counts as not stored: a route drawn or picked for it is new, as on a new
+ * trail, and the save uploads it.
+ */
+export function editorStoredElevation(
+  stored: ElevationRecordState | null,
+  record: { gpx?: string },
+  localAuthor: boolean,
+): ElevationRecordState | null {
+  return stored && localAuthor && !record.gpx ? null : stored;
+}
+
+/**
  * Hidden for a stored terrain correction whose file has no heights of its own, since Reset
  * would have nothing to go back to. A staged choice counts as the current state. Only
  * Recalculate needs terrain data: the stage-file preview measures the stored file without

@@ -11,6 +11,7 @@ import { APIError } from "#lib/util/api_util.ts";
 import { routeToStoredGpx } from "./gpx_segment_util";
 import {
     editorElevationButton,
+    editorStoredElevation,
     elevationPreviewAnswered,
     elevationPreviewStarted,
     elevationRouteChanged,
@@ -354,6 +355,39 @@ describe("routeToStoredGpx determinism", () => {
         const gpx = route as GPX;
         expect(routeToStoredGpx(gpx)).toBe(routeToStoredGpx(gpx));
         expect(routeToStoredGpx(GPX.parse(multiLegGpx) as GPX)).toBe(routeToStoredGpx(GPX.parse(multiLegGpx) as GPX));
+    });
+});
+
+describe("editorStoredElevation", () => {
+    const state = { correctable: false, terrain: false, file_heights: false };
+
+    it("treats a local author's trail without a GPX like a new trail", () => {
+        expect(editorStoredElevation(state, { gpx: "" }, true)).toBeNull();
+        expect(editorStoredElevation(state, {}, true)).toBeNull();
+    });
+
+    it("keeps the stored state of a trail with a GPX", () => {
+        const stored = { ...state, correctable: true };
+        expect(editorStoredElevation(stored, { gpx: "walk.gpx" }, true)).toBe(stored);
+    });
+
+    it("keeps a remote author's trail uncorrectable", () => {
+        expect(editorStoredElevation(state, {}, false)).toBe(state);
+    });
+
+    it("leaves a trail that is not stored as it is", () => {
+        expect(editorStoredElevation(null, {}, true)).toBeNull();
+    });
+
+    it("lets a route drawn for a stored trail without a GPX be corrected on save", () => {
+        const button = editorElevationButton({
+            terrainAvailable: true,
+            stored: editorStoredElevation(state, { gpx: "" }, true),
+            storedHoldsRoute: false,
+            hasRoute: true,
+            stage: null,
+        });
+        expect(button).toEqual({ kind: "recalculate", action: "stage-dem", disabled: false });
     });
 });
 

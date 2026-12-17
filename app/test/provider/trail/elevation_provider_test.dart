@@ -308,6 +308,26 @@ void main() {
       expect(corrected.fileHasElevation, isTrue);
     });
 
+    test('a trail from the record API knows its local author', () {
+      // The server's actor JSON carries is_local, not isLocal.
+      final author = _actor(isLocal: false).toJson()
+        ..remove('is_local')
+        ..remove('isLocal');
+      Trail parse(bool isLocal) => Trail.fromJson({
+        ..._trail(domain: 'remote.example').toJson(),
+        'expand': {
+          'author': {...author, 'is_local': isLocal},
+        },
+      });
+
+      expect(trailHasLocalAuthor(parse(true)), isTrue);
+      expect(
+        trailElevationState(parse(true), editable: true).correctable,
+        isTrue,
+      );
+      expect(trailHasLocalAuthor(parse(false)), isFalse);
+    });
+
     test('ElevationCorrection accepts ints and doubles', () {
       final correction = ElevationCorrection.fromJson({
         'id': 'abc123def456ghi',
