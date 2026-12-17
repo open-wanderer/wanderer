@@ -18,7 +18,7 @@ The page uses the sign-in of the dashboard. If you are not signed in, it asks yo
 The page lists reported items in three views:
 
 - **Open** lists every item with at least one open report, the oldest report first. The view's name carries the number of cases.
-- **Resolved** lists items that have resolved reports, the most recently resolved first.
+- **Resolved** lists items whose reports are all resolved, the most recently resolved first. An item with any open report stays under Open.
 - **Suspended** lists the users that are hidden on this server and lets you suspend a user by handle without a report.
 
 Select an item to open its case. The case shows:
