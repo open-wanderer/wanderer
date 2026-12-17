@@ -4,10 +4,12 @@
     import { SummitLogCreateSchema } from "#lib/models/api/summit_log_schema.ts";
     import { summitLog } from "#lib/stores/summit_log_store.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
-    import { fetchGPX, trails_measure } from "#lib/stores/trail_store.ts";
+    import { fetchDisplayRoute, trails_measure } from "#lib/stores/trail_store.ts";
     import { cloneDeep } from "#lib/util/deep_util.ts";
     import { gpxErrorMessage, isGpxRejection } from "#lib/util/gpx_error.ts";
     import { createLatestRequest } from "#lib/util/latest_request.ts";
+    import GPX from "#lib/models/gpx/gpx.ts";
+    import type { FeatureCollection } from "geojson";
     import { validator } from "#lib/vendor/felte-validator-zod/index.ts";
     import { createForm } from "felte";
     import { _ } from "svelte-i18n";
@@ -55,9 +57,17 @@
 
     const trailSelection = createLatestRequest();
 
+    // The stored route of the log being edited, for the preview only. It lives
+    // here and not in the form data, so it can never be posted.
+    let existingTrack: FeatureCollection | undefined = $state();
+    let trackLoading = $state(false);
+    let trackRequestedFor: string | undefined;
+
     $effect(() => {
         setFields(cloneDeep($summitLog));
         trailSelection.invalidate();
+        existingTrack = undefined;
+        trackRequestedFor = undefined;
     });
 
     $effect(() => {
@@ -66,29 +76,44 @@
         }
     });
 
-    let gpxLoading = $state(false);
+    function parseRoute(gpxData: string | undefined): FeatureCollection | undefined {
+        if (!gpxData) {
+            return undefined;
+        }
+        try {
+            return GPX.parse(gpxData).toGeoJSON();
+        } catch {
+            return undefined;
+        }
+    }
 
-    async function ensureGpxDataLoaded() {
-        if (gpxLoading || !$data.id || !$data.gpx || $data.expand?.gpx_data) {
+    async function ensureTrackLoaded() {
+        if (
+            trackLoading ||
+            !$data.id ||
+            !$data.gpx ||
+            existingTrack ||
+            $data.expand?.gpx_data ||
+            trackRequestedFor === $data.id
+        ) {
             return;
         }
-        gpxLoading = true;
+        const id = $data.id;
+        trackRequestedFor = id;
+        trackLoading = true;
         try {
-            const gpxData = await fetchGPX($data as any, fetch);
-            if (!gpxData) {
-                return;
+            const route = await fetchDisplayRoute($data, "summit_logs", fetch);
+            // The form may have moved on to another log or cleared the route.
+            if ($data.id === id && $data.gpx) {
+                existingTrack = route.track ?? parseRoute(route.gpx_data);
             }
-            if (!$data.expand) {
-                $data.expand = {};
-            }
-            $data.expand.gpx_data = gpxData;
         } finally {
-            gpxLoading = false;
+            trackLoading = false;
         }
     }
 
     $effect(() => {
-        void ensureGpxDataLoaded();
+        void ensureTrackLoaded();
     });
 
     function clearMetrics(): void {
@@ -105,6 +130,7 @@
             $data.expand.gpx_data = undefined;
         }
         $data._gpx = null;
+        existingTrack = undefined;
     }
 
     async function handleTrailSelection(trailData: string | null) {
@@ -149,6 +175,7 @@
             });
             clearMetrics();
         }
+        existingTrack = undefined;
         $data.expand!.gpx_data = trailData;
     }
 
@@ -194,6 +221,7 @@
                     <TrailPicker
                         bind:trailFile={$data._gpx}
                         bind:trailData={$data.expand.gpx_data}
+                        track={existingTrack}
                         hasTrail={Boolean($data.gpx)}
                         label={$_("trail", { values: { n: 1 } })}
                         onchange={(trail) => handleTrailSelection(trail)}

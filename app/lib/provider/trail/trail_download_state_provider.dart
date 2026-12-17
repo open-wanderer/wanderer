@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/components/trail/missing_coverage_sheet.dart';
 import 'package:wanderer/entities/region_entity.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/download_notification_provider.dart';
 import 'package:wanderer/provider/glyph_sprite_cache_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
@@ -14,6 +15,7 @@ import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
+import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/store/current_account.dart';
 import 'package:wanderer/util/region/coverage.dart';
 
@@ -225,8 +227,12 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
       }
 
       try {
+        // A trail opened from its server track has no GPX text, and the
+        // download stores it: fetch the GPX first, so the downloaded trail
+        // keeps its full route for offline use and navigation.
+        final withGpx = await trailWithGpxForDownload(ref.read(apiProvider), trail);
         await trailDownloadService.downloadTrail(
-          trail,
+          withGpx,
           subcategories: ref.read(subcategoryProvider),
           // Claims this trail for the downloading account -- what scopes the
           // offline library without deleting anything on logout.

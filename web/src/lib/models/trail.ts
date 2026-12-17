@@ -2,6 +2,7 @@ import cryptoRandomString from "crypto-random-string";
 import type { Actor } from "./activitypub/actor";
 import type { Category } from "./category";
 import type { Comment } from "./comment";
+import type { TrackCollection } from "#lib/util/track_util.ts";
 import type GPX from "./gpx/gpx";
 import type { Subcategory } from "./subcategory";
 import { SummitLog } from "./summit_log";
@@ -63,6 +64,9 @@ class Trail {
         comments_via_trail?: Comment[]
         gpx_data?: string
         gpx?: GPX
+        // The server's track for display. gpx_data holds the GPX text for the
+        // editor, and for display when the track can't be read.
+        track?: TrackCollection
         trail_share_via_trail?: TrailShare[]
         trail_like_via_trail?: TrailLike[]
 

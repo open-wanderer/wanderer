@@ -136,6 +136,30 @@ function passScore(
     return undefined;
 }
 
+/**
+ * The elevation of a position as a number, or NaN when it has none. A GPX
+ * parsed in the browser carries `<ele>` text as a string, so a numeric string
+ * counts as an elevation.
+ */
+export function positionElevation(position: Position): number {
+    const ele: unknown = position[2];
+    if (typeof ele === "number") {
+        return ele;
+    }
+    if (typeof ele === "string" && ele.trim() !== "") {
+        return Number(ele);
+    }
+    return NaN;
+}
+
+/**
+ * Weighted moving average of the elevations. A position whose elevation is
+ * missing or not finite stays a gap: it comes back with NaN, and its
+ * neighbours average only the finite elevations in their window with the same
+ * increasing weights. Nothing is interpolated and a gap is never read as 0.
+ * Input where every position has an elevation gives the same values as
+ * before.
+ */
 export function smoothElevations(positions: Position[], windowSize: number): Position[] {
     // Ensure windowSize is valid (at least 1)
     if (windowSize < 1) {
@@ -155,13 +179,21 @@ export function smoothElevations(positions: Position[], windowSize: number): Pos
         const start = Math.max(0, i - half);
         const end = Math.min(len, i + half + 1);
 
+        if (!Number.isFinite(positions[i][2])) {
+            result[i] = [positions[i][0], positions[i][1], NaN] as Position;
+            continue;
+        }
+
         let weightedSum = 0;
         let weightTotal = 0;
         let weight = 1;
 
         for (let j = start; j < end; j++) {
-            weightedSum += (positions[j][2] ?? 0) * weight;
-            weightTotal += weight;
+            const ele = positions[j][2];
+            if (Number.isFinite(ele)) {
+                weightedSum += ele * weight;
+                weightTotal += weight;
+            }
             weight++;
         }
 
