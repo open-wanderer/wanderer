@@ -139,6 +139,11 @@ func TestResolveWarnsAboutTheLegacyVariable(t *testing.T) {
 			if warns := strings.Count(buf.String(), "PUBLIC_VALHALLA_URL is not read"); warns != c.wantWarns {
 				t.Errorf("warnings = %d, want %d: %s", warns, c.wantWarns, buf.String())
 			}
+			for _, url := range []*string{c.valhalla, c.legacy} {
+				if url != nil && *url != "" && strings.Contains(buf.String(), strings.TrimSuffix(*url, "/")) {
+					t.Errorf("the warning names the URL %q: %s", *url, buf.String())
+				}
+			}
 		})
 	}
 }

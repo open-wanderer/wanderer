@@ -60,7 +60,21 @@ import type { RequestEvent } from "@sveltejs/kit";
  *       401:
  *         description: Unauthorized
  *       502:
- *         description: Valhalla request failed or answered an error, or the trace matched only in pieces (detail `partial_match`)
+ *         description: Valhalla request failed or answered an error (`valhalla_error`). When the trace matched only in pieces, `data.detail` is `partial_match`.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message:
+ *                   type: string
+ *                   example: valhalla_error
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     detail:
+ *                       type: string
+ *                       example: partial_match
  */
 export async function POST(event: RequestEvent): Promise<Response> {
   return forwardValhalla(event, "trace-route");

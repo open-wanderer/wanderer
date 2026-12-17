@@ -89,8 +89,8 @@ func warnLegacy(base string) {
 	if legacy == "" || legacy == base || legacyWarned.Swap(true) {
 		return
 	}
-	logger().Warn("PUBLIC_VALHALLA_URL is not read; set VALHALLA_URL on db to choose the Valhalla instance",
-		"PUBLIC_VALHALLA_URL", legacy, "VALHALLA_URL", base)
+	// The URLs are left out: they can carry credentials.
+	logger().Warn("PUBLIC_VALHALLA_URL is not read; set VALHALLA_URL on db to choose the Valhalla instance")
 }
 
 // Configured reports whether a usable Valhalla URL is set.
