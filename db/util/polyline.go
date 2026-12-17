@@ -22,12 +22,9 @@ type TrailGeometry struct {
 
 // ComputeTrailGeometry measures the record's stored gpx with db/gpx.
 //
-// A record without a file, or with a file that has no usable point
-// (gpx.ErrNoTrack), gets the default geometry: the bounding box collapses to
-// lat/lon and there is no polyline. Any other parse failure returns a nil
-// geometry. A polyline that can not be produced returns the geometry together
-// with the error, so the caller can store it without a stale polyline;
-// SavePolyline stores it and reports the trail as saved.
+// A record without a file, or with a file that has no usable point, gets the
+// default geometry. Any other parse failure returns a nil geometry. A polyline
+// that can not be produced returns the geometry together with the error.
 func ComputeTrailGeometry(app core.App, r *core.Record) (*TrailGeometry, error) {
 	lat, lon := r.GetFloat("lat"), r.GetFloat("lon")
 	if r.GetString("gpx") == "" {
@@ -56,25 +53,15 @@ func unusableGpx(err error) bool {
 // without hooks. It writes only the polyline and the bounding box, never the
 // metrics, so federated and imported trails keep the origin's values.
 //
-// It returns an error only when it saved nothing: a read failure, an unusable
-// file that did not change in this save, or a failed save. A geometry that is
-// saved with a problem is logged once and reported as saved, because the
-// callers read an error as "nothing was stored": migration 1778583800 falls
-// back to the start point and backfillPolylines counts a failure and skips the
-// reindex. Two cases save with a problem:
+// It returns an error only when it saved nothing; callers read an error as
+// "nothing was stored". Two cases are saved, logged and reported as success:
 //   - the polyline was dropped (gpx.ErrTooComplex or ErrPolylineTooLong), and
 //     the real bounding box is stored without it;
-//   - a file that is new in this save (the record's gpx differs from
-//     Original(), which is what the after-success hooks see for federation
-//     ingest and the importer) can not be parsed, and the geometry resets to
-//     the default: no polyline, the box collapsed onto lat/lon. Keeping the
-//     previous file's polyline and box would describe a file the trail no
-//     longer has.
+//   - a file that is new in this save can not be parsed, and the geometry
+//     resets to the default.
 //
-// A file that did not change in this save and can not be parsed saves nothing
-// and returns the error, because its polyline came from the same file through
-// an earlier, more lenient reader; the migration and the startup backfill load
-// records fresh and must never erase it.
+// An unchanged file that can not be parsed saves nothing and returns the
+// error, so an existing polyline is never erased.
 func SavePolyline(app core.App, r *core.Record) error {
 	geometry, err := ComputeTrailGeometry(app, r)
 	if geometry == nil {

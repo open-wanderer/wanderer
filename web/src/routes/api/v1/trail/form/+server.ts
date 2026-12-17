@@ -7,7 +7,9 @@ import type { RequestEvent } from '@sveltejs/kit';
  * /api/v1/trail/form:
  *   put:
  *     summary: Create trail with file upload
- *     description: Creates a new trail with file upload (GPX/photos) and date normalization
+ *     description: >
+ *       Creates a new trail with file upload (GPX/photos) and date normalization.
+ *       The server measures the `gpx` file (distance, duration, elevation, polyline and bounding box, as described for `POST /api/v1/trail/form/{id}`); `name`, `date`, `lat` and `lon` come from the file when the request does not send them (a start of 0, 0 counts as not sent).
  *     tags:
  *       - Trails
  *     requestBody:

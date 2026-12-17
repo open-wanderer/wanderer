@@ -12,9 +12,8 @@ import (
 	"testing"
 )
 
-// These tests pin Result.Polyline to the polyline gpxgo v1.4.0 wrote, which is
-// the polyline existing trails store. It is frozen in testdata/gpxgo-v1.4.0
-// because gpxgo is not a dependency. Only Result.Polyline encodes here.
+// These tests pin Result.Polyline to gpxgo v1.4.0's output, frozen in
+// testdata/gpxgo-v1.4.0, which produced the polylines already stored.
 
 // goldenDir holds the frozen polylines: corpus.txt (one line per corpus fixture
 // that is not skipped) and generated.txt (one line per seeded document).

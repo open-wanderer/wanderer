@@ -564,12 +564,103 @@ func TestUpdateReplacesGpx(t *testing.T) {
 	if got, want := body["polyline"], polylineOf(t, second); got != want {
 		t.Errorf("polyline = %q, want %q", got, want)
 	}
-	if body["name"] != "Keep" || num(t, body, "lat") != 1.5 || num(t, body, "lon") != 2.5 {
-		t.Errorf("name/start = %v %v,%v, want the existing Keep 1.5,2.5", body["name"], body["lat"], body["lon"])
+	firstRes, err := gpx.Parse(bytes.NewReader(first), 25<<20, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstRes.Start.Lat == res.Start.Lat && firstRes.Start.Lon == res.Start.Lon {
+		t.Fatal("setup: both fixtures start at the same point, the test cannot tell the starts apart")
+	}
+	if body["name"] != "Keep" {
+		t.Errorf("name = %v, want the stored Keep", body["name"])
+	}
+	// The request sent no lat or lon, so the start follows the new file.
+	if got := num(t, body, "lat"); !closeTo(got, res.Start.Lat, 1e-9) {
+		t.Errorf("lat = %v, want the new file's start %v", got, res.Start.Lat)
+	}
+	if got := num(t, body, "lon"); !closeTo(got, res.Start.Lon, 1e-9) {
+		t.Errorf("lon = %v, want the new file's start %v", got, res.Start.Lon)
 	}
 	if got := num(t, body, "min_lat"); got != res.Bounds.MinLat {
 		t.Errorf("min_lat = %v, want %v", got, res.Bounds.MinLat)
 	}
+}
+
+// TestUpdateStartFollowsTheRequest: a replacement file moves
+// lat and lon to its own start unless this request sent lat or lon.
+func TestUpdateStartFollowsTheRequest(t *testing.T) {
+	f := newGpxSaveFixture(t)
+	first := corpusInput(t, "10-realistic-track")
+	second := corpusInput(t, "04-switchback-scramble")
+
+	firstRes, err := gpx.Parse(bytes.NewReader(first), 25<<20, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondRes, err := gpx.Parse(bytes.NewReader(second), 25<<20, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstRes.Start.Lat == secondRes.Start.Lat && firstRes.Start.Lon == secondRes.Start.Lon {
+		t.Fatal("setup: both fixtures start at the same point, the test cannot tell the starts apart")
+	}
+
+	create := func(t *testing.T, name string) map[string]any {
+		t.Helper()
+		return createTrail(t, f, map[string]string{"name": name}, "blob", first)
+	}
+	patch := func(t *testing.T, id string, fields map[string]string, filename string, content []byte) map[string]any {
+		t.Helper()
+		rec := patchTrail(t, f, id, fields, filename, content)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+		}
+		return decodeBody(t, rec)
+	}
+
+	t.Run("sent start is kept", func(t *testing.T) {
+		id := create(t, "Sent start")["id"].(string)
+		body := patch(t, id, map[string]string{"lat": "3.5", "lon": "4.5"}, "blob", second)
+		if num(t, body, "lat") != 3.5 || num(t, body, "lon") != 4.5 {
+			t.Errorf("start = %v,%v, want the sent 3.5,4.5", body["lat"], body["lon"])
+		}
+		if got := num(t, body, "min_lat"); got != secondRes.Bounds.MinLat {
+			t.Errorf("min_lat = %v, want %v (geometry still from the file)", got, secondRes.Bounds.MinLat)
+		}
+	})
+
+	t.Run("one sent coordinate keeps both", func(t *testing.T) {
+		created := create(t, "Half sent")
+		body := patch(t, created["id"].(string), map[string]string{"lat": "3.5"}, "blob", second)
+		if num(t, body, "lat") != 3.5 {
+			t.Errorf("lat = %v, want the sent 3.5", body["lat"])
+		}
+		if got, want := num(t, body, "lon"), num(t, created, "lon"); got != want {
+			t.Errorf("lon = %v, want the stored %v (the file sets neither)", got, want)
+		}
+	})
+
+	t.Run("sent 0, 0 counts as not sent", func(t *testing.T) {
+		id := create(t, "Sent zero")["id"].(string)
+		body := patch(t, id, map[string]string{"lat": "0", "lon": "0"}, "blob", second)
+		if got := num(t, body, "lat"); !closeTo(got, secondRes.Start.Lat, 1e-9) {
+			t.Errorf("lat = %v, want the new file's start %v", got, secondRes.Start.Lat)
+		}
+		if got := num(t, body, "lon"); !closeTo(got, secondRes.Start.Lon, 1e-9) {
+			t.Errorf("lon = %v, want the new file's start %v", got, secondRes.Start.Lon)
+		}
+	})
+
+	t.Run("no gpx part leaves the start", func(t *testing.T) {
+		created := create(t, "No file")
+		body := patch(t, created["id"].(string), map[string]string{"name": "Renamed"}, "", nil)
+		if body["name"] != "Renamed" {
+			t.Errorf("name = %v, want Renamed", body["name"])
+		}
+		if num(t, body, "lat") != num(t, created, "lat") || num(t, body, "lon") != num(t, created, "lon") {
+			t.Errorf("start = %v,%v, want the created %v,%v", body["lat"], body["lon"], created["lat"], created["lon"])
+		}
+	})
 }
 
 func TestUpdateIsIdempotent(t *testing.T) {

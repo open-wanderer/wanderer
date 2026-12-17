@@ -2,69 +2,16 @@ package hooks
 
 import (
 	"errors"
-	"math"
-	"path"
-	"strings"
 
-	validation "github.com/go-ozzo/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"pocketbase/gpx"
 	"pocketbase/services/gpxfile"
+	"pocketbase/services/gpxmeasure"
 	"pocketbase/util"
 )
 
-// gpxFieldError maps a gpx.Parse sentinel to a 400 field error on "gpx".
-//
-// The codes are a client-visible contract: clients translate them by code, so
-// renaming one breaks every client translation. Only the four sentinels that
-// make a file unusable reject. gpx.ErrNoTrack never does (the web editor
-// uploads a track-less gpx when the user deletes every anchor), nil does not,
-// and neither does an I/O failure, which stays a 500.
-//
-// The messages are static English. The parser's own error text can carry line
-// numbers and is never returned or logged. Messages end with a period because
-// PocketBase sentenizes them.
-func gpxFieldError(err error) error {
-	var code, message string
-	switch {
-	case errors.Is(err, gpx.ErrTruncated):
-		code, message = "validation_gpx_truncated", "The GPX file is incomplete."
-	case errors.Is(err, gpx.ErrMalformed):
-		code, message = "validation_gpx_malformed", "The GPX file could not be read."
-	case errors.Is(err, gpx.ErrTooLarge):
-		code, message = "validation_gpx_too_large", "The GPX file is too large."
-	case errors.Is(err, gpx.ErrTooComplex):
-		code, message = "validation_gpx_too_complex", "The GPX track is too complex to process."
-	default:
-		return nil
-	}
-	return apis.NewBadRequestError("The GPX file is unusable.", validation.Errors{
-		"gpx": validation.NewError(code, message),
-	})
-}
-
-// gpxFallbackName derives the name a file would get when the gpx names itself
-// nowhere: the upload's file name without directories and extension. An empty
-// result or "blob" (what a browser Blob upload arrives as) means no name, so the
-// server never invents one and the required name fails as it does for an upload
-// without a name.
-func gpxFallbackName(originalName string) string {
-	name := originalName
-	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
-		name = name[i+1:]
-	}
-	name = strings.TrimSpace(strings.TrimSuffix(name, path.Ext(name)))
-	if strings.EqualFold(name, "blob") {
-		return ""
-	}
-	return name
-}
-
-// ValidateGpxHandler runs on API create and update requests of the collections
-// with a gpx field. It reads the pending upload once, rejects an unusable file
-// with a coded 400, and writes the server-measured values into the same save,
-// so the response already carries them.
+// ValidateGpxHandler rejects an unusable gpx upload with a coded 400 and writes
+// the server-measured values into the same save.
 //
 // Duration, elevation_gain and elevation_loss take the value measured from the
 // new file, else the value sent in this request, else 0, never the value stored
@@ -84,9 +31,7 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 			uploads = nil
 		}
 		if len(uploads) == 0 {
-			// Removing the file resets the geometry. The metrics stay, as
-			// nothing measured them away. A request
-			// that leaves gpx alone derives nothing.
+			// Removing the file resets the geometry but keeps the metrics.
 			if !rec.IsNew() && rec.GetString("gpx") != rec.Original().GetString("gpx") && has("polyline") {
 				resetGeometry(rec)
 				gpxfile.MarkDerived(rec)
@@ -94,19 +39,17 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 			return e.Next()
 		}
 
-		p, err := gpxfile.Load(e.App, e.Record, gpxFallbackName(uploads[len(uploads)-1].OriginalName))
+		p, err := gpxfile.Load(e.App, e.Record, gpxmeasure.FallbackName(uploads[len(uploads)-1].OriginalName))
 		if p == nil {
-			// A read or configuration failure is a server problem, never a
-			// field error.
+			// A read or configuration failure is a server error, not a field error.
 			return err
 		}
-		if apiErr := gpxFieldError(err); apiErr != nil {
+		if apiErr := gpxmeasure.FieldError(err); apiErr != nil {
 			return apiErr
 		}
 		if errors.Is(err, gpx.ErrNoTrack) {
 			// The web editor uploads a track-less gpx when the user deletes
-			// every anchor, so this saves with zeroed metrics and no geometry.
-			// Nothing is filled: there is no file data to fill from.
+			// every anchor; it saves with zeroed metrics and no geometry.
 			for _, name := range []string{"distance", "elevation_gain", "elevation_loss", "duration"} {
 				if has(name) {
 					rec.Set(name, 0)
@@ -125,27 +68,37 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 		}
 
 		res := p.Result
+		// The DEM request can take up to 30 s. Ordinary requests run this hook
+		// before the save's transaction opens, but /api/batch runs inside one,
+		// where the wait would hold the write lock and outlast Batch.Timeout.
+		var m gpxmeasure.Measurement
+		if e.App.IsTransactional() {
+			m = gpxmeasure.FromResult(res, rec.Collection())
+			if !m.HasElevation && m.PointCount > 0 {
+				e.App.Logger().Info("dem correction skipped: the request runs inside a transaction", "collection", rec.Collection().Name)
+			}
+		} else {
+			m = gpxmeasure.Measure(e.Request.Context(), e.App.Logger(), res, rec.Collection(), true)
+		}
 
 		if has("distance") {
-			rec.Set("distance", finiteOrZero(res.Distance))
+			rec.Set("distance", m.Distance)
 		}
 		if has("duration") {
-			if res.DurationMs > 0 {
-				rec.Set("duration", finiteOrZero(float64(res.DurationMs)/1000))
+			if m.HasDuration {
+				rec.Set("duration", m.Duration)
 			} else if err := resetUnlessSent(e, "duration"); err != nil {
 				return err
 			}
 		}
-		// A file with elevation measures gain and loss. One without keeps
-		// the values the client sent in this request (they are DEM-
-		// corrected, so a measured value is the only thing that replaces them)
-		// and otherwise resets to 0, never the previous file's values.
-		if res.HasElevation {
+		// HasElevation is also true when DEM heights were applied; a failed or
+		// unconfigured DEM lands in the else branch.
+		if m.HasElevation {
 			if has("elevation_gain") {
-				rec.Set("elevation_gain", finiteOrZero(res.ElevationGain))
+				rec.Set("elevation_gain", m.ElevationGain)
 			}
 			if has("elevation_loss") {
-				rec.Set("elevation_loss", finiteOrZero(res.ElevationLoss))
+				rec.Set("elevation_loss", m.ElevationLoss)
 			}
 		} else {
 			for _, name := range []string{"elevation_gain", "elevation_loss"} {
@@ -155,21 +108,33 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 			}
 		}
 
-		// Missing values only: a client-sent name, date or start always wins.
-		if has("name") && rec.GetString("name") == "" && res.Name != "" {
-			rec.Set("name", gpxfile.TruncateRunes(res.Name, gpxfile.NameMax(rec.Collection())))
+		// Name and date are filled only when the record has none. The start
+		// follows a replacement file unless this request sent lat or lon; a 0, 0
+		// start counts as no start.
+		if has("name") && rec.GetString("name") == "" && m.Name != "" {
+			rec.Set("name", m.Name)
 		}
-		if rec.Collection().Name == "trails" && has("date") && rec.GetDateTime("date").IsZero() && res.StartDate != "" {
-			rec.Set("date", res.StartDate)
+		if rec.Collection().Name == "trails" && has("date") && rec.GetDateTime("date").IsZero() && m.Date != "" {
+			rec.Set("date", m.Date)
 		}
-		if has("lat") && has("lon") && rec.GetFloat("lat") == 0 && rec.GetFloat("lon") == 0 {
-			rec.Set("lat", finiteOrZero(res.Start.Lat))
-			rec.Set("lon", finiteOrZero(res.Start.Lon))
+		if has("lat") && has("lon") {
+			fillStart := rec.GetFloat("lat") == 0 && rec.GetFloat("lon") == 0
+			if !fillStart && !rec.IsNew() {
+				info, err := e.RequestInfo()
+				if err != nil {
+					return err
+				}
+				fillStart = !requestSets(info, "lat") && !requestSets(info, "lon")
+			}
+			if fillStart {
+				rec.Set("lat", m.Lat)
+				rec.Set("lon", m.Lon)
+			}
 		}
 
 		if has("polyline") {
 			g, gerr := util.GeometryFromResult(res, rec.GetFloat("lat"), rec.GetFloat("lon"))
-			if apiErr := gpxFieldError(gerr); apiErr != nil {
+			if apiErr := gpxmeasure.FieldError(gerr); apiErr != nil {
 				return apiErr
 			}
 			if gerr != nil {
@@ -184,10 +149,9 @@ func ValidateGpxHandler() func(e *core.RecordRequestEvent) error {
 	}
 }
 
-// requestSets reports whether the request body carries field. PocketBase keeps
-// the raw keys in RequestInfo.Body, modifiers included, so "duration+" and
-// "duration-" count as sent (a "+field" prefix exists only for arrays). Only the
-// key matters: an explicit null counts as sent.
+// requestSets reports whether the request body carries field. RequestInfo.Body
+// keeps the raw keys, so "field+" and "field-" modifiers and an explicit null
+// count as sent.
 func requestSets(info *core.RequestInfo, field string) bool {
 	if info == nil {
 		return false
@@ -200,10 +164,8 @@ func requestSets(info *core.RequestInfo, field string) bool {
 	return false
 }
 
-// resetUnlessSent handles a field the new file could not measure: it keeps
-// what the client sent in this request and otherwise sets 0, so a replacement
-// file never inherits the previous track's value. The decision reads only this
-// request's own cached RequestInfo and record.
+// resetUnlessSent sets field to 0 unless this request sent it, so a
+// replacement file never inherits the previous track's value.
 func resetUnlessSent(e *core.RecordRequestEvent, field string) error {
 	if e.Record.Collection().Fields.GetByName(field) == nil {
 		return nil
@@ -225,18 +187,10 @@ func resetGeometry(rec *core.Record) {
 	util.ApplyGeometry(rec, g)
 }
 
-// BindGpxRequestHooks binds the gpx validator on the API request hooks only.
-// Model and after-success hooks also fire for federation ingest and the plugin
-// importer, where one bad remote file must never drop a trail.
+// BindGpxRequestHooks binds the gpx validator on the API request hooks only:
+// model hooks also fire for federation ingest and the plugin importer, where
+// one bad remote file must never drop a trail.
 func BindGpxRequestHooks(app core.App) {
 	app.OnRecordCreateRequest("trails", "summit_logs").BindFunc(ValidateGpxHandler())
 	app.OnRecordUpdateRequest("trails", "summit_logs").BindFunc(ValidateGpxHandler())
-}
-
-// finiteOrZero keeps NaN and Inf out of number fields, which reject them.
-func finiteOrZero(v float64) float64 {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return 0
-	}
-	return v
 }

@@ -18,10 +18,8 @@ import (
 )
 
 // shouldSavePolyline reports whether the after-success hook has to recompute
-// the stored geometry. An API save already derived it in the request hook, from
-// the very bytes being saved, so it is skipped there. Saves that never pass a
-// request hook (federation ingest, the importer) carry no marker and recompute
-// as before.
+// the stored geometry. An API save already derived it in the request hook;
+// federation ingest and the importer carry no marker and recompute.
 func shouldSavePolyline(record *core.Record, created bool) bool {
 	if gpxfile.IsDerived(record) {
 		return false

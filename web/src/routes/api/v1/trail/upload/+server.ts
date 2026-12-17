@@ -1,10 +1,11 @@
-import GPX from "#lib/models/gpx/gpx.ts";
+import { trailFromMeasurement } from "#lib/models/gpx_measurement.ts";
 import type { Trail, TrailSearchResult } from "#lib/models/trail.ts";
+import { measureGpx } from "#lib/server/gpx_measure.ts";
+import { withParseSlot } from "#lib/server/parse_slot.ts";
 import { searchLocationReverse } from "#lib/stores/search_store.ts";
 import { trails_create } from "#lib/stores/trail_store.ts";
-import { elevationFetch, withParseSlot } from "#lib/server/parse_slot.ts";
 import { handleError } from "#lib/util/api_util.ts";
-import { fromUpload, gpx2trail } from "#lib/util/gpx_util.ts";
+import { fromUpload } from "#lib/util/gpx_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 import type { Meilisearch } from "meilisearch";
 import { ClientResponseError } from "pocketbase";
@@ -13,8 +14,8 @@ import { ClientResponseError } from "pocketbase";
  * @swagger
  * /api/v1/trail/upload:
  *   put:
- *     summary: Upload and parse GPX file as trail
- *     description: Uploads a GPX file, extracts trail data, checks for duplicates, and indexes the new trail in search. A supplied grade is stored; difficulty is not inferred from the file.
+ *     summary: Upload a track file as trail
+ *     description: Converts the uploaded file to GPX and has the server measure it without the elevation correction (distance, duration, start point, the file's own elevation gain and loss, bounding box and the file's waypoints). Duplicates are trails starting within 100 m whose distance differs by less than 50 m and, when the file carries elevation, whose gain and loss differ by less than 50 m. Then creates the trail, which is indexed in search. A supplied grade is stored; difficulty is not inferred from the file. Saving the trail computes gain and loss from Valhalla elevation data for a file without elevation when the server has VALHALLA_URL set, with one Valhalla request per file. The name is the name stored in the file, else the name field without its file extension, else trail followed by the upload time.
  *     tags:
  *       - Trails
  *     requestBody:
@@ -30,6 +31,7 @@ import { ClientResponseError } from "pocketbase";
  *                 format: binary
  *               name:
  *                 type: string
+ *                 description: Used as the trail name when the file carries none; a file extension is dropped
  *               ignoreDuplicates:
  *                 type: boolean
  *               difficulty:
@@ -44,7 +46,7 @@ import { ClientResponseError } from "pocketbase";
  *             schema:
  *               $ref: '#/components/schemas/Trail'
  *       400:
- *         description: Bad Request - invalid or empty GPX file, invalid multipart body, duplicate trail, or invalid difficulty
+ *         description: Bad Request - Invalid, empty or pointless file, a duplicate trail, or an invalid difficulty. A file the server rejects carries its validation_gpx_* code under detail.data.gpx.code
  *       401:
  *         description: Unauthorized
  *       413:
@@ -78,25 +80,24 @@ export async function PUT(event: RequestEvent) {
             });
         }
 
-        const { gpxFile, parseResult } = await withParseSlot(async () => {
+        const { gpxFile } = await withParseSlot(async () => {
             const { gpxData, gpxFile } = await fromUpload(data.get("file") as Blob)
 
             if (!gpxData.length) {
                 throw new ClientResponseError({ status: 400, response: { message: "Empty file" } })
             }
-            let parseResult: { trail: Trail, gpx: GPX };
-            try {
-                parseResult = await gpx2trail(gpxData, data.get("name") as string | undefined, true, elevationFetch(event.fetch));
-            } catch (e: any) {
-                console.error(e)
-                throw new ClientResponseError({ status: 400, response: { message: "Invalid file" } })
-            }
-            if (!parseResult.gpx.hasPositions()) {
-                throw new ClientResponseError({ status: 400, response: { message: "No track points" } })
-            }
-            return { gpxFile, parseResult };
+            return { gpxFile };
         });
-        let trail = parseResult.trail;
+
+        const name = data.get("name");
+        const measurement = await measureGpx(event, gpxFile, {
+            collection: "trails",
+            filename: typeof name === "string" && name.length ? name : undefined,
+        });
+        if (measurement.point_count === 0) {
+            throw new ClientResponseError({ status: 400, response: { message: "No track points" } })
+        }
+        let trail = trailFromMeasurement(measurement);
         if (difficulty !== "") {
             trail.difficulty = difficulty;
         }
@@ -105,7 +106,7 @@ export async function PUT(event: RequestEvent) {
         if (!ignoreDuplicates) {
             let duplicate: TrailSearchResult | null = null;
             try {
-                duplicate = await findDuplicate(event.locals.ms, trail)
+                duplicate = await findDuplicate(event.locals.ms, trail, measurement.has_elevation)
             } catch (e: any) {
                 throw new ClientResponseError({ status: 500, response: { message: "Error checking for duplicates" } })
             }
@@ -156,19 +157,23 @@ export async function PUT(event: RequestEvent) {
     }
 }
 
-async function findDuplicate(ms: Meilisearch, t1: Trail) {
+async function findDuplicate(ms: Meilisearch, t1: Trail, hasElevation: boolean) {
     const distance = t1.distance ?? 0;
     const elevationGain = t1.elevation_gain ?? 0;
     const elevationLoss = t1.elevation_loss ?? 0;
     // Filter before limiting so any matching, tenant-visible trail suffices.
     // The 100 m radius follows Meilisearch's inclusive geo boundary; the
     // distance and elevation differences remain strictly less than 50 m.
+    // A preview without elevation carries 0 gain/loss while the stored trail
+    // carries DEM numbers, so only start point and distance are compared then.
     const response = await ms.index("trails").search<TrailSearchResult>("", {
         filter: [
             `_geoRadius(${t1.lat ?? 0}, ${t1.lon ?? 0}, 100)`,
             `distance > ${distance - 50} AND distance < ${distance + 50}`,
-            `elevation_gain > ${elevationGain - 50} AND elevation_gain < ${elevationGain + 50}`,
-            `elevation_loss > ${elevationLoss - 50} AND elevation_loss < ${elevationLoss + 50}`,
+            ...(hasElevation ? [
+                `elevation_gain > ${elevationGain - 50} AND elevation_gain < ${elevationGain + 50}`,
+                `elevation_loss > ${elevationLoss - 50} AND elevation_loss < ${elevationLoss + 50}`,
+            ] : []),
         ],
         attributesToRetrieve: ["id", "name", "author_name", "domain"],
         limit: 1,

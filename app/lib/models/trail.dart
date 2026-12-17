@@ -144,6 +144,12 @@ abstract class Trail with _$Trail, RecordFunctions implements TrailSummary {
     @Default(TrailSyncState.synced)
     TrailSyncState syncState,
 
+    /// The `validation_gpx_*` code the server refused this trail's upload
+    /// with. Device-local only, never serialized, same rationale as
+    /// [localId].
+    @JsonKey(includeFromJson: false, includeToJson: false)
+    String? syncErrorCode,
+
     /// The captured track as it was before "Follow roads" / "Recalculate
     /// heights" ran, so the editor can switch either transform off again.
     /// Set only on a fresh recording or import, and dropped once the trail

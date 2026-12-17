@@ -1,24 +1,31 @@
 import type { RequestEvent } from "@sveltejs/kit";
+import { ClientResponseError } from "pocketbase";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const external = vi.hoisted(() => ({
-    fromUpload: vi.fn(), gpx2trail: vi.fn(), searchLocationReverse: vi.fn(), trails_create: vi.fn(),
+    fromFile: vi.fn(), measureGpx: vi.fn(), searchLocationReverse: vi.fn(), trails_create: vi.fn(),
 }));
-vi.mock("#lib/util/gpx_util.ts", () => ({ fromUpload: external.fromUpload, gpx2trail: external.gpx2trail }));
+vi.mock("#lib/util/gpx_util.ts", () => ({ fromUpload: external.fromFile }));
+vi.mock("#lib/server/gpx_measure.ts", () => ({ measureGpx: external.measureGpx }));
 vi.mock("#lib/stores/search_store.ts", () => ({ searchLocationReverse: external.searchLocationReverse }));
 vi.mock("#lib/stores/trail_store.ts", () => ({ trails_create: external.trails_create }));
 
 import { PUT } from "./+server";
 
-const trail = { name: "New upload", distance: 1000, elevation_gain: 200, elevation_loss: 150, lat: 47, lon: 8 };
+const preview = {
+    name: "New upload", description: "", date: "2026-05-01", lat: 47, lon: 8, distance: 1000, duration: 3600,
+    elevation_gain: 200, elevation_loss: 150, min_lat: 46.9, max_lat: 47.1, min_lon: 7.9, max_lon: 8.1,
+    bounding_box_diagonal: 25000, point_count: 12, has_elevation: true, elevation_source: "file", waypoints: [],
+};
 const duplicate = { id: "existing", name: "Existing route", author_name: "another-author", domain: "remote.example" };
 
-function request(hits: unknown[] = [], options: { force?: boolean; authenticated?: boolean; file?: File; difficulty?: (string | File)[] } = {}) {
+function request(hits: unknown[] = [], options: { force?: boolean; authenticated?: boolean; name?: string; file?: File; difficulty?: (string | File)[] } = {}) {
     const search = vi.fn().mockResolvedValue({ hits });
     const index = vi.fn(() => ({ search }));
     const form = new FormData();
     form.set("file", options.file ?? new File(["<gpx/>"], "upload.gpx"));
     if (options.force) form.set("ignoreDuplicates", "true");
+    if (options.name !== undefined) form.set("name", options.name);
     for (const value of options.difficulty ?? []) form.append("difficulty", value);
     const event = {
         request: new Request("http://localhost/api/v1/trail/upload", { method: "PUT", body: form }),
@@ -32,24 +39,101 @@ function request(hits: unknown[] = [], options: { force?: boolean; authenticated
     return { event, search, index };
 }
 
+const gpxFile = new Blob(["<gpx/>"]);
+
 describe("upload of a file without positions", () => {
     it("answers 400 and creates no trail", async () => {
         vi.resetAllMocks();
-        external.fromUpload.mockResolvedValue({ gpxData: "<gpx/>", gpxFile: new Blob(["<gpx/>"]) });
-        external.gpx2trail.mockResolvedValue({ trail: { ...trail }, gpx: { hasPositions: () => false } });
+        external.fromFile.mockResolvedValue({ gpxData: "<gpx/>", gpxFile });
+        external.measureGpx.mockResolvedValue({ ...preview, point_count: 0 });
 
         const response = await PUT(request().event);
 
         expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ message: "No track points" });
         expect(external.trails_create).not.toHaveBeenCalled();
     });
 });
 
-describe("upload of a file with positions", () => {
+describe("upload of a file the server rejects", () => {
+    it("answers 400 with the validation code and creates no trail", async () => {
+        vi.resetAllMocks();
+        external.fromFile.mockResolvedValue({ gpxData: "<gpx/>", gpxFile });
+        // pb.send wraps the backend's answer, so the body sits under originalError.data.
+        const body = { message: "Failed to measure.", data: { gpx: { code: "validation_gpx_truncated", message: "The GPX file is truncated." } } };
+        external.measureGpx.mockRejectedValue(new ClientResponseError(new ClientResponseError({ status: 400, data: body })));
+
+        const response = await PUT(request().event);
+
+        expect(response.status).toBe(400);
+        expect((await response.json()).detail.data.gpx.code).toBe("validation_gpx_truncated");
+        expect(external.trails_create).not.toHaveBeenCalled();
+    });
+});
+
+describe("what the upload asks the server to measure", () => {
     beforeEach(() => {
         vi.resetAllMocks();
-        external.fromUpload.mockResolvedValue({ gpxData: "<gpx/>", gpxFile: new Blob(["<gpx/>"]) });
-        external.gpx2trail.mockResolvedValue({ trail: { ...trail }, gpx: { hasPositions: () => true } });
+        external.fromFile.mockResolvedValue({ gpxData: "<gpx/>", gpxFile });
+        external.measureGpx.mockResolvedValue({ ...preview });
+        external.searchLocationReverse.mockResolvedValue("Test location");
+        external.trails_create.mockResolvedValue({ id: "created" });
+    });
+
+    it("measures the converted file once as a trail, naming it by the form's name", async () => {
+        const { event } = request([], { name: "morning-run.fit" });
+        await PUT(event);
+        expect(external.measureGpx).toHaveBeenCalledExactlyOnceWith(event, gpxFile, { collection: "trails", filename: "morning-run.fit" });
+    });
+
+    it("sends no filename when the form has no name", async () => {
+        const { event } = request();
+        await PUT(event);
+        expect(external.measureGpx).toHaveBeenCalledExactlyOnceWith(event, gpxFile, { collection: "trails", filename: undefined });
+    });
+
+    it("creates the trail from the preview with the same converted file", async () => {
+        external.measureGpx.mockResolvedValue({
+            ...preview, waypoints: [{ lat: 47.01, lon: 8.01, name: "Hut", description: "Rest", icon: "" }],
+        });
+        await PUT(request().event);
+
+        expect(external.trails_create).toHaveBeenCalledOnce();
+        const [created, , file] = external.trails_create.mock.calls[0];
+        expect(file).toBe(gpxFile);
+        expect(created).toMatchObject({
+            name: "New upload", distance: 1000, elevation_gain: 200, elevation_loss: 150, duration: 3600, lat: 47, lon: 8, public: false,
+        });
+        expect(created.expand.waypoints_via_trail).toHaveLength(1);
+        expect(created.expand.waypoints_via_trail[0]).toMatchObject({ name: "Hut", lat: 47.01, lon: 8.01 });
+        expect(created.expand.waypoints_via_trail[0].id).toHaveLength(15);
+    });
+
+    it("looks up the location of the preview's start point and still creates the trail when that fails", async () => {
+        const { event } = request();
+        external.searchLocationReverse.mockRejectedValue(new Error("Nominatim down"));
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            const response = await PUT(event);
+            expect(response.status).toBe(200);
+        } finally {
+            warn.mockRestore();
+        }
+        expect(external.searchLocationReverse).toHaveBeenCalledExactlyOnceWith(47, 8, {}, event.fetch);
+        expect(external.trails_create).toHaveBeenCalledOnce();
+    });
+
+    it("stores the looked-up location on the trail", async () => {
+        await PUT(request().event);
+        expect(external.trails_create.mock.calls[0][0].location).toBe("Test location");
+    });
+});
+
+describe("targeted upload duplicate detection", () => {
+    beforeEach(() => {
+        vi.resetAllMocks();
+        external.fromFile.mockResolvedValue({ gpxData: "<gpx/>", gpxFile });
+        external.measureGpx.mockResolvedValue({ ...preview });
         external.searchLocationReverse.mockResolvedValue("Test location");
         external.trails_create.mockResolvedValue({ id: "created" });
     });
@@ -76,6 +160,36 @@ describe("upload of a file with positions", () => {
         });
     });
 
+    it("compares only start point and distance for a preview without elevation", async () => {
+        external.measureGpx.mockResolvedValue({
+            ...preview, has_elevation: false, elevation_source: "none", elevation_gain: 0, elevation_loss: 0,
+        });
+        const { event, search } = request([duplicate]);
+        const response = await PUT(event);
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ message: "Duplicate trail", id: duplicate.id });
+        expect(external.trails_create).not.toHaveBeenCalled();
+        expect(search).toHaveBeenCalledExactlyOnceWith("", {
+            filter: ["_geoRadius(47, 8, 100)", "distance > 950 AND distance < 1050"],
+            attributesToRetrieve: ["id", "name", "author_name", "domain"],
+            limit: 1,
+        });
+    });
+
+    it("creates a file without elevation with the preview's 0 gain and loss and the converted file", async () => {
+        external.measureGpx.mockResolvedValue({
+            ...preview, has_elevation: false, elevation_source: "none", elevation_gain: 0, elevation_loss: 0,
+        });
+        const response = await PUT(request().event);
+
+        expect(response.status).toBe(200);
+        expect(external.trails_create).toHaveBeenCalledOnce();
+        const [created, , file] = external.trails_create.mock.calls[0];
+        expect(file).toBe(gpxFile);
+        expect(created).toMatchObject({ elevation_gain: 0, elevation_loss: 0 });
+    });
+
     it("creates once after one empty filtered answer, without paging through other trails", async () => {
         const { event, search } = request();
         const response = await PUT(event);
@@ -92,10 +206,9 @@ describe("upload of a file with positions", () => {
         { label: "moderate", difficulty: ["moderate"], expected: "moderate" },
         { label: "difficult", difficulty: ["difficult"], expected: "difficult" },
     ])("persists the expected difficulty when the upload field is $label", async ({ difficulty, expected }) => {
-        const { fromUpload, gpx2trail } = await vi.importActual<typeof import("#lib/util/gpx_util.ts")>("#lib/util/gpx_util.ts");
+        const { fromUpload } = await vi.importActual<typeof import("#lib/util/gpx_util.ts")>("#lib/util/gpx_util.ts");
         const { trails_create } = await vi.importActual<typeof import("#lib/stores/trail_store.ts")>("#lib/stores/trail_store.ts");
-        external.fromUpload.mockImplementation(fromUpload);
-        external.gpx2trail.mockImplementation(gpx2trail);
+        external.fromFile.mockImplementation(fromUpload);
         external.trails_create.mockImplementation(trails_create);
 
         const gpxData = `<gpx><metadata><name>New upload</name></metadata><trk><type>difficult</type><trkseg>
@@ -138,22 +251,24 @@ describe("upload of a file with positions", () => {
 
         expect(response.status).toBe(400);
         expect(await response.json()).toMatchObject({ message: expect.stringMatching(/^Invalid difficulty/) });
-        expect(external.fromUpload).not.toHaveBeenCalled();
-        expect(external.gpx2trail).not.toHaveBeenCalled();
+        expect(external.fromFile).not.toHaveBeenCalled();
+        expect(external.measureGpx).not.toHaveBeenCalled();
         expect(index).not.toHaveBeenCalled();
         expect(external.trails_create).not.toHaveBeenCalled();
     });
 
     it.each([{ lat: 0, lon: 8 }, { lat: 47, lon: 0 }])("keeps zero coordinates for %j", async (coordinates) => {
-        external.gpx2trail.mockResolvedValue({ trail: { ...trail, ...coordinates }, gpx: { hasPositions: () => true } });
+        external.measureGpx.mockResolvedValue({ ...preview, ...coordinates });
         const { event, search } = request();
         await PUT(event);
         expect(search).toHaveBeenCalledOnce();
         expect(search.mock.calls[0][1].filter[0]).toBe(`_geoRadius(${coordinates.lat}, ${coordinates.lon}, 100)`);
     });
 
-    it("retains zero defaults for absent track measurements", async () => {
-        external.gpx2trail.mockResolvedValue({ trail: { name: "Missing measurements" }, gpx: { hasPositions: () => true } });
+    it("searches with zero measurements for a preview that measured nothing", async () => {
+        external.measureGpx.mockResolvedValue({
+            ...preview, lat: 0, lon: 0, distance: 0, elevation_gain: 0, elevation_loss: 0,
+        });
         const { event, search } = request();
         await PUT(event);
         expect(search.mock.calls[0][1].filter).toEqual([
@@ -176,7 +291,8 @@ describe("upload of a file with positions", () => {
         const { event, index } = request([], { authenticated: false, force: true, difficulty: ["extreme"] });
         expect((await PUT(event)).status).toBe(401);
         expect(index).not.toHaveBeenCalled();
-        expect(external.fromUpload).not.toHaveBeenCalled();
+        expect(external.fromFile).not.toHaveBeenCalled();
+        expect(external.measureGpx).not.toHaveBeenCalled();
         expect(external.trails_create).not.toHaveBeenCalled();
     });
 

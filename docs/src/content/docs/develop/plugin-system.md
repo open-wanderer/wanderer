@@ -608,12 +608,16 @@ retried on the next sync, never saved at 0, 0.
 **Measured values.** When `metadata` has no value for them, the host measures:
 
 - the distance from the points
-- elevation gain and loss, only when the GPX carries usable elevation
+- elevation gain and loss from the GPX elevation or, when the GPX has no usable
+  elevation and `VALHALLA_URL` is set, from Valhalla elevation data for its
+  points. This is the same rule as every other upload.
 - the duration as the summed time between consecutive points
 - the start from the first usable point
 
 A positive `metadata` value still overrides each of these, and `providerStart`
-replaces the start when it lies within 1 km of the track.
+replaces the start when it lies within 1 km of the track. When `metadata`
+carries a positive `elevationGain` and a positive `elevationLoss`,
+the host does not ask Valhalla, so the track's coordinates are not sent.
 
 ## Host config
 

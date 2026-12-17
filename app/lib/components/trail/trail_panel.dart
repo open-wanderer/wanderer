@@ -4,7 +4,6 @@ import 'package:flutter_html/flutter_html.dart' as html;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
-import 'package:gpx/gpx.dart' show Gpx;
 import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
@@ -24,19 +23,15 @@ import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/components/trail/trail_category_label.dart';
 import 'package:wanderer/util/format.dart';
-import 'package:wanderer/util/gpx/conversion.dart';
 import 'package:wanderer/util/trail/route_location.dart';
 
-/// Identity-keyed memo for [computeTrailMetrics] — a full pass over every
-/// trackpoint that used to re-run on each `TrailPanel` rebuild (the parent
-/// screen rebuilds on provider changes; before the AppBar-fade fix it
-/// rebuilt per scrolled pixel). [Expando] keys weakly on the parsed [Gpx]
-/// object, so entries vanish with the trail model — no manual invalidation,
-/// no leak.
-final Expando<GpxTrailMetrics> _metricsMemo = Expando<GpxTrailMetrics>();
-
-GpxTrailMetrics _memoizedTrailMetrics(Gpx gpx) =>
-    _metricsMemo[gpx] ??= computeTrailMetrics(gpx);
+/// The total distance the detail timeline spreads its waypoints over, or null
+/// when the trail has no parsed gpx to place them on.
+///
+/// Server trails carry the stored distance and local trails the value
+/// `trailFromGpx` set, so no pass over the trackpoints is needed.
+double? timelineTotalDistance(Trail trail) =>
+    trail.expand?.gpx == null ? null : trail.distance;
 
 class TrailPanel extends ConsumerWidget {
   const TrailPanel({
@@ -70,10 +65,6 @@ class TrailPanel extends ConsumerWidget {
     final webPhotos = trail.photos
         .map((p) => trail.getFileUrl(user?.serverUrl ?? '', p, thumb: '1200x0') ?? '')
         .toList();
-
-    final metrics = trail.expand?.gpx == null
-        ? null
-        : _memoizedTrailMetrics(trail.expand!.gpx!);
 
     final displayDuration = trailDisplayDuration(trail);
 
@@ -218,7 +209,7 @@ class TrailPanel extends ConsumerWidget {
             ),
           TrailTimeline(
             waypoints: trail.expand?.waypointsViaTrail ?? [],
-            totalDistance: metrics?.distance,
+            totalDistance: timelineTotalDistance(trail),
           ),
         ],
       ),

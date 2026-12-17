@@ -1,5 +1,5 @@
-// Package gpxfile is the one place that turns a record's gpx file into a
-// db/gpx Result under the collection's own byte cap.
+// Package gpxfile turns a record's gpx file into a db/gpx Result under the
+// collection's own byte cap.
 //
 // It is a leaf package. It imports only PocketBase and pocketbase/gpx, because
 // util imports services/routeimage: a helper living in util could not be used
@@ -19,8 +19,7 @@ import (
 )
 
 // ErrNoFile reports a record that has neither a pending upload nor a stored
-// gpx file. It is never a gpx sentinel, so it can not be mistaken for a bad
-// file.
+// gpx file. It is not a gpx sentinel, so it is never mistaken for a bad file.
 var ErrNoFile = errors.New("gpxfile: record has no gpx file")
 
 // Custom record keys. They are not schema fields, so PocketBase neither

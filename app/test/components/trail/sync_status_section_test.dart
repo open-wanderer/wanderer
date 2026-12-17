@@ -14,16 +14,19 @@ import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/theme/sync_state_colors.dart';
 import 'package:wanderer/theme/theme.dart';
 
-/// Minimal `TrailSummary` fake -- only `syncState`/`localId` vary per test,
-/// every other getter returns an inert default.
+/// Minimal `TrailSummary` fake -- only `syncState`/`localId`/`syncErrorCode`
+/// vary per test, every other getter returns an inert default.
 class _FakeTrail with RecordFunctions implements TrailSummary {
-  _FakeTrail({required this.syncState, this.localId});
+  _FakeTrail({required this.syncState, this.localId, this.syncErrorCode});
 
   @override
   final TrailSyncState syncState;
 
   @override
   final String? localId;
+
+  @override
+  final String? syncErrorCode;
 
   @override
   String get id => localId ?? 'server-id';
@@ -418,6 +421,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(rig.sync.retried, ['local-3']);
+    });
+
+    testWidgets('a refused file says why instead of the generic body', (
+      tester,
+    ) async {
+      final trail = _FakeTrail(
+        syncState: TrailSyncState.failed,
+        localId: 'local-4',
+        syncErrorCode: 'validation_gpx_too_large',
+      );
+      final rig = _Rig();
+      await tester.pumpWidget(rig.harness(SyncStatusSection(trail: trail)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Upload failed'), findsOneWidget);
+      expect(find.text('The GPX file is too large.'), findsOneWidget);
+      expect(find.text("The upload didn't go through. Try again."), findsNothing);
     });
   });
 

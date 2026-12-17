@@ -6,11 +6,11 @@ import { Meilisearch, type SearchParams } from "meilisearch";
 import { generateTenantToken } from "meilisearch/token";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const external = vi.hoisted(() => ({ gpx2trail: vi.fn(), trails_create: vi.fn() }));
+const external = vi.hoisted(() => ({ measureGpx: vi.fn(), trails_create: vi.fn() }));
 vi.mock("#lib/util/gpx_util.ts", () => ({
     fromUpload: async () => ({ gpxData: "<gpx/>", gpxFile: new Blob(["<gpx/>"]) }),
-    gpx2trail: external.gpx2trail,
 }));
+vi.mock("#lib/server/gpx_measure.ts", () => ({ measureGpx: external.measureGpx }));
 vi.mock("#lib/stores/search_store.ts", () => ({ searchLocationReverse: async () => "Test location" }));
 vi.mock("#lib/stores/trail_store.ts", () => ({ trails_create: external.trails_create }));
 import { PUT } from "./+server";
@@ -74,8 +74,12 @@ describe.skipIf(!host || !apiKey)("duplicate search against Meilisearch", () => 
         external.trails_create.mockResolvedValue({ id: "created" });
     });
 
-    async function upload(measurements: Measurements) {
-        external.gpx2trail.mockResolvedValue({ trail: { name: "New upload", ...measurements }, gpx: { hasPositions: () => true } });
+    async function upload(measurements: Measurements & { has_elevation?: boolean }) {
+        external.measureGpx.mockResolvedValue({
+            name: "New upload", description: "", date: "", min_lat: 0, max_lat: 0, min_lon: 0, max_lon: 0,
+            bounding_box_diagonal: 0, duration: 0, point_count: 12, has_elevation: true, elevation_source: "file", waypoints: [],
+            ...measurements,
+        });
         const search = vi.fn((q: string, options: SearchParams) => tenantIndex.search(q, options));
         const form = new FormData();
         form.set("file", new File(["<gpx/>"], "upload.gpx"));
@@ -102,6 +106,18 @@ describe.skipIf(!host || !apiKey)("duplicate search against Meilisearch", () => 
 
     it.each(boundaries)("excludes the exact $difference m boundary for $field", async ({ input }) => {
         expect((await upload(input)).status).toBe(200);
+        expect(external.trails_create).toHaveBeenCalledOnce();
+    });
+
+    it("finds the stored trail for a preview without elevation, whatever gain and loss it was stored with", async () => {
+        const noElevation = { ...base, elevation_gain: 0, elevation_loss: 0, has_elevation: false };
+        expect(await upload(noElevation)).toMatchObject({ status: 400, body: { id: "match" } });
+        expect(external.trails_create).not.toHaveBeenCalled();
+    });
+
+    it("keeps comparing gain and loss when the preview has elevation", async () => {
+        const withElevation = { ...base, elevation_gain: 0, elevation_loss: 0, has_elevation: true };
+        expect(await upload(withElevation)).toMatchObject({ status: 200, body: { id: "created" } });
         expect(external.trails_create).toHaveBeenCalledOnce();
     });
 
