@@ -25,6 +25,7 @@ func moderationAPIRoutes() []moderationRoute {
 		{http.MethodGet, "/moderation/api/case", moderationCase},
 		{http.MethodPost, "/moderation/api/resolve", moderationResolve},
 		{http.MethodPost, "/moderation/api/report/{id}/reopen", moderationReopen},
+		{http.MethodPost, "/moderation/api/reopen", moderationReopenCase},
 	}
 	routes = append(routes, moderationDeleteRoutes()...)
 	return append(routes, moderationSuspendRoutes()...)
@@ -114,4 +115,29 @@ func moderationReopen(e *core.RequestEvent) error {
 		})
 	}
 	return e.JSON(http.StatusOK, map[string]bool{"reopened": result.Reopened, "already_open": result.AlreadyOpen})
+}
+
+func moderationReopenCase(e *core.RequestEvent) error {
+	var body struct {
+		Kind string `json:"kind"`
+		IRI  string `json:"iri"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		return e.BadRequestError("unreadable request", nil)
+	}
+	if !moderation.ValidKind(body.Kind) || body.IRI == "" {
+		return e.BadRequestError("kind or iri is missing or unknown", nil)
+	}
+	exists, err := moderation.HasReports(e.App, body.Kind, body.IRI)
+	if err != nil {
+		return e.InternalServerError("", err)
+	}
+	if !exists {
+		return e.NotFoundError("", nil)
+	}
+	result, err := moderation.ReopenCase(e.App, body.Kind, body.IRI)
+	if err != nil {
+		return e.InternalServerError("", err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"reopened": result.Reopened, "already_open": result.AlreadyOpen})
 }

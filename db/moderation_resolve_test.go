@@ -425,3 +425,79 @@ func TestModerationReopenMailState(t *testing.T) {
 		}
 	})
 }
+
+func (c *caseWorld) reopenCase(kind, iri string) (int, map[string]any) {
+	c.t.Helper()
+	status, body := c.moderationAPI.do(http.MethodPost, "/moderation/api/reopen", c.admin, map[string]string{"kind": kind, "iri": iri})
+	answer := map[string]any{}
+	if status == http.StatusOK {
+		answer = decodeModeration[map[string]any](c.t, status, body, status)
+	}
+	return status, answer
+}
+
+func TestModerationReopenCase(t *testing.T) {
+	c := newCaseWorld(t)
+	resolved := func(iri, created, resolvedAt string, values map[string]any) string {
+		fields := map[string]any{"target_iri": iri, "status": "resolved", "action": moderation.ActionDeleted, "resolved_at": resolvedAt}
+		for name, value := range values {
+			fields[name] = value
+		}
+		return c.storeReport(created, fields).Id
+	}
+
+	t.Run("the reports of the last resolution open again and nothing else changes", func(t *testing.T) {
+		const iri = "https://example.com/api/v1/trail/case-last"
+		older := resolved(iri, "2026-03-01 09:00:00.000Z", "2026-03-02 10:00:00.000Z", map[string]any{"reporter": c.c.Id, "category": "other"})
+		first := resolved(iri, "2026-03-03 09:00:00.000Z", "2026-03-04 10:00:00.000Z", nil)
+		second := resolved(iri, "2026-03-03 09:30:00.000Z", "2026-03-04 10:00:00.000Z", map[string]any{"reporter": c.c.Id})
+		before := map[string]storedReport{first: c.reportState(first), second: c.reportState(second), older: c.reportState(older)}
+
+		status, answer := c.reopenCase("trail", iri)
+		if status != http.StatusOK || answer["reopened"] != float64(2) || answer["already_open"] != false {
+			t.Fatalf("reopen = %d %v, want 200 and 2 reopened", status, answer)
+		}
+		for _, id := range []string{first, second} {
+			after := c.reportState(id)
+			if after.Status != "open" || after.ResolvedAt != "" || after.Action != "" || after.Rest != before[id].Rest ||
+				after.Created != before[id].Created || after.NotifiedAt != before[id].Created {
+				t.Errorf("report after = %+v, want it open with no outcome, marked as mailed at its creation, and nothing else changed (before %+v)", after, before[id])
+			}
+		}
+		if got := c.reportState(older); got != before[older] {
+			t.Errorf("a report of an earlier resolution changed: %+v, was %+v", got, before[older])
+		}
+
+		status, answer = c.reopenCase("trail", iri)
+		if status != http.StatusOK || answer["reopened"] != float64(0) || answer["already_open"] != true {
+			t.Errorf("reopen of an open case = %d %v, want 200 and already_open", status, answer)
+		}
+	})
+
+	t.Run("of one person and category only the newest opens", func(t *testing.T) {
+		const iri = "https://example.com/api/v1/trail/case-twins"
+		old := resolved(iri, "2026-03-01 09:00:00.000Z", "2026-03-04 10:00:00.000Z", nil)
+		newer := resolved(iri, "2026-03-02 09:00:00.000Z", "2026-03-04 10:00:00.000Z", nil)
+		nobodyOld := resolved(iri, "2026-03-01 09:00:00.000Z", "2026-03-04 10:00:00.000Z", map[string]any{"reporter": ""})
+		nobodyNew := resolved(iri, "2026-03-02 09:00:00.000Z", "2026-03-04 10:00:00.000Z", map[string]any{"reporter": ""})
+
+		status, answer := c.reopenCase("trail", iri)
+		if status != http.StatusOK || answer["reopened"] != float64(2) {
+			t.Fatalf("reopen = %d %v, want 200 and 2 reopened", status, answer)
+		}
+		for id, want := range map[string]string{old: "resolved", newer: "open", nobodyOld: "resolved", nobodyNew: "open"} {
+			if got := c.reportState(id).Status; got != want {
+				t.Errorf("report %s = %s, want %s", id, got, want)
+			}
+		}
+	})
+
+	t.Run("a case without reports or with a bad kind", func(t *testing.T) {
+		if status, _ := c.reopenCase("trail", "https://example.com/api/v1/trail/no-reports"); status != http.StatusNotFound {
+			t.Errorf("reopen of a case without reports = %d, want 404", status)
+		}
+		if status, _ := c.reopenCase("planet", "https://example.com/api/v1/trail/case-last"); status != http.StatusBadRequest {
+			t.Errorf("reopen with an unknown kind = %d, want 400", status)
+		}
+	})
+}
