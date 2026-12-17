@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pocketbase/pocketbase/core"
 	pbtests "github.com/pocketbase/pocketbase/tests"
 
+	"pocketbase/gpx"
 	pluginsystem "pocketbase/pluginsystem"
 	"pocketbase/util"
 )
@@ -31,8 +34,13 @@ func gpxTrack() pluginsystem.Track {
 }
 
 func TestDecodeAndParseGPX(t *testing.T) {
+	encode := func(doc string) pluginsystem.Track {
+		return pluginsystem.Track{Format: "gpx", ContentBase64: base64.StdEncoding.EncodeToString([]byte(doc))}
+	}
+	size := int64(len(sampleGPX))
+
 	t.Run("valid", func(t *testing.T) {
-		raw, parsed, err := decodeAndParseGPX(gpxTrack())
+		raw, parsed, err := decodeAndParseGPX(gpxTrack(), 1<<20)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -44,51 +52,217 @@ func TestDecodeAndParseGPX(t *testing.T) {
 		}
 	})
 
-	t.Run("unsupported format", func(t *testing.T) {
-		if _, _, err := decodeAndParseGPX(pluginsystem.Track{Format: "tcx", ContentBase64: "x"}); err == nil {
-			t.Fatal("expected error for unsupported format")
+	t.Run("a document of exactly maxBytes imports", func(t *testing.T) {
+		if _, parsed, err := decodeAndParseGPX(gpxTrack(), size); err != nil || parsed == nil {
+			t.Fatalf("a document at the cap was refused: %v", err)
 		}
 	})
 
-	t.Run("empty content", func(t *testing.T) {
-		if _, _, err := decodeAndParseGPX(pluginsystem.Track{Format: "gpx"}); err == nil {
-			t.Fatal("expected error for empty content")
+	failing := []struct {
+		name     string
+		track    pluginsystem.Track
+		maxBytes int64
+		sentinel error // the gpx sentinel that must stay matchable, nil for none
+	}{
+		{"unsupported format", pluginsystem.Track{Format: "tcx", ContentBase64: "x"}, 1 << 20, nil},
+		{"empty content", pluginsystem.Track{Format: "gpx"}, 1 << 20, nil},
+		{"invalid base64", pluginsystem.Track{Format: "gpx", ContentBase64: "!!!not-base64"}, 1 << 20, nil},
+		// db/gpx pins a whitespace-only document as ErrMalformed (TestMalformed).
+		{"malformed document", encode(" \n\t "), 1 << 20, gpx.ErrMalformed},
+		{"truncated document", encode(sampleGPX[:len(sampleGPX)/2]), 1 << 20, gpx.ErrTruncated},
+		{"over the cap", gpxTrack(), size - 1, gpx.ErrTooLarge},
+		// Parse stops at the root close, so Parse alone accepts this document: its
+		// trailing bytes are never read. The explicit decoded-length guard is what
+		// refuses it, before PocketBase would reject the file at Save.
+		{"trailing bytes past the cap that Parse alone accepts", encode(sampleGPX + strings.Repeat(" ", 5000)), size + 10, gpx.ErrTooLarge},
+	}
+	for _, tc := range failing {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, parsed, err := decodeAndParseGPX(tc.track, tc.maxBytes)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if raw != nil || parsed != nil {
+				t.Fatal("a failure must not return content or a result")
+			}
+			if !errors.Is(err, ErrUnusableTrack) {
+				t.Fatalf("error is not ErrUnusableTrack: %v", err)
+			}
+			if tc.sentinel != nil && !errors.Is(err, tc.sentinel) {
+				t.Fatalf("error lost %v: %v", tc.sentinel, err)
+			}
+		})
+	}
+
+	t.Run("a document without a usable point returns its content and no result", func(t *testing.T) {
+		for name, doc := range map[string]string{
+			"no track":            `<gpx version="1.1"></gpx>`,
+			"only waypoints":      `<gpx version="1.1"><wpt lat="46" lon="8"><name>Hut</name></wpt></gpx>`,
+			"empty track segment": `<gpx version="1.1"><trk><trkseg></trkseg></trk></gpx>`,
+		} {
+			t.Run(name, func(t *testing.T) {
+				raw, parsed, err := decodeAndParseGPX(encode(doc), 1<<20)
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if parsed != nil {
+					t.Fatalf("result = %#v, want nil", parsed)
+				}
+				if string(raw) != doc {
+					t.Fatalf("content = %q, want the decoded document", raw)
+				}
+			})
 		}
 	})
 
-	t.Run("invalid base64", func(t *testing.T) {
-		if _, _, err := decodeAndParseGPX(pluginsystem.Track{Format: "gpx", ContentBase64: "!!!not-base64"}); err == nil {
-			t.Fatal("expected error for invalid base64")
-		}
-	})
-
-	t.Run("invalid gpx", func(t *testing.T) {
-		track := pluginsystem.Track{Format: "gpx", ContentBase64: base64.StdEncoding.EncodeToString([]byte("not gpx"))}
-		if _, _, err := decodeAndParseGPX(track); err == nil {
-			t.Fatal("expected error for invalid gpx")
+	t.Run("trailing bytes parse without the explicit guard", func(t *testing.T) {
+		doc := sampleGPX + strings.Repeat(" ", 5000)
+		if _, err := gpx.Parse(strings.NewReader(doc), size+10, ""); err != nil {
+			t.Fatalf("this case only proves the guard if Parse accepts it: %v", err)
 		}
 	})
 }
 
-func TestMetricsFromGPX(t *testing.T) {
-	_, parsed, err := decodeAndParseGPX(gpxTrack())
+func TestMetricsFromResult(t *testing.T) {
+	_, parsed, err := decodeAndParseGPX(gpxTrack(), 1<<20)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	metrics := metricsFromGPX(parsed)
+	metrics := metricsFromResult(parsed)
 	if metrics.StartLat != 46.0 || metrics.StartLon != 8.0 {
 		t.Fatalf("unexpected start point: %v, %v", metrics.StartLat, metrics.StartLon)
 	}
 	if metrics.Distance <= 0 {
 		t.Fatalf("expected positive distance, got %v", metrics.Distance)
 	}
-	if metrics.ElevationGain <= 0 {
-		t.Fatalf("expected positive elevation gain, got %v", metrics.ElevationGain)
+	if metrics.ElevationGain != 20 {
+		t.Fatalf("elevation gain = %v, want 20", metrics.ElevationGain)
 	}
-	if !metrics.StartTime.Equal(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)) {
-		t.Fatalf("unexpected start time: %v", metrics.StartTime)
+	if metrics.Duration != 600 {
+		t.Fatalf("duration = %v, want 600 seconds", metrics.Duration)
 	}
+	if !metrics.HasStartTime || !metrics.StartTime.Equal(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("unexpected start time: %v (has %v)", metrics.StartTime, metrics.HasStartTime)
+	}
+	if got := metricsFromResult(nil); got != (trailMetrics{}) {
+		t.Fatalf("a nil result gives %#v, want zero metrics", got)
+	}
+
+	metricsOf := func(t *testing.T, doc string) trailMetrics {
+		t.Helper()
+		res, err := gpx.Parse(strings.NewReader(doc), 1<<20, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return metricsFromResult(res)
+	}
+	t.Run("identical elevations store no gain or loss", func(t *testing.T) {
+		flat := `<gpx><trk><trkseg>
+<trkpt lat="46.000" lon="8.000"><ele>100</ele></trkpt>
+<trkpt lat="46.001" lon="8.001"><ele>100</ele></trkpt>
+<trkpt lat="46.002" lon="8.002"><ele>100</ele></trkpt>
+</trkseg></trk></gpx>`
+		res, err := gpx.Parse(strings.NewReader(flat), 1<<20, "")
+		if err != nil || res.HasElevation {
+			t.Fatalf("fixture must lack usable elevation: %v, HasElevation=%v", err, res != nil && res.HasElevation)
+		}
+		if m := metricsFromResult(res); m.ElevationGain != 0 || m.ElevationLoss != 0 {
+			t.Fatalf("gain/loss = %v/%v, want 0/0", m.ElevationGain, m.ElevationLoss)
+		}
+	})
+	t.Run("a track without elevation stores no gain or loss", func(t *testing.T) {
+		m := metricsOf(t, `<gpx><trk><trkseg>
+<trkpt lat="46.000" lon="8.000"/><trkpt lat="46.001" lon="8.001"/><trkpt lat="46.002" lon="8.002"/>
+</trkseg></trk></gpx>`)
+		if m.ElevationGain != 0 || m.ElevationLoss != 0 {
+			t.Fatalf("gain/loss = %v/%v, want 0/0", m.ElevationGain, m.ElevationLoss)
+		}
+		if m.Distance <= 0 || m.Duration != 0 || m.HasStartTime {
+			t.Fatalf("unexpected metrics: %#v", m)
+		}
+	})
+}
+
+// importTestApp builds the collections ImportTrail writes to, with the trails
+// gpx file field capped at gpxMaxSize.
+func importTestApp(t *testing.T, gpxMaxSize int64) (core.App, Options) {
+	t.Helper()
+	t.Setenv("ORIGIN", "https://wanderer.example.test")
+	app, err := pbtests.NewTestApp(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Cleanup)
+
+	collection := func(name string, fields ...core.Field) *core.Collection {
+		t.Helper()
+		c := core.NewBaseCollection(name)
+		c.Fields.Add(fields...)
+		if err := app.Save(c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	actors := collection("activitypub_actors", &core.TextField{Name: "user"})
+	actor := core.NewRecord(actors)
+	actor.Set("user", "import-test-user")
+	if err := app.Save(actor); err != nil {
+		t.Fatal(err)
+	}
+	trails := collection("trails",
+		&core.TextField{Name: "name"}, &core.TextField{Name: "description"},
+		&core.RelationField{Name: "author", CollectionId: actors.Id, MaxSelect: 1},
+		&core.FileField{Name: "gpx", MaxSelect: 1, MaxSize: gpxMaxSize},
+		&core.BoolField{Name: "completed"}, &core.DateField{Name: "date"},
+	)
+	collection("trail_external_reference",
+		&core.RelationField{Name: "trail", CollectionId: trails.Id, MaxSelect: 1},
+		&core.TextField{Name: "user"}, &core.TextField{Name: "provider"},
+		&core.TextField{Name: "external_id"}, &core.TextField{Name: "plugin_id"},
+		&core.TextField{Name: "provider_category"}, &core.DateField{Name: "provider_category_checked_at"},
+		&core.AutodateField{Name: "created", OnCreate: true},
+	)
+	return app, Options{UserID: "import-test-user", ActorID: actor.Id, Manifest: pluginsystem.Manifest{ID: "test"}}
+}
+
+// TestImportTrailCapsGpxAtTheCollectionLimit proves the decode cap comes from
+// the trails collection's gpx field. The real 25 MiB cap is not built
+// here: the size of the input is the only difference, so a small field cap
+// proves the same wiring.
+func TestImportTrailCapsGpxAtTheCollectionLimit(t *testing.T) {
+	var padding strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&padding, "    <trkpt lat=\"46.%04d\" lon=\"8.%04d\"><ele>130</ele></trkpt>\n", 2+i, 2+i)
+	}
+	doc := strings.Replace(sampleGPX, "  </trkseg>", padding.String()+"  </trkseg>", 1)
+	if len(doc) <= 1024 {
+		t.Fatalf("fixture is only %d bytes", len(doc))
+	}
+	item := pluginsystem.TrailImport{
+		Source: pluginsystem.TrailImportSource{Provider: "test", ExternalID: "big"},
+		Name:   "Big",
+		Track:  pluginsystem.Track{Format: "gpx", ContentBase64: base64.StdEncoding.EncodeToString([]byte(doc))},
+	}
+
+	t.Run("a field cap below the document refuses it", func(t *testing.T) {
+		app, opts := importTestApp(t, 1024)
+		result, err := ImportTrail(context.Background(), app, item, opts)
+		if result != nil || !errors.Is(err, ErrUnusableTrack) || !errors.Is(err, gpx.ErrTooLarge) {
+			t.Fatalf("result=%v err=%v, want ErrUnusableTrack wrapping gpx.ErrTooLarge", result, err)
+		}
+		if n, err := app.CountRecords("trails"); err != nil || n != 0 {
+			t.Fatalf("trails = %d, err=%v; want none", n, err)
+		}
+	})
+
+	t.Run("a larger field cap imports it", func(t *testing.T) {
+		app, opts := importTestApp(t, 1<<20)
+		result, err := ImportTrail(context.Background(), app, item, opts)
+		if err != nil || result == nil || !result.Created {
+			t.Fatalf("result=%v err=%v, want a created trail", result, err)
+		}
+	})
 }
 
 func TestApplyProviderMetrics(t *testing.T) {
@@ -126,14 +300,14 @@ func TestApplyProviderMetrics(t *testing.T) {
 }
 
 func TestApplyProviderStart(t *testing.T) {
-	_, parsed, err := decodeAndParseGPX(gpxTrack())
+	_, parsed, err := decodeAndParseGPX(gpxTrack(), 1<<20)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	trackIndex := trackDistanceIndexFromGPX(parsed)
+	trackIndex := trackDistanceIndexFromSegments(parsed.Segments())
 
 	t.Run("uses plausible provider start", func(t *testing.T) {
-		metrics := metricsFromGPX(parsed)
+		metrics := metricsFromResult(parsed)
 		applyProviderStart(&metrics, trackIndex, map[string]any{
 			"providerStart": map[string]any{
 				"lat": 45.9995,
@@ -147,7 +321,7 @@ func TestApplyProviderStart(t *testing.T) {
 	})
 
 	t.Run("ignores distant provider start", func(t *testing.T) {
-		metrics := metricsFromGPX(parsed)
+		metrics := metricsFromResult(parsed)
 		applyProviderStart(&metrics, trackIndex, map[string]any{
 			"providerStart": map[string]any{
 				"lat": 47.0,
@@ -161,7 +335,7 @@ func TestApplyProviderStart(t *testing.T) {
 	})
 
 	t.Run("ignores invalid provider start", func(t *testing.T) {
-		metrics := metricsFromGPX(parsed)
+		metrics := metricsFromResult(parsed)
 		applyProviderStart(&metrics, trackIndex, map[string]any{
 			"providerStart": map[string]any{
 				"lat": 91.0,
@@ -176,11 +350,11 @@ func TestApplyProviderStart(t *testing.T) {
 }
 
 func TestTrackDistanceIndexNearest(t *testing.T) {
-	_, parsed, err := decodeAndParseGPX(gpxTrack())
+	_, parsed, err := decodeAndParseGPX(gpxTrack(), 1<<20)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	trackIndex := trackDistanceIndexFromGPX(parsed)
+	trackIndex := trackDistanceIndexFromSegments(parsed.Segments())
 	total := util.HaversineDistanceMeters(46.0, 8.0, 46.001, 8.001)
 
 	t.Run("start point", func(t *testing.T) {
@@ -413,8 +587,21 @@ func TestDateFromImport(t *testing.T) {
 
 	t.Run("falls back to metrics start time", func(t *testing.T) {
 		metricStart := time.Date(2024, 1, 2, 3, 0, 0, 0, time.UTC)
-		if got := dateFromImport(pluginsystem.TrailImport{}, trailMetrics{StartTime: metricStart}); !got.Equal(metricStart) {
+		if got := dateFromImport(pluginsystem.TrailImport{}, trailMetrics{StartTime: metricStart, HasStartTime: true}); !got.Equal(metricStart) {
 			t.Fatalf("got %v, want %v", got, metricStart)
+		}
+	})
+
+	t.Run("a start at the zero time is still a start", func(t *testing.T) {
+		if got := dateFromImport(pluginsystem.TrailImport{}, trailMetrics{HasStartTime: true}); !got.IsZero() {
+			t.Fatalf("got %v, want the zero time", got)
+		}
+	})
+
+	t.Run("a start time without the flag is ignored", func(t *testing.T) {
+		got := dateFromImport(pluginsystem.TrailImport{}, trailMetrics{StartTime: time.Date(2024, 1, 2, 3, 0, 0, 0, time.UTC)})
+		if time.Since(got) > time.Minute {
+			t.Fatalf("expected ~now, got %v", got)
 		}
 	})
 
@@ -451,6 +638,18 @@ func TestSafeGPXFileName(t *testing.T) {
 			t.Fatalf("safeGPXFileName(%q) = %q, want %q", in, got, want)
 		}
 	}
+
+	t.Run("a long multibyte name is cut at a character boundary", func(t *testing.T) {
+		got := safeGPXFileName(strings.Repeat("ä", 6000))
+		stem := strings.TrimSuffix(got, ".gpx")
+		if len(stem) > maxGPXFileStemBytes || !utf8.ValidString(stem) || stem == "" {
+			t.Fatalf("stem = %d bytes, valid UTF-8 %v", len(stem), utf8.ValidString(stem))
+		}
+		// Every rune here is two bytes, so a cut at 101 bytes must back off to 100.
+		if got := safeGPXFileName(strings.Repeat("ä", 51)); len(got) != maxGPXFileStemBytes+len(".gpx") {
+			t.Fatalf("got %d bytes", len(got))
+		}
+	})
 }
 
 func TestSafeMediaFileName(t *testing.T) {
@@ -685,11 +884,11 @@ func TestTrackDistanceIndexCountsGapsBetweenSegments(t *testing.T) {
     </trkseg>
   </trk>
 </gpx>`)),
-	})
+	}, 1<<20)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	trackIndex := trackDistanceIndexFromGPX(parsed)
+	trackIndex := trackDistanceIndexFromSegments(parsed.Segments())
 	first := util.HaversineDistanceMeters(46.000, 8.000, 46.001, 8.000)
 	gap := util.HaversineDistanceMeters(46.001, 8.000, 46.001, 8.001)
 
@@ -708,5 +907,56 @@ func TestTrackDistanceIndexCountsGapsBetweenSegments(t *testing.T) {
 		if distance.fromStart < test.want-0.01 || distance.fromStart > test.want+0.01 {
 			t.Errorf("%s: got %v, want %v", name, distance.fromStart, test.want)
 		}
+	}
+}
+
+func TestResolveName(t *testing.T) {
+	longGPX := strings.Repeat("ä", 6000)
+	longPlugin := strings.Repeat("x", 6000)
+	for _, tc := range []struct {
+		name, item, gpx, want string
+	}{
+		{"plugin name wins", "Plugin", "Gpx", "Plugin"},
+		{"blank plugin name falls to the gpx", "  ", "Gpx", "Gpx"},
+		{"nothing names the trail", "", "", "Imported trail"},
+		{"blank plugin name and no gpx name", " \t", "", "Imported trail"},
+		{"a long gpx name is cut to the limit in code points", "", longGPX, strings.Repeat("ä", 5000)},
+		{"a long plugin name passes through unchanged", longPlugin, "", longPlugin},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := resolveName(tc.item, tc.gpx, 5000)
+			if got != tc.want {
+				t.Fatalf("resolveName = %d runes %q, want %d runes", len([]rune(got)), got[:min(len(got), 20)], len([]rune(tc.want)))
+			}
+		})
+	}
+}
+
+func TestTracklessStart(t *testing.T) {
+	provider := map[string]any{"providerStart": map[string]any{"lat": 46.5, "lon": 8.5}}
+	waypoints := []pluginsystem.Waypoint{
+		{Name: "unset"},
+		{Name: "out of range", Lat: 91, Lon: 8},
+		{Name: "Hut", Lat: 46.1, Lon: 8.1},
+		{Name: "Later", Lat: 47, Lon: 9},
+	}
+	for _, tc := range []struct {
+		name string
+		item pluginsystem.TrailImport
+		want geoPoint
+		ok   bool
+	}{
+		{"provider start wins over waypoints", pluginsystem.TrailImport{Metadata: provider, Waypoints: waypoints}, geoPoint{46.5, 8.5}, true},
+		{"the first valid waypoint", pluginsystem.TrailImport{Waypoints: waypoints}, geoPoint{46.1, 8.1}, true},
+		{"an invalid provider start falls to the waypoints", pluginsystem.TrailImport{Metadata: map[string]any{"providerStart": map[string]any{"lat": 95.0, "lon": 8.0}}, Waypoints: waypoints}, geoPoint{46.1, 8.1}, true},
+		{"a provider start at 0, 0 is missing", pluginsystem.TrailImport{Metadata: map[string]any{"providerStart": map[string]any{"lat": 0.0, "lon": 0.0}}}, geoPoint{}, false},
+		{"nothing to place the trail by", pluginsystem.TrailImport{Waypoints: waypoints[:2]}, geoPoint{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := tracklessStart(tc.item)
+			if ok != tc.ok || got != tc.want {
+				t.Fatalf("tracklessStart = %v, %v, want %v, %v", got, ok, tc.want, tc.ok)
+			}
+		})
 	}
 }

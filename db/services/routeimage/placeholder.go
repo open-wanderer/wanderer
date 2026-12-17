@@ -1,15 +1,16 @@
 package routeimage
 
 import (
+	"errors"
 	"fmt"
 	"hash/fnv"
-	"io"
 	"slices"
 	"strings"
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/filesystem"
-	"github.com/tkrajina/gpxgo/gpx"
+	"pocketbase/gpx"
+	"pocketbase/services/gpxfile"
 )
 
 // placeholderName is the stored name of a generated photo up to PocketBase's
@@ -48,20 +49,28 @@ func Apply(app core.App, record *core.Record) (err error) {
 	if !needsPlaceholder(record) || !outdated(record) {
 		return nil
 	}
-	content, err := readGPX(app, record)
-	if err != nil {
-		return err
+	p, ok := gpxfile.Stashed(record)
+	if !ok {
+		var loadErr error
+		p, loadErr = gpxfile.Load(app, record, "")
+		switch {
+		case errors.Is(loadErr, gpx.ErrNoTrack):
+			return nil
+		case p == nil:
+			return loadErr
+		case loadErr != nil:
+			return fmt.Errorf("parse gpx: %w", loadErr)
+		}
 	}
-	data, err := gpx.ParseBytes(content)
-	if err != nil {
-		return fmt.Errorf("parse gpx: %w", err)
+	if p.Result == nil {
+		return nil
 	}
-	segments := Segments(data)
+	segments := Segments(p.Result)
 	if len(segments) == 0 {
 		return nil
 	}
 
-	file, err := filesystem.NewFileFromBytes(Render(segments, seed(content)), placeholderName+".svg")
+	file, err := filesystem.NewFileFromBytes(Render(segments, seed(p.Content)), placeholderName+".svg")
 	if err != nil {
 		return err
 	}
@@ -101,36 +110,6 @@ func outdated(record *core.Record) bool {
 
 func hasGPX(record *core.Record) bool {
 	return record.GetString("gpx") != "" || len(record.GetUnsavedFiles("gpx")) > 0
-}
-
-// readGPX reads the route uploaded with this save, or else the stored one.
-func readGPX(app core.App, record *core.Record) ([]byte, error) {
-	var reader io.ReadCloser
-	if uploads := record.GetUnsavedFiles("gpx"); len(uploads) > 0 {
-		r, err := uploads[len(uploads)-1].Reader.Open()
-		if err != nil {
-			return nil, fmt.Errorf("open uploaded gpx: %w", err)
-		}
-		reader = r
-	} else {
-		fsys, err := app.NewFilesystem()
-		if err != nil {
-			return nil, fmt.Errorf("open filesystem: %w", err)
-		}
-		defer fsys.Close()
-		r, err := fsys.GetReader(record.BaseFilesPath() + "/" + record.GetString("gpx"))
-		if err != nil {
-			return nil, fmt.Errorf("open gpx: %w", err)
-		}
-		reader = r
-	}
-	defer reader.Close()
-
-	content, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, fmt.Errorf("read gpx: %w", err)
-	}
-	return content, nil
 }
 
 // DropPlaceholder removes a generated photo once the author adds their own.
@@ -187,31 +166,19 @@ func photoEntries(record *core.Record) []any {
 	return nil
 }
 
-// Segments returns the GPX tracks, or its routes if it has no track points.
-func Segments(data *gpx.GPX) [][]Point {
+// Segments returns the measured segments of a parsed GPX, in file order: its
+// tracks, or its routes when it has no track. It is the point set the trail's
+// metrics and polyline come from.
+func Segments(res *gpx.Result) [][]Point {
 	var segments [][]Point
-	for _, trk := range data.Tracks {
-		for _, seg := range trk.Segments {
-			segments = appendSegment(segments, seg.Points)
+	for _, seg := range res.Segments() {
+		points := make([]Point, len(seg))
+		for i, p := range seg {
+			points[i] = Point{Lat: p.Lat, Lon: p.Lon}
 		}
-	}
-	if len(segments) == 0 {
-		for _, rte := range data.Routes {
-			segments = appendSegment(segments, rte.Points)
-		}
+		segments = append(segments, points)
 	}
 	return segments
-}
-
-func appendSegment(segments [][]Point, points []gpx.GPXPoint) [][]Point {
-	if len(points) == 0 {
-		return segments
-	}
-	seg := make([]Point, len(points))
-	for i, p := range points {
-		seg[i] = Point{Lat: p.Latitude, Lon: p.Longitude}
-	}
-	return append(segments, seg)
 }
 
 // seed gives every route its own contour pattern that stays the same when
