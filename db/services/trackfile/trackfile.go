@@ -1,10 +1,17 @@
 // Package trackfile is the one writer of the stored track: the gzipped GeoJSON
 // that the track field of a trail or summit log holds.
 //
-// It must import only PocketBase, pocketbase/gpx and pocketbase/services/gpxfile:
-// util imports services/routeimage, so anything more risks an import cycle. It
-// never calls dem or Valhalla. DEM heights reach the file only through the
-// gpx.Result that the request hook or the importer stashed.
+// It may import only PocketBase, pocketbase/gpx, services/gpxfile and
+// services/dem: util imports services/routeimage, so anything more risks an
+// import cycle, and dem imports only gpx and services/slot. Only the backfill
+// writer calls Valhalla; saves never wait on it, and their DEM heights reach the
+// file through the gpx.Result that the request hook or the importer stashed.
+//
+// Apply and Replace set elevation_dem and file_has_elevation from the
+// measurement they write. A rebuild of an unchanged gpx keeps elevation_dem:
+// Apply leaves a corrected row without file heights to the backfill, and Write
+// keeps elevation_dem, sets only file_has_elevation and restores the terrain
+// heights of a corrected row without file heights.
 package trackfile
 
 import (
@@ -42,6 +49,10 @@ const (
 	Failed
 	// Skipped: another write won a race. Only the backfill writer returns it.
 	Skipped
+	// Deferred: the row needs terrain heights that could not be fetched now.
+	// Nothing was written and the version is unchanged, so the next start tries
+	// again. Only the backfill writer returns it.
+	Deferred
 )
 
 // Encode writes the measured tracks of res as a gzipped GeoJSON document.
@@ -77,6 +88,8 @@ func Apply(app core.App, r *core.Record) Outcome {
 	var (
 		p   *gpxfile.Parsed
 		err error
+		// keep is set when the gpx is unchanged, so elevation_dem is too.
+		keep bool
 	)
 	switch {
 	case len(r.GetUnsavedFiles("gpx")) > 0:
@@ -91,6 +104,7 @@ func Apply(app core.App, r *core.Record) Outcome {
 			return Unchanged
 		}
 		set(r, "", 0)
+		setElevationState(r, false, false)
 		return Cleared
 	case r.IsNew() || r.GetString("gpx") != r.Original().GetString("gpx"):
 		p, err = gpxfile.Load(app, r, "")
@@ -98,24 +112,51 @@ func Apply(app core.App, r *core.Record) Outcome {
 		// The stored track is missing or of an older format, so this save
 		// rebuilds it from the stored gpx. A save of a copy loaded before the
 		// backfill wrote its track therefore leaves the row with a track.
+		//
+		// The gpx and the stored gain and loss are unchanged, so elevation_dem
+		// is too. A corrected row without file heights needs Valhalla for its
+		// track, which a save does not wait on: the backfill restores it at the
+		// next start, and until then clients draw the previous track or the gpx.
+		if r.Collection().Fields.GetByName("elevation_dem") != nil && r.GetBool("elevation_dem") &&
+			!r.GetBool("file_has_elevation") {
+			return Unchanged
+		}
+		keep = true
 		p, err = gpxfile.Load(app, r, "")
 	default:
 		return Unchanged
 	}
+	terrain := keep && r.GetBool("elevation_dem")
 
 	if p == nil {
-		// A storage or configuration failure, not a bad file.
+		// Nothing was read. A new or replaced gpx had nothing measured from it,
+		// so the saved numbers are not terrain numbers; a rebuild of an
+		// unchanged gpx keeps the stored state.
 		warn(app, r, err)
 		set(r, "", 0)
+		if !keep {
+			setElevationState(r, false, false)
+		}
 		return Failed
 	}
 	if err != nil || p.Result == nil {
 		// The file has no usable track: derived, nothing to draw.
 		set(r, "", gpx.GeoJSONVersion)
+		setElevationState(r, terrain, false)
 		return Terminal
 	}
 
-	file, err := NewFile(p.Result)
+	res := p.Result
+	// After a terrain step, Result no longer tells whether the file had heights.
+	fileHeights := res.HasElevation && !res.DEMElevation
+	if p.FileHeights != nil {
+		fileHeights = *p.FileHeights
+	}
+	// The request hook measured gain and loss from this Result, so the state
+	// follows it even when the track cannot be written.
+	setElevationState(r, res.DEMElevation || terrain, fileHeights)
+
+	file, err := NewFile(res)
 	switch {
 	case errors.Is(err, gpx.ErrGeoJSONTooLarge):
 		warn(app, r, err)
@@ -128,6 +169,43 @@ func Apply(app core.App, r *core.Record) Outcome {
 	}
 	set(r, file, gpx.GeoJSONVersion)
 	return Written
+}
+
+// Replace encodes res onto a record whose gpx is unchanged (Apply would skip
+// it), without saving. A nil res or a track over the GeoJSON cap empties the
+// track (Terminal); on Failed r is untouched and must not be saved.
+func Replace(r *core.Record, res *gpx.Result, fileHasElevation bool) Outcome {
+	if r.Collection().Fields.GetByName("track") == nil {
+		return Unchanged
+	}
+	dem := res != nil && res.DEMElevation
+	if res == nil {
+		set(r, "", gpx.GeoJSONVersion)
+		setElevationState(r, dem, fileHasElevation)
+		return Terminal
+	}
+	file, err := NewFile(res)
+	switch {
+	case errors.Is(err, gpx.ErrGeoJSONTooLarge):
+		set(r, "", gpx.GeoJSONVersion)
+		setElevationState(r, dem, fileHasElevation)
+		return Terminal
+	case err != nil:
+		return Failed
+	}
+	set(r, file, gpx.GeoJSONVersion)
+	setElevationState(r, dem, fileHasElevation)
+	return Written
+}
+
+func setElevationState(r *core.Record, dem, fileHeights bool) {
+	fields := r.Collection().Fields
+	if fields.GetByName("elevation_dem") != nil {
+		r.Set("elevation_dem", dem)
+	}
+	if fields.GetByName("file_has_elevation") != nil {
+		r.Set("file_has_elevation", fileHeights)
+	}
 }
 
 func set(r *core.Record, track any, version int) {

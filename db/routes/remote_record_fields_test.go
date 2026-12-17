@@ -104,3 +104,21 @@ func TestLoadRemoteRecordFieldsSkipsTrackVersion(t *testing.T) {
 		t.Errorf("track_version = %d, want 0: a remote value must not reach the local record", got)
 	}
 }
+
+func TestLoadRemoteRecordFieldsSkipsElevationFlags(t *testing.T) {
+	collection := core.NewBaseCollection("trails")
+	collection.Fields.Add(&core.TextField{Name: "name"})
+	collection.Fields.Add(&core.BoolField{Name: "elevation_dem"})
+	collection.Fields.Add(&core.BoolField{Name: "file_has_elevation"})
+	record := core.NewRecord(collection)
+
+	loadRemoteRecordFields(record, map[string]any{"name": "Remote", "elevation_dem": true, "file_has_elevation": true})
+
+	if got := record.GetString("name"); got != "Remote" {
+		t.Errorf("name = %q, want Remote", got)
+	}
+	if record.GetBool("elevation_dem") || record.GetBool("file_has_elevation") {
+		t.Errorf("elevation_dem/file_has_elevation = %v/%v, want false/false: remote values must not reach the local record",
+			record.GetBool("elevation_dem"), record.GetBool("file_has_elevation"))
+	}
+}
