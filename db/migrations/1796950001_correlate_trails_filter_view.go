@@ -9,7 +9,7 @@ const trailsFilterPublicIndex = "idx_trails_public_filter"
 
 // The view is read one actor at a time. Correlated subqueries are evaluated
 // only for the matched actor row, so the author and share indexes do the
-// work; the public extremes come from a covering index. Each subquery yields
+// work; the public extremes come from a partial index. Each subquery yields
 // NULL when its source is empty, and MAX/MIN over the union skip NULLs.
 const correlatedTrailsFilterViewQuery = `SELECT
     a.id,
@@ -128,9 +128,12 @@ func init() {
 		if err != nil {
 			return err
 		}
-		// SQLite does not match a partial index on "public = true" here, so
-		// the index leads with public instead.
-		trails.AddIndex(trailsFilterPublicIndex, false, "`public`, `distance`, `elevation_gain`, `elevation_loss`, `duration`", "")
+		// SQLite uses a partial index only for a query whose WHERE repeats the
+		// index's condition, here the view's literal "public = TRUE". Queries
+		// filtering on "public = 1" or a bound parameter, such as the nodeinfo
+		// count, keep their plans. An index led by public would be offered to
+		// those queries too and, with sampled statistics, chosen over a scan.
+		trails.AddIndex(trailsFilterPublicIndex, false, "`distance`, `elevation_gain`, `elevation_loss`, `duration`", "public = TRUE")
 		if err := app.Save(trails); err != nil {
 			return err
 		}

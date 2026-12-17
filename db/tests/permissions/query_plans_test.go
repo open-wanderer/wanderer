@@ -154,32 +154,121 @@ func TestProfileFeedListsPublicItemsOfOneActor(t *testing.T) {
 	}
 }
 
-func TestPerActorLookupsUseIndexes(t *testing.T) {
-	app := newRulesTestApp(t)
-
-	for name, query := range map[string]string{
-		"trails_filter row":     "SELECT * FROM trails_filter WHERE id = 'a'",
-		"profile_feed of actor": "SELECT * FROM profile_feed WHERE actor = 'a' ORDER BY created DESC LIMIT 10",
-		"notifications":         "SELECT * FROM notifications WHERE recipient = 'a' ORDER BY seen, created DESC LIMIT 10",
-		"feed entries of item":  "SELECT * FROM feed WHERE item = 'a'",
-		"outbox":                "SELECT * FROM activitypub_activities WHERE actor = 'a' AND type = 'Create' ORDER BY created DESC LIMIT 10",
-		"activity by iri":       "SELECT * FROM activitypub_activities WHERE iri = 'a' LIMIT 1",
-		"undo like":             "SELECT * FROM activitypub_activities WHERE actor = 'a' AND object = 'b' AND type = 'Like' LIMIT 1",
+// seedQueryPlanData fills the tables with enough rows for SQLite's sampled
+// statistics to resemble a real instance; on empty tables the planner falls
+// back to defaults and plans can differ from production.
+func seedQueryPlanData(t *testing.T, app core.App) {
+	t.Helper()
+	for _, statement := range []string{
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 2000)
+		 INSERT INTO activitypub_actors (id, user, is_local, iri, preferred_username, domain)
+		 SELECT printf('a%014d', i), CASE WHEN i <= 200 THEN printf('u%014d', i) ELSE '' END, i <= 200,
+		        printf('https://example.com/a/%d', i), printf('a%d', i), 'example.com' FROM n`,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 5000)
+		 INSERT INTO trails (id, author, public, distance, elevation_gain, elevation_loss, duration)
+		 SELECT printf('t%014d', i), printf('a%014d', 1 + i % 2000), i % 3 != 0, i * 10, i % 900, i % 800, i * 2 FROM n`,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 500)
+		 INSERT INTO lists (id, author, public) SELECT printf('l%014d', i), printf('a%014d', 1 + i % 200), 1 FROM n`,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 5000)
+		 INSERT INTO notifications (id, recipient, seen, created)
+		 SELECT printf('n%014d', i), printf('a%014d', 1 + i % 50), i % 2, printf('2026-01-01 00:00:%02d.000Z', i % 60) FROM n`,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 5000)
+		 INSERT INTO feed (id, actor, type, item) SELECT printf('f%014d', i), printf('a%014d', 1 + i % 200), 'trail', printf('t%014d', i) FROM n`,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 5000)
+		 INSERT INTO activitypub_activities (id, actor, type, iri)
+		 SELECT printf('v%014d', i), printf('https://example.com/a/%d', 1 + i % 2000), CASE i % 3 WHEN 0 THEN 'Create' WHEN 1 THEN 'Like' ELSE 'Follow' END,
+		        printf('https://example.com/activities/%d', i) FROM n`,
+		`PRAGMA analysis_limit = 400`,
+		`PRAGMA optimize = 0x10002`,
 	} {
-		var plan []struct {
-			Detail string `db:"detail"`
-		}
-		if err := app.DB().NewQuery("EXPLAIN QUERY PLAN " + query).All(&plan); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		for _, step := range plan {
-			if strings.HasPrefix(step.Detail, "SCAN ") && !strings.Contains(step.Detail, "COVERING INDEX") &&
-				!strings.HasPrefix(step.Detail, "SCAN CONSTANT ROW") && step.Detail != "SCAN p" {
-				t.Errorf("%s scans a table: %q in %+v", name, step.Detail, plan)
-			}
+		if _, err := app.DB().NewQuery(statement).Execute(); err != nil {
+			t.Fatalf("%s: %v", statement, err)
 		}
 	}
 }
+
+func queryPlan(t *testing.T, app core.App, query string) []string {
+	t.Helper()
+	var plan []struct {
+		Detail string `db:"detail"`
+	}
+	if err := app.DB().NewQuery("EXPLAIN QUERY PLAN " + query).All(&plan); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	details := make([]string, len(plan))
+	for i, step := range plan {
+		details[i] = step.Detail
+	}
+	return details
+}
+
+func TestPerActorLookupsUseIndexes(t *testing.T) {
+	app := newRulesTestApp(t)
+	seedQueryPlanData(t, app)
+
+	const actor, remoteActor = "a00000000000042", "https://example.com/a/42"
+	for name, query := range map[string]string{
+		"trails_filter row":     "SELECT * FROM trails_filter WHERE id = '" + actor + "'",
+		"profile_feed of actor": "SELECT * FROM profile_feed WHERE actor = '" + actor + "' ORDER BY created DESC LIMIT 10",
+		"notifications":         "SELECT * FROM notifications WHERE recipient = '" + actor + "' ORDER BY seen ASC, created DESC LIMIT 10",
+		"feed entries of item":  "SELECT * FROM feed WHERE item = 't00000000000042'",
+		"outbox":                "SELECT * FROM activitypub_activities WHERE actor = '" + remoteActor + "' AND type = 'Create' ORDER BY created DESC LIMIT 10",
+		"activity by iri":       "SELECT * FROM activitypub_activities WHERE iri = 'https://example.com/activities/42' LIMIT 1",
+		"undo like":             "SELECT * FROM activitypub_activities WHERE actor = '" + remoteActor + "' AND object = 'b' AND type = 'Like' LIMIT 1",
+	} {
+		plan := queryPlan(t, app, query)
+		for _, step := range plan {
+			scansTable := strings.HasPrefix(step, "SCAN ") && step != "SCAN p" && step != "SCAN CONSTANT ROW" &&
+				!strings.Contains(step, "INDEX idx_trails_public_filter")
+			if scansTable {
+				t.Errorf("%s scans a table: %q in %q", name, step, plan)
+			}
+			// profile_feed merges two branches and sorts only the actor's
+			// own rows; the other lists can be read in index order.
+			if name != "profile_feed of actor" && strings.Contains(step, "TEMP B-TREE") {
+				t.Errorf("%s sorts in a temporary b-tree: %q", name, plan)
+			}
+		}
+	}
+
+	if plan := queryPlan(t, app, "SELECT * FROM trails_filter WHERE id = '"+actor+"'"); !slices.ContainsFunc(plan, func(step string) bool {
+		return strings.Contains(step, "idx_trails_public_filter")
+	}) {
+		t.Errorf("trails_filter does not read the public extremes from the partial index: %q", plan)
+	}
+
+	// The nodeinfo count, built the same way as in routes/nodeinfo.go, must
+	// keep its plan: an index led by public misleads it into a slower one.
+	var nodeinfoPlan []struct {
+		Detail string `db:"detail"`
+	}
+	nodeinfo := app.DB().Select("COUNT(*) AS c").From("trails t").
+		InnerJoin("activitypub_actors aa", dbx.NewExp("t.author = aa.id")).
+		Where(dbx.NewExp("t.public = 1 AND aa.is_local = 1")).Build()
+	if err := app.DB().NewQuery("EXPLAIN QUERY PLAN " + nodeinfo.SQL()).All(&nodeinfoPlan); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range nodeinfoPlan {
+		if strings.Contains(step.Detail, "idx_trails_public_filter") {
+			t.Errorf("the nodeinfo count uses the trails_filter index: %+v", nodeinfoPlan)
+		}
+	}
+}
+
+const rowNumberProfileFeedQuery = `SELECT
+    (ROW_NUMBER() OVER ()) as id,
+    a.id as actor,
+    feed.item,
+    feed.type,
+    feed.created
+FROM
+    (
+        SELECT author as actor, id as item, 'list' as type, created FROM lists WHERE lists.public = TRUE
+        UNION
+        SELECT author as actor, id as item, 'trail' as type, created FROM trails WHERE trails.public = TRUE
+    ) feed
+    JOIN activitypub_actors a ON a.id = feed.actor
+ORDER BY feed.created desc;`
 
 func TestLookupMigrationsRoundTrip(t *testing.T) {
 	app := newRulesTestApp(t)
@@ -191,6 +280,11 @@ func TestLookupMigrationsRoundTrip(t *testing.T) {
 	byFile := map[string]*core.Migration{}
 	for _, migration := range core.AppMigrations.Items() {
 		byFile[migration.File] = migration
+	}
+	for _, file := range files {
+		if byFile[file] == nil {
+			t.Fatalf("%s is not registered", file)
+		}
 	}
 	indexes := []string{
 		"idx_notifications_recipient_seen_created", "idx_feed_item",
@@ -210,79 +304,83 @@ func TestLookupMigrationsRoundTrip(t *testing.T) {
 		}
 		return count
 	}
-	viewQuery := func(name string) string {
+	collection := func(name string) *core.Collection {
 		t.Helper()
 		collection, err := app.FindCollectionByNameOrId(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return collection.ViewQuery
+		return collection
 	}
-	listRule := func() string {
+	setProfileFeed := func(query string) {
 		t.Helper()
-		collection, err := app.FindCollectionByNameOrId("profile_feed")
-		if err != nil {
+		feed := collection("profile_feed")
+		feed.ViewQuery = query
+		if err := app.Save(feed); err != nil {
 			t.Fatal(err)
 		}
-		return *collection.ListRule
+	}
+	run := func(file string, up bool) {
+		t.Helper()
+		migration := byFile[file].Down
+		if up {
+			migration = byFile[file].Up
+		}
+		if err := app.RunInTransaction(migration); err != nil {
+			t.Fatalf("%s (up %v): %v", file, up, err)
+		}
 	}
 
 	if got := countIndexes(); got != len(indexes) {
 		t.Fatalf("fresh install has %d of %d indexes", got, len(indexes))
 	}
-	upFilter, upFeed, upRule := viewQuery("trails_filter"), viewQuery("profile_feed"), listRule()
+	upFilter := collection("trails_filter").ViewQuery
+	rule := *collection("profile_feed").ListRule
 
 	for i := len(files) - 1; i >= 0; i-- {
-		migration := byFile[files[i]]
-		if migration == nil {
-			t.Fatalf("%s is not registered", files[i])
-		}
-		if err := app.RunInTransaction(migration.Down); err != nil {
-			t.Fatalf("down %s: %v", files[i], err)
-		}
+		run(files[i], false)
 	}
 	if got := countIndexes(); got != 0 {
 		t.Errorf("down left %d indexes behind", got)
 	}
-	if strings.Contains(viewQuery("trails_filter"), "CROSS JOIN (") || !strings.Contains(viewQuery("profile_feed"), "ROW_NUMBER()") ||
-		strings.Contains(listRule(), "?!=") {
-		t.Error("down did not restore the previous views and rule")
+	if collection("trails_filter").ViewQuery == upFilter {
+		t.Error("down did not restore the previous trails_filter view")
 	}
 
+	// Start profile_feed from the definition this migration replaces, which
+	// a later migration on the branch may have changed already.
+	setProfileFeed(rowNumberProfileFeedQuery)
 	for i := 0; i < 2; i++ {
 		for _, file := range files {
-			if err := app.RunInTransaction(byFile[file].Up); err != nil {
-				t.Fatalf("up %s: %v", file, err)
-			}
+			run(file, true)
 		}
 	}
 	if got := countIndexes(); got != len(indexes) {
 		t.Errorf("reapplied up has %d of %d indexes", got, len(indexes))
 	}
-	if viewQuery("trails_filter") != upFilter || viewQuery("profile_feed") != upFeed || listRule() != upRule {
+	if collection("trails_filter").ViewQuery != upFilter {
 		t.Error("reapplied up differs from a fresh install")
+	}
+	perActor := collection("profile_feed").ViewQuery
+	if strings.Contains(perActor, "ROW_NUMBER()") || !strings.Contains(perActor, "UNION ALL") {
+		t.Errorf("up did not replace the row-number profile_feed: %s", perActor)
+	}
+	if got := *collection("profile_feed").ListRule; got != rule {
+		t.Errorf("profile_feed rule changed from %q to %q", rule, got)
+	}
+	run(files[2], false)
+	if !strings.Contains(collection("profile_feed").ViewQuery, "ROW_NUMBER()") {
+		t.Error("down did not restore the row-number profile_feed")
 	}
 
 	// A migration that redefines profile_feed may run before this one on an
 	// upgrade; neither direction may overwrite its definition.
-	feed, err := app.FindCollectionByNameOrId("profile_feed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	later := upFeed + "\nWHERE feed.type != 'hidden'"
-	laterRule := "actor.user = @request.auth.id"
-	feed.ViewQuery = later
-	feed.ListRule = &laterRule
-	if err := app.Save(feed); err != nil {
-		t.Fatal(err)
-	}
-	profileFeedMigration := byFile["1796950002_profile_feed_per_actor_lookup.go"]
-	for _, run := range []func(core.App) error{profileFeedMigration.Up, profileFeedMigration.Down} {
-		if err := app.RunInTransaction(run); err != nil {
-			t.Fatal(err)
-		}
-		if viewQuery("profile_feed") != later || listRule() != laterRule {
-			t.Errorf("a later profile_feed definition was overwritten: %q, rule %q", viewQuery("profile_feed"), listRule())
+	later := perActor + "\nWHERE feed.type != 'hidden'"
+	setProfileFeed(later)
+	for _, up := range []bool{true, false} {
+		run(files[2], up)
+		if got := collection("profile_feed").ViewQuery; got != later {
+			t.Errorf("a later profile_feed definition was overwritten (up %v): %s", up, got)
 		}
 	}
 }

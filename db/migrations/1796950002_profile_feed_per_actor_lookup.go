@@ -30,11 +30,6 @@ FROM (
 ) feed
 JOIN activitypub_actors a ON a.id = feed.actor`
 
-// A user has at most one settings record, so ?!= matches the same rows as !=.
-// The plain operator makes PocketBase add a correlated NOT EXISTS that
-// re-reads the whole view for every row; ?!= is a single join condition.
-const perActorProfileFeedListRule = "actor.user.settings_via_user.privacy.account ?!= 'private' || actor.user = @request.auth.id"
-
 const rowNumberProfileFeedViewQuery = `SELECT
     (ROW_NUMBER() OVER ()) as id,
     a.id as actor,
@@ -63,8 +58,6 @@ FROM
     JOIN activitypub_actors a ON a.id = feed.actor
 ORDER BY feed.created desc;`
 
-const rowNumberProfileFeedListRule = "actor.user.settings_via_user.privacy.account != 'private' || actor.user = @request.auth.id"
-
 // Each direction only replaces the view it expects to find. A later migration
 // that redefines the view may already have been applied when this one runs,
 // and its definition must be kept.
@@ -72,15 +65,15 @@ func init() {
 	m.Register(func(app core.App) error {
 		return replaceProfileFeedQuery(app, func(current string) bool {
 			return strings.Contains(current, "ROW_NUMBER() OVER ()")
-		}, perActorProfileFeedViewQuery, perActorProfileFeedListRule)
+		}, perActorProfileFeedViewQuery)
 	}, func(app core.App) error {
 		return replaceProfileFeedQuery(app, func(current string) bool {
 			return strings.TrimSpace(current) == perActorProfileFeedViewQuery
-		}, rowNumberProfileFeedViewQuery, rowNumberProfileFeedListRule)
+		}, rowNumberProfileFeedViewQuery)
 	})
 }
 
-func replaceProfileFeedQuery(app core.App, replaces func(current string) bool, viewQuery, listRule string) error {
+func replaceProfileFeedQuery(app core.App, replaces func(current string) bool, viewQuery string) error {
 	collection, err := app.FindCollectionByNameOrId("profile_feed")
 	if err != nil {
 		return err
@@ -89,6 +82,5 @@ func replaceProfileFeedQuery(app core.App, replaces func(current string) bool, v
 		return nil
 	}
 	collection.ViewQuery = viewQuery
-	collection.ListRule = &listRule
 	return app.Save(collection)
 }
