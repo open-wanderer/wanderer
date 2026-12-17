@@ -45,8 +45,13 @@ type CorpusExpected = {
     elevationLoss: number;
     durationMs: number;
     pointCount: number;
-    boundingBox: { minLat: number; maxLat: number; minLon: number; maxLon: number };
-    centroid: { lat: number; lon: number };
+    boundingBox: {
+      minLat: number | null;
+      maxLat: number | null;
+      minLon: number | null;
+      maxLon: number | null;
+    };
+    centroid: { lat: number | null; lon: number | null };
   };
   trail: {
     name: string;
@@ -58,10 +63,10 @@ type CorpusExpected = {
     elevationGain: number;
     elevationLoss: number;
     duration: number;
-    minLat: number;
-    maxLat: number;
-    minLon: number;
-    maxLon: number;
+    minLat: number | null;
+    maxLat: number | null;
+    minLon: number | null;
+    maxLon: number | null;
     waypoints: CorpusWaypoint[];
   };
 };
@@ -100,6 +105,8 @@ function loadCorpusFixtures(): CorpusFixture[] {
  * absolute tolerance per field name (README's tolerance table, implemented exactly once here).
  * A field with no entry in toleranceByField — or a tolerance of 0 — is compared exactly via
  * toEqual; a field with a positive tolerance is compared via an absolute-difference check.
+ * An expected null against a numeric actual asserts the measured value is not finite: JSON
+ * cannot carry the infinite and NaN sentinels a measurer reports for a source with no points.
  */
 function expectCorpusMatch(
   actual: Record<string, number | string | null | undefined>,
@@ -111,7 +118,9 @@ function expectCorpusMatch(
     const actualValue = actual[key];
     const expectedValue = expected[key];
 
-    if (typeof tolerance === "number" && tolerance > 0) {
+    if (expectedValue === null && typeof actualValue === "number") {
+      expect(Number.isFinite(actualValue), `field "${key}": ${actualValue} is finite, expected no value`).toBe(false);
+    } else if (typeof tolerance === "number" && tolerance > 0) {
       expect(
         Math.abs((actualValue as number) - (expectedValue as number)),
         `field "${key}": ${actualValue} not within ${tolerance} of ${expectedValue}`,
@@ -128,6 +137,8 @@ describe("GPX corpus - metrics", () => {
   for (const fixture of fixtures) {
     it(`${fixture.dir}: GPX.parse() reproduces the corpus's metrics`, () => {
       const gpx = GPX.parse(fixture.inputGpx);
+      // Mirrors the import path (gpx_util.ts converts on import); a no-op whenever a <trk> exists.
+      gpx.convertRoutesToTracks();
 
       expectCorpusMatch(
         {

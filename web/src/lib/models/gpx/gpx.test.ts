@@ -572,6 +572,61 @@ describe("GPX.parse", () => {
         expect(trackPointCount(gpx)).toBe(2);
     });
 
+    it("promotes the routes when no track has a usable point", () => {
+        for (const empty of ["<trk></trk>", "<trk/>", "<trk><trkseg/></trk>", `<trk><trkseg><trkpt lat="47"/></trkseg></trk>`]) {
+            const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}">${route(2)}${empty}</gpx>`);
+
+            expect(gpx.convertRoutesToTracks()).toBe(true);
+            expect(gpx.trk).toHaveLength(1);
+            expect(gpx.rte).toBeUndefined();
+            expect(trackPointCount(gpx)).toBe(2);
+        }
+    });
+
+    it("leaves an empty track in place when no route has a usable point either", () => {
+        const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><rte/><trk/></gpx>`);
+
+        expect(gpx.convertRoutesToTracks()).toBe(false);
+        expect(gpx.trk).toHaveLength(1);
+    });
+
+    it("drops only the tracks before the first track with a usable point", () => {
+        const gpx = GPX.parse(
+            `<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><trk/><trk><trkseg/></trk>${track("")}<trk/></gpx>`
+        );
+
+        gpx.dropLeadingTracksWithoutPositions();
+
+        expect(gpx.trk).toHaveLength(2);
+        expect(trackPointCount(gpx)).toBe(2);
+        expect(gpx.trk?.[0].name).toBe("t");
+    });
+
+    it("finds the first track and route with a usable point", () => {
+        const gpx = GPX.parse(
+            `<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><rte><name>empty</name></rte>${route(2)}<trk><trkseg/></trk>${track("")}</gpx>`
+        );
+
+        expect(gpx.firstTrackWithPositions()).toBe(gpx.trk?.[1]);
+        expect(gpx.firstRouteWithPositions()).toBe(gpx.rte?.[1]);
+    });
+
+    it("keeps a childless <trk> among several tracks in document order", () => {
+        const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><trk></trk>${track("")}</gpx>`);
+
+        expect(gpx.trk).toHaveLength(2);
+        expect(gpx.trk?.[0].trkseg).toBeUndefined();
+        expect(gpx.trk?.[1].trkseg).toHaveLength(1);
+    });
+
+    it("keeps a childless <rte> among several routes in document order", () => {
+        const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><rte/>${route(2)}</gpx>`);
+
+        expect(gpx.rte).toHaveLength(2);
+        expect(gpx.rte?.[0].rtept).toBeUndefined();
+        expect(gpx.rte?.[1].rtept).toHaveLength(2);
+    });
+
 });
 
 describe("correctElevation", () => {

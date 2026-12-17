@@ -8,7 +8,7 @@ it:
 
 - `web/src/lib/models/gpx/gpx-corpus.test.ts` — Vitest, run with CWD `web/`, reads the corpus at
   a relative path resolved from `process.cwd()`.
-- `app/test/util/gpx_corpus_test.dart` — `flutter test`, run with CWD `app/`, reads
+- `app/test/util/gpx/corpus_test.dart` — `flutter test`, run with CWD `app/`, reads
   the corpus at a relative path via `dart:io`'s `File`.
 
 Neither suite copies, symlinks, or bundles this directory. Both read it directly from disk at
@@ -41,7 +41,12 @@ fixtures/gpx-corpus/
 │   └── expected.json               (no DERIVATION.md — this fixture is seeded, see below)
 ├── 11-malformed-time/
 │   └── ... (same three files)
-└── 12-dense-switchback/
+├── 12-dense-switchback/
+│   └── ... (same three files)
+├── ...                             (13 through 19, same three files)
+├── 20-empty-trk-route-fallback/
+│   └── ... (same three files)
+└── 21-leading-empty-trk/
     └── ... (same three files)
 ```
 
@@ -73,23 +78,38 @@ Every `expected.json` has exactly this top-level shape:
 | `distance` | number | raw (unsmoothed) total distance, metres — the sum of every consecutive-pair haversine hop |
 | `elevationGain` | number | `finalElevationGain` — **not** `totalElevationGainSmoothed` |
 | `elevationLoss` | number | `finalElevationLoss` — **not** `totalElevationLossSmoothed` |
-| `durationMs` | number | last trkpt time minus first trkpt time, milliseconds |
-| `pointCount` | number | total `<trkpt>` count across every `<trkseg>` |
-| `boundingBox` | object | `{ minLat, maxLat, minLon, maxLon }` |
-| `centroid` | object | `{ lat, lon }` — plain mean of every summed point |
+| `durationMs` | number | per-segment leg durations summed (a marked anchor opens a new leg, fixture 15), absolute value, milliseconds |
+| `pointCount` | number | usable points of the measured source: trkpts, or the rtepts of routes promoted to tracks |
+| `boundingBox` | object | `{ minLat, maxLat, minLon, maxLon }`; every value is `null` when the measured source has no points, because JSON cannot carry the measurers' infinite sentinels |
+| `centroid` | object | `{ lat, lon }` — plain mean of every summed point; both values are `null` when the measured source has no points, because JSON cannot carry the measurers' NaN sentinel |
+
+**Measured source.** A file in which any `<trk>` has a usable point is measured from its tracks
+only. A `<rte>` beside such a track contributes nothing to the metrics, bounding box, centroid,
+duration, name, start point or date (fixture 18).
+
+A file in which no `<trk>` has a usable point, including one with only empty or childless tracks
+(fixture 20), is measured from its `<rte>` elements, one segment per route, with positionless
+route points dropped before timing. The routes are measured continuously, as one track with
+several segments would be (fixture 17).
+
+Elements without a usable point are skipped when the name, start point and date are chosen. The
+name chain falls through a missing or empty metadata name to the name of the first track with a
+usable point, then to the name of the first route with one. The start point is the first usable
+point of the measured source, and the date comes from the first segment of the first measured
+track or route with a usable point (fixtures 20 and 21).
 
 `trail` keys (mirrors `gpx2trail()`'s output, `gpx_util.ts:21-90`):
 
 | Key | Type | Meaning |
 |-----|------|---------|
-| `name` | string | from `metadata.name` / `trk.name` / `rte.name` fallback chain |
+| `name` | string | from `metadata.name` / `trk.name` / `rte.name` fallback chain, over tracks and routes with a usable point |
 | `description` | string or null | from `metadata.desc` |
-| `lat`, `lon` | number | first track (or route) point's coordinates |
-| `date` | string (`YYYY-MM-DD`) or null | from the first trkpt's time, only if both start and end time exist |
+| `lat`, `lon` | number | the first usable point of the measured source |
+| `date` | string (`YYYY-MM-DD`) or null | from the first segment of the first measured track or route with a usable point, only if both its start and end time exist |
 | `distance` | number | same value as `metrics.distance` |
 | `elevationGain`, `elevationLoss` | number | same values as `metrics.elevationGain`/`elevationLoss` |
 | `duration` | number | `metrics.durationMs / 1000`, i.e. seconds |
-| `minLat`, `maxLat`, `minLon`, `maxLon` | number | same as `metrics.boundingBox`, only present when finite |
+| `minLat`, `maxLat`, `minLon`, `maxLon` | number or null | same as `metrics.boundingBox`; `null` when the bounding box is not finite |
 | `waypoints` | array | one object per `<wpt>`, each `{ lat, lon, name, description, icon }` |
 
 Both `metrics` and `trail` use **camelCase** keys throughout (e.g. `minLat`, not `min_lat`) —
@@ -127,6 +147,9 @@ never per-fixture, never inline in an individual test body:
 | `boundingBox.*`, `trail.lat`, `trail.lon`, `trail.minLat`, `trail.maxLat`, `trail.minLon`, `trail.maxLon` | exact | — |
 | `durationMs`, `trail.duration`, `pointCount`, `trail.name`, `trail.description`, `trail.date`, waypoint count, every waypoint field | exact | — |
 
+An expected `null` in the bounding box, centroid or trail bounds asserts that the measured
+value is not finite. TS leaves the trail bounds unset, and the Dart `Trail` keeps its 0 defaults.
+
 **Empirical justification for 1e-6 m:** `dart:math` and V8's trig functions are IEEE-754
 conformant but are not required to agree bit-for-bit. A 5000-point haversine accumulation loop
 was run independently in Node/V8 and the Dart VM (see
@@ -141,7 +164,7 @@ algorithmic divergence, not floating-point noise.
 
 Every `expected.json` records how its values were produced, in its `derivation` field:
 
-- **`"hand"`** (fixtures `01` through `09`, plus `11` through `16`): every expected value was derived **from first
+- **`"hand"`** (fixtures 01 through 09, plus 11 through 21): every expected value was derived **from first
   principles**, independently of the implementation under test, and the derivation is written
   down in that fixture's own `DERIVATION.md`. Distance figures come from a haversine formula
   transcribed fresh in a scratch `node -e` one-liner (`R = 6371000`), never from calling
@@ -149,7 +172,7 @@ Every `expected.json` records how its values were produced, in its `derivation` 
   from hand-tracing the documented defer-then-publish state machine's rules (threshold 5 m,
   discard only on a horizontal-stillness return) against each fixture's own point sequence.
   Bounding box and centroid come from plain arithmetic over the fixture's own coordinates. The
-  TypeScript implementation is explicitly **not treated as the oracle** for these nine fixtures —
+  TypeScript implementation is explicitly **not treated as the oracle** for the hand-derived fixtures —
   doing so would risk baking a surviving TS bug into the corpus as "expected."
 - **`"seeded"`** (fixture `10` only): a bulk, realistic-shaped fixture, populated from the
   corrected TS implementation's actual output and then read back and sanity-checked (plausible
@@ -177,12 +200,18 @@ Every `expected.json` records how its values were produced, in its `derivation` 
 | `14-positionless-ends` | positionless-point-time, bad-waypoint-position | A first or last trkpt without a position still bounds the duration; a `<wpt>` without a usable position is discarded |
 | `15-route-anchor` | route-anchor-legs | A marked `wanderer:anchor` opens a new leg: duration is the sum of the legs, not last minus first |
 | `16-out-of-range-coordinates` | out-of-range-coordinates | Distance clips latitude and wraps longitude like geobase's `Geographic`; bounds, centroid and start keep the file's values |
+| `17-route-only-promotion` | route-only-promotion, positionless-route-point | A file with no `<trk>` is measured from its `<rte>` elements, one segment per route, measured continuously; a positionless route point is dropped before timing; name, start and date come from the first route |
+| `18-mixed-rte-trk` | mixed-rte-trk | A file with both `<rte>` and `<trk>` is measured from the `<trk>` only; the route, on another continent and first in the file, leaks into nothing |
+| `19-descent-out-and-back` | descent-out-and-back, issue-670-descent | Synthetic stand-in for #670: at real-watch density a real descent is counted, so `elevationLoss` equals `elevationGain` and is never 0 |
+| `20-empty-trk-route-fallback` | pointless-trk-route-promotion, leading-empty-route | Tracks without a usable point, after the routes, do not block promotion: the file measures like fixture 17, and a leading route without points supplies neither name, start nor date |
+| `21-leading-empty-trk` | leading-empty-trk | An empty leading `<trk>` supplies neither name, start nor date; they come from the first track with points, and a route beside the tracks leaks into nothing |
 
 ## How to add a fixture
 
 1. Author `input.gpx` as a GPX 1.1 document (`version="1.1" creator="wanderer-corpus"
-   xmlns="http://www.topografix.com/GPX/1/1"`) with a `<metadata><name>` element (see the rule
-   below — never rely on the time-dependent fallback name).
+   xmlns="http://www.topografix.com/GPX/1/1"`) with a `<metadata><name>`, `<trk><name>` on the first track with a usable point or, for a
+   file whose tracks have no usable point, `<rte><name>` on the first route with one (see the rule below — never rely on the
+   time-dependent fallback name).
 2. Derive every expected value from first principles: haversine formula for distance, hand-traced
    state-machine rules for elevation gain/loss, plain arithmetic for bounding box/centroid. Do
    **not** obtain values by running `GPX.getTotals()`, `gpx2trail()`, or `GpxMetricsComputation`
@@ -192,13 +221,17 @@ Every `expected.json` records how its values were produced, in its `derivation` 
    for every field, plus an explicit statement that no expected value came from executing the
    implementation under test.
 4. Write `expected.json` following the schema above.
-5. Run both suites: `cd web && npx vitest run src/lib/models/gpx/gpx-corpus.test.ts` and (once
-   34-04 lands) `cd app && flutter test test/util/gpx_corpus_test.dart`.
+5. Run both suites: `cd web && npx vitest run src/lib/models/gpx/gpx-corpus.test.ts` and, for
+   `app/test/util/gpx/corpus_test.dart`, `cd app && flutter test test/util/gpx/corpus_test.dart`.
 
 ## No fixture may rely on the time-dependent name fallback
 
-`gpx2trail()`'s name resolution chain is `metadata.name || trk.name || rte.name || fallbackName
+`gpx2trail()`'s name resolution chain is `metadata.name || <first track with a usable point>.name ||
+<first route with a usable point>.name || fallbackName
 || \`trail-${new Date().toISOString()}\``. The final fallback is time-dependent and therefore
-non-deterministic. Every fixture in this corpus **must** supply either a `<metadata><name>`
-element or a `<trk><name>` element, so `trail.name` is a fixed, reproducible value in every
-`expected.json`.
+non-deterministic. Every fixture in this corpus **must** supply a `<metadata><name>` element, a `<trk><name>`
+element on the first track with a usable point or, for a file whose tracks have no usable point, a
+`<rte><name>` element on the first route with one, so
+`trail.name` is a fixed, reproducible value in every `expected.json`. Fixture 17
+has only route names and fixture 20 names only tracks without points, to exercise the route step
+of the chain.
