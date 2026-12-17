@@ -145,7 +145,19 @@
   },
   "elevation_gain": "Höhenunterschied (aufw.)",
   "elevation_loss": "Höhenunterschied (abw.)",
+  "elevation_no_terrain_data": "Für diese Strecke gibt es keine verwendbaren Geländedaten. Es wurde nichts geändert.",
+  "@elevation_no_terrain_data": {
+    "description": "Toast after choosing 'Update elevation with terrain data' from the trail or summit log menu when the server has no terrain data for the track. The correction was refused and nothing was changed."
+  },
   "elevation_profile": "Höhenprofil",
+  "elevation_update_failed": "Die Höhe konnte nicht aktualisiert werden. Es wurde nichts geändert.",
+  "@elevation_update_failed": {
+    "description": "Toast when changing the elevation of a trail or summit log from its menu failed for any reason other than missing terrain data. Nothing was changed."
+  },
+  "elevation_updated": "Höhe aktualisiert",
+  "@elevation_updated": {
+    "description": "Success toast after the trail or summit log menu switched the stored elevation gain and loss to terrain data or back to the file's heights."
+  },
   "email": "E-Mail",
   "email_not_unique": "Diese Email_Adresse wird bereits verwendet",
   "email_updated": "E_Mail aktualisiert",
@@ -175,6 +187,22 @@
   "followers": "Follower",
   "following": "Folgt",
   "from_photos": "Aus Fotos",
+  "gpx_error_malformed": "The GPX file could not be read.",
+  "@gpx_error_malformed": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_malformed code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_too_complex": "The GPX track is too complex to process.",
+  "@gpx_error_too_complex": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_too_complex code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_too_large": "The GPX file is too large.",
+  "@gpx_error_too_large": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_too_large code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_truncated": "The GPX file is incomplete. Export it again and try once more.",
+  "@gpx_error_truncated": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_truncated code, for example while importing a file or saving a trail."
+  },
   "help": "Hilfe",
   "hiking": "Wandern",
   "home": "Zuhause",
@@ -423,6 +451,10 @@
   "trail_uploaded_reopen_to_edit": "Diese Route wurde hochgeladen. Öffne sie erneut von deinen Routen, um sie weiter zu bearbeiten.",
   "some_waypoints_failed_to_save": "Route gespeichert, aber einige Wegpunkte konnten nicht gespeichert werden",
   "units": "Einheiten",
+  "update_elevation_with_terrain_data": "Höhe mit Geländedaten aktualisieren",
+  "@update_elevation_with_terrain_data": {
+    "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards. Replaces the track's stored elevation gain and loss with values computed from terrain data."
+  },
   "users": "Benutzer",
   "username": "Nutzername",
   "username_not_unique": "Dieser Nutzername ist bereits vergeben. Bitte versuche es mit einem anderen.",
@@ -601,6 +633,10 @@
     }
   },
   "use_custom_url_instead": "Eigene URL verwenden",
+  "reset_elevation_data": "Höhendaten zurücksetzen",
+  "@reset_elevation_data": {
+    "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards, shown once the elevation was replaced with terrain data. Resets the elevation gain and loss to the values computed from the heights recorded in the track file."
+  },
   "select_instance": "Instanz auswählen",
   "enter_server_url_hint": "Server-URL eingeben (z.B. wanderer.to)",
   "last_used": "Zuletzt verwendet",
