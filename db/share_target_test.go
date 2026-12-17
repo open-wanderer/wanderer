@@ -233,6 +233,8 @@ func newShareTestAPI(t *testing.T, collection, target, recipient string) *shareT
 	actors.Fields.Add(
 		&core.RelationField{Name: "user", CollectionId: users.Id, MaxSelect: 1},
 		&core.BoolField{Name: "is_local"},
+		&core.DateField{Name: "suspended_at"},
+		&core.BoolField{Name: "origin_suspended"},
 	)
 	objects := core.NewBaseCollection(target + "s")
 	objects.Fields.Add(
