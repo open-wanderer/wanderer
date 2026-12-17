@@ -9,15 +9,26 @@
     import { theme } from "#lib/stores/theme_store.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { login } from "#lib/stores/user_store.ts";
+    import { isAccountSuspended } from "#lib/util/account_suspended.ts";
     import { APIError } from "#lib/util/api_util.ts";
     import { validator } from "#lib/vendor/felte-validator-zod/index.ts";
     import { createForm } from "felte";
     import { type AuthProviderInfo } from "pocketbase";
     import { _ } from "svelte-i18n";
+    import { onMount } from "svelte";
     import { z } from "zod";
     import type { PageProps } from "./$types";
 
     let loading: boolean = $state(false);
+    // Set by the redirect that ends a session and by a login the backend refused as suspended.
+    let suspended: boolean = $state(
+        page.url.searchParams.get("suspended") === "1",
+    );
+    let noticeTitle: HTMLHeadingElement | undefined = $state();
+
+    onMount(() => {
+        if (suspended) noticeTitle?.focus();
+    });
 
     let { data: pageData }: PageProps = $props();
 
@@ -47,12 +58,15 @@
         }),
         onSubmit: async (newUser) => {
             loading = true;
+            suspended = false;
 
             try {
                 await login(newUser);
                 window.location.href = page.url.searchParams.get("r") ?? "/";
             } catch (e) {
-                if (
+                if (isAccountSuspended(e)) {
+                    suspended = true;
+                } else if (
                     e instanceof APIError &&
                     e.message == "Failed to authenticate."
                 ) {
@@ -93,6 +107,33 @@
             <LogoTextTwoLineLight></LogoTextTwoLineLight>
         {/if}
         <h4 class="text-xl font-semibold">{$_("slogan")}</h4>
+        <div role="alert" class={["w-80 max-w-full", !suspended && "-mt-4"]}>
+            {#if suspended}
+                <section
+                    class="border border-input-border bg-input-background rounded-lg p-4 flex gap-4 text-left"
+                    data-suspended-notice
+                >
+                    <i
+                        class="fa fa-ban mt-1 text-gray-500 dark:text-gray-400"
+                        aria-hidden="true"
+                    ></i>
+                    <div class="min-w-0">
+                        <h2
+                            class="text-base font-semibold break-words"
+                            tabindex="-1"
+                            bind:this={noticeTitle}
+                        >
+                            {$_("account-suspended")}
+                        </h2>
+                        <p
+                            class="mt-1 text-sm text-gray-500 dark:text-gray-400 break-words"
+                        >
+                            {$_("account-suspended-login-hint")}
+                        </p>
+                    </div>
+                </section>
+            {/if}
+        </div>
         {#if page.data.authMethods.password.enabled}
             <div class="space-y-6 w-80">
                 <TextField

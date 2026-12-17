@@ -2,6 +2,10 @@
     import { goto } from "$app/navigation";
     import { page } from "$app/state";
     import { oauth_login } from "#lib/stores/user_store.ts";
+    import {
+        SUSPENDED_LOGIN_PATH,
+        isAccountSuspended,
+    } from "#lib/util/account_suspended.ts";
     import { appCallbackUrl, httpUrlOrNull } from "#lib/util/oauth_app_util.ts";
     import type { AuthProviderInfo } from "pocketbase";
     import { onMount } from "svelte";
@@ -80,6 +84,10 @@
                 window.location.replace("/");
             })
             .catch((e) => {
+                if (isAccountSuspended(e)) {
+                    window.location.replace(SUSPENDED_LOGIN_PATH);
+                    return;
+                }
                 error = "oauth_error";
                 errorDescription = e.toString();
             });

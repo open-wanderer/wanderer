@@ -4,13 +4,14 @@ import type { Settings } from '#lib/models/settings.ts'
 
 import PocketBase, { ClientResponseError } from 'pocketbase'
 import { isRouteProtected } from '#lib/util/authorization_util.ts'
-import { error, redirect } from '@sveltejs/kit'
+import { error, redirect, type RequestEvent } from '@sveltejs/kit'
 import { sequence, type Handle } from '@sveltejs/kit/hooks'
 import { Meilisearch } from 'meilisearch'
 import { locale } from 'svelte-i18n'
 import type { Actor } from '#lib/models/activitypub/actor.ts'
 import { normalizeLocale } from '#lib/i18n/locales.ts'
 import { handleError } from '#lib/util/api_util.ts'
+import { ACCOUNT_SUSPENDED_HEADER, SUSPENDED_LOGIN_PATH, isAccountSuspended } from '#lib/util/account_suspended.ts'
 import { apiErrorsAsJson, isApiRequest } from '#lib/server/api_errors.ts'
 import { wrapBlockAware } from '#lib/server/block_filter.ts'
 import { clientAddress, settleOnAbort } from '#lib/server/http.ts'
@@ -81,6 +82,29 @@ function backendUnavailable(url: URL) {
   throw error(503, "The server is temporarily unavailable")
 }
 
+const SESSION_COOKIES = ['pb_auth', 'meilisearch_token'];
+
+// Ends the session of a user whom the backend refuses as suspended. API
+// requests get the coded refusal with the cookies deleted in the same answer;
+// pages and data requests are redirected to the login page, which says why.
+// A page redirect is thrown so that SvelteKit turns it into the right answer
+// for data requests and adds the deleted cookies to it.
+function endSuspendedSession(event: RequestEvent, pb: PocketBase, e: ClientResponseError, secure: boolean): Response {
+  pb.authStore.clear()
+  if (isApiRequest(event.url)) {
+    const response = handleError(e)
+    response.headers.set(ACCOUNT_SUSPENDED_HEADER, '1')
+    for (const name of SESSION_COOKIES) {
+      response.headers.append('set-cookie', `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax${secure ? '; Secure' : ''}`)
+    }
+    return response
+  }
+  for (const name of SESSION_COOKIES) {
+    event.cookies.delete(name, { path: '/' })
+  }
+  throw redirect(302, SUSPENDED_LOGIN_PATH)
+}
+
 const auth: Handle = async ({ event, resolve }) => {
   const pb = new PocketBase(PUBLIC_POCKETBASE_URL)
   pb.beforeSend = (url, options) => {
@@ -128,6 +152,10 @@ const auth: Handle = async ({ event, resolve }) => {
         })
         pb.authStore.save(authData.token, authData.record)
       } catch (e) {
+        // The key is valid but its owner is suspended: no cookie is involved.
+        if (e instanceof ClientResponseError && isAccountSuspended(e)) {
+          return handleError(e)
+        }
         // Only a 401 rejects the token; a missing auth endpoint or a backend
         // failure is not a token rejection.
         if (e instanceof ClientResponseError && e.status === 401) {
@@ -181,6 +209,9 @@ const auth: Handle = async ({ event, resolve }) => {
       if (isBackendFailure(e)) {
         return backendUnavailable(url)
       }
+      if (e instanceof ClientResponseError && isAccountSuspended(e)) {
+        return endSuspendedSession(event, pb, e, secure)
+      }
       if (url.pathname.startsWith("/api")) {
         return handleError(e)
       }
@@ -211,6 +242,9 @@ const auth: Handle = async ({ event, resolve }) => {
     // must not continue as authenticated, nor log the user out.
     if (!(e instanceof ClientResponseError && (e.status === 401 || e.status === 403))) {
       return backendUnavailable(url)
+    }
+    if (isAccountSuspended(e)) {
+      return endSuspendedSession(event, pb, e, secure)
     }
     pb.authStore.clear()
     event.cookies.delete('meilisearch_token', { path: '/' });
