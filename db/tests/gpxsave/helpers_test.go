@@ -33,7 +33,6 @@ func newGpxSaveApp(t *testing.T) *core.BaseApp {
 	// No gpxsave test may reach a real Valhalla; DEM tests point VALHALLA_URL
 	// at a fake.
 	t.Setenv("VALHALLA_URL", "")
-	t.Setenv("PUBLIC_VALHALLA_URL", "")
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)

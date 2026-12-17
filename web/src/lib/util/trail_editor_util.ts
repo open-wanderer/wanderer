@@ -68,3 +68,11 @@ export function editorUnchanged(before: EditorSnapshot, after: EditorSnapshot): 
         deepEqual(before.form, after.form)
     );
 }
+
+// The backend's generic upstream code says nothing the default text does not.
+export function routeCalculationErrorText(error: unknown): string {
+    if (error instanceof Error && error.message && error.message !== "valhalla_error") {
+        return error.message;
+    }
+    return "Error calculating route";
+}

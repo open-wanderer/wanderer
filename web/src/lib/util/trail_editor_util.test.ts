@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import GPX from "#lib/models/gpx/gpx.ts";
 import { Trail } from "#lib/models/trail.ts";
 import { Waypoint } from "#lib/models/waypoint.ts";
-import { copyTrailEditorValues, editorSnapshot, editorUnchanged, initialTrailFormValues } from "./trail_editor_util";
+import { APIError } from "#lib/util/api_util.ts";
+import {
+    copyTrailEditorValues,
+    editorSnapshot,
+    editorUnchanged,
+    initialTrailFormValues,
+    routeCalculationErrorText,
+} from "./trail_editor_util";
 
 describe("initialTrailFormValues", () => {
     it.each([false, true])("preserves an existing trail's public value of %s", (isPublic) => {
@@ -157,5 +164,18 @@ describe("editorUnchanged", () => {
         expect(editorUnchanged(before, editorSnapshot(form, { ...route(), undoStack: [1, 2] }))).toBe(false);
         expect(editorUnchanged(before, editorSnapshot(form, { ...route(), redoStack: [1] }))).toBe(false);
         expect(editorUnchanged(before, editorSnapshot(form, { ...route(), anchors: [1] }))).toBe(false);
+    });
+});
+
+describe("routeCalculationErrorText", () => {
+    it.each([
+        ["the backend's generic upstream code", new APIError(502, "valhalla_error"), "Error calculating route"],
+        ["routing not configured", new APIError(400, "VALHALLA_URL not set"), "VALHALLA_URL not set"],
+        ["a failed upstream request", new APIError(502, "Valhalla request failed"), "Valhalla request failed"],
+        ["a missing message", new APIError(400, undefined as unknown as string), "Error calculating route"],
+        ["a plain error", new Error("boom"), "boom"],
+        ["a value that is not an error", "x", "Error calculating route"],
+    ])("reads %s", (_name, error, text) => {
+        expect(routeCalculationErrorText(error)).toBe(text);
     });
 });
