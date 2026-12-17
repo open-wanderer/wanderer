@@ -11,51 +11,27 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strings"
 	"testing"
 
 	"pocketbase/hooks"
-	_ "pocketbase/migrations"
 	"pocketbase/routes"
+	"pocketbase/tests/testschema"
 
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// newGpxSaveApp builds the current schema in a temporary database.
-// Only migrations that exclusively configure external Meilisearch indexes are
-// excluded; all schema and data migrations are applied.
+// newGpxSaveApp returns an app with the current schema in a temporary
+// database. All schema and data migrations are applied; only those that
+// exclusively configure external Meilisearch indexes are not.
 func newGpxSaveApp(t *testing.T) *core.BaseApp {
 	t.Helper()
 	t.Setenv("ORIGIN", "https://example.com")
 	// No gpxsave test may reach a real Valhalla; DEM tests point VALHALLA_URL
 	// at a fake.
 	t.Setenv("VALHALLA_URL", "")
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { app.ResetBootstrapState() })
-
-	migrations := slices.Clone(core.AppMigrations.Items())
-	sort.Slice(migrations, func(i, j int) bool {
-		return migrations[i].File < migrations[j].File
-	})
-	for _, migration := range migrations {
-		switch migration.File {
-		case "1742167033_init_meilisearch.go",
-			"1744651602_add_polyline.go",
-			"1749831369_update_sortable_attributes.go":
-			// These migrations change only the external search indexes.
-			continue
-		}
-		if err := app.RunInTransaction(migration.Up); err != nil {
-			t.Fatalf("apply %s: %v", migration.File, err)
-		}
-	}
-	return app
+	return testschema.NewApp(t)
 }
 
 func saveRecord(t *testing.T, app core.App, collection string, data map[string]any) *core.Record {
