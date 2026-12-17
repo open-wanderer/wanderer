@@ -60,6 +60,24 @@ describe("loadTrailWithBlock", () => {
 
         expect(isHttpError(failure, 404)).toBe(true);
     });
+
+    it("answers not found for the coded 403 of a suspended author", async () => {
+        const refusal = { status: 403, message: "This content is not available.", data: { content: { code: "suspended" } } };
+        mocks.trails_show.mockRejectedValue(new APIError(403, refusal.message, refusal));
+
+        const failure = await loadTrailWithBlock(event({ actor: VIEWER })).catch((e) => e);
+
+        expect(isHttpError(failure, 404)).toBe(true);
+        expect(failure.body.message).toBe("Not found");
+    });
+
+    it("keeps the status of any other 403", async () => {
+        mocks.trails_show.mockRejectedValue(new APIError(403, "Forbidden"));
+
+        const failure = await loadTrailWithBlock(event({ actor: VIEWER })).catch((e) => e);
+
+        expect(isHttpError(failure, 403)).toBe(true);
+    });
 });
 
 describe("the trail routes", () => {

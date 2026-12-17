@@ -4,9 +4,14 @@ import { APIError } from "#lib/util/api_util.ts";
 import { error, type Load } from "@sveltejs/kit";
 import { ClientResponseError } from "pocketbase";
 
-export const load: Load = async ({ params, fetch }) => {
+export const load: Load = async ({ params, fetch, parent }) => {
     if (!params.type || (params.type !== "followers" && params.type !== "following")) {
         throw error(400, "Missing or wrong type");
+    }
+
+    // The layout shows only a notice for a suspended profile; nothing is fetched for it.
+    if ((await parent()).profile?.suspended) {
+        return { follows: { page: 1, perPage: 10, totalItems: 0, totalPages: 0, items: [], next: "" } }
     }
 
     try {

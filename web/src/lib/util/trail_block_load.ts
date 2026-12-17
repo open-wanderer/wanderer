@@ -32,8 +32,8 @@ export async function loadTrailWithBlock(event: TrailLoadEvent): Promise<{ trail
         return { trail, block };
     } catch (e) {
         if (e instanceof APIError) {
-            const { message, ...properties } = remoteContentError(e);
-            error(e.status, message, properties);
+            const { status, message, ...properties } = remoteContentError(e);
+            error(status, message, properties);
         }
         throw e;
     }

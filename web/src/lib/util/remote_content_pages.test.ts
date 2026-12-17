@@ -22,6 +22,16 @@ describe("remote content pages", () => {
         await expect(load(event)).rejects.toMatchObject({ status: 422, body: { message, originURL } });
     });
 
+    it.each([trailLoad, mapLoad, printLoad, listLoad])("answers not found when a suspension hides the content", async (load) => {
+        const refusal = { status: 403, message: "This content is not available.", data: { content: { code: "suspended", message: "This content is not available." } } };
+        const event = {
+            params: { id: "record000000001", handle: "@alice@remote.example" },
+            url: new URL("https://local.example/lists/@alice@remote.example/record000000001"),
+            fetch: async () => Response.json(refusal, { status: 403 }),
+        } as never;
+        await expect(load(event)).rejects.toMatchObject({ status: 404, body: { message: "Not found" } });
+    });
+
     it.each(proxyResponses)("retains the original link from a complete proxy response $data.origin_url", async (body) => {
         const loaders = body.data.origin_url.includes("/lists/") ? [listLoad] : [trailLoad, mapLoad, printLoad];
         for (const load of loaders) {

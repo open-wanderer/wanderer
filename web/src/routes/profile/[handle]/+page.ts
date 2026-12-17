@@ -7,6 +7,11 @@ export const load: Load = async ({ params, fetch, parent }) => {
         error(404, "Not found")
     }
 
+    // The layout shows only a notice for a suspended profile; nothing is fetched for it.
+    if ((await parent()).profile?.suspended) {
+        return { lists: [], feed: { items: [], page: 1, perPage: 1, totalItems: 0, totalPages: 0 } }
+    }
+
     const filter: ListFilter = {
         q: "",
         author: "",

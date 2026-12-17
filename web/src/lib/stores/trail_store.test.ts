@@ -1,6 +1,6 @@
 import type { TrailFilter } from "#lib/models/trail.ts";
 import { describe, expect, it, vi } from "vitest";
-import { trails_search_filter } from "./trail_store";
+import { trails_search_filter, trails_show } from "./trail_store";
 
 async function requestedFilter(near: TrailFilter["near"]): Promise<string> {
     const filter: TrailFilter = {
@@ -113,5 +113,32 @@ describe("searchResultToTrailList", () => {
 
         expect(trail.moving_duration).toBe(1800);
         expect(trailDisplayDuration(trail)).toBe(1800);
+    });
+});
+
+describe("trails_show", () => {
+    it.each([
+        ["without the optional parameters", undefined, undefined],
+        ["with a handle and a share token", "@alice@remote.example", "token"],
+    ])("asks for the visible summit logs of a trail on which some are hidden, %s", async (_name, handle, share) => {
+        const request = vi.fn(async (_url: RequestInfo | URL, _options?: RequestInit) =>
+            Response.json({ id: "trail00000000001", expand: {} }),
+        );
+
+        await trails_show("trail00000000001", handle, share, false, request);
+
+        expect(request).toHaveBeenCalledOnce();
+        const url = new URL(String(request.mock.calls[0][0]), "https://wanderer.test");
+        expect(url.pathname).toBe("/api/v1/trail/trail00000000001");
+        expect(url.searchParams.get("allow_partial")).toBe("1");
+        expect(url.searchParams.get("handle")).toBe(handle ?? null);
+        expect(url.searchParams.get("share")).toBe(share ?? null);
+    });
+
+    it("throws the refusal with its body so that the loaders can read the code", async () => {
+        const refusal = { status: 403, message: "x", data: { content: { code: "suspended" } } };
+        const request = vi.fn(async () => Response.json(refusal, { status: 403 }));
+
+        await expect(trails_show("trail00000000001", undefined, undefined, false, request)).rejects.toMatchObject({ status: 403, detail: refusal.data });
     });
 });

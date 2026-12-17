@@ -13,6 +13,10 @@ export const load: ServerLoad = async ({ params, locals, fetch }) => {
     try {
         const { actor, profile } = await profile_show(params.handle, fetch);
 
+        if (profile.suspended) {
+            return { profile, isOwnProfile: false, follow: null, block: null, actor }
+        }
+
         const isOwnProfile = profile.id === locals.user?.actor;
 
         const follow = locals.user?.actor ? await follows_a_b(locals.user.actor!, profile.id, fetch) : null

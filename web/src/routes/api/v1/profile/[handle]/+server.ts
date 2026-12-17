@@ -1,3 +1,4 @@
+import type { Actor } from '#lib/models/activitypub/actor.ts';
 import type { Profile } from '#lib/models/profile.ts';
 import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
 import { handleError } from '#lib/util/api_util.ts';
@@ -29,6 +30,39 @@ import { error, type RequestEvent } from '@sveltejs/kit';
  *       500:
  *         description: Internal Server Error
  */
+// A suspended account has no name, bio, picture, join date or counts for a
+// visitor, in the answer as well as on the page.
+function suspendedProfile(actor: Actor, handle: string): { profile: Profile; actor: Actor } {
+    return {
+        profile: {
+            id: actor.id!,
+            username: actor.preferred_username,
+            preferredUsername: actor.preferred_username,
+            acct: handle,
+            createdAt: "",
+            bio: "",
+            uri: actor.iri,
+            followers: 0,
+            following: 0,
+            icon: "",
+            suspended: true,
+        },
+        actor: {
+            id: actor.id,
+            username: actor.preferred_username,
+            preferred_username: actor.preferred_username,
+            domain: actor.domain,
+            iri: actor.iri,
+            inbox: actor.inbox,
+            is_local: actor.is_local,
+            actor_type: actor.actor_type,
+            public_key: "",
+            last_fetched: "",
+            suspended: true,
+        },
+    };
+}
+
 export async function GET(event: RequestEvent) {
     const handle = event.params.handle;
     if (!handle) {
@@ -37,6 +71,10 @@ export async function GET(event: RequestEvent) {
 
     try {
         const { actor, error: actorError } = await getActorResponseForHandle(event, handle, { follows: true });
+
+        if (actor.suspended === true) {
+            return Response.json(suspendedProfile(actor, handle))
+        }
 
         const profile: Profile = {
             id: actor.id!,

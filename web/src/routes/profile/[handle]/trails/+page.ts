@@ -9,7 +9,7 @@ export const load: Load = async ({ params, fetch, parent }) => {
     if (!params.handle) {
         error(404, "Not found")
     }
-    const { actor } = await parent()
+    const { actor, profile } = await parent()
 
     const filter: TrailFilter = {
         q: "",
@@ -37,6 +37,10 @@ export const load: Load = async ({ params, fetch, parent }) => {
         sort: "created",
         sortOrder: "+",
     };
+    // The layout shows only a notice for a suspended profile; nothing is fetched for it.
+    if (profile?.suspended) {
+        return { trails: { hits: {}, items: [], page: 1, totalPages: 0 }, filter }
+    }
     try {
         await categories_index(fetch)
         await subcategories_index(fetch)

@@ -32,8 +32,8 @@ export const load: Load = async ({ params, fetch, parent }) => {
             }
         } catch (e) {
             if (e instanceof APIError) {
-                const { message, ...properties } = remoteContentError(e);
-                error(e.status, message, properties);
+                const { status, message, ...properties } = remoteContentError(e);
+                error(status, message, properties);
             }
             throw e
         }

@@ -12,4 +12,5 @@ export interface Profile {
     icon: string;
     createdAt: DateTime;
     error?: string;
+    suspended?: boolean;
 }

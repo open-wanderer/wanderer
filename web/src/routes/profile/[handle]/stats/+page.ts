@@ -21,6 +21,18 @@ export const load: Load = async ({ params, fetch, parent, setHeaders }) => {
     const parentData = await parent();
     const currentMonth = monthDateRange(new Date());
 
+    const filter: SummitLogFilter = {
+        startDate: currentMonth.start,
+        endDate: currentMonth.end,
+        category: [],
+        subcategory: [],
+    }
+
+    // The layout shows only a notice for a suspended profile; nothing is fetched for it.
+    if (parentData.profile?.suspended) {
+        return { activities: [], filter, handle: params.handle, viewerId: parentData.user?.id ?? null }
+    }
+
     await Promise.all([
         categories_index(fetch),
         category_preferences_index(fetch),
@@ -28,12 +40,6 @@ export const load: Load = async ({ params, fetch, parent, setHeaders }) => {
         subcategory_preferences_index(fetch),
     ]);
 
-    const filter: SummitLogFilter = {
-        startDate: currentMonth.start,
-        endDate: currentMonth.end,
-        category: [],
-        subcategory: [],
-    }
     try {
         const activities = await profile_stats_index(params.handle, filter, fetch);
         return {
