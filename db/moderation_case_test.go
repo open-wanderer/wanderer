@@ -337,8 +337,8 @@ func TestModerationCaseGone(t *testing.T) {
 	}
 
 	got := c.load("trail", iri)
-	if got.Exists || got.WebsiteURL != "" || got.Reports[0].Compare != "gone" || len(got.Reports[0].Changed) != 0 {
-		t.Fatalf("case = exists %v, link %q, compare %q, want content that is gone", got.Exists, got.WebsiteURL, got.Reports[0].Compare)
+	if got.Exists || got.Reports[0].Compare != "gone" || len(got.Reports[0].Changed) != 0 {
+		t.Fatalf("case = exists %v, compare %q, want content that is gone", got.Exists, got.Reports[0].Compare)
 	}
 	if !strings.Contains(string(c.caseBody("trail", iri)), `"current":null`) || got.Current != nil {
 		t.Error("current is not null for content that is gone")
@@ -426,7 +426,6 @@ func TestModerationCasePrivate(t *testing.T) {
 
 func TestModerationCaseLinks(t *testing.T) {
 	c := newCaseWorld(t)
-	origin := "https://example.com"
 	remote := c.remoteActor("rem")
 
 	remoteTrail := c.f.save("trails", map[string]any{"name": "Far trail", "author": remote.Id, "public": true,
@@ -442,27 +441,33 @@ func TestModerationCaseLinks(t *testing.T) {
 	cases := []struct {
 		name, kind  string
 		item        *core.Record
-		website     string
 		dashboardOf *core.Record
 		host        string
 	}{
-		{"trail", "trail", trail, origin + "/trail/view/@c/" + trail.Id, c.c, "example.com"},
-		{"remote trail", "trail", remoteTrail, origin + "/trail/view/@rem@remote.example/" + remoteTrail.Id, nil, "remote.example"},
-		{"list", "list", list, origin + "/lists/@b/" + list.Id, c.b, "example.com"},
-		{"remote list", "list", remoteList, origin + "/lists/@rem@remote.example/" + remoteList.Id, nil, "remote.example"},
-		{"summit log", "summit_log", log, origin + "/trail/view/@c/" + trail.Id, c.b, "example.com"},
-		{"comment", "comment", comment, origin + "/trail/view/@c/" + trail.Id + "?t=2", c.b, "example.com"},
-		{"comment on a remote trail", "comment", remoteComment, origin + "/trail/view/@rem@remote.example/" + remoteTrail.Id + "?t=2", c.b, "example.com"},
-		{"profile", "actor", c.b, origin + "/profile/@b", c.b, "example.com"},
-		{"remote profile", "actor", remote, origin + "/profile/@rem@remote.example", nil, "remote.example"},
+		{"trail", "trail", trail, c.c, "example.com"},
+		{"remote trail", "trail", remoteTrail, nil, "remote.example"},
+		{"list", "list", list, c.b, "example.com"},
+		{"remote list", "list", remoteList, nil, "remote.example"},
+		{"summit log", "summit_log", log, c.b, "example.com"},
+		{"comment", "comment", comment, c.b, "example.com"},
+		{"comment on a remote trail", "comment", remoteComment, c.b, "example.com"},
+		{"profile", "actor", c.b, c.b, "example.com"},
+		{"remote profile", "actor", remote, nil, "remote.example"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c.report(c.a, tc.kind, tc.item, "spam")
-			got := c.load(tc.kind, hooks.ReportTargetIRI(tc.kind, tc.item))
-			if got.WebsiteURL != tc.website {
-				t.Errorf("website_url = %q, want %q", got.WebsiteURL, tc.website)
+			iri := hooks.ReportTargetIRI(tc.kind, tc.item)
+			var raw map[string]any
+			if err := json.Unmarshal(c.caseBody(tc.kind, iri), &raw); err != nil {
+				t.Fatal(err)
 			}
+			for key := range raw {
+				if strings.Contains(strings.ToLower(key), "website") {
+					t.Errorf("the case names an address on the website in %q", key)
+				}
+			}
+			got := c.load(tc.kind, iri)
 			wantDashboard := ""
 			if tc.dashboardOf != nil {
 				wantDashboard = "/_/#/collections?collection=users&record=" + tc.dashboardOf.GetString("user")
@@ -476,10 +481,8 @@ func TestModerationCaseLinks(t *testing.T) {
 			if got.Author == nil {
 				t.Fatal("the case has no author")
 			}
-			for _, address := range []string{got.WebsiteURL, got.Author.DashboardURL} {
-				if address != "" && !strings.HasPrefix(address, "http://") && !strings.HasPrefix(address, "https://") && !strings.HasPrefix(address, "/_/") {
-					t.Errorf("address %q does not start with http://, https:// or /_/", address)
-				}
+			if address := got.Author.DashboardURL; address != "" && !strings.HasPrefix(address, "/_/") {
+				t.Errorf("dashboard address %q does not start with /_/", address)
 			}
 		})
 	}

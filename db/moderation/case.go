@@ -84,7 +84,6 @@ type Case struct {
 	IsLocal         bool       `json:"is_local"`
 	Host            string     `json:"host"`
 	Locked          bool       `json:"locked"`
-	WebsiteURL      string     `json:"website_url"`
 	PostedImageHost string     `json:"posted_image_host"`
 	Author          *Author    `json:"author"`
 	OpenCount       int        `json:"open_count"`
@@ -165,9 +164,6 @@ func LoadCase(app core.App, kind, iri string) (*Case, error) {
 			return nil, err
 		}
 		found.PostedImageHost = postedImageHost(kind, record)
-		if found.WebsiteURL, err = linkOf(app, known, kind, record, contentAuthor); err != nil {
-			return nil, err
-		}
 	}
 
 	if author != nil {
@@ -316,30 +312,6 @@ func postedImageHost(kind string, record *core.Record) string {
 		return address.Host
 	}
 	return record.GetString("domain")
-}
-
-// linkOf builds the address of the content on the website.
-func linkOf(app core.App, known *people, kind string, record, contentAuthor *core.Record) (string, error) {
-	var owner *Person
-	if contentAuthor != nil {
-		owner = personFromActor(contentAuthor)
-	}
-	var trail *core.Record
-	var trailAuthor *Person
-	if kind == "comment" || kind == "summit_log" {
-		var err error
-		trail, err = app.FindRecordById("trails", record.GetString("trail"))
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil
-		}
-		if err != nil {
-			return "", err
-		}
-		if trailAuthor, err = known.get(trail.GetString("author")); err != nil {
-			return "", err
-		}
-	}
-	return websiteURL(kind, record, owner, trail, trailAuthor), nil
 }
 
 // authorOf adds to a person what the page needs to act on the account.
