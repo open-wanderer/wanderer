@@ -264,6 +264,7 @@ func TestActivityType(t *testing.T) {
 		{"absent", `<gpx><trk>` + seg + `</trk></gpx>`, ""},
 		{"empty", `<gpx><trk><type/>` + seg + `</trk></gpx>`, ""},
 		{"from a later track", `<gpx><trk>` + seg + `</trk><trk><type>walking</type>` + seg + `</trk></gpx>`, "walking"},
+		{"not from a track without points", `<gpx><trk><type>running</type><trkseg/></trk><trk><type>cycling</type>` + seg + `</trk></gpx>`, "cycling"},
 		{"from a promoted route", `<gpx><rte><type>cycling</type>` + rte + `</rte></gpx>`, "cycling"},
 		{"not from an extension", `<gpx><trk><extensions><type>running</type></extensions>` + seg + `</trk></gpx>`, ""},
 	}

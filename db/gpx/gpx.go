@@ -74,7 +74,8 @@ type Result struct {
 	// Description comes from the metadata description only.
 	Name, Description string
 	// ActivityType is the first non-empty <type> of the measured source's
-	// tracks, or of its routes when they are promoted, and "" when none has one.
+	// tracks with a usable point, or of its routes when they are promoted, and
+	// "" when none has one.
 	ActivityType string
 	// Start is the first usable point of the measured source.
 	Start LatLon

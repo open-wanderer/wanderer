@@ -75,7 +75,7 @@ func (b *builder) deriveTrail(r *Result, fallbackName string) {
 	r.Name = firstNonEmpty(b.metaText.name, trkName, rteName, fallbackName)
 	r.Description = b.metaText.desc
 	for _, t := range r.tracks {
-		if t.typ != "" {
+		if len(t.segments) > 0 && t.typ != "" {
 			r.ActivityType = t.typ
 			break
 		}

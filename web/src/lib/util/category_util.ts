@@ -35,7 +35,8 @@ export function normalizeCategoryName(name: string): string {
 // Activity names that apps write into files, mapped to the default category
 // they belong to. The plugin importer uses the same mappings
 // (categoryNameForActivityType in db/plugins/importer/importer.go); the rest
-// are the names Gadgetbridge and Strava write.
+// are common names that Gadgetbridge and Strava write. Other names find no
+// category.
 const ACTIVITY_TYPE_ALIASES = new Map(
     Object.entries({
         hiking: "Hiking",
