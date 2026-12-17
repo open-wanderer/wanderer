@@ -60,6 +60,8 @@ _Trail _$TrailFromJson(Map<String, dynamic> json) => _Trail(
   elevationLoss: (json['elevation_loss'] as num?)?.toDouble() ?? 0,
   duration: (json['duration'] as num?)?.toDouble() ?? 0,
   movingDuration: (json['moving_duration'] as num?)?.toDouble(),
+  elevationDem: json['elevation_dem'] as bool? ?? false,
+  fileHasElevation: json['file_has_elevation'] as bool? ?? false,
   difficulty: $enumDecodeNullable(
     _$TrailDifficultyEnumMap,
     json['difficulty'],
@@ -113,6 +115,8 @@ Map<String, dynamic> _$TrailToJson(_Trail instance) => <String, dynamic>{
   'elevation_loss': instance.elevationLoss,
   'duration': instance.duration,
   'moving_duration': instance.movingDuration,
+  'elevation_dem': instance.elevationDem,
+  'file_has_elevation': instance.fileHasElevation,
   'difficulty': _$TrailDifficultyEnumMap[instance.difficulty],
   'lat': instance.lat,
   'lon': instance.lon,

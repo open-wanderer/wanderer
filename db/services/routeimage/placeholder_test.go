@@ -3,6 +3,7 @@ package routeimage
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"image"
 	"image/jpeg"
 	"io"
@@ -12,7 +13,8 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	pbtests "github.com/pocketbase/pocketbase/tests"
 	"github.com/pocketbase/pocketbase/tools/filesystem"
-	"github.com/tkrajina/gpxgo/gpx"
+	"pocketbase/gpx"
+	"pocketbase/services/gpxfile"
 )
 
 const trackGPX = `<?xml version="1.0"?>
@@ -310,14 +312,146 @@ func TestDropPlaceholderThumbnail(t *testing.T) {
 	}
 }
 
-func TestSegmentsFallsBackToRoutes(t *testing.T) {
-	data, err := gpx.ParseBytes([]byte(routeGPX))
+func parseGPX(t *testing.T, content string) *gpx.Result {
+	t.Helper()
+	res, err := gpx.Parse(strings.NewReader(content), 10<<20, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	segments := Segments(data)
+	return res
+}
+
+func TestSegmentsFromRouteOnlyResult(t *testing.T) {
+	segments := Segments(parseGPX(t, routeGPX))
 	if len(segments) != 1 || len(segments[0]) != 2 {
 		t.Fatalf("segments = %v, want the route's two points", segments)
+	}
+}
+
+// failingReader stands in for an upload whose bytes can not be read a second
+// time: any reopen fails.
+type failingReader struct{}
+
+func (failingReader) Open() (io.ReadSeekCloser, error) {
+	return nil, errors.New("the upload must not be reopened")
+}
+
+// pendingTrail is an unsaved trail whose gpx upload can not be opened. Saving
+// it would make PocketBase open the reader too, so the tests call Apply on it
+// directly.
+func pendingTrail(t *testing.T, app core.App) *core.Record {
+	t.Helper()
+	c, err := app.FindCollectionByNameOrId("trails")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := core.NewRecord(c)
+	record.Set("gpx", &filesystem.File{Reader: failingReader{}, Name: "x.gpx", OriginalName: "x.gpx", Size: 1})
+	return record
+}
+
+func TestPlaceholderReusesStashedParse(t *testing.T) {
+	app := setupApp(t)
+	record := pendingTrail(t, app)
+	gpxfile.Stash(record, &gpxfile.Parsed{Content: []byte(trackGPX), Result: parseGPX(t, trackGPX)})
+
+	if err := Apply(app, record); err != nil {
+		t.Fatalf("Apply = %v, want nil (the stashed parse must be used, not the upload)", err)
+	}
+	photos, _ := record.GetRaw("photos").([]any)
+	if len(photos) != 1 {
+		t.Fatalf("photos = %v, want one generated file", photos)
+	}
+	file, ok := photos[0].(*filesystem.File)
+	if !ok || !IsPlaceholder(file.Name) {
+		t.Fatalf("photos[0] = %#v, want a placeholder file", photos[0])
+	}
+}
+
+func TestPlaceholderSkipsStashedNoTrack(t *testing.T) {
+	app := setupApp(t)
+	record := pendingTrail(t, app)
+	gpxfile.Stash(record, &gpxfile.Parsed{Content: []byte("<gpx><trk></trk></gpx>"), Result: nil})
+
+	if err := Apply(app, record); err != nil {
+		t.Fatalf("Apply = %v, want nil", err)
+	}
+	if photos := photoEntries(record); len(photos) != 0 {
+		t.Fatalf("photos = %v, want none", photos)
+	}
+}
+
+// An empty <trk> beside a populated <rte> is measured from the route, so the
+// route gets a placeholder.
+func TestPlaceholderForEmptyTrackBesideRoute(t *testing.T) {
+	const emptyTrackBesideRoute = `<?xml version="1.0"?>
+<gpx version="1.1" creator="test"><trk><trkseg></trkseg></trk><rte>
+<rtept lat="46.60" lon="7.20"/><rtept lat="46.62" lon="7.25"/>
+</rte></gpx>`
+
+	app := setupApp(t)
+	c, err := app.FindCollectionByNameOrId("trails")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := core.NewRecord(c)
+	file, err := filesystem.NewFileFromBytes([]byte(emptyTrackBesideRoute), "track.gpx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Set("gpx", file)
+	if err := Apply(app, record); err != nil {
+		t.Fatalf("Apply = %v, want nil", err)
+	}
+	if photos := photoEntries(record); len(photos) != 1 {
+		t.Fatalf("photos = %v, want one generated file", photos)
+	}
+
+	saved := newTrail(t, app, true, emptyTrackBesideRoute)
+	onlyPlaceholder(t, saved)
+}
+
+// The seed hashes every byte of the file, also what follows the closing root
+// element that Parse never reads, so existing placeholders keep
+// their look.
+func TestPlaceholderSeedCoversWholeFile(t *testing.T) {
+	full := []byte(trackGPX + "\n<!-- tail -->\n")
+
+	app := setupApp(t)
+	c, err := app.FindCollectionByNameOrId("trails")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := core.NewRecord(c)
+	upload, err := filesystem.NewFileFromBytes(full, "track.gpx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Set("gpx", upload)
+	if err := Apply(app, record); err != nil {
+		t.Fatal(err)
+	}
+
+	photos, _ := record.GetRaw("photos").([]any)
+	if len(photos) != 1 {
+		t.Fatalf("photos = %v, want one generated file", photos)
+	}
+	rd, err := photos[0].(*filesystem.File).Reader.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	got, err := io.ReadAll(rd)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	segments := Segments(parseGPX(t, trackGPX))
+	if want := Render(segments, seed(full)); !bytes.Equal(got, want) {
+		t.Fatal("the placeholder is not seeded from the whole file")
+	}
+	if bytes.Equal(Render(segments, seed([]byte(trackGPX))), Render(segments, seed(full))) {
+		t.Fatal("the tail does not change the seed, so this test proves nothing")
 	}
 }
 

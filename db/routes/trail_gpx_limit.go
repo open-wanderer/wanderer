@@ -1,10 +1,10 @@
 package routes
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/pocketbase/pocketbase/core"
+	"pocketbase/services/gpxfile"
 )
 
 // TrailGpxLimit handles GET /trail/gpx-limit. The web server sizes track
@@ -23,12 +23,5 @@ func trailGpxMaxSize(app core.App) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	field, ok := trails.Fields.GetByName("gpx").(*core.FileField)
-	if !ok {
-		return 0, fmt.Errorf("trails has no gpx file field")
-	}
-	if field.MaxSize <= 0 {
-		return core.DefaultFileFieldMaxSize, nil
-	}
-	return field.MaxSize, nil
+	return gpxfile.MaxSize(trails)
 }

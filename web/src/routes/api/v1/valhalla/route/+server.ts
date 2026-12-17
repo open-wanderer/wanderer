@@ -1,17 +1,12 @@
-import { proxyJsonResponse } from '#lib/server/http.ts';
-import { getValhallaUrl } from '#lib/server/valhalla.ts';
-import { json, type RequestEvent } from "@sveltejs/kit";
-
-type RouteRequestBody = Record<string, unknown> & {
-    include_elevation_profile?: boolean;
-};
+import { forwardValhalla } from "#lib/server/valhalla_forward.ts";
+import type { RequestEvent } from "@sveltejs/kit";
 
 /**
  * @swagger
  * /api/v1/valhalla/route:
  *   post:
  *     summary: Get route data
- *     description: Queries Valhalla service for routing data
+ *     description: Forwards the request to the backend, which queries the Valhalla service for routing data and answers Valhalla's route JSON unchanged.
  *     tags:
  *       - Valhalla
  *     requestBody:
@@ -20,6 +15,23 @@ type RouteRequestBody = Record<string, unknown> & {
  *         application/json:
  *           schema:
  *             type: object
+ *             properties:
+ *               locations:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   required: [lat, lon]
+ *                   properties:
+ *                     lat:
+ *                       type: number
+ *                     lon:
+ *                       type: number
+ *               costing:
+ *                 type: string
+ *               costing_options:
+ *                 type: object
+ *               directions_type:
+ *                 type: string
  *     responses:
  *       200:
  *         description: Route data from Valhalla
@@ -28,28 +40,12 @@ type RouteRequestBody = Record<string, unknown> & {
  *             schema:
  *               type: object
  *       400:
- *         description: Bad Request
- *       500:
- *         description: Internal Server Error
+ *         description: Invalid request body or routing not configured on the backend
+ *       401:
+ *         description: Unauthorized
+ *       502:
+ *         description: Valhalla request failed
  */
-export async function POST(event: RequestEvent) {
-    // Check the base before appending the path: null + '/route' would be the
-    // truthy string "null/route".
-    const valhallaUrl = getValhallaUrl();
-    const routeUrl = valhallaUrl + '/route';
-    const data: RouteRequestBody = await event.request.json();
-    if (!valhallaUrl) {
-        return json({ message: "VALHALLA_URL not set" }, { status: 400 })
-    }
-
-    try {
-        const response = await event.fetch(routeUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(data)
-        });
-        return await proxyJsonResponse(response);
-    } catch (e: any) {
-        return Response.json({ message: "Valhalla request failed" }, { status: 502 })
-    }
+export async function POST(event: RequestEvent): Promise<Response> {
+  return forwardValhalla(event, "route");
 }

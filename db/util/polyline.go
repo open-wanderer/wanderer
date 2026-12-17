@@ -1,11 +1,12 @@
 package util
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/pocketbase/pocketbase/core"
-	"github.com/tkrajina/gpxgo/gpx"
-	"github.com/twpayne/go-polyline"
+	"pocketbase/gpx"
+	"pocketbase/services/gpxfile"
 )
 
 const PolylineMaxLength = 5 * 1024 * 1024
@@ -19,107 +20,63 @@ type TrailGeometry struct {
 	BoundingBoxDiagonal float64
 }
 
+// ComputeTrailGeometry measures the record's stored gpx with db/gpx.
+//
+// A record without a file, or with a file that has no usable point, gets the
+// default geometry. Any other parse failure returns a nil geometry. A polyline
+// that can not be produced returns the geometry together with the error.
 func ComputeTrailGeometry(app core.App, r *core.Record) (*TrailGeometry, error) {
-	geometry := &TrailGeometry{
-		MinLat: r.GetFloat("lat"),
-		MaxLat: r.GetFloat("lat"),
-		MinLon: r.GetFloat("lon"),
-		MaxLon: r.GetFloat("lon"),
+	lat, lon := r.GetFloat("lat"), r.GetFloat("lon")
+	if r.GetString("gpx") == "" {
+		return GeometryFromResult(nil, lat, lon)
 	}
 
-	content, err := ReadTrailGPX(app, r)
-	if err != nil {
-		return nil, err
+	p, err := gpxfile.Load(app, r, "")
+	if errors.Is(err, gpx.ErrNoTrack) {
+		return GeometryFromResult(nil, lat, lon)
 	}
-	if content == nil {
-		return geometry, nil
-	}
-
-	gpxData, err := gpx.ParseBytes(content)
 	if err != nil {
 		return nil, fmt.Errorf("parse gpx file %q: %w", r.BaseFilesPath()+"/"+r.GetString("gpx"), err)
 	}
-
-	minLat, maxLat, minLon, maxLon := 90.0, -90.0, 180.0, -180.0
-	hasPoints := false
-
-	addPoint := func(lat, lon float64) {
-		if lat < minLat {
-			minLat = lat
-		}
-		if lat > maxLat {
-			maxLat = lat
-		}
-		if lon < minLon {
-			minLon = lon
-		}
-		if lon > maxLon {
-			maxLon = lon
-		}
-		hasPoints = true
-	}
-
-	for _, trk := range gpxData.Tracks {
-		for _, seg := range trk.Segments {
-			for _, pt := range seg.Points {
-				addPoint(pt.Latitude, pt.Longitude)
-			}
-		}
-	}
-
-	for _, rte := range gpxData.Routes {
-		for _, pt := range rte.Points {
-			addPoint(pt.Latitude, pt.Longitude)
-		}
-	}
-
-	gpxData.SimplifyTracks(50)
-	coordinates := make([][]float64, 0)
-	for _, trk := range gpxData.Tracks {
-		for _, seg := range trk.Segments {
-			for _, pt := range seg.Points {
-				coordinates = append(coordinates, []float64{pt.Latitude, pt.Longitude})
-			}
-		}
-	}
-	geometry.Polyline = string(polyline.EncodeCoords(coordinates))
-
-	if hasPoints {
-		geometry.MinLat = minLat
-		geometry.MaxLat = maxLat
-		geometry.MinLon = minLon
-		geometry.MaxLon = maxLon
-		geometry.BoundingBoxDiagonal = HaversineDistance(minLat, minLon, maxLat, maxLon)
-	}
-
-	return geometry, nil
+	return GeometryFromResult(p.Result, lat, lon)
 }
 
-func ComputePolyline(app core.App, r *core.Record) (string, error) {
-	geometry, err := ComputeTrailGeometry(app, r)
-	if err != nil {
-		return "", err
-	}
-	return geometry.Polyline, nil
+// unusableGpx reports whether err says the file itself can not be used, as
+// opposed to a storage problem reading it.
+func unusableGpx(err error) bool {
+	return errors.Is(err, gpx.ErrTruncated) ||
+		errors.Is(err, gpx.ErrMalformed) ||
+		errors.Is(err, gpx.ErrTooLarge)
 }
 
+// SavePolyline recomputes the geometry of the record's stored gpx and saves it
+// without hooks. It writes only the polyline and the bounding box, never the
+// metrics, so federated and imported trails keep the origin's values.
+//
+// It returns an error only when it saved nothing; callers read an error as
+// "nothing was stored". Two cases are saved, logged and reported as success:
+//   - the polyline was dropped (gpx.ErrTooComplex or ErrPolylineTooLong), and
+//     the real bounding box is stored without it;
+//   - a file that is new in this save can not be parsed, and the geometry
+//     resets to the default.
+//
+// An unchanged file that can not be parsed saves nothing and returns the
+// error, so an existing polyline is never erased.
 func SavePolyline(app core.App, r *core.Record) error {
 	geometry, err := ComputeTrailGeometry(app, r)
+	if geometry == nil {
+		if !unusableGpx(err) || r.GetString("gpx") == r.Original().GetString("gpx") {
+			return err
+		}
+		geometry, _ = GeometryFromResult(nil, r.GetFloat("lat"), r.GetFloat("lon"))
+	}
+	ApplyGeometry(r, geometry)
+	if saveErr := app.UnsafeWithoutHooks().Save(r); saveErr != nil {
+		return fmt.Errorf("save trail geometry: %w", saveErr)
+	}
 	if err != nil {
-		return err
-	}
-	// Encoded polylines are ASCII-only, so byte length matches character length.
-	if len(geometry.Polyline) > PolylineMaxLength {
-		return fmt.Errorf("polyline exceeds maximum length of %d characters", PolylineMaxLength)
-	}
-	r.Set("polyline", geometry.Polyline)
-	r.Set("min_lat", geometry.MinLat)
-	r.Set("max_lat", geometry.MaxLat)
-	r.Set("min_lon", geometry.MinLon)
-	r.Set("max_lon", geometry.MaxLon)
-	r.Set("bounding_box_diagonal", geometry.BoundingBoxDiagonal)
-	if err := app.UnsafeWithoutHooks().Save(r); err != nil {
-		return fmt.Errorf("save trail geometry: %w", err)
+		app.Logger().Warn("trail geometry saved without a polyline",
+			"trail", r.Id, "gpx", r.GetString("gpx"), "error", err)
 	}
 	return nil
 }

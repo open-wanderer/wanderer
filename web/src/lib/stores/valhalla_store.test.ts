@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import GPX from "#lib/models/gpx/gpx.ts";
-import { clearUndoRedoStack, deleteFromRoute, redo, rememberMovingDuration, reverseRoute, setRoute, undo, valhallaStore } from "./valhalla_store.svelte";
+import { calculateRouteBetween, clearUndoRedoStack, deleteFromRoute, redo, rememberMovingDuration, reverseRoute, setRoute, undo, valhallaStore, wrapLongitude } from "./valhalla_store.svelte";
 
 /**
  * `features` is a cache refreshed by `getTotals()`, while `flatten()` reads the
@@ -91,3 +91,36 @@ function gpxXml(trksegElements: string[]): string {
   </trk>
 </gpx>`;
 }
+
+describe("longitudes from a repeated copy of the world map", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("wraps a longitude into [-180, 180)", () => {
+    expect(wrapLongitude(11.4)).toBeCloseTo(11.4);
+    expect(wrapLongitude(371.4)).toBeCloseTo(11.4);
+    expect(wrapLongitude(-348.6)).toBeCloseTo(11.4);
+    expect(wrapLongitude(190)).toBeCloseTo(-170);
+    expect(wrapLongitude(-180)).toBe(-180);
+  });
+
+  it("routes between wrapped points", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (String(url).endsWith("/route")) {
+        return Response.json({ trip: { legs: [{ shape: "_c`|@_c`|@" }], summary: { time: 60 } } });
+      }
+      return Response.json({ height: [500] });
+    });
+
+    await calculateRouteBetween(47.1, 371.4, 47.2, 371.5, {
+      autoRouting: true,
+      modeOfTransport: "pedestrian",
+      pedestrianOptions: {},
+    } as never);
+
+    const route = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(route.locations.map((l: { lon: number }) => l.lon)).toEqual([
+      expect.closeTo(11.4, 9),
+      expect.closeTo(11.5, 9),
+    ]);
+  });
+});

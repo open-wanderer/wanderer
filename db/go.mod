@@ -12,7 +12,6 @@ require (
 	github.com/pocketbase/pocketbase v0.38.0
 	github.com/tetratelabs/wabin v0.0.0-20230304001439-f6f874872834
 	github.com/tetratelabs/wazero v1.9.0
-	github.com/tkrajina/gpxgo v1.4.0
 )
 
 require (

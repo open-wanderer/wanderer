@@ -98,6 +98,8 @@ async function requestLimit(url: URL, request: Request): Promise<{ limit: number
     if (path === "/api/v1/auth/login") return { limit: LOGIN_BODY_LIMIT, upload: false };
     // Takes a raw GPX body as well as a multipart file.
     if (request.method === "POST" && /^\/api\/v1\/trail\/convert\/?$/.test(path)) return { limit: await trackBodyLimit(), upload: true };
+    // The measure preview takes a raw GPX body; without this rule the ordinary 1 MiB limit answers 413 for a long recording.
+    if (request.method === "POST" && /^\/api\/v1\/gpx\/measure\/?$/.test(path)) return { limit: await trackBodyLimit(), upload: true };
     const multipart = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() === "multipart/form-data";
     if (multipart && request.method === "PUT" && path === "/api/v1/trail/upload") return { limit: await trackBodyLimit(), upload: true };
     // A gpx part is parsed here too; the body also carries photos.
