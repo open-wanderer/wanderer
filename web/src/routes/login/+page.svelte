@@ -15,7 +15,7 @@
     import { createForm } from "felte";
     import { type AuthProviderInfo } from "pocketbase";
     import { _ } from "svelte-i18n";
-    import { onMount } from "svelte";
+    import { onMount, tick } from "svelte";
     import { z } from "zod";
     import type { PageProps } from "./$types";
 
@@ -57,6 +57,8 @@
             }),
         }),
         onSubmit: async (newUser) => {
+            // The button is disabled while the request runs, which takes the focus from it.
+            const focused = document.activeElement;
             loading = true;
             suspended = false;
 
@@ -66,6 +68,11 @@
             } catch (e) {
                 if (isAccountSuspended(e)) {
                     suspended = true;
+                    loading = false;
+                    await tick();
+                    if (focused instanceof HTMLElement && focused.isConnected) {
+                        focused.focus();
+                    }
                 } else if (
                     e instanceof APIError &&
                     e.message == "Failed to authenticate."
@@ -98,7 +105,7 @@
 </svelte:head>
 <main class="flex justify-center">
     <form
-        class="login-panel max-w-md border border-input-border rounded-xl p-8 flex flex-col justify-center items-center gap-4 w-[28rem] mt-8"
+        class="login-panel min-w-0 max-w-md border border-input-border rounded-xl p-8 flex flex-col justify-center items-center gap-4 w-[28rem] mt-8"
         use:form
     >
         {#if $theme == "light"}
@@ -135,7 +142,7 @@
             {/if}
         </div>
         {#if page.data.authMethods.password.enabled}
-            <div class="space-y-6 w-80">
+            <div class="space-y-6 w-80 max-w-full">
                 <TextField
                     name="username"
                     label="{$_('username')}/{$_('email')}"
@@ -178,7 +185,7 @@
                     <hr class="basis-full border-input-border" />
                 </div>
             {/if}
-            <div class="w-80 space-y-4">
+            <div class="w-80 max-w-full space-y-4">
                 {#each authProviders as provider}
                     <a
                         href={(provider as any).url}

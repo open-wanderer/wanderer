@@ -103,7 +103,11 @@ describe("login page, suspended notice", () => {
     });
 
     it("shows the notice for the coded 403 without a toast and leaves the focus on the button", async () => {
-        vi.mocked(login).mockRejectedValue(new APIError(403, refusal.message, refusal));
+        // A browser takes the focus from the button while it is disabled for the request.
+        vi.mocked(login).mockImplementation(async () => {
+            (document.activeElement as HTMLElement).blur();
+            throw new APIError(403, refusal.message, refusal);
+        });
         const target = mountPage();
 
         const button = await submit(target);
@@ -153,6 +157,11 @@ describe("login page, suspended notice", () => {
         const region = target.querySelector<HTMLElement>("[role=alert]")!;
         const element = notice(target)!;
         expect(region.className).toContain("max-w-full");
+        // The panel may shrink below the width of its fields, and the fields follow it.
+        expect(target.querySelector("form")!.className).toContain("min-w-0");
+        for (const fields of target.querySelectorAll<HTMLElement>("form .w-80")) {
+            expect(fields.className).toContain("max-w-full");
+        }
         expect(element.querySelector("h2")!.className).toContain("break-words");
         expect(element.querySelector("p")!.className).toContain("break-words");
         expect(element.querySelector("div")!.className).toContain("min-w-0");
