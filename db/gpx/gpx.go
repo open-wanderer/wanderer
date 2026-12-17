@@ -73,6 +73,10 @@ type Result struct {
 	// then the first route's name, then fallbackName, and is "" when all are empty.
 	// Description comes from the metadata description only.
 	Name, Description string
+	// ActivityType is the first non-empty <type> of the measured source's
+	// tracks with a usable point, or of its routes when they are promoted, and
+	// "" when none has one.
+	ActivityType string
 	// Start is the first usable point of the measured source.
 	Start LatLon
 	// StartDate is the UTC date ("YYYY-MM-DD") of the first segment's first

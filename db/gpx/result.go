@@ -74,6 +74,12 @@ func (b *builder) deriveTrail(r *Result, fallbackName string) {
 	}
 	r.Name = firstNonEmpty(b.metaText.name, trkName, rteName, fallbackName)
 	r.Description = b.metaText.desc
+	for _, t := range r.tracks {
+		if len(t.segments) > 0 && t.typ != "" {
+			r.ActivityType = t.typ
+			break
+		}
+	}
 	r.HasElevation = hasElevation(r.tracks)
 
 	// Start is the first stored point of the measured source, in file order.

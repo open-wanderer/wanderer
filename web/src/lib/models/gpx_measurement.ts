@@ -33,6 +33,8 @@ export interface GpxMeasurement {
   has_elevation: boolean;
   elevation_source: "file" | "dem" | "none";
   waypoints: GpxMeasurementWaypoint[];
+  /** The file's track <type>, such as "running", or "" when it has none. */
+  activity_type?: string;
 }
 
 /** Builds the trail the editor fills in for a new file from what the server measured. */

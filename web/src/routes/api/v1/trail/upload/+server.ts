@@ -2,9 +2,11 @@ import { trailFromMeasurement } from "#lib/models/gpx_measurement.ts";
 import type { Trail, TrailSearchResult } from "#lib/models/trail.ts";
 import { measureGpx } from "#lib/server/gpx_measure.ts";
 import { withParseSlot } from "#lib/server/parse_slot.ts";
+import { categories_index } from "#lib/stores/category_store.ts";
 import { searchLocationReverse } from "#lib/stores/search_store.ts";
 import { trails_create } from "#lib/stores/trail_store.ts";
 import { handleError } from "#lib/util/api_util.ts";
+import { categoryForActivityType } from "#lib/util/category_util.ts";
 import { fromUpload } from "#lib/util/gpx_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 import { MeilisearchApiError, type Meilisearch } from "meilisearch";
@@ -15,7 +17,7 @@ import { ClientResponseError } from "pocketbase";
  * /api/v1/trail/upload:
  *   put:
  *     summary: Upload a track file as trail
- *     description: Converts the uploaded file to GPX and has the server measure it without the elevation correction (distance, duration, start point, the file's own elevation gain and loss, bounding box and the file's waypoints). Duplicates are trails starting within 100 m whose distance differs by less than 50 m and, when the file carries elevation, whose gain and loss differ by less than 50 m, or, for a file with elevation, trails within the same start and distance whose gain and loss were updated with terrain data. Then creates the trail, which is indexed in search. A supplied grade is stored; difficulty is not inferred from the file. Saving the trail computes gain and loss from Valhalla elevation data for a file without elevation when the server has VALHALLA_URL set, with one Valhalla request per file. The name is the name stored in the file, else the name field without its file extension, else trail followed by the upload time.
+ *     description: Converts the uploaded file to GPX and has the server measure it without the elevation correction (distance, duration, start point, the file's own elevation gain and loss, bounding box and the file's waypoints). Duplicates are trails starting within 100 m whose distance differs by less than 50 m and, when the file carries elevation, whose gain and loss differ by less than 50 m, or, for a file with elevation, trails within the same start and distance whose gain and loss were updated with terrain data. Then creates the trail, which is indexed in search. A supplied grade is stored; difficulty is not inferred from the file. Saving the trail computes gain and loss from Valhalla elevation data for a file without elevation when the server has VALHALLA_URL set, with one Valhalla request per file. The category is taken from the track's GPX type when it matches a category's name, short name or translated name (ignoring case, accents, "_" and "-"), or else a common activity name for it such as cycling for Biking. The name is the name stored in the file, else the name field without its file extension, else trail followed by the upload time.
  *     tags:
  *       - Trails
  *     requestBody:
@@ -112,6 +114,17 @@ export async function PUT(event: RequestEvent) {
             }
             if (duplicate !== null) {
                 throw new ClientResponseError({ status: 400, response: { message: `Duplicate trail`, id: duplicate.id, name: duplicate.name, domain: `${duplicate.author_name}${duplicate.domain ? '@' + duplicate.domain : ''}` }, })
+            }
+        }
+
+        // After the duplicate check, so rejected duplicates do not load the categories.
+        const activityType = measurement.activity_type;
+        if (activityType && !trail.category) {
+            try {
+                trail.category = categoryForActivityType(activityType, await categories_index(event.fetch))?.id;
+            } catch (e: any) {
+                // The trail is still worth saving without a category.
+                console.warn("Could not load categories to match the GPX type", e);
             }
         }
 

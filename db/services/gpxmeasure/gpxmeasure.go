@@ -62,6 +62,8 @@ type Measurement struct {
 	HasElevation        bool       `json:"has_elevation"`
 	ElevationSource     string     `json:"elevation_source"`
 	Waypoints           []Waypoint `json:"waypoints"`
+	// ActivityType is the file's track <type>, such as "running", as written.
+	ActivityType string `json:"activity_type"`
 
 	// HasDuration is true when the file carries timing. The save keeps a
 	// client-sent duration otherwise; a preview has none, so it reports 0.
@@ -146,6 +148,7 @@ func FromResult(res *gpx.Result, c *core.Collection) Measurement {
 	}
 	m.Name = gpxfile.TruncateRunes(res.Name, gpxfile.NameMax(c))
 	m.Description = res.Description
+	m.ActivityType = res.ActivityType
 	m.Date = res.StartDate
 	m.Lat = FiniteOrZero(res.Start.Lat)
 	m.Lon = FiniteOrZero(res.Start.Lon)

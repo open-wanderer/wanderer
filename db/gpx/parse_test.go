@@ -252,6 +252,35 @@ func TestLeadingEmptyTrackSuppliesNothing(t *testing.T) {
 	}
 }
 
+func TestActivityType(t *testing.T) {
+	const seg = `<trkseg><trkpt lat="47" lon="11"/><trkpt lat="47.1" lon="11"/></trkseg>`
+	const rte = `<rtept lat="47" lon="11"/><rtept lat="47.1" lon="11"/>`
+	cases := []struct{ name, doc, want string }{
+		{"plain", `<gpx><trk><type>running</type>` + seg + `</trk></gpx>`, "running"},
+		{"trimmed", `<gpx><trk><type>  hiking </type>` + seg + `</trk></gpx>`, "hiking"},
+		{"with an attribute", `<gpx><trk><type lang="en">running</type>` + seg + `</trk></gpx>`, "running"},
+		{"repeated, first wins", `<gpx><trk><type>running</type><type>hiking</type>` + seg + `</trk></gpx>`, "running"},
+		{"CDATA", `<gpx><trk><type><![CDATA[cycling]]></type>` + seg + `</trk></gpx>`, "cycling"},
+		{"absent", `<gpx><trk>` + seg + `</trk></gpx>`, ""},
+		{"empty", `<gpx><trk><type/>` + seg + `</trk></gpx>`, ""},
+		{"from a later track", `<gpx><trk>` + seg + `</trk><trk><type>walking</type>` + seg + `</trk></gpx>`, "walking"},
+		{"not from a track without points", `<gpx><trk><type>running</type><trkseg/></trk><trk><type>cycling</type>` + seg + `</trk></gpx>`, "cycling"},
+		{"from a promoted route", `<gpx><rte><type>cycling</type>` + rte + `</rte></gpx>`, "cycling"},
+		{"not from an extension", `<gpx><trk><extensions><type>running</type></extensions>` + seg + `</trk></gpx>`, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res, err := parseString(c.doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.ActivityType != c.want {
+				t.Errorf("ActivityType = %q, want %q", res.ActivityType, c.want)
+			}
+		})
+	}
+}
+
 func TestMalformed(t *testing.T) {
 	cases := map[string]string{
 		"empty input":           "",

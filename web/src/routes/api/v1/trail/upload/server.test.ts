@@ -245,6 +245,95 @@ describe("targeted upload duplicate detection", () => {
         expect(index).not.toHaveBeenCalled();
     });
 
+    // The categories a default install seeds (db/util/category_defaults.go), with a few translations.
+    const defaultCategories = [
+        { id: "cat-hiking", name: "Hiking", translations: { de: { name: "Wandern" }, en: { name: "Hiking" } } },
+        { id: "cat-walking", name: "Walking" },
+        { id: "cat-running", name: "Running" },
+        { id: "cat-climbing", name: "Climbing" },
+        { id: "cat-skiing", name: "Skiing" },
+        { id: "cat-canoeing", name: "Canoeing" },
+        { id: "cat-biking", name: "Biking", translations: { de: { name: "Radfahren" } } },
+        { id: "cat-other", name: "Other" },
+    ];
+
+    // The server reports the file's track <type> as activity_type (db/gpx).
+    async function uploadWithActivityType(activityType: string | undefined, categories: unknown[] = defaultCategories, hits: unknown[] = []) {
+        external.measureGpx.mockResolvedValue({ ...preview, activity_type: activityType });
+        const { event } = request(hits, { force: hits.length === 0 });
+        const fetch = vi.mocked(event.fetch).mockImplementation(async (url) => {
+            if (String(url).startsWith("/api/v1/category?")) return Response.json({ items: categories });
+            throw new Error(`Unexpected request to ${url}`);
+        });
+        const categoryRequested = () => fetch.mock.calls.some(([url]) => String(url).startsWith("/api/v1/category?"));
+        const response = await PUT(event);
+        const created = external.trails_create.mock.calls[0]?.[0];
+        return { response, categoryRequested, category: created?.category ?? "" };
+    }
+
+    it.each([
+        { label: "lower case", type: "running", expected: "cat-running" },
+        { label: "a different case", type: "RUNNING", expected: "cat-running" },
+        { label: "a translated name", type: "Wandern", expected: "cat-hiking" },
+        { label: "Gadgetbridge's cycling", type: "cycling", expected: "cat-biking" },
+        { label: "Gadgetbridge's mountain_bike", type: "mountain_bike", expected: "cat-biking" },
+        { label: "Gadgetbridge's gravel_bike", type: "gravel_bike", expected: "cat-biking" },
+        { label: "road_biking", type: "road_biking", expected: "cat-biking" },
+        { label: "mtb", type: "mtb", expected: "cat-biking" },
+        { label: "trail_running", type: "trail_running", expected: "cat-running" },
+        { label: "Strava's Run", type: "Run", expected: "cat-running" },
+        { label: "Strava's Ride", type: "Ride", expected: "cat-biking" },
+        { label: "Strava's Hike", type: "Hike", expected: "cat-hiking" },
+        { label: "an unknown activity", type: "sailing", expected: "" },
+    ])("sets the category from the GPX type when it is $label", async ({ type, expected }) => {
+        const { response, categoryRequested, category } = await uploadWithActivityType(type);
+
+        expect(response.status).toBe(200);
+        expect(category).toBe(expected);
+        expect(categoryRequested()).toBe(true);
+    });
+
+    it("prefers an instance's own category over the alias", async () => {
+        const categories = [...defaultCategories, { id: "cat-cycling", name: "Cycling" }];
+
+        const { category } = await uploadWithActivityType("cycling", categories);
+
+        expect(category).toBe("cat-cycling");
+    });
+
+    it.each([
+        { label: "has no type", type: undefined },
+        { label: "has an empty type", type: "" },
+    ])("does not look up categories when the GPX $label", async ({ type }) => {
+        const { response, categoryRequested, category } = await uploadWithActivityType(type);
+
+        expect(response.status).toBe(200);
+        expect(categoryRequested()).toBe(false);
+        expect(category).toBe("");
+    });
+
+    it("does not load categories for a rejected duplicate", async () => {
+        const { response, categoryRequested } = await uploadWithActivityType("running", defaultCategories, [duplicate]);
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ message: "Duplicate trail" });
+        expect(categoryRequested()).toBe(false);
+    });
+
+    it("still creates the trail when the category list cannot be loaded", async () => {
+        external.measureGpx.mockResolvedValue({ ...preview, activity_type: "running" });
+        const { event } = request([], { force: true });
+        vi.mocked(event.fetch).mockImplementation(async () => Response.json({ message: "boom" }, { status: 500 }));
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+        const response = await PUT(event);
+
+        expect(response.status).toBe(200);
+        expect(external.trails_create).toHaveBeenCalledOnce();
+        expect(external.trails_create.mock.calls[0][0].category ?? "").toBe("");
+        warn.mockRestore();
+    });
+
     it.each([
         { label: "an unknown grade", difficulty: ["extreme"] },
         { label: "a differently cased grade", difficulty: ["Moderate"] },

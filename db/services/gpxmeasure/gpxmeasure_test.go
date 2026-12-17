@@ -187,6 +187,17 @@ func TestFromResult(t *testing.T) {
 		}
 	})
 
+	t.Run("the track type is reported as activity_type", func(t *testing.T) {
+		m := FromResult(parse(t, `<gpx><trk><type>running</type><trkseg><trkpt lat="47" lon="11"/><trkpt lat="47.1" lon="11"/></trkseg></trk></gpx>`), nameCollection(0))
+		raw, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"activity_type":"running"`) {
+			t.Errorf("want activity_type running, got %s", raw)
+		}
+	})
+
 	t.Run("a name over the limit is cut by code points", func(t *testing.T) {
 		m := FromResult(parse(t, fmt.Sprintf(timedGpx, strings.Repeat("ä", 20), "", "")), nameCollection(5))
 		if got := utf8.RuneCountInString(m.Name); got != 5 || !utf8.ValidString(m.Name) {
