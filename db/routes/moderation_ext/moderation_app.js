@@ -22,6 +22,8 @@ document.addEventListener('alpine:init', function () {
     tombstoned: 'Remote copy deleted',
     suspended: 'Author suspended'
   };
+  var OUTCOME_TONES = { dismissed: 'badge-grey', deleted: 'badge-red', tombstoned: 'badge-red', suspended: 'badge-amber' };
+  var OUTCOME_ICONS = { dismissed: 'ri-check-line', deleted: 'ri-close-line', tombstoned: 'ri-lock-line', suspended: 'ri-eye-off-line' };
   var VIEWS = ['open', 'resolved'];
   var LIST_VIEWS = ['open', 'resolved', 'suspended'];
   var LOGIN = {
@@ -50,6 +52,7 @@ document.addEventListener('alpine:init', function () {
   };
   var VISIBLE_PHOTOS = 6;
   var CLAMP_LINES = 8;
+  var TOAST_MS = 8000;
   var TOKEN_RENEW_MARGIN = 15000;
   var ERROR_SERVER = 'The server reported an error. Refresh the case to see what changed, then try again.';
   var ERROR_NO_ANSWER = 'No answer from the server. Refresh the case to see whether it went through.';
@@ -375,7 +378,9 @@ document.addEventListener('alpine:init', function () {
       actionError: '',
       result: '',
       newReports: 0,
-      reopenErrors: {},
+      toastHeld: false,
+      toastTimer: null,
+      openReports: null,
 
       clampable: {},
       expanded: {},
@@ -394,6 +399,8 @@ document.addEventListener('alpine:init', function () {
         this.readToken();
         window.addEventListener('hashchange', function () { self.route(); });
         window.addEventListener('resize', function () { self.measureClamps(); });
+        this.$watch('result', function () { self.armToast(); });
+        this.$watch('newReports', function () { self.armToast(); });
         window.addEventListener('storage', function (event) {
           if (event.key !== null && event.key !== TOKEN_KEY) { return; }
           self.readToken();
@@ -518,7 +525,7 @@ document.addEventListener('alpine:init', function () {
         this.result = '';
         this.newReports = 0;
         this.actionError = '';
-        this.reopenErrors = {};
+        this.openReports = null;
         this.reveal = {};
         this.imageTries = {};
         this.imageGone = {};
@@ -660,6 +667,7 @@ document.addEventListener('alpine:init', function () {
             '&iri=' + encodeURIComponent(this.caseIri));
           if (id !== this.sequence) { return; }
           this.current = found;
+          this.keepOpenReport();
           this.screen = 'case';
           this.liveStatus = 'Case loaded';
           this.afterCaseRender();
@@ -773,12 +781,41 @@ document.addEventListener('alpine:init', function () {
       get reportsHeading() { return 'Reports (' + this.current.reports.length + ')'; },
       reportTitle(index) { return 'Report ' + (index + 1); },
       reportTitleId(report) { return 'report-title-' + report.id; },
+      reportToggleId(report) { return 'report-toggle-' + report.id; },
+      reportBodyId(report) { return 'report-body-' + report.id; },
+      isReportOpen(report) { return !!this.openReports && !!this.openReports[report.id]; },
+      hasChangedRows(report) { return !!report.changed && report.changed.length > 0; },
+
+      // When a case is first shown, its first open report is expanded, or its
+      // first report when none is open. Later reloads keep what the moderator
+      // expanded or collapsed.
+      keepOpenReport() {
+        if (this.openReports) { return; }
+        var reports = this.current.reports;
+        var first = reports.filter(function (report) { return report.status === 'open'; })[0] || reports[0];
+        var shown = {};
+        if (first) { shown[first.id] = true; }
+        this.openReports = shown;
+      },
+
+      setReportOpen(id, open) {
+        var shown = Object.assign({}, this.openReports || {});
+        if (open) { shown[id] = true; } else { delete shown[id]; }
+        this.openReports = shown;
+        var self = this;
+        this.$nextTick(function () { requestAnimationFrame(function () { self.measureClamps(); }); });
+      },
+
+      toggleReport(report) { this.setReportOpen(report.id, !this.isReportOpen(report)); },
       reporterLine(report) { return report.reporter ? 'by ' + report.reporter.handle : 'by an unknown reporter'; },
-      statusLabel(report) { return report.status === 'open' ? 'Open' : this.outcomeLabel(report.action); },
+      reportFullTime(report) { return '(' + this.fullTime(report.created) + ')'; },
+      resolvedLine(report) { return this.outcomeLabel(report.action) + ' · ' + this.ageText(report.resolved_at); },
 
       get resolveSentence() {
+        var author = this.current.author;
         return 'Closes the ' + plural(this.current.open_count, 'open report', 'open reports') + ' on this ' +
-          KIND_WORDS[this.current.kind] + '. Nothing is deleted or hidden.';
+          KIND_WORDS[this.current.kind] + '. Nothing is deleted or hidden.' +
+          (author && author.suspended_here ? ' ' + author.handle + ' stays suspended.' : '');
       },
 
       get newReportsText() {
@@ -798,19 +835,8 @@ document.addEventListener('alpine:init', function () {
         return plural(this.current.author.open_reports, 'open report', 'open reports') + ' on this author and their content';
       },
 
-      get originText() {
-        var found = this.current;
-        if (!found.exists || found.kind === 'actor') { return ''; }
-        if (found.is_local) {
-          return 'This content is on this server. Deleting it also deletes it on servers that follow its author.';
-        }
-        return 'This is a copy of content from ' + found.host + '. You can remove the copy here. The original stays on ' + found.host + '.';
-      },
-
-      get websiteUrl() { return this.current.exists ? this.safeUrl(this.current.website_url) : ''; },
-
-      // The server only sends http, https or dashboard addresses; anything else is dropped.
-      safeUrl(url) { return /^(https?:\/\/|\/_\/)/.test(url || '') ? url : ''; },
+      // The server only sends dashboard addresses; anything else is dropped.
+      safeUrl(url) { return /^\/_\//.test(url || '') ? url : ''; },
 
       get goneText() {
         return 'This ' + KIND_WORDS[this.current.kind] + ' is not on this server any more. It may have been deleted by its author, removed by the origin server, or deleted by an admin.';
@@ -869,17 +895,7 @@ document.addEventListener('alpine:init', function () {
       markupOnlyLine(key) { return this.fieldLabel(key) + ': the text is the same, but its formatting or a link target changed.'; },
       tooLongLine(key) { return this.fieldLabel(key) + ': too long to compare here.'; },
 
-      reportTime(report) { return this.ageText(report.created) + ' (' + this.fullTime(report.created) + ')'; },
-      resolvedAge(report) { return 'Resolved ' + this.ageText(report.resolved_at); },
       commentId(report) { return 'comment-' + report.id; },
-
-      get firstResolved() {
-        var reports = this.current.reports;
-        for (var i = 0; i < reports.length; i++) {
-          if (reports[i].status === 'resolved') { return i; }
-        }
-        return -1;
-      },
 
       // ── Long text ──────────────────────────────────────
       // A block longer than eight lines is cut and gets a button. Only the
@@ -893,7 +909,7 @@ document.addEventListener('alpine:init', function () {
 
       measureClamps() {
         var found = {};
-        var blocks = this.$root.querySelectorAll('[data-clamp]');
+        var blocks = document.querySelectorAll('[data-clamp]');
         for (var i = 0; i < blocks.length; i++) {
           var id = blocks[i].getAttribute('data-clamp');
           if (this.expanded[id]) { found[id] = true; continue; }
@@ -989,7 +1005,8 @@ document.addEventListener('alpine:init', function () {
       // ── Actions ────────────────────────────────────────
       // Runs one action: all action buttons wait while it runs, a refusal is
       // said in words under the Actions heading, and after a success the case is
-      // read again and the focus moves to the result line. fn returns the
+      // read again, the result shows in the toast and the focus moves to the
+      // Actions heading, so the page does not jump. fn returns the
       // sentence to show, or throws what api throws. A caller that does not act on
       // a case passes after, which takes the place of reading the case again.
       async runAction(name, fn, onError, after) {
@@ -1019,7 +1036,7 @@ document.addEventListener('alpine:init', function () {
         await this.loadCase(false);
         this.loadState();
         await this.$nextTick();
-        this.focusFirst('case-result');
+        this.focusFirst('actions-title');
         return true;
       },
 
@@ -1049,61 +1066,53 @@ document.addEventListener('alpine:init', function () {
         });
       },
 
-      reopen(report) {
+      reopenCase() {
         var self = this;
-        delete this.reopenErrors[report.id];
-        return this.runAction('reopen:' + report.id, async function () {
-          var done = await self.api('POST', '/moderation/api/report/' + encodeURIComponent(report.id) + '/reopen');
-          return done.reopened
-            ? 'Report reopened. Nothing that was done to the content was undone.'
-            : 'This report was already open. Nothing changed.';
-        }, async function (error) {
-          self.reopenErrors[report.id] = {
-            message: error.status === 409 ? 'Can\'t reopen. The same person already has a newer open report on this item in the same category.'
-              : (error.status === 0 ? ERROR_NO_ANSWER : ERROR_SERVER),
-            conflict: error.status === 409 ? error.body : null
-          };
-          if (error.status === 409) {
-            await self.loadCase(false);
-            await self.$nextTick();
-            self.focusFirst(self.reopenId(report));
-          }
-          return true;
+        return this.runAction('reopen', async function () {
+          var done = await self.api('POST', '/moderation/api/reopen', { kind: self.caseKind, iri: self.caseIri });
+          if (done.already_open) { return 'This case already has open reports. Nothing changed.'; }
+          return 'Case reopened. ' + plural(done.reopened, 'report is', 'reports are') + ' open again. ' +
+            'Nothing that was done to the content was undone.';
         });
       },
 
-      reopenId(report) { return 'reopen-' + report.id; },
-      isReopening(report) { return this.busy === 'reopen:' + report.id; },
-      hasReopenError(report) { return !!this.reopenErrors[report.id]; },
-      reopenMessage(report) { return this.reopenErrors[report.id] ? this.reopenErrors[report.id].message : ''; },
-
-      // The refusal names the open report that stands in the way: in this case
-      // the link goes to it, otherwise to the case that holds it.
-      reopenLink(report) {
-        var error = this.reopenErrors[report.id];
-        if (!error || !error.conflict) { return ''; }
-        return this.sameCase(error.conflict) ? 'Go to the open report' : 'Open the case';
+      // The reports that the last decision closed, as reopenCase opens them:
+      // one per reporter and category.
+      get reopenCount() {
+        var reports = this.current.reports;
+        var last = '';
+        reports.forEach(function (report) { if (report.status === 'resolved' && report.resolved_at > last) { last = report.resolved_at; } });
+        var taken = {};
+        return reports.filter(function (report) {
+          var key = (report.reporter ? report.reporter.id : '') + '\u0000' + report.category;
+          if (report.status !== 'resolved' || report.resolved_at !== last || taken[key]) { return false; }
+          taken[key] = true;
+          return true;
+        }).length;
       },
 
-      sameCase(conflict) { return conflict.kind === this.caseKind && conflict.iri === this.caseIri; },
+      get reopenSentence() {
+        return 'Opens the ' + plural(this.reopenCount, 'report', 'reports') + ' closed by the last decision again. ' +
+          'Nothing that was done to the content is undone.';
+      },
 
-      followReopenLink(report) {
-        var conflict = this.reopenErrors[report.id].conflict;
-        if (!this.sameCase(conflict)) {
-          this.openedKey = '';
-          window.location.hash = '#/case/open/' + conflict.kind + '/' + encodeURIComponent(conflict.iri);
-          return;
-        }
-        var heading = document.getElementById('report-title-' + conflict.report);
-        if (heading) {
-          heading.scrollIntoView({ block: 'center' });
-          heading.focus();
-        }
+      // What happened to the case, from its open reports or else from the
+      // reports that the last decision closed.
+      get caseOutcome() {
+        var found = this.current;
+        if (found.open_count > 0) { return { label: 'Open', tone: 'badge-blue', icon: 'ri-flag-line', time: '' }; }
+        var last = null;
+        found.reports.forEach(function (report) {
+          if (report.status === 'resolved' && (!last || report.resolved_at > last.resolved_at)) { last = report; }
+        });
+        if (!last) { return { label: '', tone: '', icon: '', time: '' }; }
+        return { label: this.outcomeLabel(last.action), tone: OUTCOME_TONES[last.action] || 'badge-grey',
+          icon: OUTCOME_ICONS[last.action] || 'ri-check-line', time: this.ageText(last.resolved_at) };
       },
 
       get busyText() {
         if (this.busy === 'resolve') { return 'Resolving reports'; }
-        return this.busy.indexOf('reopen:') === 0 ? 'Reopening report' : '';
+        return this.busy === 'reopen' ? 'Reopening the case' : '';
       },
 
       // ── Suspend and lift ───────────────────────────────
@@ -1318,8 +1327,8 @@ document.addEventListener('alpine:init', function () {
         }
       },
 
-      // Closing gives the focus back to what opened the dialog, or to the line
-      // that reports the outcome when that button is gone.
+      // Closing gives the focus back to what opened the dialog, or to the
+      // heading of its section when that button is gone.
       closeDialog(returnFocus) {
         var d = this.dialog;
         if (!d.open) { return; }
@@ -1329,8 +1338,7 @@ document.addEventListener('alpine:init', function () {
         if (!returnFocus) { return; }
         this.focusSoon(function () {
           if (opener && document.body.contains(opener) && opener.offsetParent !== null) { return opener; }
-          return document.getElementById('case-result') || document.getElementById('actions-title') ||
-            document.getElementById('suspended-help');
+          return document.getElementById('actions-title') || document.getElementById('suspended-help');
         });
       },
 
@@ -1405,7 +1413,33 @@ document.addEventListener('alpine:init', function () {
 
       showNewReports() {
         this.newReports = 0;
+        this.result = '';
         this.loadCase(false);
+      },
+
+      // ── Toast ──────────────────────────────────────────
+      // A result hides itself after a while, but not while the pointer or the
+      // focus is on it, and not while it offers new reports to load.
+      armToast() {
+        var self = this;
+        clearTimeout(this.toastTimer);
+        this.toastTimer = null;
+        if (!this.result || this.toastHeld || this.newReports > 0) { return; }
+        this.toastTimer = setTimeout(function () { self.result = ''; }, TOAST_MS);
+      },
+
+      holdToast(held) {
+        this.toastHeld = held;
+        this.armToast();
+      },
+
+      dismissToast() {
+        var toast = document.getElementById('toast');
+        var hadFocus = toast && toast.contains(document.activeElement);
+        this.result = '';
+        this.newReports = 0;
+        this.toastHeld = false;
+        if (hadFocus) { this.focusFirst('actions-title', 'suspended-help'); }
       },
 
       // ── Suspended view ─────────────────────────────────
@@ -1426,7 +1460,7 @@ document.addEventListener('alpine:init', function () {
       },
 
       // After a suspension from the list or by handle: the list is read again
-      // and the focus goes to the row of the account, or to the result line when
+      // and the focus goes to the row of the account, or to the help line when
       // that row is on another page.
       async afterSuspended(subject) {
         this.lookupReset();
@@ -1434,7 +1468,7 @@ document.addEventListener('alpine:init', function () {
         await this.loadSuspended();
         await this.$nextTick();
         var listed = this.suspended.items.some(function (entry) { return entry.actor === subject.id && entry.here; });
-        this.focusFirst(listed ? 'unsuspend-' + subject.id : 'suspended-result');
+        this.focusFirst(listed ? 'unsuspend-' + subject.id : 'suspended-help');
       },
 
       // After a lift from the list the focus goes to the button of the next row,

@@ -42,7 +42,7 @@ New reports appear after you press **Refresh**. If a report arrives while you re
 | **Suspend user** (user of this server) | The user can't sign in, open sessions and API tokens stop working. Their profile, trails, lists, comments and summit logs are hidden, and so are comments and summit logs that other people wrote on their trails. Nothing is deleted. Closes the open reports on them and their content. | Other servers are sent an update that marks the account as suspended. |
 | **Suspend user** (user of another server) | Hides the user and everything from them. What they send while suspended is dropped. Follows of them by users here pause. Closes the open reports on them and their content. | Nothing is sent. |
 | **Unsuspend user** | Shows the user and their content again. A local user can sign in again. | For a local user, other servers are told that the account is active again. |
-| **Reopen** (on a resolved report) | Opens that report again. It does not undo anything that was done to the content. | Nothing. |
+| **Reopen** (on a case without open reports, in place of Resolve without action) | Opens the reports that the last decision on the case closed, one per reporter and category. It does not undo anything that was done to the content. | Nothing. |
 
 Reporters are not told how a report was handled, and the author is not told that content was reported.
 
