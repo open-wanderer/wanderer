@@ -10,6 +10,7 @@
 
 <script lang="ts">
     import { closeDropdownOnEscape } from "#lib/util/dropdown_escape.ts";
+    import { placeDropdownMenu, type DropdownPlacement } from "#lib/util/dropdown_position.ts";
     import { tick, type Snippet } from "svelte";
     import { fly } from "svelte/transition";
 
@@ -18,9 +19,10 @@
         size?: string;
         children?: Snippet<[any]>;
         onchange?: (item: DropdownItem) => void;
+        onmenuopen?: () => void;
     }
 
-    let { items = [], size = "regular", children, onchange }: Props = $props();
+    let { items = [], size = "regular", children, onchange, onmenuopen }: Props = $props();
 
     let isOpen = $state(false);
     let dropdownRoot: HTMLDivElement;
@@ -28,61 +30,67 @@
         if (isOpen) closeDropdownOnEscape(event, dropdownRoot, () => isOpen = false);
     }
 
-    let dropdownElement: HTMLUListElement | undefined = $state();
+    let menuElement: HTMLUListElement | undefined = $state();
     let dropdownToggleElement: HTMLDivElement;
+    let originProbe: HTMLSpanElement | undefined = $state();
+    let placement: DropdownPlacement | undefined = $state();
 
-    export async function toggleMenu(e: MouseEvent) {
+    export function toggleMenu(e: MouseEvent): void {
         e.stopPropagation();
         e.preventDefault();
 
         isOpen = !isOpen;
 
-        if (isOpen && dropdownElement) {
-            await tick();
-
-            const toggleRect = dropdownToggleElement.getBoundingClientRect();
-            const dropdownRect = dropdownElement.getBoundingClientRect();
-            dropdownElement.style.visibility = "";
-
-            // Viewport dimensions
-            const viewportHeight = window.innerHeight;
-            const spaceBelowViewport = viewportHeight - toggleRect.bottom;
-            const spaceAboveViewport = toggleRect.top;
-
-            // Container dimensions
-            const scrollContainer =
-                dropdownElement.closest(".scroll-x-only") ?? document.body;
-            const containerRect = scrollContainer.getBoundingClientRect();
-            const spaceBelowContainer =
-                containerRect.bottom - toggleRect.bottom;
-            const spaceAboveContainer = toggleRect.top - containerRect.top;
-
-            // Effective space
-            const spaceBelow = Math.min(
-                spaceBelowViewport,
-                spaceBelowContainer,
-            );
-            const spaceAbove = Math.min(
-                spaceAboveViewport,
-                spaceAboveContainer,
-            );
-
-            // Determine direction
-            const openUpward =
-                spaceBelow < dropdownRect.height &&
-                spaceAbove > dropdownRect.height;
-
-            if (openUpward) {
-                dropdownElement.classList.remove("rounded-b-xl");
-                dropdownElement.classList.add("rounded-t-xl");
-                dropdownElement.style.top = `${-8 - dropdownRect.height}px`;
-            } else {
-                dropdownElement.classList.remove("rounded-t-xl");
-                dropdownElement.classList.add("rounded-b-xl");
-                dropdownElement.style.top = `${toggleRect.height + 8}px`;
-            }
+        if (isOpen) {
+            placement = undefined;
+            onmenuopen?.();
         }
     }
+
+    function placeMenu(menu: HTMLUListElement): void {
+        const toggle = dropdownToggleElement.getBoundingClientRect();
+        // A max height from an earlier placement must not hide how tall the menu really is.
+        const borders = menu.offsetHeight - menu.clientHeight;
+        const origin = originProbe?.getBoundingClientRect();
+        placement = placeDropdownMenu({
+            toggle,
+            menu: { width: menu.offsetWidth, height: menu.scrollHeight + borders },
+            viewport: {
+                width: document.documentElement.clientWidth,
+                height: window.innerHeight,
+            },
+            origin: { x: origin?.left ?? 0, y: origin?.top ?? 0 },
+        });
+    }
+
+    // The menu is fixed so overflow ancestors cannot clip it; it is measured after it rendered,
+    // again when its size changes (late items) and when the page scrolls or resizes.
+    $effect(() => {
+        const menu = menuElement;
+        if (!isOpen || !menu) return;
+
+        let active = true;
+        const replace = () => {
+            if (active) placeMenu(menu);
+        };
+        const handleScroll = (event: Event) => {
+            if (event.target instanceof Node && menu.contains(event.target)) return;
+            replace();
+        };
+
+        const observer = new ResizeObserver(replace);
+        observer.observe(menu);
+        window.addEventListener("resize", replace);
+        document.addEventListener("scroll", handleScroll, true);
+        tick().then(replace);
+
+        return () => {
+            active = false;
+            observer.disconnect();
+            window.removeEventListener("resize", replace);
+            document.removeEventListener("scroll", handleScroll, true);
+        };
+    });
 
     function closeMenu() {
         isOpen = false;
@@ -128,13 +136,28 @@
     </div>
 
     {#if isOpen}
+        <!-- Zero-size fixed probe: its position is the origin of the containing block for fixed descendants
+             (0, 0 unless a transformed or filtered ancestor establishes one). -->
+        <span
+            aria-hidden="true"
+            class="fixed top-0 left-0 w-0 h-0 pointer-events-none"
+            style="transition: none"
+            bind:this={originProbe}
+        ></span>
         <ul
-            class="menu absolute bg-menu-background border border-input-border shadow-md rounded-l-xl rounded-b-xl right-0 overflow-hidden"
+            class="menu fixed bg-menu-background border border-input-border shadow-md rounded-l-xl overflow-hidden"
             class:none={isOpen}
+            class:rounded-b-xl={!placement?.upward}
+            class:rounded-t-xl={placement?.upward}
             style="z-index: 1001"
+            style:visibility={placement ? "visible" : "hidden"}
+            style:top="{placement?.top ?? 0}px"
+            style:left="{placement?.left ?? 0}px"
+            style:max-height={placement?.maxHeight != null ? `${placement.maxHeight}px` : undefined}
+            style:overflow-y={placement?.maxHeight != null ? "auto" : undefined}
             in:fly={{ y: -10, duration: 150 }}
             out:fly={{ y: -10, duration: 150 }}
-            bind:this={dropdownElement}
+            bind:this={menuElement}
         >
             {#each items as item}
                 {#if item.separator}

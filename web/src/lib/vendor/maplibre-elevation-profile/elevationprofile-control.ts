@@ -184,6 +184,24 @@ export class ElevationProfileControl implements IControl {
         this.settings.onToggle?.(this.isProfileShown);
     }
 
+    /**
+     * Shows or hides the toggle button, e.g. for a track that has no elevation
+     * to chart. Hiding it also closes the profile. A button hidden by the
+     * `showButton` option stays hidden.
+     */
+    setToggleVisible(visible: boolean): void {
+        if (this.buttonContainer) {
+            if (visible && this.settings.showButton !== false) {
+                this.buttonContainer.style.removeProperty("display");
+            } else {
+                this.buttonContainer.style.setProperty("display", "none");
+            }
+        }
+        if (!visible) {
+            this.hideProfile();
+        }
+    }
+
     showProfile() {
         this.profileContainer?.style.setProperty("display", "inherit");
         this.isProfileShown = true;

@@ -24,6 +24,7 @@ import (
 	"pocketbase/pluginsystem"
 	"pocketbase/routes"
 	"pocketbase/services/regions"
+	"pocketbase/services/trackfile"
 
 	_ "pocketbase/migrations"
 	"pocketbase/util"
@@ -224,6 +225,7 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordUpdateRequest("trails", "lists").BindFunc(hooks.PreserveLocalObjectSyncState())
 	app.OnRecordCreateRequest("trails").BindFunc(hooks.ValidateTrailSubcategoryHandler())
 	app.OnRecordUpdateRequest("trails").BindFunc(hooks.ValidateTrailSubcategoryHandler())
+	hooks.BindGpxRequestHooks(app)
 	app.OnRecordCreate("trails").BindFunc(hooks.SetTrailCompletedAtHandler())
 	app.OnRecordUpdate("trails").BindFunc(hooks.SetTrailCompletedAtHandler())
 	app.OnRecordAfterCreateSuccess("trails").BindFunc(hooks.CreateTrailHandler(client))
@@ -243,6 +245,7 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 		app.OnRecordCreate(collection).BindFunc(hooks.RoutePlaceholderHandler())
 		app.OnRecordUpdate(collection).BindFunc(hooks.RoutePlaceholderHandler())
 	}
+	hooks.BindTrackHooks(app)
 
 	app.OnRecordCreateRequest("waypoints").BindFunc(hooks.CreateWaypointHandler())
 
@@ -341,6 +344,9 @@ func onBeforeServeHandler(client meilisearch.ServiceManager) func(se *core.Serve
 func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	se.Router.GET("/health", routes.Health)
 	se.Router.GET("/trail/gpx-limit", routes.TrailGpxLimit)
+	routes.RegisterGpxMeasure(se.Router)
+	routes.RegisterValhalla(se.Router)
+	routes.RegisterTrackRoutes(se.Router)
 
 	se.Router.POST("/auth/token", routes.AuthToken)
 	se.Router.POST("/user/email", routes.UserEmailChange)
@@ -490,6 +496,12 @@ func initData(app core.App, client meilisearch.ServiceManager) error {
 	if err := federation.InitInstanceActor(app); err != nil {
 		app.Logger().Error(fmt.Sprintf("Failed to initialize instance actor: %v", err))
 	}
+	// The track backfill stops when the app terminates.
+	ctx, cancel := context.WithCancel(context.Background())
+	app.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
+		cancel()
+		return e.Next()
+	})
 	go func() {
 		backfilled := backfillPolylines(app)
 		rebuilt, err := initMeilisearchDocuments(app, client)
@@ -503,8 +515,23 @@ func initData(app core.App, client meilisearch.ServiceManager) error {
 		if err := repairRebuiltSearchIndexes(app, client, rebuilt); err != nil {
 			app.Logger().Error(fmt.Sprintf("Unable to repair rebuilt search indexes: %v", err))
 		}
+		// Last, so polylines and search come first. No reindex afterwards:
+		// search documents carry no track and no `updated`, the backfill keeps
+		// elevation_dem and the terrain gain and loss, and file_has_elevation
+		// matters to clients only on rows with elevation_dem, which a hooked
+		// save has already indexed.
+		backfillTracks(ctx, app)
 	}()
 	return nil
+}
+
+// backfillTracks gives records stored before the track existed their track,
+// gently and without hooks (see trackfile.Backfill).
+func backfillTracks(ctx context.Context, app core.App) {
+	log.Printf("backfill track started")
+	stats := trackfile.Backfill(ctx, app, trackfile.DefaultBackfillOptions())
+	log.Printf("backfill track completed: written=%d terminal=%d skipped=%d failed=%d deferred=%d",
+		stats.Written, stats.Terminal, stats.Skipped, stats.Failed, stats.Deferred)
 }
 
 func initPlugins(app core.App) {
@@ -607,10 +634,12 @@ func searchIndexSettings() map[string]meilisearch.Settings {
 		"trails": {
 			Pagination:           &meilisearch.Pagination{MaxTotalHits: 1_000},
 			SearchableAttributes: []string{"author_name", "name", "description", "location", "tags"},
+			// Documents indexed before elevation_dem existed lack the key, so
+			// only `elevation_dem = true` selects reliably.
 			FilterableAttributes: []string{
 				"id", "_geo", "author", "category_id", "subcategory_id",
 				"is_federated", "completed", "date", "difficulty", "distance",
-				"elevation_gain", "elevation_loss", "likes", "public", "shares",
+				"elevation_gain", "elevation_loss", "elevation_dem", "likes", "public", "shares",
 				"tags", "min_lat", "max_lat", "min_lon", "max_lon", "bounding_box_diagonal",
 			},
 			SortableAttributes: []string{

@@ -259,7 +259,18 @@ class AppLocalizationsIt extends AppLocalizations {
   String get elevation_loss => 'Perdita di quota';
 
   @override
+  String get elevation_no_terrain_data =>
+      'There is no usable terrain data for this track. Nothing was changed.';
+
+  @override
   String get elevation_profile => 'Elevation Profile';
+
+  @override
+  String get elevation_update_failed =>
+      'The elevation could not be updated. Nothing was changed.';
+
+  @override
+  String get elevation_updated => 'Elevation updated';
 
   @override
   String get email => 'Email';
@@ -333,6 +344,20 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get from_photos => 'From Photos';
+
+  @override
+  String get gpx_error_malformed => 'The GPX file could not be read.';
+
+  @override
+  String get gpx_error_too_complex =>
+      'The GPX track is too complex to process.';
+
+  @override
+  String get gpx_error_too_large => 'The GPX file is too large.';
+
+  @override
+  String get gpx_error_truncated =>
+      'The GPX file is incomplete. Export it again and try once more.';
 
   @override
   String get help => 'Aiuto';
@@ -832,6 +857,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get units => 'Unità';
 
   @override
+  String get update_elevation_with_terrain_data =>
+      'Update elevation with terrain data';
+
+  @override
   String get users => 'Users';
 
   @override
@@ -1097,6 +1126,9 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get use_custom_url_instead => 'Use custom URL instead';
+
+  @override
+  String get reset_elevation_data => 'Reset elevation data';
 
   @override
   String get select_instance => 'Select Instance';

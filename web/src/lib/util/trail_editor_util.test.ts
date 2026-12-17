@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import GPX from "#lib/models/gpx/gpx.ts";
 import { Trail } from "#lib/models/trail.ts";
 import { Waypoint } from "#lib/models/waypoint.ts";
-import { copyTrailEditorValues, initialTrailFormValues } from "./trail_editor_util";
+import { APIError } from "#lib/util/api_util.ts";
+import {
+    copyTrailEditorValues,
+    editorSnapshot,
+    editorUnchanged,
+    initialTrailFormValues,
+    routeCalculationErrorText,
+} from "./trail_editor_util";
 
 describe("initialTrailFormValues", () => {
     it.each([false, true])("preserves an existing trail's public value of %s", (isPublic) => {
@@ -122,5 +129,53 @@ describe("copyTrailEditorValues", () => {
         expect(form.expand!.gpx).toBeInstanceOf(GPX);
         expect(form.expand!.gpx).not.toBe(saved.expand!.gpx);
         expect(typeof form.expand!.gpx!.getTotals).toBe("function");
+    });
+});
+
+describe("editorUnchanged", () => {
+    const route = () => ({ undoStack: [1], redoStack: [], anchors: [1, 2] });
+
+    it("is true when neither the form nor the route changed", () => {
+        const form = { name: "Walk", expand: { waypoints: [new Waypoint(47, 11)] } };
+        const before = editorSnapshot(form, route());
+        expect(editorUnchanged(before, editorSnapshot(form, route()))).toBe(true);
+    });
+
+    it("sees an edit made to the form in place", () => {
+        const form = { name: "Walk", expand: { waypoints: [new Waypoint(47, 11)] } };
+        const before = editorSnapshot(form, route());
+        form.name = "Renamed";
+        expect(editorUnchanged(before, editorSnapshot(form, route()))).toBe(false);
+        form.name = "Walk";
+        form.expand.waypoints[0].name = "Hut";
+        expect(editorUnchanged(before, editorSnapshot(form, route()))).toBe(false);
+    });
+
+    it("ignores the location, which reverse geocodes write on their own", () => {
+        const form = { name: "Walk", location: "" };
+        const before = editorSnapshot(form, route());
+        form.location = "Innsbruck";
+        expect(editorUnchanged(before, editorSnapshot(form, route()))).toBe(true);
+    });
+
+    it("sees a route edit, an undo and an anchor change", () => {
+        const form = new Trail("Walk");
+        const before = editorSnapshot(form, route());
+        expect(editorUnchanged(before, editorSnapshot(form, { ...route(), undoStack: [1, 2] }))).toBe(false);
+        expect(editorUnchanged(before, editorSnapshot(form, { ...route(), redoStack: [1] }))).toBe(false);
+        expect(editorUnchanged(before, editorSnapshot(form, { ...route(), anchors: [1] }))).toBe(false);
+    });
+});
+
+describe("routeCalculationErrorText", () => {
+    it.each([
+        ["the backend's generic upstream code", new APIError(502, "valhalla_error"), "Error calculating route"],
+        ["routing not configured", new APIError(400, "VALHALLA_URL not set"), "VALHALLA_URL not set"],
+        ["a failed upstream request", new APIError(502, "Valhalla request failed"), "Valhalla request failed"],
+        ["a missing message", new APIError(400, undefined as unknown as string), "Error calculating route"],
+        ["a plain error", new Error("boom"), "boom"],
+        ["a value that is not an error", "x", "Error calculating route"],
+    ])("reads %s", (_name, error, text) => {
+        expect(routeCalculationErrorText(error)).toBe(text);
     });
 });

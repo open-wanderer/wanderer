@@ -95,6 +95,8 @@ func documentFromTrailRecord(r *core.Record, author *core.Record, includeShares 
 		"elevation_loss":             r.GetFloat("elevation_loss"),
 		"duration":                   r.GetFloat("duration"),
 		"moving_duration":            r.GetFloat("moving_duration"),
+		"elevation_dem":              r.GetBool("elevation_dem"),
+		"file_has_elevation":         r.GetBool("file_has_elevation"),
 		"difficulty":                 trailSearchDifficulty(r.GetString("difficulty")),
 		"category":                   category,
 		"category_id":                categoryIDValue,

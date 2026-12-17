@@ -182,3 +182,59 @@ final class SelectedServerIncompatibleProvider
 
 String _$selectedServerIncompatibleHash() =>
     r'83f31f91a4d744e1954152fb65653003f0923e18';
+
+/// Whether the signed-in user's server can fetch terrain heights, from its
+/// NodeInfo. False while that is unknown or nobody is signed in, so the
+/// elevation items stay hidden. A restored session has no selected server,
+/// so this reads the server the session belongs to.
+
+@ProviderFor(terrainElevationAvailable)
+final terrainElevationAvailableProvider = TerrainElevationAvailableProvider._();
+
+/// Whether the signed-in user's server can fetch terrain heights, from its
+/// NodeInfo. False while that is unknown or nobody is signed in, so the
+/// elevation items stay hidden. A restored session has no selected server,
+/// so this reads the server the session belongs to.
+
+final class TerrainElevationAvailableProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  /// Whether the signed-in user's server can fetch terrain heights, from its
+  /// NodeInfo. False while that is unknown or nobody is signed in, so the
+  /// elevation items stay hidden. A restored session has no selected server,
+  /// so this reads the server the session belongs to.
+  TerrainElevationAvailableProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'terrainElevationAvailableProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$terrainElevationAvailableHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return terrainElevationAvailable(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$terrainElevationAvailableHash() =>
+    r'652869c8fc1a4e74558604b42f0279df1be1d0dd';

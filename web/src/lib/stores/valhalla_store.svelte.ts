@@ -75,7 +75,17 @@ export function setRoute(newRoute: GPX, undoable: boolean = false) {
 
 }
 
+/**
+ * The longitude in [-180, 180). Clicks on a repeated copy of the world map lie outside that range,
+ * which the backend refuses.
+ */
+export function wrapLongitude(lon: number): number {
+    return ((((lon + 180) % 360) + 360) % 360) - 180;
+}
+
 export async function calculateRouteBetween(startLat: number, startLon: number, endLat: number, endLon: number, options: RoutingOptions) {
+    startLon = wrapLongitude(startLon);
+    endLon = wrapLongitude(endLon);
 
     let shape;
     let duration: number;
@@ -241,10 +251,6 @@ export function resetRoute() {
     })
 
     valhallaStore.anchors = []
-}
-
-export async function recalculateHeight() {
-    await valhallaStore.route.correctElevation();
 }
 
 export async function splitSegment(index: number, pos: LngLat) {
