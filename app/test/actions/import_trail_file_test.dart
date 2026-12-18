@@ -23,6 +23,7 @@ class _FakeApi extends Api {
   final bool shouldFail;
 
   int requestCount = 0;
+  final List<String> paths = [];
 
   @override
   Dio build() {
@@ -31,6 +32,7 @@ class _FakeApi extends Api {
       InterceptorsWrapper(
         onRequest: (options, handler) {
           requestCount++;
+          paths.add(options.path);
           if (shouldFail) {
             handler.reject(
               DioException(
@@ -317,7 +319,14 @@ void main() {
     /// Pumps a minimal `GoRouter` (rather than `_pumpRef`'s bare `Consumer`)
     /// so `importTrailFile`'s `navContext.push('/trail/create/edit', ...)`
     /// handoff has somewhere real to land.
-    Future<({WidgetRef ref, BuildContext context, _FakeOnlineStatus status})>
+    Future<
+      ({
+        WidgetRef ref,
+        BuildContext context,
+        _FakeOnlineStatus status,
+        _FakeApi api,
+      })
+    >
     pumpRouterRef(
       WidgetTester tester, {
       required bool online,
@@ -326,6 +335,7 @@ void main() {
       late WidgetRef capturedRef;
       late BuildContext capturedContext;
       final status = _FakeOnlineStatus(online);
+      final api = _FakeApi(shouldFail: shouldFailAll);
       final router = GoRouter(
         initialLocation: '/',
         routes: [
@@ -348,7 +358,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            apiProvider.overrideWith(() => _FakeApi(shouldFail: shouldFailAll)),
+            apiProvider.overrideWith(() => api),
             onlineStatusProvider.overrideWith(() => status),
           ],
           child: MaterialApp.router(
@@ -358,7 +368,12 @@ void main() {
           ),
         ),
       );
-      return (ref: capturedRef, context: capturedContext, status: status);
+      return (
+        ref: capturedRef,
+        context: capturedContext,
+        status: status,
+        api: api,
+      );
     }
 
     testWidgets(
@@ -532,6 +547,33 @@ void main() {
         expect(pendingImportedTrail, isNotNull);
       },
     );
+
+    // The device's numbers stand until the save; the server measures the file
+    // again then.
+    for (final online in [true, false]) {
+      testWidgets('${online ? 'online' : 'offline'}: a .gpx import keeps the '
+          'device numbers and sends no /gpx/measure request', (tester) async {
+        final path = writeTempGpx();
+        final pumped = await pumpRouterRef(tester, online: online);
+        final l10n = AppLocalizations.of(pumped.context)!;
+
+        await tester.runAsync(
+          () => importTrailFile(
+            ref: pumped.ref,
+            path: path,
+            name: 'track.gpx',
+            navContext: pumped.context,
+            l10n: l10n,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(pumped.ref.read(toastProvider), isEmpty);
+        expect(pendingImportedTrail, isNotNull);
+        expect(pendingImportedTrail!.distance, greaterThan(0));
+        expect(pumped.api.paths, isNot(contains('/gpx/measure')));
+      });
+    }
   });
 
   group('convert-endpoint call-site gate', () {

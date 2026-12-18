@@ -1,48 +1,28 @@
 ---
 title: Edit the "About" section
-description: How to how to edit the "About" section
+description: How to edit the "About" section
 ---
 
-Users that are not logged in will see an _About_ section on the front page of of <span class="-tracking-[0.075em]">wanderer</span>. You can completely customize this section to give users important information about your specific instance. 
+Visitors who are not logged in see an _About_ section on the landing page of <span class="-tracking-[0.075em]">wanderer</span>. Use it to tell them about your instance.
 
-![About](../../../../assets/guides/wanderer_about.png)
+1. Open the PocketBase dashboard, for example `http://localhost:8090/_/`, and log in as a superuser.
+2. Open the `instance_settings` collection and edit the existing record.
+3. Write your text in the `about` field and save.
 
-The content of the _About_ section is written in [Markdown](https://www.markdownguide.org/cheat-sheet/). E.g. the default content that you see above looks as follows:
+The text appears the next time the landing page is loaded. No restart is needed.
 
-```Markdown
-Welcome to wanderer, a self-hosted service for managing and sharing your outdoor adventures.
+You can use headings, lists, links, tables, images, bold and italic text. Colors, font sizes and alignment are not kept, so that the text stays readable in the light and dark theme. Visitors usually cannot reach your PocketBase dashboard, so insert images by a public URL instead of picking them from a collection.
 
-With wanderer you can:
-- Upload and store your GPS tracks (GPX files)
-- Organize routes with descriptions, waypoints, photos, and tags
-- Search and filter through your personal trail library
-- Optionally connect with other wanderer instances via ActivityPub to share tracks across the Fediverse
-- And much more
+The other landing page settings are described in [Landing page and footer](/run/frontend-configuration/instance-settings).
 
-wanderer is designed for explorers who value privacy, control, and open technology.
-```
+## Moving from `about.md`
 
-Depending on how you installed <span class="-tracking-[0.075em]">wanderer</span> the process of editing the content looks slightly different:
+:::caution
+Overriding `about.md` is deprecated and will be removed in a future release.
+:::
 
-## Installed via Docker
+Earlier versions read the text from a Markdown file mounted at `/app/build/client/md/about.md`. <span class="-tracking-[0.075em]">wanderer</span> only uses that file while the `about` field is empty, and may show the default text instead of yours.
 
-1. Open your docker-compose.yml file.
-2. Find the `volumes` section of the `web` container.
-3. Look for the following line (it is commented out by default):
-```yaml 
- - ./data/about.md:/app/build/client/md/about.md
- ```
-4. Uncomment the line (remove the `#` at the beginning, if present).
-5. Make sure the left-hand side (`./data/about.md`) points to a valid Markdown file on your host machine.
-6. Save your changes and restart the container:
-```bash
-docker compose restart web
-```
-7. Whatever you put in that Markdown file will now appear in the _About_ section.
-
- ## Installed from source
-1. Navigate to the `web/build/client/md/` directory.
-2. Open the file `about.md` in your text editor of choice.
-3. Replace the contents with your own Markdown text.
-4. Save the file.
-5. No rebuild is required — the file is loaded dynamically at runtime.
+1. Copy your text into the `about` field. The editor does not convert Markdown, so apply the formatting there or paste the rendered text.
+2. Remove the `about.md` line from the `volumes` section of the `web` service in your `docker-compose.yml`.
+3. Run `docker compose up -d`.

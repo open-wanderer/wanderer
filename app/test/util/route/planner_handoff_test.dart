@@ -1466,6 +1466,47 @@ void main() {
         expect(merged.trks.single.trksegs.single.trkpts.first.ele, 500.0);
       });
 
+      test('takes the track metadata from the first track with a usable '
+          'point', () {
+        final source = parseGpxSafely(
+          '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">'
+          '<trk><name>Empty</name><trkseg></trkseg></trk>'
+          '<trk><name>Walked</name><type>hiking</type><trkseg>'
+          '<trkpt lat="47.0" lon="9.0"/><trkpt lat="47.001" lon="9.001"/>'
+          '</trkseg></trk></gpx>',
+        );
+
+        final merged = mergeHeightsIntoGpx(shape, const [], source: source);
+
+        expect(merged.trks.single.name, 'Walked');
+        expect(merged.trks.single.type, 'hiking');
+      });
+
+      test('a snapped multi-route file becomes one named track and keeps '
+          'its routes', () {
+        final source = parseGpxSafely(
+          '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">'
+          '<rte><name>Ascent</name><desc>Up</desc>'
+          '<rtept lat="47.0" lon="9.0"/><rtept lat="47.001" lon="9.001"/></rte>'
+          '<rte><name>Descent</name><desc>Down</desc>'
+          '<rtept lat="47.002" lon="9.002"/><rtept lat="47.003" lon="9.003"/>'
+          '</rte></gpx>',
+        );
+        final snapped = [
+          {'lat': 47.0, 'lon': 9.0},
+          {'lat': 47.0015, 'lon': 9.0015},
+          {'lat': 47.003, 'lon': 9.003},
+        ];
+
+        final merged = mergeHeightsIntoGpx(snapped, const [], source: source);
+
+        expect(merged.trks.single.name, 'Ascent');
+        expect(merged.trks.single.desc, 'Up\n\nDown');
+        expect(merged.trks.single.trksegs.single.trkpts, hasLength(3));
+        expect(merged.rtes, hasLength(2));
+        expect(computeTrailMetrics(merged).pointCount, 3);
+      });
+
       test('the draft trail built from the merged document keeps the '
           'GPX\'s own name, description and waypoints', () {
         final source = parseGpxSafely(sourceXml);
@@ -1894,6 +1935,32 @@ void main() {
         contains('second'),
         reason: 'track 2..n metadata was silently dropped',
       );
+    });
+  });
+
+  group('anchorsFromTrack skips tracks without a usable point', () {
+    test('a leading empty track does not hide the next track', () {
+      final gpx = parseGpxSafely(
+        '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">'
+        '<trk><trkseg/></trk>'
+        '<trk><trkseg><trkpt lat="47.0" lon="11.0"/><trkpt lat="47.1" lon="11.0"/>'
+        '</trkseg></trk></gpx>',
+      );
+
+      final anchors = anchorsFromTrack(gpx);
+
+      expect([for (final a in anchors) a.lat], [47.0, 47.1]);
+      expect(segmentPolylinesFromTrack(gpx, anchors).single, hasLength(2));
+    });
+
+    test('routes beside tracks without points give the anchors', () {
+      final gpx = parseGpxSafely(
+        '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">'
+        '<rte><rtept lat="46.5" lon="10.5"/><rtept lat="46.6" lon="10.5"/></rte>'
+        '<trk/></gpx>',
+      );
+
+      expect([for (final a in anchorsFromTrack(gpx)) a.lat], [46.5, 46.6]);
     });
   });
 }

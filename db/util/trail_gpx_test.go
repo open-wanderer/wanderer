@@ -2,12 +2,12 @@ package util
 
 import (
 	"errors"
-	"io"
 	"strings"
 	"testing"
 
 	"github.com/pocketbase/pocketbase/core"
 	pbtests "github.com/pocketbase/pocketbase/tests"
+	"pocketbase/gpx"
 )
 
 func emptyGPXTrail(t *testing.T) (core.App, *core.Record) {
@@ -18,7 +18,7 @@ func emptyGPXTrail(t *testing.T) (core.App, *core.Record) {
 	}
 	t.Cleanup(app.Cleanup)
 	collection := core.NewBaseCollection("geometry_trails")
-	collection.Fields.Add(&core.TextField{Name: "gpx"})
+	collection.Fields.Add(&core.FileField{Name: "gpx", MaxSelect: 1})
 	if err := app.Save(collection); err != nil {
 		t.Fatal(err)
 	}
@@ -44,16 +44,16 @@ func emptyGPXTrail(t *testing.T) (core.App, *core.Record) {
 
 func TestTrailCoordinatesRejectsEmptyGPX(t *testing.T) {
 	app, trail := emptyGPXTrail(t)
-	if _, err := TrailCoordinates(app, trail); !errors.Is(err, io.EOF) {
-		t.Fatalf("empty GPX error = %v, want EOF", err)
+	if _, err := TrailCoordinates(app, trail); !errors.Is(err, gpx.ErrMalformed) {
+		t.Fatalf("empty GPX error = %v, want ErrMalformed", err)
 	}
 }
 
 func TestComputeTrailGeometryRejectsEmptyGPX(t *testing.T) {
 	app, trail := emptyGPXTrail(t)
 	_, err := ComputeTrailGeometry(app, trail)
-	if !errors.Is(err, io.EOF) {
-		t.Fatalf("empty GPX error = %v, want EOF", err)
+	if !errors.Is(err, gpx.ErrMalformed) {
+		t.Fatalf("empty GPX error = %v, want ErrMalformed", err)
 	}
 	if !strings.Contains(err.Error(), `parse gpx file "`+trail.BaseFilesPath()+`/empty.gpx"`) {
 		t.Fatalf("parse error has no file path: %v", err)

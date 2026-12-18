@@ -6,6 +6,8 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/base/trail_map.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
+import 'package:wanderer/components/trail/trail_panel.dart'
+    show showsElevationChart;
 import 'package:wanderer/components/trail/waypoint_sheet.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
@@ -105,6 +107,10 @@ class _TrailDetailMapScreenState extends ConsumerState<TrailDetailMapScreen> {
   Widget _buildMap(BuildContext context, Trail trail) {
     // `.value`, not `.requireValue` — see the note in navigation_screen.
     final user = ref.watch(authProvider).value;
+    // A track the server marked without elevation has no chart: the panel and
+    // its toggle are gone, and everything that offsets for the panel treats
+    // it as closed.
+    final chartOpen = showsElevationChart(trail) && showElevationProfile;
 
     return Stack(
       children: [
@@ -117,7 +123,7 @@ class _TrailDetailMapScreenState extends ConsumerState<TrailDetailMapScreen> {
             selectedWaypoint: selectedWaypoint,
             showLocation: true,
             initialCameraFitPadding: EdgeInsets.only(
-              bottom: 300,
+              bottom: showsElevationChart(trail) ? 300 : 100,
               left: 40,
               right: 40,
               top: 40,
@@ -142,8 +148,8 @@ class _TrailDetailMapScreenState extends ConsumerState<TrailDetailMapScreen> {
             right: 16,
             bottom:
                 trail.expand?.gpx != null &&
-                    (showElevationProfile || selectedWaypoint != null)
-                ? showElevationProfile
+                    (chartOpen || selectedWaypoint != null)
+                ? chartOpen
                       ? 258
                       : 286
                 : 16,
@@ -176,7 +182,7 @@ class _TrailDetailMapScreenState extends ConsumerState<TrailDetailMapScreen> {
             ),
           ),
 
-        if (trail.expand?.gpx != null && showElevationProfile)
+        if (chartOpen)
           Align(
             alignment: Alignment.bottomCenter,
             child: Container(
@@ -271,7 +277,8 @@ class _TrailDetailMapScreenState extends ConsumerState<TrailDetailMapScreen> {
               visualDensity: VisualDensity.compact,
               onPressed: () {
                 final padding =
-                    !showElevationProfile && selectedWaypoint == null
+                    !(showsElevationChart(trail) && showElevationProfile) &&
+                        selectedWaypoint == null
                     ? EdgeInsets.all(40)
                     : EdgeInsets.only(
                         bottom: 300,
@@ -285,16 +292,17 @@ class _TrailDetailMapScreenState extends ConsumerState<TrailDetailMapScreen> {
                 );
               },
             ),
-            IconButton(
-              icon: FaIcon(FontAwesomeIcons.mountain, size: 18),
-              visualDensity: VisualDensity.compact,
-              onPressed: () {
-                setState(() {
-                  showElevationProfile = !showElevationProfile;
-                  selectedWaypoint = null;
-                });
-              },
-            ),
+            if (showsElevationChart(trail))
+              IconButton(
+                icon: FaIcon(FontAwesomeIcons.mountain, size: 18),
+                visualDensity: VisualDensity.compact,
+                onPressed: () {
+                  setState(() {
+                    showElevationProfile = !showElevationProfile;
+                    selectedWaypoint = null;
+                  });
+                },
+              ),
           ],
         ),
       ),

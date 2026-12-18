@@ -572,40 +572,61 @@ describe("GPX.parse", () => {
         expect(trackPointCount(gpx)).toBe(2);
     });
 
-});
+    it("promotes the routes when no track has a usable point", () => {
+        for (const empty of ["<trk></trk>", "<trk/>", "<trk><trkseg/></trk>", `<trk><trkseg><trkpt lat="47"/></trkseg></trk>`]) {
+            const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}">${route(2)}${empty}</gpx>`);
 
-describe("correctElevation", () => {
-    const stored = `<gpx version="1.1" xmlns="${GPX_NS}"><trk><trkseg>` +
-        `<trkpt lat="47" lon="11"><ele>500</ele></trkpt>` +
-        `<trkpt lat="47.001" lon="11.001"><ele>510</ele></trkpt>` +
-        `<trkpt lat="47.002" lon="11.002"><ele>520</ele></trkpt>` +
-        `</trkseg></trk></gpx>`;
-    const respond = (body: unknown) => async () => Response.json(body);
-    const elevations = (gpx: GPX) => gpx.flatten().map((pt) => pt.ele);
-
-    it.each([
-        ["no height array", {}],
-        ["an empty height array", { height: [] }],
-        ["a short height array", { height: [600, 610] }],
-        ["a long height array", { height: [600, 610, 620, 630] }],
-        ["only null heights", { height: [null, null, null] }],
-    ])("keeps the stored elevation on %s", async (_name, body) => {
-        const gpx = GPX.parse(stored);
-        const before = elevations(gpx);
-
-        await gpx.correctElevation(respond(body));
-
-        expect(elevations(gpx)).toEqual(before);
-        expect(gpx.toString()).toContain("<ele>510</ele>");
+            expect(gpx.convertRoutesToTracks()).toBe(true);
+            expect(gpx.trk).toHaveLength(1);
+            expect(gpx.rte).toBeUndefined();
+            expect(trackPointCount(gpx)).toBe(2);
+        }
     });
 
-    it("applies a complete answer", async () => {
-        const gpx = GPX.parse(stored);
+    it("leaves an empty track in place when no route has a usable point either", () => {
+        const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><rte/><trk/></gpx>`);
 
-        await gpx.correctElevation(respond({ height: [600, 610, 620] }));
-
-        expect(elevations(gpx)).toEqual([600, 610, 620]);
+        expect(gpx.convertRoutesToTracks()).toBe(false);
+        expect(gpx.trk).toHaveLength(1);
     });
+
+    it("drops only the tracks before the first track with a usable point", () => {
+        const gpx = GPX.parse(
+            `<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><trk/><trk><trkseg/></trk>${track("")}<trk/></gpx>`
+        );
+
+        gpx.dropLeadingTracksWithoutPositions();
+
+        expect(gpx.trk).toHaveLength(2);
+        expect(trackPointCount(gpx)).toBe(2);
+        expect(gpx.trk?.[0].name).toBe("t");
+    });
+
+    it("finds the first track and route with a usable point", () => {
+        const gpx = GPX.parse(
+            `<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><rte><name>empty</name></rte>${route(2)}<trk><trkseg/></trk>${track("")}</gpx>`
+        );
+
+        expect(gpx.firstTrackWithPositions()).toBe(gpx.trk?.[1]);
+        expect(gpx.firstRouteWithPositions()).toBe(gpx.rte?.[1]);
+    });
+
+    it("keeps a childless <trk> among several tracks in document order", () => {
+        const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><trk></trk>${track("")}</gpx>`);
+
+        expect(gpx.trk).toHaveLength(2);
+        expect(gpx.trk?.[0].trkseg).toBeUndefined();
+        expect(gpx.trk?.[1].trkseg).toHaveLength(1);
+    });
+
+    it("keeps a childless <rte> among several routes in document order", () => {
+        const gpx = GPX.parse(`<gpx version="1.1" creator="x" xmlns="${GPX_NS}"><rte/>${route(2)}</gpx>`);
+
+        expect(gpx.rte).toHaveLength(2);
+        expect(gpx.rte?.[0].rtept).toBeUndefined();
+        expect(gpx.rte?.[1].rtept).toHaveLength(2);
+    });
+
 });
 
 describe("an author link that breaks the schema", () => {
