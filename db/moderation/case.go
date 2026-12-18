@@ -51,6 +51,8 @@ type Report struct {
 	Reporter          *Person  `json:"reporter"`
 	Created           string   `json:"created"`
 	Status            string   `json:"status"`
+	Source            string   `json:"source"`
+	ForwardedTo       string   `json:"forwarded_to"`
 	Action            string   `json:"action"`
 	ResolvedAt        string   `json:"resolved_at"`
 	Attachment        *File    `json:"attachment"`
@@ -100,6 +102,8 @@ type reportRecord struct {
 	Reporter          string `db:"reporter"`
 	Created           string `db:"created"`
 	Status            string `db:"status"`
+	Source            string `db:"source"`
+	ForwardedTo       string `db:"forwarded_to"`
 	Action            string `db:"action"`
 	ResolvedAt        string `db:"resolved_at"`
 	Attachment        string `db:"attachment"`
@@ -124,6 +128,7 @@ func LoadCase(app core.App, kind, iri string) (*Case, error) {
 	}
 	var records []reportRecord
 	err := app.DB().NewQuery(`SELECT id, category, comment, reporter, created, status,
+		COALESCE(NULLIF(source, ''), 'local') AS source, COALESCE(forwarded_to, '') AS forwarded_to,
 		COALESCE(action, '') AS action, COALESCE(resolved_at, '') AS resolved_at,
 		COALESCE(attachment, '') AS attachment, COALESCE(attachment_dropped, 0) AS attachment_dropped,
 		COALESCE(CAST(snapshot AS TEXT), '') AS snapshot
@@ -200,6 +205,8 @@ func LoadCase(app core.App, kind, iri string) (*Case, error) {
 			Reporter:          reporter,
 			Created:           isoTime(record.Created),
 			Status:            record.Status,
+			Source:            record.Source,
+			ForwardedTo:       record.ForwardedTo,
 			Action:            record.Action,
 			ResolvedAt:        isoTime(record.ResolvedAt),
 			AttachmentDropped: record.AttachmentDropped,

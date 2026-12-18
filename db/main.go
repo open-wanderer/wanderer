@@ -296,6 +296,7 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordCreateRequest("reports").BindFunc(hooks.CreateReportHandler())
 	app.OnRecordAfterCreateSuccess("reports").BindFunc(moderation.NotifyNewReport())
 	app.OnRecordEnrich("reports").BindFunc(hooks.EnrichReport())
+	federation.SetFlagSink(hooks.StoreFlagReports)
 	app.OnRecordEnrich("activitypub_actors").BindFunc(suspension.EnrichActor())
 	app.OnRecordEnrich("users_anonymous").BindFunc(suspension.EnrichAnonymousUser())
 

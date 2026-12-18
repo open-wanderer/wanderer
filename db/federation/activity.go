@@ -113,12 +113,43 @@ func instanceFollowerInboxes(app core.App) ([]string, error) {
 	return inboxes, nil
 }
 
+// deliveryOptions tunes one call of postActivity. A quiet delivery writes no
+// log line that names the activity, its type, an inbox or an answer, and
+// delivered is told about every inbox that took the activity.
+type deliveryOptions struct {
+	quiet     bool
+	delivered func(inbox string)
+}
+
 func PostActivity(app core.App, actor *core.Record, activity *pub.Activity, recipients []string) error {
+	return postActivity(app, actor, activity, recipients, deliveryOptions{})
+}
+
+// PostActivityQuietly delivers like PostActivity but leaves everything about the
+// activity out of the log, for activities whose content must not end up there.
+// Failures that name none of the activity, its type, an inbox or an answer,
+// such as a missing ORIGIN or an unreadable key, are still logged. delivered
+// runs once for each inbox that answered with a 2xx status or that belongs to
+// this server and took the activity; it may be nil.
+func PostActivityQuietly(app core.App, actor *core.Record, activity *pub.Activity, recipients []string, delivered func(inbox string)) error {
+	return postActivity(app, actor, activity, recipients, deliveryOptions{quiet: true, delivered: delivered})
+}
+
+func postActivity(app core.App, actor *core.Record, activity *pub.Activity, recipients []string, options deliveryOptions) error {
+	logError := func(message string) {
+		if !options.quiet {
+			app.Logger().Error(message)
+		}
+	}
 	startDelivery()
 	go func() {
 		defer finishDelivery()
 		defer func() {
 			if r := recover(); r != nil {
+				if options.quiet {
+					app.Logger().Error("Recovered from panic in PostActivity")
+					return
+				}
 				app.Logger().Error(fmt.Sprintf("Recovered from panic in PostActivity: %v", r))
 			}
 		}()
@@ -173,7 +204,7 @@ func PostActivity(app core.App, actor *core.Record, activity *pub.Activity, reci
 			go func(inbox string) {
 				defer wg.Done()
 				defer func() {
-					if r := recover(); r != nil {
+					if r := recover(); r != nil && !options.quiet {
 						app.Logger().Error("activity delivery interrupted", "inbox", inbox, "error", r)
 					}
 				}()
@@ -191,13 +222,13 @@ func PostActivity(app core.App, actor *core.Record, activity *pub.Activity, reci
 				defer sem.Release(1)
 
 				if err := validateDeliveryInbox(inbox); err != nil {
-					app.Logger().Error(fmt.Sprintf("Invalid inbox: %s", err))
+					logError(fmt.Sprintf("Invalid inbox: %s", err))
 					return
 				}
 
 				req, err := http.NewRequest(http.MethodPost, inbox, bytes.NewBuffer(body))
 				if err != nil {
-					app.Logger().Error(fmt.Sprintf("Request creation failed: %s", err))
+					logError(fmt.Sprintf("Request creation failed: %s", err))
 					return
 				}
 				req.Header.Add("Content-Type", "application/activity+json")
@@ -207,25 +238,34 @@ func PostActivity(app core.App, actor *core.Record, activity *pub.Activity, reci
 					app.Logger().Error(fmt.Sprintf("Signing request failed: %s", err))
 					return
 				}
-				if delivered, err := deliverLocalActivity(app, actor, inbox, body); delivered {
+				if local, err := deliverLocalActivity(app, actor, inbox, body); local {
 					if err != nil {
-						app.Logger().Warn("local activity delivery failed", "type", activity.Type, "error", err)
+						if !options.quiet {
+							app.Logger().Warn("local activity delivery failed", "type", activity.Type, "error", err)
+						}
+						return
+					}
+					if options.delivered != nil {
+						options.delivered(inbox)
 					}
 					return
 				}
 
 				resp, err := httpClient.Load().Do(req)
 				if err != nil {
-					app.Logger().Error(fmt.Sprintf("Error sending to inbox %s: %s", inbox, err))
+					logError(fmt.Sprintf("Error sending to inbox %s: %s", inbox, err))
 					return
 				}
 				defer resp.Body.Close()
 
 				if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 					respBody, _ := io.ReadAll(io.LimitReader(resp.Body, deliveryErrorBodyLimit))
-					app.Logger().Error(fmt.Sprintf("Inbox %s responded with %d: %s", inbox, resp.StatusCode, respBody))
-				} else {
+					logError(fmt.Sprintf("Inbox %s responded with %d: %s", inbox, resp.StatusCode, respBody))
+				} else if !options.quiet {
 					app.Logger().Info(fmt.Sprintf("Sent %s to %s", activity.Type, inbox), "activity", activity)
+				}
+				if resp.StatusCode >= 200 && resp.StatusCode < 300 && options.delivered != nil {
+					options.delivered(inbox)
 				}
 			}(v)
 		}

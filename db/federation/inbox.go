@@ -105,6 +105,8 @@ func routeInboxActivity(app core.App, actor, recipient *core.Record, activity pu
 		return ProcessAnnounceActivity(app, actor, activity)
 	case pub.LikeType:
 		return ProcessLikeActivity(app, actor, activity)
+	case pub.FlagType:
+		return ProcessFlagActivity(app, actor, recipient, activity)
 	}
 	return nil
 }

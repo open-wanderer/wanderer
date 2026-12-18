@@ -3,7 +3,9 @@ package hooks
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
+	"pocketbase/federation"
 	"pocketbase/util"
 	"strings"
 	"time"
@@ -11,6 +13,7 @@ import (
 	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/spf13/cast"
 )
 
 const (
@@ -195,6 +198,59 @@ func reportProfileSettings(app core.App, actor *core.Record) (*core.Record, erro
 	return app.FindFirstRecordByData("settings", "user", user)
 }
 
+// ReportForwardHost returns the lowercase host of the server a report of the
+// object could be forwarded to, or "" when it can't be. That is the server of
+// the object's author, and only when the author is a person of another server
+// with an inbox and everything the report would name is public, which is
+// checked with the rights of a visitor who is not signed in.
+func ReportForwardHost(app core.App, info *core.RequestInfo, kind, id string) string {
+	if _, ok := reportPathKinds[kind]; !ok {
+		return ""
+	}
+	target, err := resolveReportTarget(app, info, kind, id)
+	if err != nil {
+		return ""
+	}
+	if _, err := resolveReportTarget(app, &core.RequestInfo{}, kind, id); err != nil {
+		return ""
+	}
+	author := target.author
+	if author.GetBool("is_local") || util.IsInstanceActor(author) || author.GetString("inbox") == "" {
+		return ""
+	}
+	address, err := url.Parse(author.GetString("iri"))
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(address.Hostname())
+}
+
+// forwardReport sends a Flag for a stored report to the server of the reported
+// author and records that server once it has accepted the Flag. A report that
+// can't be delivered stays as it is.
+func forwardReport(app core.App, report *core.Record, target *reportTarget, host string) {
+	out := federation.OutgoingFlag{
+		ReportID:    report.Id,
+		AuthorIRI:   target.author.GetString("iri"),
+		AuthorInbox: target.author.GetString("inbox"),
+		Comment:     report.GetString("comment"),
+	}
+	if target.kind != "actor" {
+		out.Objects = []string{target.iri}
+	}
+	id := report.Id
+	err := federation.SendFlag(app, out, func() {
+		_, err := app.NonconcurrentDB().NewQuery("UPDATE reports SET forwarded_to = {:host} WHERE id = {:id}").
+			Bind(dbx.Params{"host": host, "id": id}).Execute()
+		if err != nil {
+			app.Logger().Error("A forwarded report could not be marked as sent", "error", err)
+		}
+	})
+	if err != nil {
+		app.Logger().Error("A report could not be forwarded", "error", err)
+	}
+}
+
 // checkReportInput validates what the reporter wrote before the target is looked
 // up, so an invalid report costs no snapshot. The answer is the one that storing
 // the record would give.
@@ -245,6 +301,11 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 			return reportRefusal("own_content", "You can't report your own content.")
 		}
 
+		forwardHost := ""
+		if cast.ToBool(info.Body["forward"]) {
+			forwardHost = ReportForwardHost(e.App, info, target.kind, e.Record.GetString("target_id"))
+		}
+
 		category := e.Record.GetString("category")
 		if err := findOpenReport(e.App, reporter.Id, target.kind, target.iri, category); err != nil {
 			return err
@@ -257,7 +318,7 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 
 		app := e.App
 		defer func() { e.App = app }()
-		return app.RunInTransaction(func(txApp core.App) error {
+		err = app.RunInTransaction(func(txApp core.App) error {
 			// Only these checks decide: the request hook itself is not
 			// transactional, so parallel requests all pass the ones above.
 			if err := checkReportLimits(txApp, reporter.Id); err != nil {
@@ -284,6 +345,9 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 			e.Record.Set("action", "")
 			e.Record.Set("notified_at", "")
 			e.Record.Set("attachment_dropped", false)
+			e.Record.Set("source", "local")
+			e.Record.Set("uri", "")
+			e.Record.Set("forwarded_to", "")
 			e.App = txApp
 			if err := e.Next(); err != nil {
 				// A violation of the unique index only says "not unique", so the
@@ -295,6 +359,13 @@ func CreateReportHandler() func(e *core.RecordRequestEvent) error {
 			}
 			return nil
 		})
+		if err != nil {
+			return err
+		}
+		if forwardHost != "" {
+			forwardReport(app, e.Record, target, forwardHost)
+		}
+		return nil
 	}
 }
 

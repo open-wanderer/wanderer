@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"pocketbase/hooks"
+	"pocketbase/util"
 
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -18,6 +19,9 @@ type Person struct {
 	Handle  string `json:"handle"`
 	Host    string `json:"host"`
 	IsLocal bool   `json:"is_local"`
+	// IsServer is set for the instance actor of a server, which reports for the
+	// whole server instead of one of its people.
+	IsServer bool `json:"is_server"`
 }
 
 // PersonOfActor names an activitypub_actors record the way the review page does.
@@ -28,7 +32,7 @@ func PersonOfActor(actor *core.Record) *Person {
 func personFromActor(actor *core.Record) *Person {
 	handle := hooks.ActorHandle(actor)
 	at := strings.LastIndex(handle, "@")
-	person := &Person{ID: actor.Id, Handle: handle, Host: handle[at+1:], IsLocal: actor.GetBool("is_local")}
+	person := &Person{ID: actor.Id, Handle: handle, Host: handle[at+1:], IsLocal: actor.GetBool("is_local"), IsServer: util.IsInstanceActor(actor)}
 	if person.IsLocal {
 		person.Handle = handle[:at]
 	}
