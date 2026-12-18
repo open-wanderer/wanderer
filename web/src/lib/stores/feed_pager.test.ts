@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FeedItem } from "#lib/models/feed.ts";
 import type { Trail } from "#lib/models/trail.ts";
-import { FeedPager } from "./feed_pager.svelte";
+import { AUTO_PAGES, FeedPager } from "./feed_pager.svelte";
 
 function entry(id: string, type: FeedItem["type"] = "trail", item: Record<string, unknown> = {}): FeedItem {
     return { id, type, item: id, created: "2026-12-01", expand: { item: { id, ...item } } } as unknown as FeedItem;
@@ -36,6 +36,25 @@ describe("FeedPager", () => {
         await pager.loadMore();
         expect(pager.failed).toBe(false);
         expect(pager.items.map((e) => e.id)).toEqual(["a"]);
+    });
+
+    it("pauses scrolling after a few pages until the button is used", async () => {
+        const fetchNext = vi.fn().mockResolvedValue({ items: [], done: false });
+        const pager = new FeedPager(fetchNext, { items: [entry("a")], done: false });
+
+        for (let i = 0; i < AUTO_PAGES + 1; i++) {
+            await pager.loadMore();
+        }
+        expect(fetchNext).toHaveBeenCalledTimes(AUTO_PAGES);
+        expect(pager.paused).toBe(true);
+
+        await pager.loadMore(true);
+        expect(fetchNext).toHaveBeenCalledTimes(AUTO_PAGES + 1);
+        expect(pager.paused).toBe(false);
+        expect(pager.byButton).toBe(false);
+
+        await pager.loadMore();
+        expect(fetchNext).toHaveBeenCalledTimes(AUTO_PAGES + 2);
     });
 
     it("drops a deleted trail together with its summit logs", () => {
