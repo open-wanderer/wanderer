@@ -2,8 +2,13 @@ package federation
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
+	"strings"
 	"sync/atomic"
+	"unicode/utf8"
+
+	"pocketbase/util"
 
 	pub "github.com/go-ap/activitypub"
 	"github.com/pocketbase/pocketbase/core"
@@ -76,13 +81,33 @@ func SetFlagSink(sink func(core.App, FlagReport) error) (restore func()) {
 	return func() { flagSink.Store(previous) }
 }
 
+// MaxFlagObjects is how many distinct objects of one Flag are considered, and
+// MaxFlagComment how many code points of its text are kept.
+const (
+	MaxFlagObjects = 10
+	MaxFlagComment = 5000
+	maxFlagURI     = 2000
+)
+
 // ProcessFlagActivity hands the objects and the comment of a Flag to the sink.
-// Without a sink the Flag is dropped.
+// Without a sink, from a local sender, to an instance actor, in another
+// account's name or past the sending server's hourly limit, the Flag is dropped
+// like any other, and nothing is logged about it.
 func ProcessFlagActivity(app core.App, actor, recipient *core.Record, activity pub.Activity) error {
 	sink := flagSink.Load()
-	if sink == nil || actor == nil {
+	if sink == nil || actor == nil || util.IsInstanceActor(recipient) || actor.GetBool("is_local") {
 		return nil
 	}
+	signer := actor.GetString("iri")
+	if activity.Actor == nil || activity.Actor.GetID().String() != signer {
+		return nil
+	}
+	if parsed, err := url.Parse(signer); err != nil || parsed.Host == "" {
+		return nil
+	} else if util.FlagRateLimiter.CheckRateLimit(strings.ToLower(parsed.Host), strings.ToLower(parsed.Host)) != nil {
+		return nil
+	}
+
 	objects := flagObjectIRIs(activity.Object)
 	if len(objects) == 0 {
 		return nil
@@ -90,20 +115,31 @@ func ProcessFlagActivity(app core.App, actor, recipient *core.Record, activity p
 	report := FlagReport{Signer: actor, Objects: objects}
 	// The text of an absent content is "[]", so only a first value is read.
 	if len(activity.Content) > 0 {
-		report.Comment = activity.Content.First().Value.String()
+		report.Comment = flagComment(activity.Content.First().Value.String())
 	}
-	if id := activity.GetID().String(); id != "" && sameHost(id, actor.GetString("iri")) {
+	if id := activity.GetID().String(); id != "" && utf8.RuneCountInString(id) <= maxFlagURI && sameHost(id, signer) {
 		report.URI = id
 	}
 	return (*sink)(app, report)
 }
 
-// flagObjectIRIs reads the addresses a Flag names, from a single address or a
-// list, in the order they came.
+// flagComment is the text of a Flag as it is stored: line breaks as LF,
+// trimmed, and cut to MaxFlagComment code points.
+func flagComment(content string) string {
+	text := strings.TrimSpace(strings.ReplaceAll(content, "\r\n", "\n"))
+	if utf8.RuneCountInString(text) > MaxFlagComment {
+		text = string([]rune(text)[:MaxFlagComment])
+	}
+	return text
+}
+
+// flagObjectIRIs reads the addresses a Flag names, from a single address, a
+// list or objects that carry an id, in the order they came. Equal addresses
+// count once and at most MaxFlagObjects are returned.
 func flagObjectIRIs(object pub.Item) []string {
 	var iris []string
 	add := func(item pub.Item) {
-		if item == nil {
+		if item == nil || len(iris) >= MaxFlagObjects {
 			return
 		}
 		if iri := item.GetID().String(); iri != "" && !slices.Contains(iris, iri) {

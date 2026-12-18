@@ -118,6 +118,16 @@ var ActivityPubRateLimiter = NewRateLimiter(30, time.Minute)
 // removes expired claims while preserving the full window of recent claims.
 var KnownActorKeyReloads = newRateLimiter(1, time.Minute, true)
 
+// NewFlagRateLimiter admits 10 incoming Flags per sending server and sliding
+// hour. It keeps recent claims when it is maintained, which a limiter built
+// with NewRateLimiter would clear.
+func NewFlagRateLimiter() *RateLimiter {
+	return newRateLimiter(10, time.Hour, true)
+}
+
+// FlagRateLimiter limits the Flags one server may send to this one.
+var FlagRateLimiter = NewFlagRateLimiter()
+
 type rateLimitBucketKey struct{}
 
 // WithRateLimitBucket changes the dial budget without changing the actor
