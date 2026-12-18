@@ -453,6 +453,7 @@
                           <span class="badge badge-grey" x-text="categoryLabel(report.category)"></span>
                           <span class="report-by">
                             <span x-text="reporterLine(report)"></span>
+                            <span class="badge badge-grey" x-show="report.source === 'server'">Sent by server</span>
                             <span aria-hidden="true">·</span>
                             <time :datetime="report.created" :title="fullTime(report.created)" x-text="ageText(report.created)"></time>
                             <span class="sr-only" x-text="reportFullTime(report)"></span>
@@ -492,6 +493,11 @@
                       </div>
                     </template>
                     <p x-show="report.attachment_dropped">The image was deleted 30 days after the report was resolved.</p>
+
+                    <p class="report-note" x-show="report.forwarded_to">
+                      <i class="ri-send-plane-line" aria-hidden="true"></i>
+                      <span>Sent to <span x-text="report.forwarded_to"></span></span>
+                    </p>
 
                     <p class="report-note" x-show="report.compare === 'same'">
                       <i class="ri-check-line" aria-hidden="true"></i>

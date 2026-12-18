@@ -807,7 +807,14 @@ document.addEventListener('alpine:init', function () {
       },
 
       toggleReport(report) { this.setReportOpen(report.id, !this.isReportOpen(report)); },
-      reporterLine(report) { return report.reporter ? 'by ' + report.reporter.handle : 'by an unknown reporter'; },
+      reporterLine(report) {
+        var reporter = report.reporter;
+        if (report.source === 'server') {
+          if (!reporter) { return 'from an unknown server'; }
+          return reporter.is_server ? 'from ' + reporter.host : 'from ' + reporter.host + ', sent by ' + reporter.handle;
+        }
+        return reporter ? 'by ' + reporter.handle : 'by an unknown reporter';
+      },
       reportFullTime(report) { return '(' + this.fullTime(report.created) + ')'; },
       resolvedLine(report) { return this.outcomeLabel(report.action) + ' · ' + this.ageText(report.resolved_at); },
 

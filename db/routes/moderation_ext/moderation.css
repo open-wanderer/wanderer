@@ -42,6 +42,7 @@ html.dark {
 .ri-lock-line:before { content: "\eece"; }
 .ri-refresh-line:before { content: "\f064"; }
 .ri-search-line:before { content: "\f0d1"; }
+.ri-send-plane-line:before { content: "\f0da"; }
 .ri-shield-keyhole-line:before { content: "\f107"; }
 
 /* ── Scale corrections ───────────────────────────────── */
@@ -406,10 +407,13 @@ html.dark .badge-red { background: rgba(255, 138, 128, 0.14); }
 
 .report-by {
   display: inline-flex;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
   gap: 0 6px;
   color: var(--text2);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .report-note {

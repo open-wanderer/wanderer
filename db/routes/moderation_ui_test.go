@@ -269,6 +269,7 @@ var moderationIcons = map[string]rune{
 	"ri-lock-line":           0xeece,
 	"ri-refresh-line":        0xf064,
 	"ri-search-line":         0xf0d1,
+	"ri-send-plane-line":     0xf0da,
 	"ri-shield-keyhole-line": 0xf107,
 }
 
@@ -345,6 +346,37 @@ func TestModerationIconFontMatchesPocketBase(t *testing.T) {
 	for _, name := range regexp.MustCompile(`\bri-[a-z0-9-]+`).FindAllString(html, -1) {
 		if !known[name] {
 			t.Errorf("the page uses %s, which no stylesheet it loads declares", name)
+		}
+	}
+}
+
+var (
+	serverBadgeRe = regexp.MustCompile(`<[^>]*x-show="report\.source === 'server'"[^>]*>\s*Sent by server\s*<`)
+	forwardedRe   = regexp.MustCompile(`x-show="report\.forwarded_to"[^>]*>[\s\S]{0,300}?x-text="report\.forwarded_to"`)
+)
+
+// A report from another server is marked and named by its server, a forwarded
+// report names the server it was sent to, and both come from data through
+// x-text only.
+func TestModerationServerReportMarkup(t *testing.T) {
+	html := readModerationExtFile(t, "moderation_ui.html")
+	if !serverBadgeRe.MatchString(html) {
+		t.Errorf("no element reads \"Sent by server\" under x-show on report.source === 'server'")
+	}
+	if !forwardedRe.MatchString(html) {
+		t.Errorf("no element shows report.forwarded_to through x-text inside an x-show on report.forwarded_to")
+	}
+
+	app := readModerationExtFile(t, "moderation_app.js")
+	start := strings.Index(app, "reporterLine(report)")
+	end := strings.Index(app, "reportFullTime(report)")
+	if start < 0 || end < start {
+		t.Fatalf("moderation_app.js has no reporterLine")
+	}
+	line := app[start:end]
+	for _, want := range []string{"'from '", "', sent by '", "'from an unknown server'", "is_server", "'by an unknown reporter'"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("reporterLine does not contain %s", want)
 		}
 	}
 }
