@@ -8,28 +8,20 @@
 
     let { actor, size = 32 }: Props = $props();
 
-    let initials = $derived(
-        (actor?.preferred_username ?? "?").slice(0, 2).toUpperCase(),
+    let fallback = $derived(
+        `https://api.dicebear.com/7.x/initials/svg?seed=${actor?.preferred_username ?? ""}&backgroundType=gradientLinear`,
     );
     let failed = $state(false);
 </script>
 
-{#if actor?.icon && !failed}
-    <img
-        class="person-avatar"
-        style="width: {size}px; height: {size}px"
-        src={actor.icon}
-        alt=""
-        loading="lazy"
-        onerror={() => (failed = true)}
-    />
-{:else}
-    <span
-        class="person-avatar initials"
-        style="width: {size}px; height: {size}px; font-size: {Math.max(11, size * 0.36)}px"
-        aria-hidden="true">{initials}</span
-    >
-{/if}
+<img
+    class="person-avatar"
+    style="width: {size}px; height: {size}px"
+    src={actor?.icon && !failed ? actor.icon : fallback}
+    alt=""
+    loading="lazy"
+    onerror={() => (failed = true)}
+/>
 
 <style>
     .person-avatar {
@@ -37,14 +29,5 @@
         border-radius: 9999px;
         object-fit: cover;
         border: 1px solid var(--home-line);
-    }
-
-    .initials {
-        display: inline-grid;
-        place-items: center;
-        background: var(--home-band);
-        color: var(--home-text);
-        font-weight: 600;
-        letter-spacing: 0.02em;
     }
 </style>

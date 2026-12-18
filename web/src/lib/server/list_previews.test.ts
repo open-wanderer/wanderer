@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from "vitest";
+import type Client from "pocketbase";
+import type { FeedItem } from "#lib/models/feed.ts";
+import { withListPreviews } from "./list_previews";
+
+function fakePb(visible: string[], fail = false) {
+    const requests: string[] = [];
+    const pb = {
+        filter(raw: string, params: Record<string, unknown>) {
+            return raw.replace(/\{:(\w+)\}/g, (_, k) => JSON.stringify(params[k]));
+        },
+        collection() {
+            return {
+                async getFullList(opts: { filter: string }) {
+                    requests.push(opts.filter);
+                    if (fail) {
+                        throw new Error("offline");
+                    }
+                    const asked = [...opts.filter.matchAll(/"(\w+)"/g)].map((m) => m[1]);
+                    return asked.filter((id) => visible.includes(id)).map((id) => ({ id, name: id }));
+                },
+            };
+        },
+    };
+    return { pb: pb as unknown as Client, requests };
+}
+
+function listEntry(id: string, trails: string[]): FeedItem {
+    return { id, type: "list", item: id, expand: { item: { id, name: id, trails } } } as unknown as FeedItem;
+}
+
+const previewOf = (entry: FeedItem) =>
+    ((entry.expand.item as { expand?: { trails?: { id: string }[] } }).expand?.trails ?? []).map((t) => t.id);
+
+describe("withListPreviews", () => {
+    it("previews the first visible trails of every list in list order with one request", async () => {
+        const { pb, requests } = fakePb(["a", "c", "d", "e", "f", "x"]);
+        const items = [listEntry("l1", ["a", "b", "c", "d", "e", "f"]), listEntry("l2", ["x"])];
+
+        await withListPreviews(pb, items);
+
+        expect(requests).toHaveLength(1);
+        expect(previewOf(items[0])).toEqual(["a", "c", "d", "e"]);
+        expect(previewOf(items[1])).toEqual(["x"]);
+    });
+
+    it("leaves pages without list trails alone", async () => {
+        const { pb, requests } = fakePb([]);
+        const trail = { id: "t1", type: "trail", item: "t1", expand: { item: { id: "t1" } } } as unknown as FeedItem;
+
+        await withListPreviews(pb, [trail, listEntry("l1", [])]);
+
+        expect(requests).toHaveLength(0);
+    });
+
+    it("keeps the entries without previews when the request fails", async () => {
+        const { pb } = fakePb([], true);
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const items = [listEntry("l1", ["a"])];
+
+        await withListPreviews(pb, items);
+
+        expect(previewOf(items[0])).toEqual([]);
+    });
+});
