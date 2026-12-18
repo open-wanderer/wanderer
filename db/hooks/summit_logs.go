@@ -52,6 +52,10 @@ func CreateSummitLogHandler(client meilisearch.ServiceManager) func(e *core.Reco
 			return err
 		}
 
+		if _, err := util.InsertIntoFeed(e.App, userActor.Id, userActor.Id, e.Record.Id, util.SummitLogFeed); err != nil {
+			return err
+		}
+
 		err = federation.CreateSummitLogActivity(e.App, ctx, e.Record, pub.CreateType)
 		if err != nil {
 			return err
@@ -102,6 +106,7 @@ func DeleteSummitLogHandler(client meilisearch.ServiceManager) func(e *core.Reco
 		err := errors.Join(
 			federation.CreateSummitLogDeleteActivity(e.App, e.Record),
 			federation.StripObjectActivities(e.App, e.Record.GetString("iri")),
+			util.DeleteFromFeed(e.App, e.Record.Id),
 		)
 		if err != nil {
 			return err
