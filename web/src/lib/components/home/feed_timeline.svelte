@@ -3,6 +3,7 @@
     import type { Trail } from "#lib/models/trail.ts";
     import { tick, untrack, type Snippet } from "svelte";
     import { _ } from "svelte-i18n";
+    import LoadMoreButton from "#lib/components/base/load_more_button.svelte";
     import FeedSkeleton from "./feed_skeleton.svelte";
     import FeedSpine, { type SpineInsert } from "./feed_spine.svelte";
 
@@ -24,13 +25,13 @@
     // leaves the sentinel in view would otherwise end the scrolling.
     let sentinelVisible = false;
 
-    async function loadMore(p: FeedPager) {
+    async function loadMore(p: FeedPager, byButton = false) {
         // A page in flight finishes the work itself; calling again would loop
         // on microtasks and never let the request complete.
-        if (p.loading || p.done) {
+        if (p.loading || p.done || (!byButton && p.paused)) {
             return;
         }
-        await p.loadMore();
+        await p.loadMore(byButton);
         await tick();
         if (sentinelVisible && pager === p && !p.failed && !p.done) {
             loadMore(p);
@@ -71,7 +72,7 @@
 <div class="feed-timeline" aria-busy={pager.loading || !pager.loaded}>
     {#if pager.items.length > 0}
         <FeedSpine entries={pager.items} {inserts} {utc} {ontraildelete} {ontrailupdate}></FeedSpine>
-        {#if pager.loading}
+        {#if pager.loading && !pager.byButton}
             <FeedSkeleton count={1}></FeedSkeleton>
         {/if}
     {:else if !pager.failed && (!pager.loaded || pager.loading)}
@@ -86,11 +87,16 @@
         class:finished={pager.done && pager.items.length > 0 && !pager.loading && !pager.failed}
         aria-live="polite"
     >
-        {#if pager.loading}
+        {#if pager.failed || pager.byButton || pager.paused}
+            <LoadMoreButton
+                loading={pager.loading}
+                failed={pager.failed}
+                loadingLabel="{$_('loading')}…"
+                error={$_("feed-load-failed")}
+                onclick={() => loadMore(pager, true)}
+            />
+        {:else if pager.loading}
             <span class="sr-only">{$_("loading")}…</span>
-        {:else if pager.failed}
-            <span>{$_("feed-load-failed")}</span>
-            <button class="feed-btn" type="button" onclick={() => loadMore(pager)}>{$_("retry")}</button>
         {:else if pager.done && pager.items.length > 0}
             <span class="feed-finish" aria-hidden="true"><i class="fa fa-fw fa-flag-checkered"></i></span>
             <span>{$_("feed-caught-up")}</span>
