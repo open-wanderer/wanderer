@@ -11,8 +11,6 @@ import { searchResultToTrailList } from "./trail_store";
 import type { Actor } from "#lib/models/activitypub/actor.ts";
 import type { StatisticActivity } from "#lib/models/statistic_activity.ts";
 
-let feed: FeedItem[] = []
-
 export async function profile_show(handle: string, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
     let r = await f('/api/v1/profile/' + handle, {
         method: 'GET',
@@ -72,14 +70,7 @@ export async function profile_feed_index(handle: string, page: number, perPage: 
         throw new APIError(r.status, response.message, response.detail)
     }
 
-    const fetchedFeed: ListResult<FeedItem> = await r.json()
-
-    const result = page > 1 ? [...feed, ...fetchedFeed.items] : fetchedFeed.items
-
-    feed = result;
-
-    return { ...fetchedFeed, items: result };
-
+    return await r.json() as ListResult<FeedItem>;
 }
 
 export async function profile_trails_index(handle: string, filter: TrailFilter, page: number = 1, perPage: number = 1, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
