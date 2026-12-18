@@ -960,3 +960,53 @@ func TestBlockMigrationDownRestoresRules(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockActivityIRIServerOwned(t *testing.T) {
+	f := newRecordHooksFixture(t)
+	a, b := f.localActor("a"), f.localActor("b")
+	api := newBlockAPI(t, f)
+	token := api.token(a)
+	const path = "/api/collections/blocks/records"
+
+	// The collection hides activity_iri, so a client's value is dropped
+	// instead of refused. Field modifiers are not matched by the rule either,
+	// so the hook has to win.
+	for _, field := range []string{"activity_iri", "activity_iri+", "+activity_iri"} {
+		status, body := api.do(http.MethodPost, path, token,
+			map[string]string{"blocker": a.Id, "blocked": b.Id, field: "https://remote.example/blocks/1"})
+		if status == http.StatusBadRequest {
+			continue
+		}
+		if status != http.StatusOK {
+			t.Fatalf("%s = %d: %s", field, status, body)
+		}
+		var created map[string]any
+		if err := json.Unmarshal(body, &created); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := created["activity_iri"]; ok {
+			t.Errorf("%s: the create response shows activity_iri: %s", field, body)
+		}
+		row, err := f.app.FindFirstRecordByFilter("blocks", "blocker = {:a} && blocked = {:b}", dbx.Params{"a": a.Id, "b": b.Id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := row.GetString("activity_iri"); got != "" {
+			t.Errorf("%s: stored activity_iri %q, want empty", field, got)
+		}
+		if err := f.app.Delete(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if status, body := api.do(http.MethodPost, path, token, map[string]string{"blocker": a.Id, "blocked": b.Id}); status != http.StatusOK {
+		t.Fatalf("plain block = %d: %s", status, body)
+	}
+	items, _ := api.items(path, token)
+	if len(items) != 1 {
+		t.Fatalf("a lists %d blocks, want 1", len(items))
+	}
+	if _, ok := items[0]["activity_iri"]; ok {
+		t.Errorf("the list of blocks shows activity_iri: %v", items[0])
+	}
+}

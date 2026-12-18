@@ -56,6 +56,9 @@ func CreateBlockHandler() func(e *core.RecordRequestEvent) error {
 				return blockRefusal("block_limit", "You can block up to 2000 users.")
 			}
 
+			// The create rule does not match field modifiers such as
+			// activity_iri+, so the field is overwritten here.
+			e.Record.Set("activity_iri", "")
 			e.App = txApp
 			if err := e.Next(); err != nil {
 				return err

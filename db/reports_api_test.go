@@ -324,7 +324,9 @@ func TestReportServerFieldsRefused(t *testing.T) {
 		t.Fatalf("%d reports stored by plain name, want 0", got)
 	}
 
-	// Field modifiers are not matched by the rule, so the hook has to win.
+	// The collection hides source, uri and forwarded_to, so a client's value
+	// is dropped instead of refused. Field modifiers are not matched by the
+	// rule either, so the hook has to win.
 	for field, value := range map[string]string{
 		"status+":       "resolved",
 		"+status":       "resolved",
@@ -339,6 +341,16 @@ func TestReportServerFieldsRefused(t *testing.T) {
 		"+action":      "dismissed",
 		"notified_at+": "2026-01-01 00:00:00.000Z",
 		"+notified_at": "2026-01-01 00:00:00.000Z",
+
+		"source":        "server",
+		"uri":           "https://remote.example/flags/1",
+		"forwarded_to":  "remote.example",
+		"source+":       "server",
+		"+source":       "server",
+		"uri+":          "https://remote.example/flags/1",
+		"+uri":          "https://remote.example/flags/1",
+		"forwarded_to+": "remote.example",
+		"+forwarded_to": "remote.example",
 	} {
 		fields := reportTrailFields(trail)
 		fields[field] = value
@@ -360,6 +372,10 @@ func TestReportServerFieldsRefused(t *testing.T) {
 		if row.GetString("action") != "" || !row.GetDateTime("notified_at").IsZero() || row.GetBool("attachment_dropped") {
 			t.Errorf("%s: stored action %q, notified_at %v, attachment_dropped %v", field, row.GetString("action"),
 				row.GetDateTime("notified_at"), row.GetBool("attachment_dropped"))
+		}
+		if row.GetString("source") != "local" || row.GetString("uri") != "" || row.GetString("forwarded_to") != "" {
+			t.Errorf("%s: stored source %q, uri %q, forwarded_to %q", field, row.GetString("source"), row.GetString("uri"),
+				row.GetString("forwarded_to"))
 		}
 		if err := w.f.app.Delete(row); err != nil {
 			t.Fatal(err)
@@ -412,7 +428,9 @@ func TestReportResponseHidesRecord(t *testing.T) {
 	trail := w.f.save("trails", map[string]any{"name": "Ridge walk", "author": w.b.Id, "public": true})
 	token := w.api.token(w.a)
 
-	status, body := w.reportPost(token, "", reportTrailFields(trail), nil)
+	fields := reportTrailFields(trail)
+	fields["forward"] = "true"
+	status, body := w.reportPost(token, "", fields, nil)
 	if status != http.StatusOK {
 		t.Fatalf("report = %d: %s", status, body)
 	}
