@@ -8,7 +8,7 @@
     import { MAX_REPORT_COMMENT, type ReportCategory, type ReportKind } from "#lib/models/report.ts";
     import { runBlock } from "#lib/stores/block_dialog_store.svelte.ts";
     import type { ReportTarget } from "#lib/stores/report_dialog_store.svelte.ts";
-    import { ReportError, reports_create, type ReportErrorCode } from "#lib/stores/report_store.ts";
+    import { ReportError, report_forward_host, reports_create, type ReportErrorCode } from "#lib/stores/report_store.ts";
     import { finishBlock, showBlockError } from "#lib/util/block_util.ts";
     import { onDestroy, onMount, tick, untrack } from "svelte";
     import { _ } from "svelte-i18n";
@@ -35,6 +35,8 @@
     const blockId = `${uid}-block`;
     const doneId = `${uid}-done`;
     const alertId = `${uid}-alert`;
+    const forwardId = `${uid}-forward`;
+    const forwardHintId = `${uid}-forward-hint`;
     const COUNTER_FROM = 100;
 
     const titles: Record<ReportKind, string> = {
@@ -79,7 +81,10 @@
     let sending = $state(false);
     let blocking = $state(false);
     let blockLimitReached = $state(false);
+    let forward = $state(false);
+    let forwardHost = $state("");
     let request: AbortController | undefined;
+    let forwardRequest: AbortController | undefined;
     let closed = false;
     // Set when a block ends the dialog, since the surface that shows the block takes focus itself.
     let restoreFocus = true;
@@ -97,6 +102,29 @@
     onDestroy(() => {
         closed = true;
         request?.abort();
+        forwardRequest?.abort();
+    });
+
+    /** The server part of an account name, or "" when it is on this host or names none. */
+    function remoteHost(acct: string): string {
+        const at = acct.lastIndexOf("@");
+        if (at <= 0) return "";
+        const host = acct.slice(at + 1);
+        return host.toLowerCase() === page.url.hostname.toLowerCase() ? "" : host;
+    }
+
+    // Only the server knows whether everything a forwarded report would name is public.
+    $effect(() => {
+        const { kind, id, acct } = target;
+        forward = false;
+        forwardHost = "";
+        if (!untrack(() => remoteHost(acct))) return;
+
+        const controller = (forwardRequest = new AbortController());
+        report_forward_host(kind, id, (url, init) => fetch(url, { ...init, signal: controller.signal })).then((host) => {
+            if (!controller.signal.aborted) forwardHost = host;
+        });
+        return () => controller.abort();
     });
 
     // An error line goes away once its field changes.
@@ -168,7 +196,7 @@
         const current = (request = new AbortController());
         try {
             await reports_create(
-                { kind: target.kind, id: target.id, category: chosen, comment, image },
+                { kind: target.kind, id: target.id, category: chosen, comment, image, forward: !!forwardHost && forward },
                 { share: page.url.searchParams.get("share") ?? undefined, signal: current.signal },
             );
         } catch (cause) {
@@ -218,6 +246,7 @@
     function handleClose() {
         closed = true;
         request?.abort();
+        forwardRequest?.abort();
         onclose?.({ restoreFocus });
     }
 </script>
@@ -334,6 +363,31 @@
                             error={imageError}
                             disabled={sending}
                         />
+                        {#if forwardHost}
+                            <div>
+                                <label
+                                    for={forwardId}
+                                    class="flex items-start gap-2 cursor-pointer has-focus-visible:ring-4 ring-input-ring rounded"
+                                >
+                                    <input
+                                        id={forwardId}
+                                        type="checkbox"
+                                        bind:checked={forward}
+                                        aria-describedby={forwardHintId}
+                                        class="mt-1.5 w-4 h-4 shrink-0 accent-primary dark:accent-white border-input-border"
+                                    />
+                                    <span class="min-w-0 text-base wrap-anywhere">
+                                        {$_("report-forward-label", { values: { host: forwardHost } })}
+                                    </span>
+                                </label>
+                                <p
+                                    id={forwardHintId}
+                                    class="mt-1 ps-6 text-sm text-gray-500 dark:text-gray-400 wrap-anywhere"
+                                >
+                                    {$_("report-forward-hint", { values: { host: forwardHost } })}
+                                </p>
+                            </div>
+                        {/if}
                         <ReportRecipient />
                     </div>
                 </fieldset>

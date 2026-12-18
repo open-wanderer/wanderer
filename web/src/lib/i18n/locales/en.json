@@ -339,6 +339,8 @@
   "report-error-own": "You can't report your own content.",
   "report-error-rate-limited": "You sent too many reports. Try again later.",
   "report-error-unavailable": "This item is no longer available, so it can't be reported.",
+  "report-forward-hint": "Your comment goes to the admins of {host} without your name.",
+  "report-forward-label": "Also send this report to {host}",
   "report-image-add": "Add image",
   "report-image-converting": "Converting image",
   "report-image-hint": "Optional. JPEG, PNG or WebP, up to 10 MB.",

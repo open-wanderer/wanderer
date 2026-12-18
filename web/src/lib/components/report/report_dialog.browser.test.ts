@@ -443,6 +443,211 @@ describe("sending", () => {
     });
 });
 
+describe("forwarding to the author's server", () => {
+    const remote = { acct: "@bob@remote.example" };
+    const isForward = (url: RequestInfo | URL) => String(url).startsWith("/api/v1/report/forward");
+
+    function forwardFetch(answer: () => Response | Promise<Response>) {
+        const fetch = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) =>
+            isForward(url) ? answer() : Response.json({ id: "r" }),
+        );
+        vi.stubGlobal("fetch", fetch);
+        return {
+            fetch,
+            forwardRequests: () => fetch.mock.calls.filter(([url]) => isForward(url)),
+            reportRequests: () => fetch.mock.calls.filter(([url]) => !isForward(url)),
+        };
+    }
+
+    const checkbox = () => dialog().querySelector<HTMLInputElement>("input[type=checkbox]");
+    const forwardLine = () =>
+        [...dialog().querySelectorAll("p")].find((p) => p.textContent?.includes("without your name"));
+
+    async function openRemote(extra: Partial<ReportTarget> = {}) {
+        await openDialog({ ...remote, ...extra });
+        await vi.waitFor(() => expect(document.querySelector("dialog[open]")).not.toBeNull());
+        await settle();
+    }
+
+    it("asks the server once and offers an unticked checkbox with its line for a host that answers", async () => {
+        const { forwardRequests } = forwardFetch(() => Response.json({ host: "remote.example" }));
+
+        await openRemote();
+
+        expect(forwardRequests()).toHaveLength(1);
+        expect(forwardRequests()[0][0]).toBe("/api/v1/report/forward?kind=trail&id=ttttttttttttttt");
+        const box = checkbox()!;
+        expect(box.checked).toBe(false);
+        expect(box.disabled).toBe(false);
+        expect(dialog().querySelector(`label[for="${box.id}"]`)!.textContent!.trim()).toBe(
+            "Also send this report to remote.example",
+        );
+        const line = forwardLine()!;
+        expect(line.textContent!.trim()).toBe("Your comment goes to the admins of remote.example without your name.");
+        expect(box.getAttribute("aria-describedby")).toBe(line.id);
+    });
+
+    it("keeps the checkbox above the recipient line and shows no reporter name", async () => {
+        forwardFetch(() => Response.json({ host: "remote.example" }));
+
+        await openRemote();
+
+        const recipient = [...dialog().querySelectorAll("p")].find((p) => p.textContent?.includes("goes to the admins of this server"))!;
+        expect(checkbox()!.compareDocumentPosition(recipient) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(dialog().querySelectorAll("textarea")).toHaveLength(1);
+    });
+
+    it("sends no forward part while the checkbox is unticked", async () => {
+        const { reportRequests } = forwardFetch(() => Response.json({ host: "remote.example" }));
+        await openRemote();
+
+        await fillAndSend();
+
+        const form = reportRequests()[0][1]!.body as FormData;
+        expect(form.has("forward")).toBe(false);
+    });
+
+    it("sends forward=true once the checkbox is ticked", async () => {
+        const { reportRequests } = forwardFetch(() => Response.json({ host: "remote.example" }));
+        await openRemote();
+        const box = checkbox()!;
+        expect(box.type).toBe("checkbox");
+        expect(box.getAttribute("tabindex")).toBeNull();
+        box.focus();
+        expect(document.activeElement).toBe(box);
+
+        box.click();
+        flushSync();
+        await fillAndSend();
+
+        expect(box.checked).toBe(true);
+        const form = reportRequests()[0][1]!.body as FormData;
+        expect(form.getAll("forward")).toEqual(["true"]);
+    });
+
+    it("disables the checkbox while the report is sent", async () => {
+        const fetch = vi.fn((url: RequestInfo | URL) =>
+            isForward(url) ? Promise.resolve(Response.json({ host: "remote.example" })) : new Promise<Response>(() => {}),
+        );
+        vi.stubGlobal("fetch", fetch);
+        await openRemote();
+
+        await fillAndSend();
+
+        expect(checkbox()!.matches(":disabled")).toBe(true);
+    });
+
+    it("is unticked again when the dialog is opened anew", async () => {
+        forwardFetch(() => Response.json({ host: "remote.example" }));
+        await openRemote();
+        checkbox()!.click();
+        flushSync();
+        buttonNamed("Cancel").click();
+        await settle();
+
+        await openRemote();
+
+        expect(checkbox()!.checked).toBe(false);
+    });
+
+    it.each([
+        ["no host", () => Response.json({ host: "" })],
+        ["a 500", () => Response.json({ message: "boom" }, { status: 500 })],
+        ["a 401", () => Response.json({ message: "Unauthorized" }, { status: 401 })],
+        ["a body without a host", () => Response.json({})],
+        ["a network error", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ])("shows nothing about forwarding for %s", async (_name, answer) => {
+        const { forwardRequests } = forwardFetch(answer);
+
+        await openRemote();
+
+        await vi.waitFor(() => expect(forwardRequests()).toHaveLength(1));
+        await settle();
+        expect(checkbox()).toBeNull();
+        expect(forwardLine()).toBeUndefined();
+        expect(dialog().textContent).not.toContain("Also send this report");
+        expect(dialog().querySelectorAll("input:disabled")).toHaveLength(0);
+    });
+
+    it("makes no request for content of this server", async () => {
+        const { forwardRequests } = forwardFetch(() => Response.json({ host: "remote.example" }));
+
+        await openDialog();
+
+        expect(forwardRequests()).toHaveLength(0);
+        expect(checkbox()).toBeNull();
+    });
+
+    it.each(["bob@WANDERER.test", "@bob@wanderer.test"])("makes no request for the handle %s of this host", async (acct) => {
+        const { forwardRequests } = forwardFetch(() => Response.json({ host: "remote.example" }));
+
+        await openDialog({ acct });
+
+        expect(forwardRequests()).toHaveLength(0);
+    });
+
+    it.each(["", "@bob", "bob"])("makes no request for the handle %j without a host", async (acct) => {
+        const { forwardRequests } = forwardFetch(() => Response.json({ host: "remote.example" }));
+
+        await openDialog({ acct });
+
+        expect(forwardRequests()).toHaveLength(0);
+    });
+
+    it("offers forwarding for the profile of a remote user", async () => {
+        const { forwardRequests } = forwardFetch(() => Response.json({ host: "remote.example" }));
+
+        await openRemote({ kind: "actor", id: "aaaaaaaaaaaaaaa", title: "Bob" });
+
+        expect(forwardRequests()[0][0]).toBe("/api/v1/report/forward?kind=actor&id=aaaaaaaaaaaaaaa");
+        expect(dialog().textContent).toContain("Also send this report to remote.example");
+    });
+
+    it("renders a host that looks like markup as text", async () => {
+        forwardFetch(() => Response.json({ host: '<b id="bold">x</b>.example' }));
+
+        await openRemote();
+
+        expect(dialog().querySelector("#bold")).toBeNull();
+        expect(dialog().textContent).toContain('<b id="bold">x</b>.example');
+    });
+
+    it("shows no checkbox in the sent stage", async () => {
+        forwardFetch(() => Response.json({ host: "remote.example" }));
+        await openRemote();
+
+        await fillAndSend();
+
+        expect(title()).toBe("Report sent");
+        expect(checkbox()).toBeNull();
+        expect(dialog().textContent).not.toContain("Also send this report");
+    });
+
+    it("aborts the request when the dialog closes and shows nothing for a late answer", async () => {
+        const pending: Array<{ init?: RequestInit; resolve: (response: Response) => void }> = [];
+        const fetch = vi.fn(
+            (_url: RequestInfo | URL, init?: RequestInit) =>
+                new Promise<Response>((resolve, reject) => {
+                    pending.push({ init, resolve });
+                    init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+                }),
+        );
+        vi.stubGlobal("fetch", fetch);
+        await openDialog(remote);
+        expect(pending).toHaveLength(1);
+        expect(pending[0].init!.signal!.aborted).toBe(false);
+
+        buttonNamed("Cancel").click();
+        await settle();
+        expect(pending[0].init!.signal!.aborted).toBe(true);
+        pending[0].resolve(Response.json({ host: "remote.example" }));
+        await openDialog({ id: "second0000000000", title: "Second trail", acct: "bob@wanderer.test" });
+
+        expect(checkbox()).toBeNull();
+        expect(dialog().textContent).toContain("Second trail");
+    });
+});
+
 describe("leaving", () => {
     async function dirtyDialog(extra: Partial<ReportTarget> = {}) {
         await openDialog(extra);
