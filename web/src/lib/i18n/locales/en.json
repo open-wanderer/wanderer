@@ -861,6 +861,7 @@
   "feed-empty-public": "Nothing has been shared here yet.",
   "feed-import-trails": "Import trails",
   "feed-load-failed": "The feed could not be loaded.",
+  "profile-lists-load-failed": "The lists could not be loaded.",
   "feed-logged-summit": "logged a summit",
   "feed-new-today": "{n, plural, one {# new post from people you follow today.} other {# new posts from people you follow today.}}",
   "feed-see-instance": "See what's new on {instance}",

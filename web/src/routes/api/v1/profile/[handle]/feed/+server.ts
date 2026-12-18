@@ -1,3 +1,4 @@
+import { withListPreviews } from "#lib/server/list_previews.ts";
 import { RecordListOptionsSchema } from '#lib/models/api/base_schema.ts';
 import { type FeedItem } from '#lib/models/feed.ts';
 import type { List } from '#lib/models/list.ts';
@@ -68,6 +69,7 @@ export async function GET(event: RequestEvent) {
                     sort: safeSearchParams.sort || "-created,id",
                     filter: `actor='${actor.id}'`,
                 })
+            await withListPreviews(event.locals.pb, feed.items)
         } else {
             const origin = new URL(actor.iri).origin
             const feedURL = `${origin}/api/v1/profile/${actor.preferred_username}/feed?` + event.url.searchParams
@@ -89,6 +91,9 @@ export async function GET(event: RequestEvent) {
                     if (list.avatar) {
                         list.avatar = `${origin}/api/v1/files/lists/${f.item}/${list.avatar}`
                     }
+                    list.expand?.trails?.forEach(trail => {
+                        trail.photos = trail.photos?.map(p => `${origin}/api/v1/files/trails/${trail.id}/${p}`) ?? []
+                    })
                 }
             })
         }

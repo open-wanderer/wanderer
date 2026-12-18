@@ -830,6 +830,7 @@
   "feed-empty-public": "Hier wurde noch nichts geteilt.",
   "feed-import-trails": "Routen importieren",
   "feed-load-failed": "Der Feed konnte nicht geladen werden.",
+  "profile-lists-load-failed": "Die Listen konnten nicht geladen werden.",
   "feed-logged-summit": "hat einen Gipfel eingetragen",
   "feed-new-today": "{n, plural, one {Heute # neuer Beitrag von Personen, denen Du folgst.} other {Heute # neue Beiträge von Personen, denen Du folgst.}}",
   "feed-see-instance": "Neues auf {instance} ansehen",

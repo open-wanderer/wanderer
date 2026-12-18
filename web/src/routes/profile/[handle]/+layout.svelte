@@ -22,6 +22,7 @@
     let tabs = $derived([
         { label: $_("timeline"), href: base },
         { label: $_("trail", { values: { n: 2 } }), href: `${base}/trails` },
+        { label: $_("list", { values: { n: 2 } }), href: `${base}/lists` },
         { label: $_("statistics"), href: `${base}/stats` },
     ]);
 
@@ -161,13 +162,14 @@
                             <SideRow
                                 href="/lists/{page.params.handle}/{list.id}"
                                 title={list.name}
-                                meta={$_("trail", { values: { n: list.trails?.length ?? 0 } })}
+                                meta="{list.trails?.length ?? 0} {$_('trail', { values: { n: list.trails?.length ?? 0 } })}"
                                 image={thumbURL({ collectionId: "lists", id: list.id }, list.avatar)}
                                 placeholder={{ icon: "fa-list-ul" }}
                             ></SideRow>
                         </li>
                     {/each}
                 </ul>
+                <a class="side-link" href="{base}/lists">{$_("show-all")}</a>
             {:else if data.isOwnProfile}
                 <a class="side-link" href="/lists/edit/new">{$_("new-list")}</a>
             {:else}
@@ -195,7 +197,7 @@
 <style>
     /* On narrow screens the profile comes before the page content. */
     .profile {
-        width: min(1104px, 100% - 2.5rem);
+        width: min(80rem, 100% - 1.5rem);
         margin-inline: auto;
         padding: 2.5rem 0 4rem;
         display: grid;
@@ -219,9 +221,14 @@
         min-width: 0;
     }
 
+    @media (min-width: 640px) {
+        .profile {
+            width: min(80rem, 100% - 3rem);
+        }
+    }
+
     @media (min-width: 1024px) {
         .profile {
-            width: min(1104px, 100% - 5rem);
             grid-template-columns: minmax(0, 1fr) 18.75rem;
             grid-template-areas: "main side";
             gap: 4.5rem;
