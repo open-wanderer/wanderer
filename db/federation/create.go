@@ -214,6 +214,12 @@ func CreateCommentActivity(app core.App, ctx context.Context, comment *core.Reco
 	}
 	recipients = append(recipients, instanceInboxes...)
 
+	// A blocked user's comment stays here without the user seeing a difference.
+	recipients, err = withoutBlockerServer(app, commentAuthor, commentTrailAuthor, recipients)
+	if err != nil {
+		return nil
+	}
+
 	return PostActivity(app, commentAuthor, activity, recipients)
 
 }
@@ -391,6 +397,12 @@ func CreateSummitLogActivity(app core.App, ctx context.Context, summitLog *core.
 		return err
 	}
 	recipients = append(recipients, instanceInboxes...)
+
+	// A blocked user's summit log stays here without the user seeing a difference.
+	recipients, err = withoutBlockerServer(app, summitLogAuthor, summitLogTrailAuthor, recipients)
+	if err != nil {
+		return nil
+	}
 
 	return PostActivity(app, summitLogAuthor, activity, recipients)
 }

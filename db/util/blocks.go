@@ -48,6 +48,27 @@ func EitherBlocks(app core.App, a, b string) bool {
 	return BlocksActor(app, a, b) || BlocksActor(app, b, a)
 }
 
+// RemoteBlockerInboxes returns the inboxes of the actors on other servers that
+// block the actor. Without a blocks table nobody blocks anybody.
+func RemoteBlockerInboxes(app core.App, actorID string) ([]string, error) {
+	inboxes := []string{}
+	if actorID == "" {
+		return inboxes, nil
+	}
+	err := app.DB().NewQuery(`
+		SELECT DISTINCT a.inbox FROM blocks b
+		JOIN activitypub_actors a ON a.id = b.blocker
+		WHERE b.blocked = {:id} AND a.is_local = FALSE AND a.inbox != ''
+	`).Bind(dbx.Params{"id": actorID}).Column(&inboxes)
+	if err != nil {
+		if !app.HasTable("blocks") {
+			return []string{}, nil
+		}
+		return nil, err
+	}
+	return inboxes, nil
+}
+
 // BlockedActorIDs returns the actors the blocker blocks, oldest block first.
 func BlockedActorIDs(app core.App, blocker string) ([]string, error) {
 	ids := []string{}

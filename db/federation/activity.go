@@ -141,6 +141,13 @@ func postActivity(app core.App, actor *core.Record, activity *pub.Activity, reci
 			app.Logger().Error(message)
 		}
 	}
+	// A failed lookup delivers nothing: a missing check must not let content
+	// reach someone who blocked the actor.
+	recipients, err := withoutRemoteBlockers(app, actor, activity, recipients)
+	if err != nil {
+		logError(fmt.Sprintf("Failed to look up the servers that block the sender: %s", err))
+		return nil
+	}
 	startDelivery()
 	go func() {
 		defer finishDelivery()
@@ -272,6 +279,31 @@ func postActivity(app core.App, actor *core.Record, activity *pub.Activity, reci
 		wg.Wait()
 	}()
 	return nil
+}
+
+// withoutRemoteBlockers drops the inboxes of remote users who block the
+// sending actor. Block, Undo, Delete and Flag are exempt: the first and the
+// last are not content, and Undo and Delete have to reach the servers that
+// received what they withdraw.
+func withoutRemoteBlockers(app core.App, actor *core.Record, activity *pub.Activity, recipients []string) ([]string, error) {
+	switch activity.Type {
+	case pub.BlockType, pub.UndoType, pub.DeleteType, pub.FlagType:
+		return recipients, nil
+	}
+	blockers, err := util.RemoteBlockerInboxes(app, actor.Id)
+	if err != nil {
+		return nil, err
+	}
+	if len(blockers) == 0 {
+		return recipients, nil
+	}
+	kept := make([]string, 0, len(recipients))
+	for _, recipient := range recipients {
+		if !slices.Contains(blockers, recipient) {
+			kept = append(kept, recipient)
+		}
+	}
+	return kept, nil
 }
 
 // SetDeliveryClientForTesting replaces the client PostActivity delivers with

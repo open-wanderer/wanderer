@@ -74,9 +74,12 @@ func CreateLikeActivity(app core.App, like *core.Record) error {
 		recipients = append(recipients, peerInboxes...)
 	}
 
-	err = PostActivity(app, actor, activity, recipients)
-	if err != nil {
-		return err
+	// A blocked user's like stays here without the user seeing a difference.
+	allowed, err := withoutBlockerServer(app, actor, trailAuthor, recipients)
+	if err == nil {
+		if err := PostActivity(app, actor, activity, allowed); err != nil {
+			return err
+		}
 	}
 
 	record := core.NewRecord(collection)
