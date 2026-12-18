@@ -3,10 +3,13 @@ package federation
 import (
 	"database/sql"
 	"errors"
+	"fmt"
+	"unicode/utf8"
 
 	"pocketbase/util"
 
 	pub "github.com/go-ap/activitypub"
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/security"
 )
@@ -81,4 +84,90 @@ func SendUndoBlock(app core.App, block *core.Record) error {
 	undo.Actor = pub.IRI(blocker.GetString("iri"))
 	undo.To = pub.ItemCollection{pub.IRI(blocked.GetString("iri"))}
 	return PostActivityQuietly(app, blocker, undo, []string{blocked.GetString("inbox")}, nil)
+}
+
+// maxStoredBlockIRILength is the limit of blocks.activity_iri.
+const maxStoredBlockIRILength = 2000
+
+// ProcessBlockActivity stores a block of a local user by a remote one and
+// severs what connects them: the follows in both directions and the shares.
+// The blocked user still sees the blocker's public content and is told
+// nothing, neither by an Undo of the follows nor by a Reject. A Block from a
+// local or an instance actor is ignored; one that is not the sender's own, or
+// whose object is not the receiving local user, is refused.
+func ProcessBlockActivity(app core.App, actor, recipient *core.Record, activity pub.Activity) error {
+	if actor == nil || actor.GetBool("is_local") || util.IsInstanceActor(actor) {
+		return nil
+	}
+	if activity.Actor == nil || activity.Actor.GetID().String() != actor.GetString("iri") {
+		return fmt.Errorf("block actor does not match its sender")
+	}
+	if recipient == nil || !recipient.GetBool("is_local") || util.IsInstanceActor(recipient) ||
+		activity.Object == nil || activity.Object.GetID().String() != recipient.GetString("iri") {
+		return fmt.Errorf("block object is not the receiving user")
+	}
+
+	// The id is only useful to a later Undo, so one that this sender could not
+	// have minted or that does not fit is left out.
+	activityIRI := activity.GetID().String()
+	if !sameHost(activityIRI, actor.GetString("iri")) || utf8.RuneCountInString(activityIRI) > maxStoredBlockIRILength {
+		activityIRI = ""
+	}
+
+	collection, err := app.FindCollectionByNameOrId("blocks")
+	if err != nil {
+		return err
+	}
+	return app.RunInTransaction(func(txApp core.App) error {
+		row, err := txApp.FindFirstRecordByFilter("blocks", "blocker = {:blocker} && blocked = {:blocked}",
+			dbx.Params{"blocker": actor.Id, "blocked": recipient.Id})
+		if errors.Is(err, sql.ErrNoRows) {
+			row = core.NewRecord(collection)
+			row.Set("blocker", actor.Id)
+			row.Set("blocked", recipient.Id)
+		} else if err != nil {
+			return err
+		}
+		row.Set("activity_iri", activityIRI)
+		if err := txApp.Save(row); err != nil {
+			return err
+		}
+		return util.ApplyBlockSideEffects(txApp, actor.Id, recipient.Id)
+	})
+}
+
+// undoBlockByIRI removes the block that a remote user created with the Block
+// whose id is named.
+func undoBlockByIRI(app core.App, actor *core.Record, iri string, superseded func() bool) error {
+	row, err := app.FindFirstRecordByFilter("blocks", "activity_iri = {:iri} && blocker = {:blocker}",
+		dbx.Params{"iri": iri, "blocker": actor.Id})
+	if err != nil {
+		return err
+	}
+	return removeUndoneRecord(app, row, superseded)
+}
+
+// undoBlock removes the block a remote user created for a local user. The row is
+// found by the two actors; the id of the embedded Block is not needed.
+func undoBlock(app core.App, actor *core.Record, activity pub.Activity, superseded func() bool) error {
+	if actor.GetBool("is_local") {
+		return nil
+	}
+	block, ok := activity.Object.(*pub.Activity)
+	if !ok || block == nil || block.Object == nil {
+		return fmt.Errorf("undo object must be a block activity")
+	}
+	if block.Actor != nil && block.Actor.GetID().String() != actor.GetString("iri") {
+		return fmt.Errorf("undo of a block that is not the sender's")
+	}
+	blocked, err := app.FindFirstRecordByData("activitypub_actors", "iri", block.Object.GetID().String())
+	if err != nil {
+		return err
+	}
+	row, err := app.FindFirstRecordByFilter("blocks", "blocker = {:blocker} && blocked = {:blocked}",
+		dbx.Params{"blocker": actor.Id, "blocked": blocked.Id})
+	if err != nil {
+		return err
+	}
+	return removeUndoneRecord(app, row, superseded)
 }

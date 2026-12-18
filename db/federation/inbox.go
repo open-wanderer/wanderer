@@ -74,7 +74,9 @@ func droppedWhileSuspended(actor, recipient *core.Record, activity pub.Activity)
 	if util.ActorHidden(actor) {
 		return !updatesSender(actor, activity)
 	}
-	if activity.Type == pub.UpdateType || actor == nil || actor.GetBool("is_local") {
+	// A suspended account can still be blocked: the block is held for the
+	// moment it returns.
+	if activity.Type == pub.UpdateType || activity.Type == pub.BlockType || actor == nil || actor.GetBool("is_local") {
 		return false
 	}
 	return recipient != nil && recipient.GetBool("is_local") && !util.IsInstanceActor(recipient) && util.ActorHidden(recipient)
@@ -107,6 +109,8 @@ func routeInboxActivity(app core.App, actor, recipient *core.Record, activity pu
 		return ProcessLikeActivity(app, actor, activity)
 	case pub.FlagType:
 		return ProcessFlagActivity(app, actor, recipient, activity)
+	case pub.BlockType:
+		return ProcessBlockActivity(app, actor, recipient, activity)
 	}
 	return nil
 }

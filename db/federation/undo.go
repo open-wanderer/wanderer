@@ -147,6 +147,13 @@ func ProcessUndoActivity(app core.App, actor *core.Record, activity pub.Activity
 var errUndoSuperseded = errors.New("undo superseded by a later action")
 
 func processUndoActivity(app core.App, actor *core.Record, activity pub.Activity, superseded func() bool) error {
+	// A bare address can name the Block that created a block.
+	if iri, bare := activity.Object.(pub.IRI); bare && actor != nil && !actor.GetBool("is_local") && iri.String() != "" {
+		err := undoBlockByIRI(app, actor, iri.String(), superseded)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
 	object, ok := activity.Object.(*pub.Activity)
 	if !ok || object == nil {
 		return fmt.Errorf("undo object must be an activity")
@@ -155,6 +162,8 @@ func processUndoActivity(app core.App, actor *core.Record, activity pub.Activity
 		return undoFollow(app, actor, activity, superseded)
 	} else if activity.Object.GetType() == pub.LikeType {
 		return undoLike(app, actor, activity, superseded)
+	} else if activity.Object.GetType() == pub.BlockType {
+		return undoBlock(app, actor, activity, superseded)
 	} else {
 		return fmt.Errorf("unknown undo activity object type")
 	}

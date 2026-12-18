@@ -84,11 +84,11 @@ func inboxOrderKey(app core.App, actor *core.Record, activity pub.Activity) (inb
 	key := inboxRetractionKey{dataDir: app.DataDir(), actor: actor.GetString("iri")}
 	object := activity.Object
 	switch activity.Type {
-	case pub.FollowType, pub.LikeType:
+	case pub.FollowType, pub.LikeType, pub.BlockType:
 		key.kind = string(activity.Type)
 	case pub.UndoType:
 		original, ok := object.(*pub.Activity)
-		if !ok || original == nil || (original.Type != pub.FollowType && original.Type != pub.LikeType) {
+		if !ok || original == nil || (original.Type != pub.FollowType && original.Type != pub.LikeType && original.Type != pub.BlockType) {
 			return key, false
 		}
 		key.kind, object = string(original.Type), original.Object
