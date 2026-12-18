@@ -367,6 +367,46 @@ func TestReportServerFieldsRefused(t *testing.T) {
 	}
 }
 
+func TestReportLocalCommentRules(t *testing.T) {
+	w := newReportWorld(t)
+	token := w.api.token(w.a)
+
+	for name, test := range map[string]struct {
+		comment string
+		status  int
+		code    string
+	}{
+		"empty":                {"", http.StatusBadRequest, "validation_required"},
+		"only whitespace":      {" \r\n ", http.StatusBadRequest, "validation_required"},
+		"1001 characters":      {strings.Repeat("x", 1001), http.StatusBadRequest, "validation_max_text_constraint"},
+		"1000 characters":      {strings.Repeat("x", 1000), http.StatusOK, ""},
+		"1000 wide characters": {strings.Repeat("\u00e4", 1000), http.StatusOK, ""},
+	} {
+		trail := w.f.save("trails", map[string]any{"name": name, "author": w.b.Id, "public": true})
+		fields := reportTrailFields(trail)
+		fields["comment"] = test.comment
+		status, body := w.reportPost(token, "", fields, nil)
+		if status != test.status {
+			t.Errorf("%s: status %d, want %d: %s", name, status, test.status, body)
+			continue
+		}
+		if test.code == "" {
+			continue
+		}
+		var answer struct {
+			Data map[string]struct {
+				Code string `json:"code"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(body, &answer); err != nil {
+			t.Fatal(err)
+		}
+		if answer.Data["comment"].Code != test.code {
+			t.Errorf("%s: code %q, want %q: %s", name, answer.Data["comment"].Code, test.code, body)
+		}
+	}
+}
+
 func TestReportResponseHidesRecord(t *testing.T) {
 	w := newReportWorld(t)
 	trail := w.f.save("trails", map[string]any{"name": "Ridge walk", "author": w.b.Id, "public": true})

@@ -914,7 +914,7 @@ func TestBlockMigrationDownRestoresRules(t *testing.T) {
 
 	// Down of this migration is defined against the rules it left, so both
 	// databases are built without the later migration that edits the same rules.
-	pre := rules(newSchemaApp(t, file, suspensionMigrationFile))
+	pre := rules(newSchemaApp(t, file, suspensionMigrationFile, federatedModerationMigrationFile))
 	app := newSchemaAppBefore(t, suspensionMigrationFile)
 	up := rules(app)
 	for _, key := range wrapped {

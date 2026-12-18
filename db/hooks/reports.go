@@ -256,8 +256,17 @@ func forwardReport(app core.App, report *core.Record, target *reportTarget, host
 // the record would give.
 func checkReportInput(e *core.RecordRequestEvent) error {
 	failed := validation.Errors{}
+	fields := e.Record.Collection().Fields
 	for _, name := range []string{"category", "comment", "attachment"} {
-		field := e.Record.Collection().Fields.GetByName(name)
+		field := fields.GetByName(name)
+		// The stored comment is optional and longer than a user may write,
+		// because a report from another server needs both.
+		if comment, ok := field.(*core.TextField); ok && name == "comment" {
+			local := *comment
+			local.Required = true
+			local.Max = 1000
+			field = &local
+		}
 		if err := field.ValidateValue(e.Request.Context(), e.App, e.Record); err != nil {
 			failed[name] = err
 		}
