@@ -214,7 +214,7 @@ func ActivitypubActivityProcess(e *core.RequestEvent) error {
 	}
 
 	err = federation.ProcessReceivedInboxActivity(e.App, actor, recipient, activity, received)
-	if err != nil {
+	if err != nil && !federation.IsModerationActivity(activity) {
 		message := "ActivityPub activity could not be processed"
 		if errors.Is(err, util.ErrNotificationEmailDelivery) {
 			message = "ActivityPub notification email could not be delivered"

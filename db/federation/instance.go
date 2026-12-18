@@ -21,15 +21,15 @@ import (
 	"github.com/pocketbase/pocketbase/tools/security"
 )
 
-// InstanceActorUsername is the preferred_username of the local instance actor.
+// InstanceActorUsername is the preferred_username the local instance actor is
+// stored under. The users username pattern requires a word character first, so
+// no account can ever hold a name starting with "-" and the
+// (preferred_username, domain) unique index cannot collide with a user.
 //
-// The users username pattern requires a word character first, so no account can
-// ever hold a name starting with "-" and the (preferred_username, domain) unique
-// index cannot collide with a user. util.SplitHandle splits only on @ and keeps
-// the name whole, and a mention tokenizer either takes the whole token or none
-// of it.
-// WebFinger in Wanderer resolves user IRIs only, and person lookups exclude
-// instance actors by type anyway.
+// The stored name is not the one other servers see. The actor document serves
+// the hostname as preferredUsername, and WebFinger answers acct:<host>@<host>
+// with the instance actor. Handle lookups on this server exclude instance actors
+// by type, and util.SplitHandle splits only on @ and keeps the stored name whole.
 const InstanceActorUsername = "-instance"
 
 // FindLocalInstanceActor returns the local instance actor: the activitypub_actors
@@ -316,6 +316,11 @@ func handleInstanceInbox(e *core.RequestEvent, resolveSender InboxSenderResolver
 	var activity pub.Activity
 	if err = activity.UnmarshalJSON(body); err != nil {
 		return e.BadRequestError("Invalid activity", err)
+	}
+	// Blocks and reports travel between users and servers, never to the
+	// instance actor, and their processing must not be reachable from here.
+	if activity.Type == pub.BlockType || activity.Type == pub.FlagType || (activity.Type == pub.UndoType && isEmbeddedBlock(activity.Object)) {
+		return e.BadRequestError("Unsupported activity type", nil)
 	}
 	if activity.Actor == nil || activity.Actor.GetID().String() == "" {
 		return e.BadRequestError("Missing actor", nil)
