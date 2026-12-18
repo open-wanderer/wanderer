@@ -61,6 +61,51 @@ A suspended user can't sign in, so they can't delete their own account. If they 
 
 A remote user can also be suspended by the server they live on. This server notices it when it next refreshes the user. They stay hidden until their server lifts it, even if you unsuspend them here. The Suspended view marks such users with **Suspended by origin server** and says that only their server can lift it.
 
+## Reports from other servers
+
+Other <span class="-tracking-[0.075em]">wanderer</span> servers can send a report about an account or about content on your server. Such a report appears in the review page like any other, with two differences:
+
+- The reporter line reads **from example.com**, and the report carries the badge **Sent by server**. The badge means that the report comes from the server and not from a user of your server. If a person signed it on their server, the line reads **from example.com, sent by @name@example.com**. If the sending server is no longer known, it reads **from an unknown server**.
+- The category is always **Other**, because no server sends a category.
+
+What you should know about these reports:
+
+- Only public accounts, trails, lists, summit logs and comments of your server can be reported this way. Everything else is dropped without an answer that says so. This includes comments and summit logs of other servers, also when they sit on a trail of your server.
+- The comment can be up to 5000 characters long. A longer comment is cut. A report from a user of your server is limited to 1000 characters.
+- A report that names an account together with its content becomes reports on the content only. A report that names several items becomes one report for each item, and each lands in its own case.
+- Reports that name the same item and come from the same server are combined.
+- Each sending server can send 10 reports per hour. The limit is fixed, can't be changed and is kept in memory, so a restart of the backend resets it. Reports over the limit are dropped.
+- The email alert works as for reports of your own users.
+- A report from another server never hides or removes anything by itself. You decide in the case, as for any report.
+
+## Forwarding reports to other servers
+
+When a user reports content of another server, the report dialog can offer to send the report to that server as well. The choice is shown only when the author lives on another server and the reported content is public. For content that was shared privately, the choice is not shown, and the report stays on your server.
+
+If the user ticks the box:
+
+- The report is saved on your server first. It is handled there like any other report.
+- Your server then sends the comment of the reporter and the addresses of the account and the content to the server of the author. The name of the reporter, the saved copy of the content and the picture are never sent.
+- The message is signed by the instance actor of your server. Other servers find it as `acct:example.com@example.com`, where `example.com` is the host name of your server.
+- When the other server has accepted it, the report in the review page shows **Sent to example.com**.
+
+If the other server can't be reached or answers with an error, the report stays on your server without the marker, and the message is not sent again.
+
+## Blocks and other servers
+
+When a user of your server blocks a user of another server, that server is told about the block. When the user unblocks, it is told that the block is taken back. Blocks made before this version was installed are not sent.
+
+When a user of another server blocks a user of your server, your server stores the block and acts on it:
+
+- The follows between the two end and don't come back when the block is lifted.
+- The user of your server still sees the public content of the blocker.
+- Comments, likes and summit logs of the user on the content of the blocker stay on your server and are not delivered to the blocker's server.
+- A follow request from the user stays **Requested**.
+- Notifications and feed entries from the blocker to the user stop.
+- Shares between the two are removed in both directions.
+
+Blocks and reports are not shown in the outbox of your server and are not written to the logs.
+
 ## Email alerts
 
 When reports arrive, <span class="-tracking-[0.075em]">wanderer</span> sends an email to every superuser that has an email address:
