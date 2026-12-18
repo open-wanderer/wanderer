@@ -8,7 +8,7 @@ import { json, type RequestEvent } from '@sveltejs/kit';
  * /api/v1/activitypub/instance:
  *   get:
  *     summary: Get the instance-level ActivityPub actor
- *     description: Returns the Application-type ActivityPub actor representing this Wanderer instance. Used by peer instances to identify and federate with this server.
+ *     description: Returns the Application-type ActivityPub actor representing this Wanderer instance. Used by peer instances to identify and federate with this server. WebFinger resolves it as acct:<host>@<host>.
  *     tags:
  *       - ActivityPub
  *     responses:
@@ -38,7 +38,7 @@ export async function GET(event: RequestEvent) {
             ],
             id: iri,
             type: "Application",
-            preferredUsername: actor.preferred_username,
+            preferredUsername: new URL(iri).hostname,
             name: actor.username,
             // Derived from the same ORIGIN-based id as the rest of the document, not
             // read from the row, so the document stays self-consistent even if the

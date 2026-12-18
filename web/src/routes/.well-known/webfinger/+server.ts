@@ -9,6 +9,32 @@ import { splitUsername } from "#lib/util/activitypub_util.ts";
 // @ts-ignore
 import type { WebfingerResponse } from '#lib/models/activitypub/webfinger_response.ts';
 
+async function instanceResponse(event: RequestEvent, hostname: string) {
+    const locals = event.locals as typeof event.locals & { pb: PocketBase };
+    const iri = `${ORIGIN}/api/v1/activitypub/instance`;
+    // Same lookup as the instance actor document, so both name the same row.
+    await locals.pb.collection("activitypub_actors").getFirstListItem(`actor_type='instance'&&is_local=true`, { sort: "@rowid" });
+
+    const r: WebfingerResponse = {
+        subject: `acct:${hostname}@${hostname}`,
+        aliases: [iri],
+        links: [
+            {
+                rel: 'self',
+                type: 'application/activity+json',
+                href: iri,
+            },
+            {
+                rel: 'http://webfinger.net/rel/profile-page',
+                type: 'text/html',
+                href: `${ORIGIN}/`,
+            },
+        ],
+    }
+
+    return Response.json(r)
+}
+
 export async function GET(event: RequestEvent) {
 
     try {
@@ -24,6 +50,10 @@ export async function GET(event: RequestEvent) {
         const hostname = new URL(ORIGIN).hostname;
         if (resource.startsWith("acct:")) {
             const [username, domain] = splitUsername(resource.replace("acct:", ""))
+
+            if (username.toLowerCase() === hostname && domain?.toLowerCase() === hostname) {
+                return await instanceResponse(event, hostname);
+            }
 
             if (hostname !== domain) {
                 return Response.json({ message: "Not found" }, { status: 404 });

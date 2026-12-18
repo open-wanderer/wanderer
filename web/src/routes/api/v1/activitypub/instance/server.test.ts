@@ -62,7 +62,8 @@ describe("instance actor document endpoint", () => {
         const id = `${ORIGIN}/api/v1/activitypub/instance`;
         expect(doc.id).toBe(id);
         expect(doc.type).toBe("Application");
-        expect(doc.preferredUsername).toBe("-instance");
+        expect(doc.preferredUsername).toBe("trails.example.com");
+        expect(doc.preferredUsername).toMatch(/^[a-z0-9_]+([.-]+[a-z0-9_]+)*$/);
         expect(doc.name).toBe("Wanderer at trails.example.com");
         expect(doc.inbox).toBe(`${id}/inbox`);
         expect(doc.outbox).toBe(`${id}/outbox`);
