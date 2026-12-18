@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"pocketbase/federation"
 	"pocketbase/util"
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
@@ -40,13 +41,23 @@ func CreateBlockHandler() func(e *core.RecordRequestEvent) error {
 		}
 
 		// A missing actor is left to the relation validation of the save.
-		if actor, err := e.App.FindRecordById("activitypub_actors", blocked); err == nil && util.IsInstanceActor(actor) {
+		blockedActor, err := e.App.FindRecordById("activitypub_actors", blocked)
+		if err == nil && util.IsInstanceActor(blockedActor) {
 			return blockRefusal("block_instance_actor", "Instance actors cannot be blocked.")
+		}
+
+		// Only a block of a remote user with an inbox is told to its server,
+		// and only under an id that is minted now and stored with the row.
+		activityIRI := ""
+		if err == nil && !blockedActor.GetBool("is_local") && blockedActor.GetString("inbox") != "" {
+			if blockerActor, err := e.App.FindRecordById("activitypub_actors", blocker); err == nil && blockerActor.GetBool("is_local") {
+				activityIRI = federation.NewBlockActivityIRI(blockerActor.GetString("iri"))
+			}
 		}
 
 		app := e.App
 		defer func() { e.App = app }()
-		return app.RunInTransaction(func(txApp core.App) error {
+		err = app.RunInTransaction(func(txApp core.App) error {
 			var count int
 			if err := txApp.DB().NewQuery("SELECT COUNT(*) FROM blocks WHERE blocker = {:a}").
 				Bind(dbx.Params{"a": blocker}).Row(&count); err != nil {
@@ -58,13 +69,37 @@ func CreateBlockHandler() func(e *core.RecordRequestEvent) error {
 
 			// The create rule does not match field modifiers such as
 			// activity_iri+, so the field is overwritten here.
-			e.Record.Set("activity_iri", "")
+			e.Record.Set("activity_iri", activityIRI)
 			e.App = txApp
 			if err := e.Next(); err != nil {
 				return err
 			}
 			return util.ApplyBlockSideEffects(txApp, blocker, blocked)
 		})
+		if err != nil {
+			return err
+		}
+		// The answer never depends on the other server: the block exists
+		// whether or not it can be told.
+		if err := federation.SendBlock(app, e.Record); err != nil {
+			app.Logger().Error("sending a block failed", "error", err)
+		}
+		return nil
+	}
+}
+
+// UnblockFederationHandler handles OnRecordAfterDeleteSuccess of blocks. It
+// takes a block back at the server of the blocked user when the block was told
+// to it. A failure never fails the delete.
+func UnblockFederationHandler() func(e *core.RecordEvent) error {
+	return func(e *core.RecordEvent) error {
+		if err := e.Next(); err != nil {
+			return err
+		}
+		if err := federation.SendUndoBlock(e.App, e.Record); err != nil {
+			e.App.Logger().Error("taking back a block failed", "error", err)
+		}
+		return nil
 	}
 }
 
