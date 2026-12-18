@@ -9,16 +9,14 @@
     import Search, {
         type SearchItem,
     } from "#lib/components/base/search.svelte";
-    import EmptyStateFeed from "#lib/components/empty_states/empty_state_feed.svelte";
     import TopoCanvas from "#lib/components/home/topo_canvas.svelte";
-    import FeedCard from "#lib/components/profile/feed_card.svelte";
+    import HomeFeed from "#lib/components/home/home_feed.svelte";
     import TrailCard from "#lib/components/trail/trail_card.svelte";
     import {
         defaultTrailSearchAttributes,
         type Trail,
         type TrailSearchResult,
     } from "#lib/models/trail.ts";
-    import { feed_index } from "#lib/stores/feed_store.ts";
     import {
         searchActors,
         searchMulti,
@@ -27,21 +25,11 @@
     } from "#lib/stores/search_store.ts";
     import { instanceText } from "#lib/util/instance_util.ts";
     import { getIconForLocation } from "#lib/util/icon_util.ts";
-    import { untrack } from "svelte";
     import { _, locale } from "svelte-i18n";
 
     let { data } = $props();
 
     let searchDropdownItems: SearchItem[] = $state([]);
-
-    let feed = $state(untrack(() => data.feed));
-
-    let pagination = $derived({
-        page: feed.page,
-        totalPages: feed.totalItems,
-    });
-
-    let loading: boolean = false;
 
     const signupEnabled = PUBLIC_DISABLE_SIGNUP !== "true";
     // Search, trails and the map need a login on a private instance.
@@ -171,34 +159,11 @@
             goto(`/map?lat=${item.value.lat}&lon=${item.value.lon}`);
         }
     }
-
-    async function onScroll(e: Event) {
-        if (!page.data.user) {
-            return;
-        }
-        if (
-            window.innerHeight + window.scrollY >=
-                0.8 * document.body.offsetHeight &&
-            pagination.page !== pagination.totalPages &&
-            !loading
-        ) {
-            loading = true;
-            await loadNextPage();
-            loading = false;
-        }
-    }
-
-    async function loadNextPage() {
-        pagination.page += 1;
-        feed = await feed_index(pagination.page);
-    }
 </script>
 
 <svelte:head>
     <title>Home | {instanceName || "wanderer"}</title>
 </svelte:head>
-
-<svelte:window onscroll={onScroll} />
 
 {#snippet arrow()}
     <svg
@@ -249,40 +214,28 @@
 {/snippet}
 
 {#if page.data.user}
-    <section
-        class="hero grid grid-cols-1 lg:grid-cols-2 lg:px-8 gap-4 lg:gap-8"
-        style="min-height: calc(100vh - 112px)"
-    >
-        <div
-            class="flex flex-col justify-center gap-8 px-8 lg:px-24 mt-0 lg:sticky"
-            style="max-height: calc(100vh - 112px); top: 112px;"
+    <div class="home home-signed-in">
+        <HomeFeed
+            username={page.data.user.username ?? ""}
+            actor={page.data.user.actor ?? ""}
+            joined={page.data.user.created}
+            feed={data.feed}
+            connected={data.connected ?? false}
+            {instanceName}
+            settings={page.data.settings}
         >
-            <h2 class="text-5xl sm:text-6xl lg:text-7xl font-bold">
-                {@render welcome()}
-            </h2>
-            <h5>
-                {intro}
-            </h5>
-            <Search
-                onupdate={search}
-                onclick={handleSearchClick}
-                large={true}
-                clearAfterSelect={false}
-                placeholder="{$_('search-for-trails-places')}..."
-                items={searchDropdownItems}
-            ></Search>
-        </div>
-        <div class="space-y-2">
-            {#if feed.items.length === 0}
-                <EmptyStateFeed></EmptyStateFeed>
-            {/if}
-            {#each feed.items as f}
-                {#if f.expand?.item}
-                    <FeedCard feedItem={f}></FeedCard>
-                {/if}
-            {/each}
-        </div>
-    </section>
+            {#snippet searchBar()}
+                <Search
+                    ariaLabel={$_("search-for-trails-places")}
+                    onupdate={search}
+                    onclick={handleSearchClick}
+                    clearAfterSelect={false}
+                    placeholder="{$_('search-for-trails-places')}..."
+                    items={searchDropdownItems}
+                ></Search>
+            {/snippet}
+        </HomeFeed>
+    </div>
 {:else}
     <div class="home">
         <section class="home-hero">
@@ -499,6 +452,10 @@
             #e2e5ee 62%,
             #d5d9e4 100%
         );
+    }
+
+    :global(.light) .home-signed-in {
+        --home-ground: #ffffff;
     }
 
     .home {

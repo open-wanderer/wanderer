@@ -1,4 +1,5 @@
 import type { InstanceSettings } from "#lib/models/instance_settings.ts";
+import { connectedInstanceDomains } from "#lib/server/feed_timeline.ts";
 import { marked } from "marked";
 import type { PageServerLoad } from "./$types";
 
@@ -16,7 +17,13 @@ async function about_md_show(f: typeof fetch): Promise<string> {
 
 export const load: PageServerLoad = async ({ locals, fetch }) => {
     if (locals.user) {
-        return { about: "" };
+        let connected = false;
+        try {
+            connected = (await connectedInstanceDomains(locals.pb)).length > 0;
+        } catch (e) {
+            console.warn("Failed to look up connected instances", e);
+        }
+        return { about: "", connected };
     }
 
     let about = "";
@@ -32,5 +39,5 @@ export const load: PageServerLoad = async ({ locals, fetch }) => {
     } catch (e) {
         console.warn("Failed to load the about text", e);
     }
-    return { about: about || (await about_md_show(fetch)) };
+    return { about: about || (await about_md_show(fetch)), connected: false };
 };

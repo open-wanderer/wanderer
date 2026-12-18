@@ -1,4 +1,5 @@
 <script lang="ts">
+    import LoadMoreButton from "#lib/components/base/load_more_button.svelte";
     import { replaceState } from "$app/navigation";
     import { page } from "$app/state";
     import TrailSearchBar from "#lib/components/trail/trail_search_bar.svelte";
@@ -389,10 +390,8 @@
                 {#snippet moreResults()}
                     {#if hasMore}
                         <div class="load-more">
-                            {#if moreError}<p role="alert">{$_("trail-search-error")}</p>{/if}
-                            <button type="button" disabled={loadingMore || refreshing || scheduled !== undefined} onclick={loadMore}>
-                                {$_(loadingMore ? "trail-results-loading-more" : moreError ? "trail-search-retry" : "trail-results-load-more")}
-                            </button>
+                            <LoadMoreButton loading={loadingMore} failed={moreError} disabled={refreshing || scheduled !== undefined}
+                                loadingLabel={$_("trail-results-loading-more")} error={$_("trail-search-error")} onclick={loadMore} />
                         </div>
                     {/if}
                 {/snippet}
@@ -416,9 +415,7 @@
     .map-content { align-items: start; display: grid; gap: 1rem; min-width: 0; }
     .map-results-container { min-width: 0; }
     .map-results-container[aria-busy="true"] :global(.trail-results) { opacity: .55; }
-    .load-more { display: grid; justify-content: center; padding: .5rem 0; }
-    .load-more button { border: 1px solid rgba(var(--input-border)); border-radius: .5rem; cursor: pointer; padding: .7rem 1.3rem; }
-    .load-more button:disabled { cursor: wait; opacity: .6; }
+    .load-more { padding: .5rem 0; }
     @media (max-width: 639px) {
         .map-page { --trail-controls-inset: .4rem; width: calc(100% - 1.5rem); }
     }

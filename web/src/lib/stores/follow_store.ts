@@ -45,7 +45,7 @@ export async function follows_a_b(a: string, b: string, f: (url: RequestInfo | U
     return response.items.at(0) ?? null;
 }
 
-export async function follows_create(followee: string) {
+export async function follows_create(followee: string): Promise<Follow> {
     let r = await fetch('/api/v1/follow', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -56,6 +56,8 @@ export async function follows_create(followee: string) {
         const response = await r.json();
         throw new APIError(r.status, response.message, response.detail)
     }
+
+    return r.json();
 }
 
 export async function follows_update(follow: Follow) {
