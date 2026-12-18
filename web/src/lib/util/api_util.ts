@@ -95,14 +95,14 @@ export async function create<T>(event: RequestEvent, schema: ZodType<Record<stri
     return r
 }
 
-export async function update<T>(event: RequestEvent, schema: ZodType<Record<string, any>>, collection: Collection) {
+export async function update<T>(event: RequestEvent, schema: ZodType<Record<string, any>>, collection: Collection, body?: unknown) {
     const params = event.params
     const safeParams = RecordIdSchema.parse(params);
 
     const searchParams = Object.fromEntries(event.url.searchParams);
     const safeSearchParams = RecordOptionsSchema.parse(searchParams);
 
-    const data = await event.request.json();
+    const data = body ?? await event.request.json();
     const safeData = schema.parse(data);
 
     const r = await event.locals.pb.collection(Collection[collection]).update<T>(safeParams.id, safeData, safeSearchParams)
