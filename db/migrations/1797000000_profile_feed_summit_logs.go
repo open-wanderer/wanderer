@@ -37,32 +37,21 @@ FROM (
 JOIN activitypub_actors a ON a.id = feed.actor`
 
 const profileFeedViewQueryOld1797000000 = `SELECT
-    (ROW_NUMBER() OVER ()) as id,
-    a.id as actor,
+    (feed.type || feed.item) AS id,
+    a.id AS actor,
     feed.item,
     feed.type,
     feed.created
-FROM
-    (
-        SELECT
-            author as actor,
-            id as item,
-            'list' as type,
-            created
-        FROM
-            lists
-        WHERE lists.public = TRUE
-        UNION
-        SELECT
-            author as actor,
-            id as item,
-            'trail' as type,
-            created
-        FROM trails
-        WHERE trails.public = TRUE
-    ) feed
-    JOIN activitypub_actors a ON a.id = feed.actor
-ORDER BY feed.created desc;`
+FROM (
+    SELECT author AS actor, id AS item, 'list' AS type, created
+    FROM lists
+    WHERE lists.public = TRUE
+    UNION ALL
+    SELECT author AS actor, id AS item, 'trail' AS type, created
+    FROM trails
+    WHERE trails.public = TRUE
+) feed
+JOIN activitypub_actors a ON a.id = feed.actor`
 
 func init() {
 	m.Register(func(app core.App) error {
