@@ -369,7 +369,7 @@
     }
 
     .home-feed {
-        width: min(1104px, 100% - 2.5rem);
+        width: min(80rem, 100% - 1.5rem);
         margin-inline: auto;
         padding: 2.5rem 0 4rem;
         display: grid;
@@ -377,9 +377,14 @@
         gap: 3rem;
     }
 
+    @media (min-width: 640px) {
+        .home-feed {
+            width: min(80rem, 100% - 3rem);
+        }
+    }
+
     @media (min-width: 1024px) {
         .home-feed {
-            width: min(1104px, 100% - 5rem);
             grid-template-columns: minmax(0, 1fr) 18.75rem;
             gap: 4.5rem;
         }

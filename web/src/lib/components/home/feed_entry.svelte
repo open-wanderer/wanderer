@@ -21,6 +21,7 @@
     import { _, locale } from "svelte-i18n";
     import TrailDropdown from "../trail/trail_dropdown.svelte";
     import PersonAvatar from "./person_avatar.svelte";
+    import SideRow, { trailMeta, trailThumb } from "./side_row.svelte";
 
     interface Props {
         entry: FeedItem;
@@ -43,6 +44,10 @@
     );
 
     let photos = $derived(coverFirst(trail?.photos, trail?.thumbnail).slice(0, 3));
+
+    let listText = $derived(formatHTMLAsTextPreview(list?.description, 160));
+    let listPreview = $derived(list?.expand?.trails ?? []);
+    let listMore = $derived(Math.max(0, (list?.trails?.length ?? 0) - listPreview.length));
 
     let logTrail = $derived(log?.expand?.trail);
     let logTrailAuthor = $derived(
@@ -81,6 +86,11 @@
         } catch (e) {
             console.warn(e);
         }
+    }
+
+    function trailHref(t: Trail) {
+        const a = t.expand?.author as Actor | undefined;
+        return a ? `/trail/view/@${a.preferred_username}@${a.domain}/${t.id}` : `/trail/view/${t.id}`;
     }
 
     function dateLabel(value?: string) {
@@ -179,23 +189,40 @@
             </footer>
         </div>
     {:else if list}
-        <a class="entry-card entry-slim" {href}>
-            {#if list.avatar}
-                <img
-                    class="entry-list-avatar"
-                    loading="lazy"
-                    alt=""
-                    src={getFileURL({ collectionId: "lists", id: list.id }, list.avatar, "100x0")}
-                />
+        <div class="entry-card entry-list">
+            <a class="entry-slim" {href}>
+                {#if list.avatar}
+                    <img
+                        class="entry-list-avatar"
+                        loading="lazy"
+                        alt=""
+                        src={getFileURL({ collectionId: "lists", id: list.id }, list.avatar, "100x0")}
+                    />
+                {/if}
+                <div>
+                    <h3 class="entry-title small">{list.name}</h3>
+                    <p class="entry-meta">
+                        {list.trails?.length ?? 0}
+                        {$_("trail", { values: { n: list.trails?.length ?? 0 } })}
+                    </p>
+                    {#if listText.text}
+                        <p class="entry-text">{listText.text}{#if listText.truncated}…{/if}</p>
+                    {/if}
+                </div>
+            </a>
+            {#if listPreview.length > 0}
+                <ul class="side-list entry-list-trails">
+                    {#each listPreview as t (t.id)}
+                        <li>
+                            <SideRow href={trailHref(t)} title={t.name} meta={trailMeta(t)} image={trailThumb(t)}></SideRow>
+                        </li>
+                    {/each}
+                </ul>
+                {#if listMore > 0}
+                    <a class="entry-list-more" {href}>{$_("feed-list-more", { values: { n: listMore } })}</a>
+                {/if}
             {/if}
-            <div>
-                <h3 class="entry-title small">{list.name}</h3>
-                <p class="entry-meta">
-                    {list.trails?.length ?? 0}
-                    {$_("trail", { values: { n: list.trails?.length ?? 0 } })}
-                </p>
-            </div>
-        </a>
+        </div>
     {:else if log}
         <a class="entry-card entry-slim" {href}>
             <div>
@@ -266,7 +293,8 @@
     }
 
     .entry-link:focus-visible,
-    .entry-slim:focus-visible {
+    .entry-slim:focus-visible,
+    .entry-list-more:focus-visible {
         outline: 2px solid var(--home-text);
         outline-offset: 2px;
     }
@@ -367,6 +395,49 @@
         gap: 0.875rem;
         padding: 0.875rem 1rem;
         border-radius: 0.5rem;
+    }
+
+    .entry-list {
+        padding-bottom: 0.25rem;
+    }
+
+    .entry-list .entry-slim {
+        align-items: flex-start;
+    }
+
+    .entry-list-trails {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        column-gap: 1.5rem;
+        margin: 0 1rem;
+        border-top: 1px solid var(--home-line);
+    }
+
+    .entry-list-trails > li:last-child {
+        border-bottom: none;
+    }
+
+    .entry-list-more {
+        display: block;
+        border-top: 1px solid var(--home-line);
+        margin: 0 1rem;
+        padding: 0.5rem 0;
+        font-size: 0.8125rem;
+        color: var(--home-fog);
+    }
+
+    .entry-list-more:hover {
+        color: var(--home-text);
+    }
+
+    @media (min-width: 768px) {
+        .entry-list-trails {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .entry-list-trails > li:nth-last-child(2):nth-child(odd) {
+            border-bottom: none;
+        }
     }
 
     .entry-list-avatar {

@@ -855,6 +855,7 @@
   "feed": "Feed",
   "feed-caught-up": "You're all caught up.",
   "feed-created-list": "created a list",
+  "feed-list-more": "{n} more",
   "feed-empty-following": "Trails, lists and summit logs by you and the people you follow appear here.",
   "feed-empty-public": "Nothing has been shared here yet.",
   "feed-import-trails": "Import trails",

@@ -824,6 +824,7 @@
   "feed": "Feed",
   "feed-caught-up": "Du bist auf dem neuesten Stand.",
   "feed-created-list": "hat eine Liste erstellt",
+  "feed-list-more": "{n} weitere",
   "feed-empty-following": "Routen, Listen und Gipfelbuch-Einträge von Dir und den Personen, denen Du folgst, erscheinen hier.",
   "feed-empty-public": "Hier wurde noch nichts geteilt.",
   "feed-import-trails": "Routen importieren",
