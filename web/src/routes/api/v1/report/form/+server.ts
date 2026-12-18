@@ -7,7 +7,7 @@ import type { RequestEvent } from '@sveltejs/kit';
  * /api/v1/report/form:
  *   put:
  *     summary: Report content
- *     description: Reports a trail, list, summit log, comment or profile for the admins of this server. Only the target, the category, the comment and one image are taken from the request. The request body is limited to 11 MiB.
+ *     description: Reports a trail, list, summit log, comment or profile for the admins of this server. Only the target, the category, the comment, one image and the choice to forward the report are taken from the request. A forward is sent only when the author's server is another one and everything the report names is public. The request body is limited to 11 MiB.
  *     tags:
  *       - Reports
  *     parameters:
@@ -58,6 +58,7 @@ export async function PUT(event: RequestEvent) {
             target_id: incoming.get("target_id"),
             category: incoming.get("category"),
             comment: incoming.get("comment"),
+            forward: incoming.get("forward") === "true" ? "true" : undefined,
         });
 
         // Only the validated fields and the first image are forwarded, so the client
@@ -67,6 +68,7 @@ export async function PUT(event: RequestEvent) {
         form.set("target_id", safeData.target_id);
         form.set("category", safeData.category);
         form.set("comment", safeData.comment);
+        if (safeData.forward) form.set("forward", "true");
         const attachment = incoming.getAll("attachment").find((part): part is File => part instanceof File && part.size > 0);
         if (attachment) form.set("attachment", attachment, attachment.name);
 

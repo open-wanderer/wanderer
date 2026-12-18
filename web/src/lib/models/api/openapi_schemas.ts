@@ -1191,6 +1191,10 @@
  *           type: string
  *           format: binary
  *           description: Optional image as JPEG, PNG or WebP of at most 10 MB. The whole request body is limited to 11 MiB.
+ *         forward:
+ *           type: string
+ *           enum: ["true"]
+ *           description: Also send the report to the author's server when it is on another server. Any other value is ignored.
  *
  *     Follow:
  *       type: object

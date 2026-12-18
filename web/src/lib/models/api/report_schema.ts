@@ -8,6 +8,7 @@ const ReportCreateSchema = z.object({
     comment: z.string()
         .transform((comment) => comment.replace(/\r\n/g, "\n").trim())
         .pipe(z.string().min(1).max(MAX_REPORT_COMMENT)),
+    forward: z.literal("true").optional(),
 })
 
 export { ReportCreateSchema };

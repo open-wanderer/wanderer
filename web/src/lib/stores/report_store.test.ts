@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ReportError, reports_create, type ReportErrorCode, type ReportInput } from "./report_store";
+import { ReportError, report_forward_host, reports_create, type ReportErrorCode, type ReportInput } from "./report_store";
 
 const input: ReportInput = { kind: "trail", id: "aaaaaaaaaaaaaaa", category: "spam", comment: "line one\nline two" };
 
@@ -69,6 +69,20 @@ describe("reports_create request", () => {
 
         expect(without.mock.calls[0][0]).toBe("/api/v1/report/form");
         expect(withShare.mock.calls[0][0]).toBe("/api/v1/report/form?share=abc+123");
+    });
+
+    it("sends forward=true only for a ticked forward", async () => {
+        const ticked = fetchReturning(Response.json({ id: "r" }));
+        const unticked = fetchReturning(Response.json({ id: "r" }));
+        const absent = fetchReturning(Response.json({ id: "r" }));
+
+        await reports_create({ ...input, forward: true }, {}, ticked);
+        await reports_create({ ...input, forward: false }, {}, unticked);
+        await reports_create(input, {}, absent);
+
+        expect((ticked.mock.calls[0][1]?.body as FormData).getAll("forward")).toEqual(["true"]);
+        expect((unticked.mock.calls[0][1]?.body as FormData).has("forward")).toBe(false);
+        expect((absent.mock.calls[0][1]?.body as FormData).has("forward")).toBe(false);
     });
 
     it("passes the abort signal on", async () => {
@@ -168,5 +182,39 @@ describe("reports_create refusals", () => {
 
         expect(error.name).toBe("ReportError");
         expect(error.message).toBe("generic");
+    });
+});
+
+describe("report_forward_host", () => {
+    it("asks the forward route for the kind and id and returns the host", async () => {
+        const request = fetchReturning(Response.json({ host: "remote.example" }));
+
+        const host = await report_forward_host("trail", "aaaaaaaaaaaaaaa", request);
+
+        expect(host).toBe("remote.example");
+        expect(request.mock.calls[0][0]).toBe("/api/v1/report/forward?kind=trail&id=aaaaaaaaaaaaaaa");
+    });
+
+    it("returns an empty host as it is", async () => {
+        expect(await report_forward_host("actor", "aaaaaaaaaaaaaaa", fetchReturning(Response.json({ host: "" })))).toBe("");
+    });
+
+    it.each([
+        ["401", () => Response.json({ message: "Unauthorized" }, { status: 401 })],
+        ["500", () => Response.json({ host: "remote.example" }, { status: 500 })],
+        ["a body that is no JSON", () => new Response("<html></html>")],
+        ["a host that is no string", () => Response.json({ host: 5 })],
+        ["a missing host", () => Response.json({})],
+        ["a null body", () => Response.json(null)],
+    ])("returns an empty host for %s", async (_name, response) => {
+        expect(await report_forward_host("trail", "aaaaaaaaaaaaaaa", fetchReturning(response))).toBe("");
+    });
+
+    it("returns an empty host when the request fails", async () => {
+        const host = await report_forward_host("trail", "aaaaaaaaaaaaaaa", async () => {
+            throw new TypeError("Failed to fetch");
+        });
+
+        expect(host).toBe("");
     });
 });

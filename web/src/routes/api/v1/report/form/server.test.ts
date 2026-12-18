@@ -63,6 +63,34 @@ describe('report API', () => {
         expect(Object.fromEntries(body)).toEqual(report);
     });
 
+    it('passes forward=true on with the four report fields', async () => {
+        const { event, fetch } = requestEvent({ fields: { ...report, forward: 'true' } });
+
+        const response = await PUT(event);
+
+        expect(response.status).toBe(200);
+        const { body } = forwarded(fetch);
+        expect([...body.keys()].sort()).toEqual(['category', 'comment', 'forward', 'target_id', 'target_kind']);
+        expect(body.get('forward')).toBe('true');
+    });
+
+    it.each(['false', '1', 'TRUE', '', 'yes'])('passes no forward part for the value %j', async (value) => {
+        const { event, fetch } = requestEvent({ fields: { ...report, forward: value } });
+
+        const response = await PUT(event);
+
+        expect(response.status).toBe(200);
+        expect(forwarded(fetch).body.has('forward')).toBe(false);
+    });
+
+    it('passes no forward part without one', async () => {
+        const { event, fetch } = requestEvent({ fields: report });
+
+        await PUT(event);
+
+        expect(forwarded(fetch).body.has('forward')).toBe(false);
+    });
+
     it('forwards the share token as a query parameter', async () => {
         const { event, fetch } = requestEvent({ fields: report, query: '?share=abc123' });
 

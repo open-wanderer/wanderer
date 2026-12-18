@@ -8,6 +8,7 @@ export interface ReportInput {
     category: ReportCategory;
     comment: string;
     image?: File | null;
+    forward?: boolean;
 }
 
 export type ReportErrorCode =
@@ -95,6 +96,7 @@ export async function reports_create(
     form.append("category", input.category);
     form.append("comment", input.comment);
     if (input.image) form.append("attachment", input.image, input.image.name);
+    if (input.forward) form.append("forward", "true");
 
     const query = opts.share ? "?" + new URLSearchParams({ share: opts.share }) : "";
     let response: Response;
@@ -112,4 +114,16 @@ export async function reports_create(
     if (!response.ok) throw new ReportError(await refusal(response));
 
     return await response.json();
+}
+
+/** The host a report on this record could also be sent to, or "" when it can't be forwarded or the server can't tell. */
+export async function report_forward_host(kind: ReportKind, id: string, f: Fetch = fetch): Promise<string> {
+    try {
+        const response = await f("/api/v1/report/forward?" + new URLSearchParams({ kind, id }));
+        if (!response.ok) return "";
+        const body = await response.json();
+        return typeof body?.host === "string" ? body.host : "";
+    } catch {
+        return "";
+    }
 }
