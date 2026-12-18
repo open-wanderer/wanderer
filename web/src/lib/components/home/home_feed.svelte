@@ -9,6 +9,7 @@
     import { onMount, tick, untrack, type Snippet } from "svelte";
     import { _ } from "svelte-i18n";
     import { MediaQuery } from "svelte/reactivity";
+    import LoadMoreButton from "#lib/components/base/load_more_button.svelte";
     import FeedSkeleton from "./feed_skeleton.svelte";
     import FeedSpine, { type SpineInsert } from "./feed_spine.svelte";
     import NearbyTrails from "./nearby_trails.svelte";
@@ -26,6 +27,10 @@
         done: boolean;
         page: number;
         next: string | null;
+        /** Pages loaded by scrolling since the button was last used. */
+        autoPages: number;
+        /** The page in flight was asked for with the button. */
+        byButton: boolean;
     };
 
     interface Props {
@@ -47,9 +52,12 @@
     let isNew = $derived(!!joined && Date.now() - new Date(joined).getTime() < DAY);
 
     const PER_PAGE = 10;
+    // Scrolling loads this many pages after the first, then the feed waits for
+    // the button so that the footer can be reached.
+    const AUTO_PAGES = 2;
 
     function freshTab(): TabState {
-        return { items: [], loaded: false, loading: false, failed: false, done: false, page: 0, next: null };
+        return { items: [], loaded: false, loading: false, failed: false, done: false, page: 0, next: null, autoPages: 0, byButton: false };
     }
 
     let tabs: Record<Tab, TabState> = $state({
@@ -111,11 +119,20 @@
     // leaves the sentinel in view would otherwise end the scrolling.
     let sentinelVisible = false;
 
-    async function loadMore(tab: Tab) {
+    async function loadMore(tab: Tab, byButton = false) {
         const state = tabs[tab];
         if (state.loading || state.done) {
             return;
         }
+        if (byButton) {
+            state.autoPages = 0;
+        } else if (state.loaded) {
+            if (state.autoPages >= AUTO_PAGES) {
+                return;
+            }
+            state.autoPages++;
+        }
+        state.byButton = byButton;
         state.loading = true;
         state.failed = false;
         try {
@@ -136,6 +153,7 @@
         } finally {
             state.loaded = true;
             state.loading = false;
+            state.byButton = false;
         }
         await continueIfVisible(tab);
     }
@@ -258,7 +276,7 @@
                     ontraildelete={removeTrail}
                     ontrailupdate={updateTrail}
                 ></FeedSpine>
-                {#if current.loading}
+                {#if current.loading && !current.byButton}
                     <FeedSkeleton count={1}></FeedSkeleton>
                 {/if}
             {:else if !current.failed && (!current.loaded || current.loading)}
@@ -295,11 +313,16 @@
                 class:finished={current.done && current.items.length > 0 && !current.loading && !current.failed}
                 aria-live="polite"
             >
-                {#if current.loading}
+                {#if current.failed || current.byButton || (!current.done && current.autoPages >= AUTO_PAGES)}
+                    <LoadMoreButton
+                        loading={current.loading}
+                        failed={current.failed}
+                        loadingLabel="{$_('loading')}…"
+                        error={$_("feed-load-failed")}
+                        onclick={() => loadMore(selected, true)}
+                    />
+                {:else if current.loading}
                     <span class="sr-only">{$_("loading")}…</span>
-                {:else if current.failed}
-                    <span>{$_("feed-load-failed")}</span>
-                    <button class="home-btn" type="button" onclick={() => loadMore(selected)}>{$_("retry")}</button>
                 {:else if current.done && current.items.length > 0}
                     <span class="home-feed-finish" aria-hidden="true"><i class="fa fa-fw fa-flag-checkered"></i></span>
                     <span>{$_("feed-caught-up")}</span>

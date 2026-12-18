@@ -1,4 +1,5 @@
 <script lang="ts">
+    import LoadMoreButton from "#lib/components/base/load_more_button.svelte";
     import { browser } from "$app/env";
     import { beforeNavigate, goto } from "$app/navigation";
     import { page } from "$app/state";
@@ -258,11 +259,8 @@
 {#snippet moreResults()}
     {#if !loading && hasMore}
         <div class="load-more">
-            {#if moreError}<p role="alert">{$_("trail-search-error")}</p>{/if}
-            <button type="button" class="load-more-button" disabled={loadingMore || refreshing} onclick={loadMore}>
-                {#if loadingMore}<i class="fa fa-spinner fa-spin" aria-hidden="true"></i>{/if}
-                {$_(loadingMore ? "trail-results-loading-more" : moreError ? "trail-search-retry" : "trail-results-load-more")}
-            </button>
+            <LoadMoreButton loading={loadingMore} failed={moreError} disabled={refreshing} loadingLabel={$_("trail-results-loading-more")}
+                error={$_("trail-search-error")} onclick={loadMore} />
         </div>
     {/if}
 {/snippet}
@@ -273,10 +271,7 @@
     .show-on-map { align-items: center; color: inherit; cursor: pointer; display: inline-flex; height: 2.5rem; justify-content: center; width: 2.5rem; }
     .map-view-actions { display: none; }
     .show-on-map:disabled { cursor: default; opacity: .45; }
-    .load-more { align-items: center; display: flex; flex-direction: column; gap: .5rem; padding: 1rem 0 1.5rem; }
-    .load-more-button { border: 1px solid rgba(var(--input-border)); border-radius: .5rem; cursor: pointer; display: inline-flex; font-size: .9rem; gap: .6rem; justify-content: center; min-width: 10rem; padding: .7rem 1.3rem; }
-    .load-more-button:hover { background: rgba(var(--input-background)); }
-    .load-more-button:disabled { cursor: wait; opacity: .6; }
+    .load-more { padding: 1rem 0 1.5rem; }
     .search-message { font-size: .8rem; }
     .search-message button { text-decoration: underline; }
     .search-message button[aria-disabled="true"] { cursor: wait; opacity: .45; }
