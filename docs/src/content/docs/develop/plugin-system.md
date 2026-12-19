@@ -841,13 +841,12 @@ modes, an `after` date, or provider-specific options. `auth` follows the same
 rules as sync input.
 
 `trailId` is the ID of the wanderer trail being sent. It does not change when
-the trail or its GPX is edited, so a plugin can combine it with `instance.id`
-into a stable idempotency key for the provider, for example
-`wanderer:<instance.id>:<trailId>`. The field was added to
-`prepare_trail_send.v1` without a new capability version: older hosts omit it,
-and plugins that do not read it keep working. A plugin that requires it should
-state the minimum wanderer version it needs and fail with the `invalid_request`
-error code when the field is missing.
+the trail or its GPX is edited, so a plugin can use it to build a stable
+idempotency key for the provider. Note that `instance.id` identifies the
+user's plugin instance, not the wanderer installation, and changes if the
+instance is recreated. Older hosts omit `trailId`; a plugin that requires it
+should state the minimum wanderer version it needs and fail with the
+`invalid_request` error code when the field is missing.
 
 Output:
 

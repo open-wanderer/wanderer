@@ -89,7 +89,7 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 			PluginID: instance.GetString("plugin_id"),
 		},
 		Auth:    pluginsystem.PluginInputAuth(plugin, auth),
-		TrailID: data.TrailID,
+		TrailID: trail.Id,
 		Name:    trail.GetString("name"),
 		Trail: pluginsystem.Track{
 			Format:        "gpx",
@@ -105,7 +105,7 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 		return err
 	}
 
-	runtime, err := pluginRuntimeFor(plugin)
+	runtime, err := pluginsystem.NewRuntimeRegistry().RuntimeFor(plugin)
 	if err != nil {
 		return err
 	}
