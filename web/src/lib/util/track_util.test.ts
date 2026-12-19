@@ -1,7 +1,7 @@
 import type { FeatureCollection } from 'geojson';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_TRACK_BYTES, readTrack, trackShowsElevation, trackStart, withDisplayRoute, type TrackCollection } from './track_util';
+import { MAX_TRACK_BYTES, readTrack, startTimeForDate, trackShowsElevation, trackStart, trackStartTime, withDisplayRoute, type TrackCollection } from './track_util';
 
 function track(elevation: string = 'file', positions: number[][] = [[8.1, 47.1, 512.5], [8.2, 47.2, 530]]) {
   return {
@@ -117,6 +117,48 @@ describe('trackStart', () => {
 
   it('returns undefined for an empty features array', () => {
     expect(trackStart({ type: 'FeatureCollection', features: [] })).toBeUndefined();
+  });
+});
+
+function timedTrack(times: (string | null)[]): TrackCollection {
+  const fixture = track('file', times.map((_, i) => [8.1 + i / 10, 47.1, 500])) as unknown as TrackCollection;
+  fixture.features[0].properties.coordinateProperties.times = times;
+  return fixture;
+}
+
+describe('trackStartTime', () => {
+  it('returns the time of the first point', () => {
+    expect(trackStartTime(timedTrack(['2025-07-05T06:14:03.000Z', '2025-07-05T06:20:00.000Z']))?.toISOString())
+      .toBe('2025-07-05T06:14:03.000Z');
+  });
+
+  it('returns undefined when the first point has no time', () => {
+    expect(trackStartTime(timedTrack([null, '2025-07-05T06:20:00.000Z']))).toBeUndefined();
+  });
+
+  it('returns undefined for an unparseable time', () => {
+    expect(trackStartTime(timedTrack(['not a time', null]))).toBeUndefined();
+  });
+
+  it('returns undefined for a track without features', () => {
+    expect(trackStartTime({ ...timedTrack([]), features: [] })).toBeUndefined();
+  });
+});
+
+describe('startTimeForDate', () => {
+  const recorded = timedTrack(['2025-07-05T23:40:00.000Z', null]);
+
+  it('returns the start while the date is the day the track started on', () => {
+    expect(startTimeForDate('2025-07-05 00:00:00.000Z', recorded)?.toISOString()).toBe('2025-07-05T23:40:00.000Z');
+  });
+
+  it('returns undefined once the date was changed to another day', () => {
+    expect(startTimeForDate('2025-07-06 00:00:00.000Z', recorded)).toBeUndefined();
+  });
+
+  it('returns undefined without a date or a track', () => {
+    expect(startTimeForDate(undefined, recorded)).toBeUndefined();
+    expect(startTimeForDate('2025-07-05', undefined)).toBeUndefined();
   });
 });
 

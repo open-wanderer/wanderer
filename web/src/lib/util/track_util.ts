@@ -119,3 +119,30 @@ export function trackStart(track: FeatureCollection): { lat: number; lon: number
   }
   return undefined;
 }
+
+/**
+ * The time of the first point of the first segment, the instant the server takes a
+ * trail's date from. Undefined when that point has no time.
+ */
+export function trackStartTime(track: TrackCollection): Date | undefined {
+  const first = track.features.find((f) => f.geometry?.type === "LineString" && f.geometry.coordinates.length > 0);
+  const time = first?.properties?.coordinateProperties?.times?.[0];
+  if (!time) {
+    return undefined;
+  }
+  const start = new Date(time);
+  return Number.isNaN(start.getTime()) ? undefined : start;
+}
+
+/**
+ * The start time to show next to a record's date: the track's start, but only while
+ * the date is still the UTC day the track started on. A date the user changed keeps
+ * no time, since the track's time would no longer belong to it.
+ */
+export function startTimeForDate(date: string | undefined, track: TrackCollection | undefined): Date | undefined {
+  if (!date || !track) {
+    return undefined;
+  }
+  const start = trackStartTime(track);
+  return start && start.toISOString().slice(0, 10) === date.slice(0, 10) ? start : undefined;
+}
