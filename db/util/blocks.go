@@ -3,6 +3,7 @@ package util
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/pocketbase/dbx"
@@ -49,22 +50,33 @@ func EitherBlocks(app core.App, a, b string) bool {
 }
 
 // RemoteBlockerInboxes returns the inboxes of the actors on other servers that
-// block the actor. Without a blocks table nobody blocks anybody.
+// block the actor. Without a blocks table nobody blocks anybody. An inbox that
+// is not on its blocker's server is left out: it may be somebody else's, and
+// withholding the actor's deliveries from it would silence the actor there.
 func RemoteBlockerInboxes(app core.App, actorID string) ([]string, error) {
 	inboxes := []string{}
 	if actorID == "" {
 		return inboxes, nil
 	}
+	var rows []struct {
+		IRI   string `db:"iri"`
+		Inbox string `db:"inbox"`
+	}
 	err := app.DB().NewQuery(`
-		SELECT DISTINCT a.inbox FROM blocks b
+		SELECT DISTINCT a.iri, a.inbox FROM blocks b
 		JOIN activitypub_actors a ON a.id = b.blocker
 		WHERE b.blocked = {:id} AND a.is_local = FALSE AND a.inbox != ''
-	`).Bind(dbx.Params{"id": actorID}).Column(&inboxes)
+	`).Bind(dbx.Params{"id": actorID}).All(&rows)
 	if err != nil {
 		if !app.HasTable("blocks") {
 			return []string{}, nil
 		}
 		return nil, err
+	}
+	for _, row := range rows {
+		if InboxBelongsToActor(row.IRI, row.Inbox) && !slices.Contains(inboxes, row.Inbox) {
+			inboxes = append(inboxes, row.Inbox)
+		}
 	}
 	return inboxes, nil
 }

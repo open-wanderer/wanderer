@@ -19,3 +19,27 @@ func TestIRIHasRecordIdentityAcrossOriginChanges(t *testing.T) {
 		t.Fatal("unknown collection or empty record identity accepted")
 	}
 }
+
+func TestInboxBelongsToActor(t *testing.T) {
+	const actor = "https://threads.net/ap/users/1"
+	for _, tc := range []struct {
+		name  string
+		iri   string
+		inbox string
+		want  bool
+	}{
+		{"same host", "https://social.example/users/a", "https://social.example/users/a/inbox", true},
+		{"host case differs", "https://Social.Example/users/a", "https://social.example/inbox", true},
+		{"inbox on a subdomain", actor, "https://www.threads.net/ap/users/1/inbox/", true},
+		{"inbox on a parent domain", "https://alice.platform.example/actor", "https://platform.example/inbox", false},
+		{"inbox on another server", "https://evil.example/users/a", "https://social.example/users/victim/inbox", false},
+		{"look-alike suffix", "https://social.example/users/a", "https://evilsocial.example/inbox", false},
+		{"other port", "https://social.example/users/a", "https://social.example:8443/inbox", false},
+		{"no inbox", "https://social.example/users/a", "", false},
+		{"no actor host", "/users/a", "https://social.example/inbox", false},
+	} {
+		if got := InboxBelongsToActor(tc.iri, tc.inbox); got != tc.want {
+			t.Errorf("%s: InboxBelongsToActor(%q, %q) = %v, want %v", tc.name, tc.iri, tc.inbox, got, tc.want)
+		}
+	}
+}

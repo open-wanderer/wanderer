@@ -128,6 +128,31 @@ func NewFlagRateLimiter() *RateLimiter {
 // FlagRateLimiter limits the Flags one server may send to this one.
 var FlagRateLimiter = NewFlagRateLimiter()
 
+// FlagTotalRateLimiter limits the Flags all servers together may send per
+// sliding hour, so that many hosts of one operator can't each use a budget.
+var FlagTotalRateLimiter = newRateLimiter(200, time.Hour, true)
+
+// BlockRateLimiter admits 100 incoming Blocks per sending server and sliding
+// hour, BlockTotalRateLimiter 1000 from all servers together.
+var BlockRateLimiter = newRateLimiter(100, time.Hour, true)
+var BlockTotalRateLimiter = newRateLimiter(1000, time.Hour, true)
+
+// TotalRateLimitKey is the one key of a limiter that counts every request.
+const TotalRateLimitKey = "all"
+
+// ReplaceInboxRateLimitersForTesting gives the Flag and Block limiters fresh
+// budgets and returns a function that puts the previous ones back. Tests only.
+func ReplaceInboxRateLimitersForTesting() (restore func()) {
+	flag, flagTotal, block, blockTotal := FlagRateLimiter, FlagTotalRateLimiter, BlockRateLimiter, BlockTotalRateLimiter
+	FlagRateLimiter = NewFlagRateLimiter()
+	FlagTotalRateLimiter = newRateLimiter(flagTotal.maxReqs, flagTotal.window, true)
+	BlockRateLimiter = newRateLimiter(block.maxReqs, block.window, true)
+	BlockTotalRateLimiter = newRateLimiter(blockTotal.maxReqs, blockTotal.window, true)
+	return func() {
+		FlagRateLimiter, FlagTotalRateLimiter, BlockRateLimiter, BlockTotalRateLimiter = flag, flagTotal, block, blockTotal
+	}
+}
+
 type rateLimitBucketKey struct{}
 
 // WithRateLimitBucket changes the dial budget without changing the actor

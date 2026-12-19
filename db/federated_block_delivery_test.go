@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"pocketbase/federation"
 
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/logger"
 )
 
 const blockerHost = "remote.example"
@@ -233,10 +235,52 @@ func TestBlockedUserReachesNoBlockerServer(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		w.f.app.Settings().Logs.MaxDays = 1
+		w.f.app.Settings().Logs.MinLevel = -4
 		w.comment(w.l, w.xTrail, "<p>nice</p>")
 		w.like(w.l, w.xTrail)
 		if got := w.sent(); len(got) != 0 {
 			t.Fatalf("%d deliveries although the block lookup failed", len(got))
+		}
+		if err := w.f.app.Logger().Handler().(*logger.BatchHandler).WriteAll(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		var rows []*core.Log
+		if err := w.f.app.LogQuery().All(&rows); err != nil {
+			t.Fatal(err)
+		}
+		failures := 0
+		for _, row := range rows {
+			if row.Message != "Failed to look up the servers that block the sender" {
+				continue
+			}
+			failures++
+			data, _ := json.Marshal(row.Data)
+			if strings.Contains(string(data), w.l.GetString("iri")) || strings.Contains(string(data), w.l.Id) {
+				t.Fatalf("the log line names the sender: %s", data)
+			}
+		}
+		if failures < 2 {
+			t.Fatalf("%d log lines for the failed lookups of the comment and the like, want 2", failures)
+		}
+	})
+
+	t.Run("a blocker whose inbox is on another server does not silence the user there", func(t *testing.T) {
+		w := newBlockerServerWorld(t)
+		// The actor document of e names y's inbox as its own.
+		e := w.f.save("activitypub_actors", map[string]any{"preferred_username": "e", "username": "e",
+			"domain": "evil.example", "iri": "https://evil.example/users/e", "is_local": false, "actor_type": "person",
+			"inbox": w.y.GetString("inbox"), "public_key": "KEY", "last_fetched": time.Now()})
+		if err := federation.ProcessInboxActivity(w.f.app, e, w.l, blockFrom(e, w.l, e.GetString("iri")+"#blocks/one")); err != nil {
+			t.Fatal(err)
+		}
+		w.settle()
+		w.log.reset()
+
+		lTrail := w.trail(w.l, "own")
+		w.comment(w.l, lTrail, "<p>hello</p>")
+		if !w.reached("Create", w.y) {
+			t.Fatalf("the comment did not reach the follower whose inbox e named: %v", w.toBlockerServer())
 		}
 	})
 }

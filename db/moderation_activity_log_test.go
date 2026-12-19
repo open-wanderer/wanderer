@@ -95,7 +95,7 @@ func (s *moderationScenario) run() []string {
 		t.Fatal(err)
 	}
 
-	util.FlagRateLimiter = util.NewFlagRateLimiter()
+	t.Cleanup(util.ReplaceInboxRateLimitersForTesting())
 	flagIDs := []string{
 		s.flag(s.srv, s.b, scenarioFlagComment, address("trail", s.flagged)),
 		s.flag(s.srv, s.b, scenarioRefusedText, "https://other.example/nothing/here"),

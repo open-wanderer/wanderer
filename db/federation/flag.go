@@ -91,8 +91,8 @@ const (
 
 // ProcessFlagActivity hands the objects and the comment of a Flag to the sink.
 // Without a sink, from a local sender, to an instance actor, in another
-// account's name or past the sending server's hourly limit, the Flag is dropped
-// like any other, and nothing is logged about it.
+// account's name, or past the sending server's or all servers' hourly limit,
+// the Flag is dropped like any other, and nothing is logged about it.
 func ProcessFlagActivity(app core.App, actor, recipient *core.Record, activity pub.Activity) error {
 	sink := flagSink.Load()
 	if sink == nil || actor == nil || util.IsInstanceActor(recipient) || actor.GetBool("is_local") {
@@ -105,6 +105,8 @@ func ProcessFlagActivity(app core.App, actor, recipient *core.Record, activity p
 	if parsed, err := url.Parse(signer); err != nil || parsed.Host == "" {
 		return nil
 	} else if util.FlagRateLimiter.CheckRateLimit(strings.ToLower(parsed.Host), strings.ToLower(parsed.Host)) != nil {
+		return nil
+	} else if util.FlagTotalRateLimiter.CheckRateLimit(util.TotalRateLimitKey, util.TotalRateLimitKey) != nil {
 		return nil
 	}
 

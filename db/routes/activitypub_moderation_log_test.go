@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -14,9 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"pocketbase/util"
+
 	"github.com/go-fed/httpsig"
 	"github.com/pocketbase/pocketbase/core"
 	pbtests "github.com/pocketbase/pocketbase/tests"
+	"github.com/pocketbase/pocketbase/tools/router"
 )
 
 const (
@@ -26,7 +30,8 @@ const (
 )
 
 // postToUserInbox delivers a body signed by the remote sender to the inbox of
-// the local recipient and returns what the app logged.
+// the local recipient and returns the status it is answered with and what the
+// app logged.
 func postToUserInbox(t *testing.T, body string) (int, string) {
 	t.Helper()
 	t.Setenv("ORIGIN", "https://local.example")
@@ -84,6 +89,10 @@ func postToUserInbox(t *testing.T, body string) (int, string) {
 	event.Request = req
 	event.Response = response
 	if err := ActivitypubActivityProcess(event); err != nil {
+		var apiErr *router.ApiError
+		if errors.As(err, &apiErr) {
+			return apiErr.Status, logs.String()
+		}
 		t.Fatalf("processing failed before the acknowledgement: %v", err)
 	}
 	return response.Code, logs.String()
@@ -120,4 +129,21 @@ func TestInboxModerationActivityNotLogged(t *testing.T) {
 			t.Fatalf("the failing Follow stayed silent: %q", logs)
 		}
 	})
+}
+
+func TestInboxAnswersBusyBlockWith429(t *testing.T) {
+	t.Cleanup(util.ReplaceInboxRateLimitersForTesting())
+	for range 100 {
+		if err := util.BlockRateLimiter.CheckRateLimit("remote.example", "remote.example"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := fmt.Sprintf(`{"@context":"https://www.w3.org/ns/activitystreams","type":"Block","id":"https://remote.example/blocks/101","actor":%q,"object":%q}`, moderationSenderIRI, moderationLocalIRI)
+	status, logs := postToUserInbox(t, body)
+	if status != http.StatusTooManyRequests {
+		t.Fatalf("answered %d, want 429 so the sender delivers the Block again", status)
+	}
+	if logs != "" {
+		t.Fatalf("a log line was written: %s", logs)
+	}
 }

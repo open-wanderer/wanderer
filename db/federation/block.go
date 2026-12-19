@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 	"unicode/utf8"
 
 	"pocketbase/util"
@@ -13,6 +15,11 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/security"
 )
+
+// ErrInboxBusy tells that an incoming activity was not taken because its
+// sender or all senders together reached a limit. It is answered with 429, so
+// the sending server delivers it again later.
+var ErrInboxBusy = errors.New("inbox busy")
 
 // NewBlockActivityIRI returns the id of a Block by the actor with the given
 // address. The id is not dereferenceable; it only lets the Undo name its Block.
@@ -94,7 +101,8 @@ const maxStoredBlockIRILength = 2000
 // The blocked user still sees the blocker's public content and is told
 // nothing, neither by an Undo of the follows nor by a Reject. A Block from a
 // local or an instance actor is ignored; one that is not the sender's own, or
-// whose object is not the receiving local user, is refused.
+// whose object is not the receiving local user, is refused, and one past the
+// limits is answered with ErrInboxBusy.
 func ProcessBlockActivity(app core.App, actor, recipient *core.Record, activity pub.Activity) error {
 	if actor == nil || actor.GetBool("is_local") || util.IsInstanceActor(actor) {
 		return nil
@@ -105,6 +113,9 @@ func ProcessBlockActivity(app core.App, actor, recipient *core.Record, activity 
 	if recipient == nil || !recipient.GetBool("is_local") || util.IsInstanceActor(recipient) ||
 		activity.Object == nil || activity.Object.GetID().String() != recipient.GetString("iri") {
 		return fmt.Errorf("block object is not the receiving user")
+	}
+	if err := checkBlockRateLimit(actor.GetString("iri")); err != nil {
+		return err
 	}
 
 	// The id is only useful to a later Undo, so one that this sender could not
@@ -136,6 +147,21 @@ func ProcessBlockActivity(app core.App, actor, recipient *core.Record, activity 
 	})
 }
 
+// checkBlockRateLimit counts a Block against its sending server's limit and
+// the limit of all servers together.
+func checkBlockRateLimit(senderIRI string) error {
+	parsed, err := url.Parse(senderIRI)
+	if err != nil || parsed.Host == "" {
+		return fmt.Errorf("block sender has no host")
+	}
+	host := strings.ToLower(parsed.Host)
+	if util.BlockRateLimiter.CheckRateLimit(host, host) != nil ||
+		util.BlockTotalRateLimiter.CheckRateLimit(util.TotalRateLimitKey, util.TotalRateLimitKey) != nil {
+		return ErrInboxBusy
+	}
+	return nil
+}
+
 // undoBlockByIRI removes the block that a remote user created with the Block
 // whose id is named.
 func undoBlockByIRI(app core.App, actor *core.Record, iri string, superseded func() bool) error {
@@ -148,7 +174,8 @@ func undoBlockByIRI(app core.App, actor *core.Record, iri string, superseded fun
 }
 
 // undoBlock removes the block a remote user created for a local user. The row is
-// found by the two actors; the id of the embedded Block is not needed.
+// found by the two actors and kept when it holds a newer Block than the one
+// the Undo names.
 func undoBlock(app core.App, actor *core.Record, activity pub.Activity, superseded func() bool) error {
 	if actor.GetBool("is_local") {
 		return nil
@@ -168,6 +195,11 @@ func undoBlock(app core.App, actor *core.Record, activity pub.Activity, supersed
 		dbx.Params{"blocker": actor.Id, "blocked": blocked.Id})
 	if err != nil {
 		return err
+	}
+	// A late Undo of an earlier Block must not lift the block a newer Block
+	// made. Without an id on either side the pair decides.
+	if id, current := block.GetID().String(), row.GetString("activity_iri"); id != "" && current != "" && id != current {
+		return nil
 	}
 	return removeUndoneRecord(app, row, superseded)
 }

@@ -201,8 +201,8 @@ func reportProfileSettings(app core.App, actor *core.Record) (*core.Record, erro
 // ReportForwardHost returns the lowercase host of the server a report of the
 // object could be forwarded to, or "" when it can't be. That is the server of
 // the object's author, and only when the author is a person of another server
-// with an inbox and everything the report would name is public, which is
-// checked with the rights of a visitor who is not signed in.
+// whose inbox is on that server and everything the report would name is
+// public, which is checked with the rights of a visitor who is not signed in.
 func ReportForwardHost(app core.App, info *core.RequestInfo, kind, id string) string {
 	if _, ok := reportPathKinds[kind]; !ok {
 		return ""
@@ -216,6 +216,11 @@ func ReportForwardHost(app core.App, info *core.RequestInfo, kind, id string) st
 	}
 	author := target.author
 	if author.GetBool("is_local") || util.IsInstanceActor(author) || author.GetString("inbox") == "" {
+		return ""
+	}
+	// The Flag goes to the author's inbox, and the user is told the host of
+	// the author's IRI, so the two must be the same server.
+	if !util.InboxBelongsToActor(author.GetString("iri"), author.GetString("inbox")) {
 		return ""
 	}
 	address, err := url.Parse(author.GetString("iri"))

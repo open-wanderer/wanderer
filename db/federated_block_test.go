@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"pocketbase/federation"
+	"pocketbase/util"
 
 	"github.com/go-fed/httpsig"
 	"github.com/pocketbase/dbx"
@@ -32,6 +33,7 @@ func saveRemotePerson(f *recordHooksFixture, name, host string) *core.Record {
 
 func newBlockFederationWorld(t *testing.T) *blockFederationWorld {
 	t.Helper()
+	t.Cleanup(util.ReplaceInboxRateLimitersForTesting())
 	w := &blockFederationWorld{interactionWorld: newInteractionWorld(t), log: &announceRecorder{answers: map[string]func() (*http.Response, error){}}}
 	restore := federation.SetDeliveryClientForTesting(&http.Client{Transport: w.log})
 	t.Cleanup(func() {

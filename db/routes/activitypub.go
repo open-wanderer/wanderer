@@ -214,6 +214,9 @@ func ActivitypubActivityProcess(e *core.RequestEvent) error {
 	}
 
 	err = federation.ProcessReceivedInboxActivity(e.App, actor, recipient, activity, received)
+	if errors.Is(err, federation.ErrInboxBusy) {
+		return e.TooManyRequestsError("Too many requests", nil)
+	}
 	if err != nil && !federation.IsModerationActivity(activity) {
 		message := "ActivityPub activity could not be processed"
 		if errors.Is(err, util.ErrNotificationEmailDelivery) {

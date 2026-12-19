@@ -217,6 +217,7 @@ func CreateCommentActivity(app core.App, ctx context.Context, comment *core.Reco
 	// A blocked user's comment stays here without the user seeing a difference.
 	recipients, err = withoutBlockerServer(app, commentAuthor, commentTrailAuthor, recipients)
 	if err != nil {
+		app.Logger().Error("Failed to look up the servers that block the sender", "error", err)
 		return nil
 	}
 
@@ -401,6 +402,7 @@ func CreateSummitLogActivity(app core.App, ctx context.Context, summitLog *core.
 	// A blocked user's summit log stays here without the user seeing a difference.
 	recipients, err = withoutBlockerServer(app, summitLogAuthor, summitLogTrailAuthor, recipients)
 	if err != nil {
+		app.Logger().Error("Failed to look up the servers that block the sender", "error", err)
 		return nil
 	}
 

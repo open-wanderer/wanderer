@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -110,6 +112,27 @@ func TestIncomingBlock(t *testing.T) {
 		count, err := w.f.app.CountRecords("blocks", dbx.HashExp{"blocker": l.Id})
 		if err != nil || count != 0 {
 			t.Fatalf("the local user's own blocks: %d (%v), want 0", count, err)
+		}
+	})
+
+	t.Run("past 100 Blocks of one server an hour the inbox is busy", func(t *testing.T) {
+		w := newBlockFederationWorld(t)
+		x, l := w.remote, w.a
+		for i := 1; i <= 100; i++ {
+			if err := federation.ProcessInboxActivity(w.f.app, x, l, blockFrom(x, l, fmt.Sprintf("%s#blocks/%d", x.GetString("iri"), i))); err != nil {
+				t.Fatalf("Block %d: %v", i, err)
+			}
+		}
+		err := federation.ProcessInboxActivity(w.f.app, x, l, blockFrom(x, l, x.GetString("iri")+"#blocks/101"))
+		if !errors.Is(err, federation.ErrInboxBusy) {
+			t.Fatalf("Block 101 = %v, want ErrInboxBusy", err)
+		}
+		if got := w.blockRow(x, l).GetString("activity_iri"); got != x.GetString("iri")+"#blocks/100" {
+			t.Fatalf("activity_iri = %q, want the last Block that was taken", got)
+		}
+		other := saveRemotePerson(w.f, "o", "other.example")
+		if err := federation.ProcessInboxActivity(w.f.app, other, l, blockFrom(other, l, other.GetString("iri")+"#blocks/1")); err != nil {
+			t.Fatalf("a Block of another server = %v, want it taken", err)
 		}
 	})
 
@@ -275,21 +298,39 @@ func TestIncomingBlockFollowHeld(t *testing.T) {
 }
 
 func TestIncomingUndoBlock(t *testing.T) {
-	t.Run("an embedded Block with another id lifts the block", func(t *testing.T) {
+	t.Run("a late Undo of an earlier Block keeps the newer block", func(t *testing.T) {
+		w := newBlockFederationWorld(t)
+		x, l := w.remote, w.a
+		earlier, newer := x.GetString("iri")+"#blocks/earlier", x.GetString("iri")+"#blocks/newer"
+		for _, id := range []string{earlier, newer} {
+			if err := federation.ProcessInboxActivity(w.f.app, x, l, blockFrom(x, l, id)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		undo := undoBlockFrom(x, embeddedBlock(x, l, earlier))
+		if err := federation.ProcessInboxActivity(w.f.app, x, l, undo); err != nil {
+			t.Fatal(err)
+		}
+		if row := w.blockRow(x, l); row == nil || row.GetString("activity_iri") != newer {
+			t.Fatalf("the block of the newer Block is gone or changed: %v", row)
+		}
+		if got := len(w.sent()); got != 0 {
+			t.Fatalf("%d deliveries, want none", got)
+		}
+	})
+
+	t.Run("an embedded Block without an id lifts the block", func(t *testing.T) {
 		w := newBlockFederationWorld(t)
 		x, l := w.remote, w.a
 		if err := federation.ProcessInboxActivity(w.f.app, x, l, blockFrom(x, l, x.GetString("iri")+"#blocks/stored")); err != nil {
 			t.Fatal(err)
 		}
-		undo := undoBlockFrom(x, embeddedBlock(x, l, x.GetString("iri")+"#blocks/unknown"))
+		undo := undoBlockFrom(x, embeddedBlock(x, l, ""))
 		if err := federation.ProcessInboxActivity(w.f.app, x, l, undo); err != nil {
 			t.Fatal(err)
 		}
 		if !w.noBlockRow(x, l) {
 			t.Fatal("the block is still there")
-		}
-		if got := len(w.sent()); got != 0 {
-			t.Fatalf("%d deliveries, want none", got)
 		}
 	})
 

@@ -76,10 +76,10 @@ func CreateLikeActivity(app core.App, like *core.Record) error {
 
 	// A blocked user's like stays here without the user seeing a difference.
 	allowed, err := withoutBlockerServer(app, actor, trailAuthor, recipients)
-	if err == nil {
-		if err := PostActivity(app, actor, activity, allowed); err != nil {
-			return err
-		}
+	if err != nil {
+		app.Logger().Error("Failed to look up the servers that block the sender", "error", err)
+	} else if err := PostActivity(app, actor, activity, allowed); err != nil {
+		return err
 	}
 
 	record := core.NewRecord(collection)

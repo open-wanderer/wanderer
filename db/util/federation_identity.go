@@ -46,3 +46,24 @@ func RecordHasLocalIdentity(app core.App, record *core.Record) bool {
 	author, err := app.FindRecordById("activitypub_actors", record.GetString("author"))
 	return err == nil && author.GetBool("is_local")
 }
+
+// InboxBelongsToActor tells whether an actor's inbox is on the actor's own
+// server: the hosts are equal or the inbox is on a subdomain of the actor's
+// host, as with threads.net and www.threads.net. An actor document names its
+// inbox freely, so an inbox elsewhere may belong to somebody else, and so may
+// one on a parent domain, which a hosting platform shares with its customers.
+func InboxBelongsToActor(actorIRI, inbox string) bool {
+	actor, err := url.Parse(actorIRI)
+	if err != nil {
+		return false
+	}
+	target, err := url.Parse(inbox)
+	if err != nil {
+		return false
+	}
+	a, b := strings.ToLower(actor.Hostname()), strings.ToLower(target.Hostname())
+	if a == "" || b == "" || actor.Port() != target.Port() {
+		return false
+	}
+	return a == b || strings.HasSuffix(b, "."+a)
+}

@@ -19,8 +19,8 @@ type flagFixture struct {
 	received []FlagReport
 }
 
-// newFlagFixture installs a sink that records what it receives. The limiter is
-// a fresh one, so tests do not count against each other.
+// newFlagFixture installs a sink that records what it receives. The limiters are
+// fresh ones, so tests do not count against each other.
 func newFlagFixture(t *testing.T) *flagFixture {
 	t.Helper()
 	app, logs := captureLogs(nil)
@@ -29,9 +29,7 @@ func newFlagFixture(t *testing.T) *flagFixture {
 		f.received = append(f.received, report)
 		return nil
 	}))
-	previous := util.FlagRateLimiter
-	util.FlagRateLimiter = util.NewFlagRateLimiter()
-	t.Cleanup(func() { util.FlagRateLimiter = previous })
+	t.Cleanup(util.ReplaceInboxRateLimitersForTesting())
 	return f
 }
 
@@ -304,5 +302,22 @@ func TestFlagRateLimit(t *testing.T) {
 	}
 	if len(f.received) != 12 {
 		t.Fatalf("%d Flags reached the sink, want 12: other servers are not limited by b.example", len(f.received))
+	}
+
+	// All servers together get 200 an hour; 12 are used above.
+	for i := 0; i < 188; i++ {
+		if err := util.FlagTotalRateLimiter.CheckRateLimit(util.TotalRateLimitKey, util.TotalRateLimitKey); err != nil {
+			t.Fatalf("claim %d of the total refused: %v", i+1, err)
+		}
+	}
+	instanceD := flagActor("https://d.example/actor", "instance", false)
+	if err := ProcessFlagActivity(f.app, instanceD, recipient, flag("https://d.example/actor")); err != nil {
+		t.Fatalf("a Flag past the total returned %v", err)
+	}
+	if len(f.received) != 12 {
+		t.Fatal("a Flag of a fresh server past the total reached the sink")
+	}
+	if f.logs() != "" {
+		t.Fatalf("the total limit logged %q", f.logs())
 	}
 }

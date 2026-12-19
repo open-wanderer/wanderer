@@ -209,9 +209,14 @@ func TestReportForwardEligibility(t *testing.T) {
 		ownedHere := w.trail(local, "Local only")
 		noInbox := w.remotePerson("quiet", "quiet.example", false)
 		quietTrail := w.f.save("trails", map[string]any{"name": "Quiet ridge", "author": noInbox.Id, "public": true, "iri": "https://quiet.example/trail/1"})
+		// The actor document names an inbox on another server than the one
+		// the user would be told about.
+		elsewhere := w.f.save("activitypub_actors", map[string]any{"preferred_username": "far", "username": "far", "domain": "far.example",
+			"iri": "https://far.example/users/far", "inbox": "https://other.example/users/victim/inbox", "is_local": false, "actor_type": "person", "public_key": "KEY"})
+		farTrail := w.f.save("trails", map[string]any{"name": "Far ridge", "author": elsewhere.Id, "public": true, "iri": "https://far.example/trail/1"})
 		w.settle()
 
-		for name, target := range map[string]*core.Record{"private but shared": shared, "local author": ownedHere, "no inbox": quietTrail} {
+		for name, target := range map[string]*core.Record{"private but shared": shared, "local author": ownedHere, "no inbox": quietTrail, "inbox on another server": farTrail} {
 			w.log.reset()
 			status, body := w.forward(reporter, "trail", target.Id, "spam", "true")
 			if status != http.StatusOK {

@@ -27,3 +27,28 @@ func TestFlagRateLimiterConfig(t *testing.T) {
 		t.Fatalf("another identifier refused: %v", err)
 	}
 }
+
+func TestInboxRateLimiterBudgets(t *testing.T) {
+	t.Cleanup(ReplaceInboxRateLimitersForTesting())
+	for _, tc := range []struct {
+		name    string
+		limiter *RateLimiter
+		max     int
+	}{
+		{"all Flags", FlagTotalRateLimiter, 200},
+		{"Blocks of one server", BlockRateLimiter, 100},
+		{"all Blocks", BlockTotalRateLimiter, 1000},
+	} {
+		if !tc.limiter.retainWindow || tc.limiter.window != time.Hour {
+			t.Fatalf("%s: the limiter does not keep an hour of claims", tc.name)
+		}
+		for i := 1; i <= tc.max; i++ {
+			if err := tc.limiter.CheckRateLimit(TotalRateLimitKey, TotalRateLimitKey); err != nil {
+				t.Fatalf("%s: call %d refused: %v", tc.name, i, err)
+			}
+		}
+		if err := tc.limiter.CheckRateLimit(TotalRateLimitKey, TotalRateLimitKey); !errors.Is(err, ErrRateLimited) {
+			t.Fatalf("%s: call %d = %v, want the rate limit", tc.name, tc.max+1, err)
+		}
+	}
+}

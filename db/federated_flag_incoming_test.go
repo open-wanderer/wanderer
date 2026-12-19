@@ -28,9 +28,7 @@ type flagWorld struct {
 
 func newFlagWorld(t *testing.T) *flagWorld {
 	t.Helper()
-	previous := util.FlagRateLimiter
-	util.FlagRateLimiter = util.NewFlagRateLimiter()
-	t.Cleanup(func() { util.FlagRateLimiter = previous })
+	t.Cleanup(util.ReplaceInboxRateLimitersForTesting())
 	w := &flagWorld{digestWorld: newDigestWorld(t)}
 	w.srv = w.instanceActor("remote.example")
 	return w
@@ -226,7 +224,7 @@ func TestIncomingFlagDrops(t *testing.T) {
 		"trail on another host":           "https://other.example" + strings.TrimPrefix(trailIRI, origin),
 	} {
 		t.Run(name, func(t *testing.T) {
-			util.FlagRateLimiter = util.NewFlagRateLimiter()
+			t.Cleanup(util.ReplaceInboxRateLimitersForTesting())
 			// A neutral recipient: the delivery of a Flag to a suspended
 			// account is dropped before it reaches the reports.
 			w.flag(w.srv, w.a, "", iri)
@@ -237,7 +235,7 @@ func TestIncomingFlagDrops(t *testing.T) {
 	}
 
 	t.Run("a dropped object does not hold back the others", func(t *testing.T) {
-		util.FlagRateLimiter = util.NewFlagRateLimiter()
+		t.Cleanup(util.ReplaceInboxRateLimitersForTesting())
 		w.flag(w.srv, w.a, "", address("trail", privateTrail), address("trail", suspendedTrail), trailIRI)
 		if got := w.kinds(); !slices.Equal(got, []string{"trail"}) {
 			t.Fatalf("reports of kinds %v", got)
