@@ -28,6 +28,7 @@ type pluginSystemTrailSendInput struct {
 	Instance pluginsystem.InstanceRef `json:"instance"`
 	Auth     map[string]any           `json:"auth,omitempty"`
 	Config   map[string]any           `json:"config,omitempty"`
+	TrailID  string                   `json:"trailId,omitempty"`
 	Name     string                   `json:"name,omitempty"`
 	Trail    pluginsystem.Track       `json:"trail"`
 }
@@ -87,8 +88,9 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 			ID:       instance.Id,
 			PluginID: instance.GetString("plugin_id"),
 		},
-		Auth: pluginsystem.PluginInputAuth(plugin, auth),
-		Name: trail.GetString("name"),
+		Auth:    pluginsystem.PluginInputAuth(plugin, auth),
+		TrailID: data.TrailID,
+		Name:    trail.GetString("name"),
 		Trail: pluginsystem.Track{
 			Format:        "gpx",
 			ContentBase64: base64.StdEncoding.EncodeToString(gpx),
@@ -103,7 +105,7 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 		return err
 	}
 
-	runtime, err := pluginsystem.NewRuntimeRegistry().RuntimeFor(plugin)
+	runtime, err := pluginRuntimeFor(plugin)
 	if err != nil {
 		return err
 	}

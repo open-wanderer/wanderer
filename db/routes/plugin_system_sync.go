@@ -172,7 +172,7 @@ func pluginInstances(app core.App, pluginID string) ([]*core.Record, error) {
 var runPluginInstanceSync = syncPluginInstance
 
 // pluginRuntimeFor picks the runtime for a plugin. Tests replace it to run
-// syncPluginInstance without a worker process.
+// syncPluginInstance and PluginSystemTrailSend without a worker process.
 var pluginRuntimeFor = func(plugin pluginsystem.LocalPlugin) (pluginsystem.Runtime, error) {
 	return pluginsystem.NewRuntimeRegistry().RuntimeFor(plugin)
 }
