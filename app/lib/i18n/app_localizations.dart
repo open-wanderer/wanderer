@@ -1216,6 +1216,24 @@ abstract class AppLocalizations {
   /// **'Replace recorded GPS elevation with more accurate values from the map.'**
   String get recalculate_heights_description;
 
+  /// No description provided for @recalculate_heights_on_upload.
+  ///
+  /// In en, this message translates to:
+  /// **'The server replaces the elevation with values from the map when the trail is uploaded.'**
+  String get recalculate_heights_on_upload;
+
+  /// No description provided for @recalculate_heights_follow_roads.
+  ///
+  /// In en, this message translates to:
+  /// **'Always on with Follow roads: snapped points have no elevation of their own.'**
+  String get recalculate_heights_follow_roads;
+
+  /// No description provided for @trail_saved_elevation_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Trail saved, but the elevation could not be updated.'**
+  String get trail_saved_elevation_failed;
+
   /// No description provided for @track_transform_failed.
   ///
   /// In en, this message translates to:

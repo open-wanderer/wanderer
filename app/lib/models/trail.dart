@@ -160,8 +160,8 @@ abstract class Trail with _$Trail, RecordFunctions implements TrailSummary {
     @JsonKey(includeFromJson: false, includeToJson: false)
     String? syncErrorCode,
 
-    /// The captured track as it was before "Follow roads" / "Recalculate
-    /// heights" ran, so the editor can switch either transform off again.
+    /// The captured track as it was before "Follow roads" ran, so the editor
+    /// can switch it off again.
     /// Set only on a fresh recording or import, and dropped once the trail
     /// leaves the draft state for the upload queue. Device-local only —
     /// never serialized, same rationale as [localId]: the raw track can carry
@@ -175,12 +175,13 @@ abstract class Trail with _$Trail, RecordFunctions implements TrailSummary {
     @Default(false)
     bool trackFollowsRoads,
 
-    /// Whether `expand.gpxData` carries recalculated heights instead of the
-    /// captured ones. Device-local only, meaningful only while
-    /// [originalGpxData] is set.
+    /// The heights the next upload asks the server for, an
+    /// `ElevationDirection` name: `dem` for terrain heights, `file` for the
+    /// file's own. Null leaves them to the server. `toFormData` sends it as
+    /// `elevation_source`. Device-local only, never serialized, same rationale
+    /// as [localId].
     @JsonKey(includeFromJson: false, includeToJson: false)
-    @Default(false)
-    bool trackHeightsRecalculated,
+    String? stagedElevationSource,
   }) = _Trail;
 
   const Trail._();

@@ -36,7 +36,14 @@ Tap a waypoint in the list to edit or remove it.
 
 **Edit route** (the pencil on the map preview) opens the [planner](/app/plan-a-route) with the trail's route as anchors. Move, add or delete anchors and confirm with the checkmark to bring the changed route back into the editor.
 
-**Follow roads** snaps the track of a saved trail to the nearest roads and trails, using the trail's category to choose between footpaths and cycling routes. Because the snapped track has new points, its elevation is replaced with values from the map. You can switch it off again until you save; after that the original track is gone. It needs a connection and is not offered for routes planned with several anchors.
+## Track options
+
+Two switches below the elevation profile change the track. Both are applied by your instance when the trail is saved, and either can be switched off again until then.
+
+- **Recalculate heights** replaces the track's elevation with values from the map. Online, the editor shows the new elevation right away; offline, your instance applies it when the trail uploads. On a trail that is already on your instance, the switch shows whether its elevation comes from the map; switching it off restores the heights of the GPX file, the same as **Reset elevation data** in the [trail menu](/app/trail-details). Your GPX file itself is kept as it is.
+- **Follow roads** snaps the track to the nearest roads and trails, using the trail's category to choose between footpaths and cycling routes. The snapped track has new points without elevation of its own, so **Recalculate heights** stays on with it. Once saved, the original track is gone. It needs a connection and is not offered for routes planned with several anchors, which already follow the roads you chose.
+
+The switches are not offered for a route fresh from the planner, whose elevation already comes from the map. If your instance can't apply the elevation when the trail is saved, the trail is saved with the GPX file's own heights; when you save online, the app tells you so.
 
 ## Saving and offline
 

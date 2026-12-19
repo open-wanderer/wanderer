@@ -1,48 +1,48 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/components/trail/track_transform_switches.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
-import 'package:wanderer/provider/online_status_provider.dart';
-
-class _FakeOnlineStatus extends OnlineStatus {
-  _FakeOnlineStatus(this.online);
-  final bool online;
-
-  @override
-  bool build() => online;
-}
+import 'package:wanderer/util/route/track_options.dart';
 
 void main() {
-  Future<List<(bool, bool)>> pump(
-    WidgetTester tester, {
-    required bool online,
+  TrackOptions options({
+    bool showFollowRoads = true,
+    bool showTerrain = true,
+    bool terrain = false,
+    bool terrainEnabled = true,
+    bool terrainOnUpload = false,
+  }) => (
+    showFollowRoads: showFollowRoads,
+    followRoadsEnabled: true,
+    showTerrain: showTerrain,
+    terrain: terrain,
+    terrainEnabled: terrainEnabled,
+    terrainOnUpload: terrainOnUpload,
+  );
+
+  Future<List<String>> pump(
+    WidgetTester tester,
+    TrackOptions options, {
     bool followRoads = false,
-    bool recalcHeights = false,
     bool savedTrack = false,
     bool busy = false,
   }) async {
-    final changes = <(bool, bool)>[];
+    final changes = <String>[];
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          onlineStatusProvider.overrideWith(() => _FakeOnlineStatus(online)),
-        ],
-        child: MaterialApp(
-          locale: const Locale('en'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: TrackTransformSwitches(
-              followRoads: followRoads,
-              recalcHeights: recalcHeights,
-              savedTrack: savedTrack,
-              busy: busy,
-              onChanged: ({
-                required followRoads,
-                required recalcHeights,
-              }) async => changes.add((followRoads, recalcHeights)),
-            ),
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: TrackTransformSwitches(
+            options: options,
+            savedTrack: savedTrack,
+            busy: busy,
+            followRoads: followRoads,
+            onFollowRoads: ({required followRoads}) async =>
+                changes.add('roads $followRoads'),
+            onTerrain: ({required terrain}) async =>
+                changes.add('terrain $terrain'),
           ),
         ),
       ),
@@ -54,59 +54,46 @@ void main() {
   final roads = find.text('Follow roads');
   final heights = find.text('Recalculate heights');
 
-  testWidgets('a capture offers both switches online', (tester) async {
-    final changes = await pump(tester, online: true, recalcHeights: true);
-    expect(roads, findsOneWidget);
-    expect(heights, findsOneWidget);
+  testWidgets('each switch reports its own change', (tester) async {
+    final changes = await pump(tester, options());
 
     await tester.tap(roads);
-    expect(changes, [(true, true)]);
+    await tester.tap(heights);
+    expect(changes, ['roads true', 'terrain true']);
   });
 
-  testWidgets('offline nothing is offered that needs a request', (
-    tester,
-  ) async {
-    await pump(tester, online: false);
-    expect(find.byType(Switch), findsNothing);
-
-    await pump(tester, online: false, savedTrack: true);
+  testWidgets('renders nothing when no switch is offered', (tester) async {
+    await pump(tester, options(showFollowRoads: false, showTerrain: false));
     expect(find.byType(Switch), findsNothing);
   });
 
-  testWidgets('offline the only active transform can still be undone', (
-    tester,
-  ) async {
-    final changes = await pump(tester, online: false, followRoads: true);
-    expect(heights, findsNothing);
-
-    await tester.tap(roads);
-    expect(changes, [(false, false)]);
-  });
-
-  testWidgets('a saved track offers only Follow roads, undoable offline', (
-    tester,
-  ) async {
-    await pump(tester, online: true, savedTrack: true);
-    expect(roads, findsOneWidget);
-    expect(heights, findsNothing);
-
-    // A snapped saved track also carries the recalculated-heights flag.
+  testWidgets('explains why terrain heights follow the snap', (tester) async {
     final changes = await pump(
       tester,
-      online: false,
-      savedTrack: true,
+      options(terrain: true, terrainEnabled: false),
       followRoads: true,
-      recalcHeights: true,
     );
-    await tester.tap(roads);
-    expect(changes, [(false, false)]);
+    expect(
+      find.textContaining('snapped points have no elevation'),
+      findsOneWidget,
+    );
+
+    await tester.tap(heights);
+    expect(changes, isEmpty);
   });
 
-  testWidgets('switches are disabled while a transform runs', (tester) async {
-    final changes = await pump(tester, online: true, busy: true);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  testWidgets('says when the server applies the heights', (tester) async {
+    await pump(tester, options(terrain: true, terrainOnUpload: true));
+    expect(find.textContaining('when the trail is uploaded'), findsOneWidget);
+  });
 
-    await tester.tap(roads);
-    expect(changes, isEmpty);
+  testWidgets('a saved track describes what the snap replaces', (tester) async {
+    await pump(tester, options(showTerrain: false), savedTrack: true);
+    expect(find.textContaining('saved track'), findsOneWidget);
+  });
+
+  testWidgets('shows progress while a transform runs', (tester) async {
+    await pump(tester, options(), busy: true);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
   });
 }

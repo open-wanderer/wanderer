@@ -20,6 +20,7 @@ import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/provider/trail/trail_save_provider.dart';
 import 'package:wanderer/provider/waypoint/waypoint_provider.dart';
 import 'package:wanderer/store/current_account.dart';
+import 'package:wanderer/util/trail/elevation_save.dart';
 import 'package:wanderer/util/trail/form_data.dart';
 import 'package:wanderer/util/local/id.dart';
 import 'package:wanderer/store/local_photo_store.dart';
@@ -293,18 +294,31 @@ class TrailSync extends _$TrailSync {
           author: authorId,
           tags: resolvedTags.map((t) => t.id!).toList(),
         );
-        final formData = await trailToSend.toFormData(
-          newPhotos: trailModel.localPhotos.map((path) => File(path)).toList(),
-          isCreate: true,
+        // A refused elevation source must not park the trail: the upload
+        // goes through without it and keeps the file's heights.
+        final sent = await sendWithElevationFallback(
+          trailToSend,
+          build: (trail) => trail.toFormData(
+            newPhotos: trailModel.localPhotos
+                .map((path) => File(path))
+                .toList(),
+            isCreate: true,
+          ),
+          send: (formData) => ref
+              .read(apiProvider)
+              .put(
+                '/trail/form',
+                data: formData,
+                queryParameters: {'expand': 'category,tags,author'},
+              ),
         );
-
-        final response = await ref
-            .read(apiProvider)
-            .put(
-              '/trail/form',
-              data: formData,
-              queryParameters: {'expand': 'category,tags,author'},
-            );
+        if (sent.elevationRefused) {
+          debugPrint(
+            'trail_sync_provider: "$localId" uploaded without its elevation '
+            'source, which the server refused',
+          );
+        }
+        final response = sent.response;
         // Commits the instant the server accepted the create,
         // BEFORE any waypoint upload starts below. There is no server-side
         // idempotency key, so a crash between "server accepted" and "id

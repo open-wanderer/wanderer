@@ -9,35 +9,41 @@ import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/util/gpx/replace_elevations.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
 
-/// A captured track after [applyTrackTransforms], with the transforms that
-/// actually took effect. Both transforms fall back silently when their
-/// network call fails, so `followsRoads`/`heightsRecalculated` can be false
-/// even when the caller asked for them.
+/// A track after [applyTrackTransforms]. [gpx] is what the editor draws and
+/// measures, [xml] is what the save uploads. They differ only in heights: a
+/// terrain preview draws heights fetched for the editor, while the upload
+/// keeps the file's own (or none, for a snap) and asks the server for terrain
+/// heights with `elevation_source`.
+///
+/// Both transforms fall back silently when their network call fails, so
+/// `followsRoads`/`terrainPreview` can be false even when the caller asked for
+/// them.
 typedef TransformedTrack = ({
   Gpx gpx,
   String xml,
   bool followsRoads,
-  bool heightsRecalculated,
+  bool terrainPreview,
 });
 
-/// Applies the post-capture "Follow roads" and "Recalculate heights"
-/// transforms to [originalXml], the track exactly as it was recorded or
-/// imported. The trail editor re-runs it from the kept original whenever the
-/// user flips either switch, so switching both off restores the capture.
+/// Applies "Follow roads" and the terrain height preview to [originalXml], the
+/// track the editor started from. The editor re-runs it from that track
+/// whenever the user changes either option, so switching both off restores
+/// it.
 ///
-/// Snapping runs before the height fetch so elevation reflects the final
+/// Snapping runs before the height fetch so the preview matches the final
 /// shape. A snap replaces the geometry through [mergeHeightsIntoGpx], keeping
 /// only the first/last point time (enough for the GPX-derived duration) and
-/// the source document's waypoints and names. Heights alone write the new
-/// altitudes into the original text, so per-point times, extensions and
-/// route anchor marks all survive.
+/// the source document's waypoints and names; its upload has no heights,
+/// which the server fills with terrain heights. A preview without a snap
+/// uploads [originalXml] untouched, so per-point times, extensions and route
+/// anchor marks all survive.
 ///
 /// [costing] is the Valhalla profile the snap matches against.
 Future<TransformedTrack> applyTrackTransforms(
   WidgetRef ref, {
   required String originalXml,
   required bool followRoads,
-  required bool recalcHeights,
+  required bool terrainHeights,
   required String costing,
 }) async {
   final source = await compute(parseGpxSafely, originalXml);
@@ -45,10 +51,10 @@ Future<TransformedTrack> applyTrackTransforms(
     gpx: source,
     xml: originalXml,
     followsRoads: false,
-    heightsRecalculated: false,
+    terrainPreview: false,
   );
   final points = source.allPoints;
-  if (points.length < 2 || (!followRoads && !recalcHeights)) {
+  if (points.length < 2 || (!followRoads && !terrainHeights)) {
     return unchanged;
   }
 
@@ -66,38 +72,39 @@ Future<TransformedTrack> applyTrackTransforms(
       fallbackShape: shape,
     );
     if (snap.snapped) {
-      final heights = recalcHeights
+      final heights = terrainHeights
           ? await fetchHeightsForShape(ref, snap.shape)
           : const <num>[];
       final wpts = source.allWaypoints;
-      final gpx = mergeHeightsIntoGpx(
+      Gpx merge(List<num> heights) => mergeHeightsIntoGpx(
         snap.shape,
         heights,
         startTime: wpts.firstOrNull?.time,
         endTime: wpts.lastOrNull?.time,
         source: source,
       );
+      final upload = merge(const []);
       return (
-        gpx: gpx,
-        xml: await compute(serializeGpxToXml, gpx),
+        gpx: heights.isEmpty ? upload : merge(heights),
+        xml: await compute(serializeGpxToXml, upload),
         followsRoads: true,
-        heightsRecalculated: heights.isNotEmpty,
+        terrainPreview: heights.isNotEmpty,
       );
     }
   }
 
-  if (!recalcHeights) return unchanged;
+  if (!terrainHeights) return unchanged;
   final heights = await fetchHeightsForShape(ref, shape);
   if (heights.isEmpty) return unchanged;
-  final xml = await compute(replaceTrackElevationsMessage, (
+  final previewXml = await compute(replaceTrackElevationsMessage, (
     originalXml,
     heights,
   ));
   return (
-    gpx: await compute(parseGpxSafely, xml),
-    xml: xml,
+    gpx: await compute(parseGpxSafely, previewXml),
+    xml: originalXml,
     followsRoads: false,
-    heightsRecalculated: true,
+    terrainPreview: true,
   );
 }
 
@@ -117,8 +124,8 @@ Future<Trail> measureTrack(TransformedTrack track) {
 /// Swaps [track] in as [trail]'s track, taking every value derived from it
 /// (distance, elevation, duration, start point, bounds) from [measured], see
 /// [measureTrack]. Everything else — name, description, category, waypoints,
-/// photos, moving time — stays as it is, and so does the kept original, so
-/// the transforms can be switched off again.
+/// photos, moving time, the staged elevation source — stays as it is, and so
+/// does the kept original, so the transforms can be switched off again.
 ///
 /// Synchronous on purpose: a caller that awaited the measurement applies this
 /// to its trail as it is now, so an edit made meanwhile is not lost.
@@ -139,7 +146,6 @@ Trail withTransformedTrack(
     minLon: measured.minLon,
     maxLon: measured.maxLon,
     trackFollowsRoads: track.followsRoads,
-    trackHeightsRecalculated: track.heightsRecalculated,
     expand: (trail.expand ?? const TrailExpand()).copyWith(
       gpx: track.gpx,
       gpxData: track.xml,
@@ -147,16 +153,17 @@ Trail withTransformedTrack(
   );
 }
 
-/// Whether [track], snapped from a saved trail's track [saved], really follows
-/// roads and still has heights if [saved] had any.
-bool snapKeepsElevation(TransformedTrack track, {required Gpx? saved}) =>
+/// Whether [track], snapped from [source], really follows roads and previews
+/// heights if [source] had any. A snap without a preview would show a track
+/// without elevation, and the server could not be relied on to fill it.
+bool snapKeepsElevation(TransformedTrack track, {required Gpx? source}) =>
     track.followsRoads &&
-    (track.heightsRecalculated ||
-        !(saved?.allWaypoints.any((p) => p.ele != null) ?? false));
+    (track.terrainPreview ||
+        !(source?.allWaypoints.any((p) => p.ele != null) ?? false));
 
 /// Undoes [withTransformedTrack] on a saved trail: the track, the values
-/// derived from it and the waypoint distances go back to [saved], everything
-/// else edited since stays. The values are copied rather than measured again
+/// derived from it, the waypoint distances and the elevation source go back to
+/// [saved], everything else edited since stays. The values are copied rather than measured again
 /// because the saved ones can differ from what the file yields.
 Trail withSavedTrack(Trail trail, {required Trail saved}) {
   final savedWaypoints = {
@@ -187,7 +194,7 @@ Trail withSavedTrack(Trail trail, {required Trail saved}) {
     minLon: saved.minLon,
     maxLon: saved.maxLon,
     trackFollowsRoads: false,
-    trackHeightsRecalculated: false,
+    stagedElevationSource: saved.stagedElevationSource,
     expand: (trail.expand ?? const TrailExpand()).copyWith(
       gpx: saved.expand?.gpx,
       gpxData: saved.expand?.gpxData,

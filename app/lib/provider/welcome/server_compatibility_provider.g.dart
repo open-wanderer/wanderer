@@ -238,3 +238,53 @@ final class TerrainElevationAvailableProvider
 
 String _$terrainElevationAvailableHash() =>
     r'652869c8fc1a4e74558604b42f0279df1be1d0dd';
+
+/// [terrainElevationAvailable], but null while it is unknown, as it is when
+/// the app started offline.
+
+@ProviderFor(terrainElevationSupport)
+final terrainElevationSupportProvider = TerrainElevationSupportProvider._();
+
+/// [terrainElevationAvailable], but null while it is unknown, as it is when
+/// the app started offline.
+
+final class TerrainElevationSupportProvider
+    extends $FunctionalProvider<bool?, bool?, bool?>
+    with $Provider<bool?> {
+  /// [terrainElevationAvailable], but null while it is unknown, as it is when
+  /// the app started offline.
+  TerrainElevationSupportProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'terrainElevationSupportProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$terrainElevationSupportHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool?> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool? create(Ref ref) {
+    return terrainElevationSupport(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool?>(value),
+    );
+  }
+}
+
+String _$terrainElevationSupportHash() =>
+    r'c1664038b29150d885b67e55b17ddf38c378928e';

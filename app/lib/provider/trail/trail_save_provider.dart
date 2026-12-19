@@ -9,6 +9,7 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/trail/tag_provider.dart';
 import 'package:wanderer/provider/waypoint/waypoint_provider.dart';
 import 'package:wanderer/util/local/id.dart';
+import 'package:wanderer/util/trail/elevation_save.dart';
 import 'package:wanderer/util/trail/form_data.dart';
 import 'package:wanderer/util/object_diff.dart';
 
@@ -31,9 +32,14 @@ class TrailSaveResult {
   /// completeness.
   final bool hadWaypointFailures;
 
+  /// The server refused the staged elevation source, so the trail was saved
+  /// without it.
+  final bool elevationRefused;
+
   const TrailSaveResult({
     required this.trail,
     this.hadWaypointFailures = false,
+    this.elevationRefused = false,
   });
 }
 
@@ -137,17 +143,20 @@ class TrailSave extends _$TrailSave {
     );
 
     final api = ref.read(apiProvider);
-    final formData = await trailToSend.toFormData(
-      newPhotos: newPhotos,
-      removedPhotoFilenames: removedPhotoFilenames,
-      isCreate: false,
+    final sent = await sendWithElevationFallback(
+      trailToSend,
+      build: (trail) => trail.toFormData(
+        newPhotos: newPhotos,
+        removedPhotoFilenames: removedPhotoFilenames,
+        isCreate: false,
+      ),
+      send: (formData) => api.post(
+        '/trail/form/${newTrail.id}',
+        data: formData,
+        queryParameters: {'expand': 'category,tags,author'},
+      ),
     );
-
-    final response = await api.post(
-      '/trail/form/${newTrail.id}',
-      data: formData,
-      queryParameters: {'expand': 'category,tags,author'},
-    );
+    final response = sent.response;
 
     var model = Trail.fromJson(response.data);
 
@@ -225,7 +234,11 @@ class TrailSave extends _$TrailSave {
       ),
     );
 
-    return TrailSaveResult(trail: model, hadWaypointFailures: hadFailures);
+    return TrailSaveResult(
+      trail: model,
+      hadWaypointFailures: hadFailures,
+      elevationRefused: sent.elevationRefused,
+    );
   }
 
   Future<void> deleteTrail(Trail trail) async {

@@ -646,6 +646,18 @@ class AppLocalizationsDe extends AppLocalizations {
       'Ersetzen Sie die aufgezeichnete GPS-Höhe durch genauere Werte aus Kartendaten.';
 
   @override
+  String get recalculate_heights_on_upload =>
+      'Der Server ersetzt die Höhendaten durch Werte aus der Karte, sobald die Route hochgeladen ist.';
+
+  @override
+  String get recalculate_heights_follow_roads =>
+      'Bei „Straßen folgen“ immer an: Ausgerichtete Punkte haben keine eigenen Höhendaten.';
+
+  @override
+  String get trail_saved_elevation_failed =>
+      'Route gespeichert, aber die Höhendaten konnten nicht aktualisiert werden.';
+
+  @override
   String get track_transform_failed =>
       'Couldn\'t adjust the track. Check your connection and try again.';
 

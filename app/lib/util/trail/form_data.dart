@@ -39,6 +39,9 @@ extension TrailFormData on Trail {
       if (subcategory != null) MapEntry('subcategory', subcategory!),
       MapEntry('author', author),
       for (final tagId in tags) MapEntry('tags', tagId),
+      // Request-only: the server measures the heights in this direction.
+      if (stagedElevationSource != null)
+        MapEntry('elevation_source', stagedElevationSource!),
       for (final filename in removedPhotoFilenames)
         MapEntry('photos-', _basename(filename)),
     ];

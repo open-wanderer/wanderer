@@ -645,6 +645,18 @@ class AppLocalizationsCa extends AppLocalizations {
       'Substitueix l\'elevació enregistrada pel GPS per valors més precisos del mapa.';
 
   @override
+  String get recalculate_heights_on_upload =>
+      'The server replaces the elevation with values from the map when the trail is uploaded.';
+
+  @override
+  String get recalculate_heights_follow_roads =>
+      'Always on with Follow roads: snapped points have no elevation of their own.';
+
+  @override
+  String get trail_saved_elevation_failed =>
+      'Trail saved, but the elevation could not be updated.';
+
+  @override
   String get track_transform_failed =>
       'Couldn\'t adjust the track. Check your connection and try again.';
 

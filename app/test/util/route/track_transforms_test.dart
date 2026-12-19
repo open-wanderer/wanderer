@@ -52,7 +52,7 @@ void main() {
         gpx: gpx,
         xml: '<gpx>heights</gpx>',
         followsRoads: false,
-        heightsRecalculated: true,
+        terrainPreview: true,
       );
       final measured = trailFromGpx(gpx);
 
@@ -67,7 +67,6 @@ void main() {
       expect(result.distance, measured.distance);
       expect(result.elevationGain, measured.elevationGain);
       expect(result.maxLat, measured.maxLat);
-      expect(result.trackHeightsRecalculated, isTrue);
       expect(result.trackFollowsRoads, isFalse);
 
       expect(result.name, 'Morning loop');
@@ -88,18 +87,18 @@ void main() {
         gpx: heights,
         xml: '<gpx>heights</gpx>',
         followsRoads: false,
-        heightsRecalculated: true,
+        terrainPreview: true,
       ), measured: trailFromGpx(heights));
       final off = withTransformedTrack(on, (
         gpx: original,
         xml: '<gpx>original</gpx>',
         followsRoads: false,
-        heightsRecalculated: false,
+        terrainPreview: false,
       ), measured: trailFromGpx(original));
 
       expect(off.elevationGain, trailFromGpx(original).elevationGain);
       expect(off.expand?.gpxData, '<gpx>original</gpx>');
-      expect(off.trackHeightsRecalculated, isFalse);
+      expect(off.trackFollowsRoads, isFalse);
     });
   });
 
@@ -118,24 +117,20 @@ void main() {
     ];
 
   group('snapKeepsElevation', () {
-    TransformedTrack snapped({required bool roads, required bool heights}) => (
-      gpx: Gpx(),
-      xml: '',
-      followsRoads: roads,
-      heightsRecalculated: heights,
-    );
+    TransformedTrack snapped({required bool roads, required bool heights}) =>
+        (gpx: Gpx(), xml: '', followsRoads: roads, terrainPreview: heights);
     final withEle = line([(47, 11, 500), (47.1, 11, 600)]);
     final withoutEle = line([(47, 11, null), (47.1, 11, null)]);
 
-    test('refuses a snap that would drop the saved elevation', () {
+    test('refuses a snap whose preview would drop the elevation', () {
       final track = snapped(roads: true, heights: false);
-      expect(snapKeepsElevation(track, saved: withEle), isFalse);
-      expect(snapKeepsElevation(track, saved: withoutEle), isTrue);
+      expect(snapKeepsElevation(track, source: withEle), isFalse);
+      expect(snapKeepsElevation(track, source: withoutEle), isTrue);
     });
 
-    test('needs the snap itself, not only new heights', () {
+    test('needs the snap itself, not only a preview', () {
       final track = snapped(roads: false, heights: true);
-      expect(snapKeepsElevation(track, saved: withEle), isFalse);
+      expect(snapKeepsElevation(track, source: withEle), isFalse);
     });
   });
 
@@ -170,8 +165,8 @@ void main() {
         gpx: gpx,
         xml: '<gpx>snapped</gpx>',
         followsRoads: true,
-        heightsRecalculated: true,
-      ), measured: trailFromGpx(gpx));
+        terrainPreview: true,
+      ), measured: trailFromGpx(gpx)).copyWith(stagedElevationSource: 'dem');
     }
 
     test('undoes a snap exactly, leaving no unsaved change', () {
@@ -193,6 +188,16 @@ void main() {
       expect(result.name, 'Evening loop');
       expect(result.distance, 1234);
       expect(result.expand?.gpxData, '<gpx>saved</gpx>');
+      expect(result.stagedElevationSource, isNull);
+    });
+
+    test('a trail saved on the device gets its staged source back', () {
+      final pending = saved.copyWith(stagedElevationSource: 'file');
+
+      expect(
+        withSavedTrack(snap(pending), saved: pending).stagedElevationSource,
+        'file',
+      );
     });
   });
 }
