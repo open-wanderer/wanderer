@@ -74,13 +74,13 @@ What you should know about these reports:
 - The comment can be up to 5000 characters long. A longer comment is cut. A report from a user of your server is limited to 1000 characters.
 - A report that names an account together with its content becomes reports on the content only. A report that names several items becomes one report for each item, and each lands in its own case.
 - Reports that name the same item and come from the same server are combined.
-- Each sending server can send 10 reports per hour. The limit is fixed, can't be changed and is kept in memory, so a restart of the backend resets it. Reports over the limit are dropped.
+- Each sending server can send 10 reports per hour, and all servers together 200. The limits are fixed, can't be changed and are kept in memory, so a restart of the backend resets them. Reports over a limit are dropped.
 - The email alert works as for reports of your own users.
 - A report from another server never hides or removes anything by itself. You decide in the case, as for any report.
 
 ## Forwarding reports to other servers
 
-When a user reports content of another server, the report dialog can offer to send the report to that server as well. The choice is shown only when the author lives on another server and the reported content is public. For content that was shared privately, the choice is not shown, and the report stays on your server.
+When a user reports content of another server, the report dialog can offer to send the report to that server as well. The choice is shown only when the author lives on another server, their inbox is on that server, and the reported content is public. For content that was shared privately, the choice is not shown, and the report stays on your server.
 
 If the user ticks the box:
 
@@ -103,6 +103,8 @@ When a user of another server blocks a user of your server, your server stores t
 - A follow request from the user stays **Requested**.
 - Notifications and feed entries from the blocker to the user stop.
 - Shares between the two are removed in both directions.
+
+Each server can send 100 blocks per hour, and all servers together 1000. A block over a limit is answered with a request to send it again later, so it isn't lost. Like the report limits, these are fixed and kept in memory.
 
 Blocks and reports are not shown in the outbox of your server and are not written to the logs.
 
