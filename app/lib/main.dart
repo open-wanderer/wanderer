@@ -20,6 +20,7 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
@@ -157,6 +158,10 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   bool _syncDrainColdStartKicked = false;
   ProviderSubscription? _onlineStatusSub;
 
+  // Keeps the block set loaded for the whole session, so it is ready before
+  // the first screen asks for it. Closed in [dispose].
+  ProviderSubscription? _blockedUsersSub;
+
   StreamSubscription<List<SharedMediaFile>>? _shareSub;
 
   final _quickActions = const QuickActions();
@@ -195,8 +200,11 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     ) {
       if (prev == false && next == true) {
         unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
+        unawaited(ref.read(blockedUsersProvider.notifier).refresh());
       }
     });
+
+    _blockedUsersSub = ref.listenManual(blockedUsersProvider, (_, _) {});
 
     // One-shot resume check that waits for auth to settle so the GoRouter
     // redirect (which bounces unauthenticated users to /welcome) does not
@@ -260,6 +268,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
+      unawaited(ref.read(blockedUsersProvider.notifier).refresh());
     }
   }
 
@@ -268,6 +277,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _authSub?.close();
     _onlineStatusSub?.close();
+    _blockedUsersSub?.close();
     _shareSub?.cancel();
     _detachResumeRouteWaiter();
     super.dispose();

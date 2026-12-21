@@ -41,6 +41,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 // barrel does not re-export it — it lives in the package's `misc.dart`
 // sub-library (confirmed via package source: flutter_riverpod-3.3.2/lib/misc.dart).
 import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/profile/profile_provider.dart';
 import 'package:wanderer/provider/route_anchor_provider.dart';
 import 'package:wanderer/provider/search/search_history_provider.dart';
@@ -104,6 +105,8 @@ final accountScopedProviders = <ProviderOrFamily>[
   // Auto-dispose, but the search screens stay mounted under a pushed trail
   // or profile, so a history read for account A would outlive a switch to B.
   searchHistoryProvider,
+  // Names the people this account blocked.
+  blockedUsersProvider,
 ];
 
 /// Invalidates every provider in [accountScopedProviders] from widget-tree

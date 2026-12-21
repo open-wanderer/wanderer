@@ -158,6 +158,7 @@ class ModerationTestServer implements HttpClientAdapter {
   final Map<String, List<_Block>> _blocks = {};
   final Map<String, _Override> _overrides = {};
   final Map<String, Completer<void>> _holds = {};
+  final Map<String, Completer<void>> _holdsAfterAnswer = {};
   int _blockCounter = 0;
 
   /// The requests of [method] whose path starts with [pathPrefix].
@@ -204,6 +205,12 @@ class ModerationTestServer implements HttpClientAdapter {
   Completer<void> hold(String method, String path) =>
       _holds['$method $path'] = Completer<void>();
 
+  /// Like [hold], but the answer is worked out when the request arrives and
+  /// only delivered once the returned completer is completed, so it can be
+  /// older than the state it arrives in.
+  Completer<void> holdAnswer(String method, String path) =>
+      _holdsAfterAnswer['$method $path'] = Completer<void>();
+
   String _newBlockId() => 'blk${(++_blockCounter).toString().padLeft(12, '0')}';
 
   String _stamp(int n) {
@@ -234,6 +241,7 @@ class ModerationTestServer implements HttpClientAdapter {
   ) async {
     final path = options.uri.path.replaceFirst(RegExp(r'^.*?/api/v1'), '');
     final method = options.method;
+    final who = account;
     requests.add(
       LoggedRequest(method, path, options.uri.queryParameters, options.data),
     );
@@ -251,20 +259,31 @@ class ModerationTestServer implements HttpClientAdapter {
       }
     }
 
-    return _route(method, path, options);
+    final answer = _route(who, method, path, options);
+    for (final entry in _holdsAfterAnswer.entries.toList()) {
+      if ('$method $path'.startsWith(entry.key)) {
+        await entry.value.future;
+      }
+    }
+    return answer;
   }
 
-  ResponseBody _route(String method, String path, RequestOptions options) {
+  ResponseBody _route(
+    String who,
+    String method,
+    String path,
+    RequestOptions options,
+  ) {
     final query = options.uri.queryParameters;
 
-    if (method == 'GET' && path == '/block') return _listBlocks(query);
+    if (method == 'GET' && path == '/block') return _listBlocks(who, query);
 
     if (method == 'PUT' && path == '/block') {
       final data = options.data;
       final actorId = data is Map ? data['blocked'] as String? : null;
       if (actorId == null) return _json({}, 400);
-      if (_blocks[account]?.length == kMaxBlocks &&
-          !blockedBy(account).contains(actorId)) {
+      if (_blocks[who]?.length == kMaxBlocks &&
+          !blockedBy(who).contains(actorId)) {
         return _json({
           'status': 400,
           'message': 'Failed to create record.',
@@ -273,18 +292,18 @@ class ModerationTestServer implements HttpClientAdapter {
           },
         }, 400);
       }
-      final block = _addBlock(account, actorId);
+      final block = _addBlock(who, actorId);
       return _json({
         'id': block.id,
         'blocked': block.blocked,
-        'blocker': account,
+        'blocker': who,
         'created': block.created,
       });
     }
 
     if (method == 'DELETE' && path.startsWith('/block/')) {
       final id = path.substring('/block/'.length);
-      final list = _blocks[account] ?? [];
+      final list = _blocks[who] ?? [];
       final before = list.length;
       list.removeWhere((b) => b.id == id);
       if (list.length == before) return _json({}, 404);
@@ -336,7 +355,7 @@ class ModerationTestServer implements HttpClientAdapter {
     }
 
     if (method == 'POST' && path == '/search/trails') {
-      final blocked = blockedBy(account);
+      final blocked = blockedBy(who);
       return _json({
         'hits': [
           for (final t in trails)
@@ -346,7 +365,7 @@ class ModerationTestServer implements HttpClientAdapter {
     }
 
     if (method == 'POST' && path == '/search/lists') {
-      final blocked = blockedBy(account);
+      final blocked = blockedBy(who);
       return _json({
         'hits': [
           for (final l in lists)
@@ -356,7 +375,7 @@ class ModerationTestServer implements HttpClientAdapter {
     }
 
     if (method == 'GET' && path == '/search/actor') {
-      final blocked = blockedBy(account);
+      final blocked = blockedBy(who);
       return _json({
         'hits': [
           for (final id in searchableActorIds)
@@ -378,7 +397,7 @@ class ModerationTestServer implements HttpClientAdapter {
     }
 
     if (method == 'POST' && path == '/search/trails/cluster') {
-      final blocked = blockedBy(account);
+      final blocked = blockedBy(who);
       return _json({
         'type': 'FeatureCollection',
         'features': [
@@ -399,8 +418,8 @@ class ModerationTestServer implements HttpClientAdapter {
     return _json({'message': 'unexpected request $method $path'}, 500);
   }
 
-  ResponseBody _listBlocks(Map<String, dynamic> query) {
-    var rows = [...(_blocks[account] ?? const <_Block>[])];
+  ResponseBody _listBlocks(String who, Map<String, dynamic> query) {
+    var rows = [...(_blocks[who] ?? const <_Block>[])];
     rows.sort((a, b) {
       final byCreated = b.created.compareTo(a.created);
       return byCreated != 0 ? byCreated : b.id.compareTo(a.id);
@@ -428,7 +447,7 @@ class ModerationTestServer implements HttpClientAdapter {
           {
             'id': b.id,
             'blocked': b.blocked,
-            'blocker': account,
+            'blocker': who,
             'created': b.created,
             'expand': {'blocked': ?actors[b.blocked]?.toJson()},
           },
