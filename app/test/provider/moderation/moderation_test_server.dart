@@ -97,6 +97,29 @@ class TestTrail {
   };
 }
 
+/// A list the fake search returns.
+class TestList {
+  final String id;
+  final String author;
+
+  const TestList(this.id, this.author);
+
+  Map<String, dynamic> toSearchHit() => {
+    'id': id,
+    'author': author,
+    'author_name': 'author',
+    'author_avatar': '',
+    'name': id,
+    'description': '',
+    'elevation_gain': 100.0,
+    'elevation_loss': 100.0,
+    'distance': 1000.0,
+    'duration': 3600.0,
+    'public': true,
+    'trails': 1,
+  };
+}
+
 class _Block {
   final String id;
   final String blocked;
@@ -124,6 +147,10 @@ class ModerationTestServer implements HttpClientAdapter {
 
   final Map<String, TestActor> actors = {};
   final List<TestTrail> trails = [];
+  final List<TestList> lists = [];
+
+  /// Ids of the actors the user search finds.
+  final List<String> searchableActorIds = [];
 
   /// Every request in the order it arrived.
   final List<LoggedRequest> requests = [];
@@ -316,6 +343,38 @@ class ModerationTestServer implements HttpClientAdapter {
             if (!blocked.contains(t.author)) t.toSearchHit(),
         ],
       });
+    }
+
+    if (method == 'POST' && path == '/search/lists') {
+      final blocked = blockedBy(account);
+      return _json({
+        'hits': [
+          for (final l in lists)
+            if (!blocked.contains(l.author)) l.toSearchHit(),
+        ],
+      });
+    }
+
+    if (method == 'GET' && path == '/search/actor') {
+      final blocked = blockedBy(account);
+      return _json({
+        'hits': [
+          for (final id in searchableActorIds)
+            if (!blocked.contains(id) && actors[id] != null)
+              {
+                'id': id,
+                'username': actors[id]!.username,
+                'preferred_username': actors[id]!.preferredUsername,
+                'is_local': actors[id]!.domain == null,
+                'domain': actors[id]!.domain ?? '',
+                'iri': actors[id]!.toJson()['iri'],
+              },
+        ],
+      });
+    }
+
+    if (method == 'GET' && path == '/geocoding/search') {
+      return _json({'features': []});
     }
 
     if (method == 'POST' && path == '/search/trails/cluster') {
