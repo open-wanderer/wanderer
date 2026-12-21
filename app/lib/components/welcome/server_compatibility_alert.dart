@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/provider/welcome/rejected_server_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/welcome/server_selection_provider.dart';
 
@@ -11,9 +12,12 @@ final Uri _updateDocsUrl = Uri.parse(
 );
 
 /// Persistent alert below the server selector, shown while the selected
-/// server is known to be incompatible with the app. Sits on every screen that
-/// lets the server be changed, so it stays in view for as long as the
-/// sign-in buttons are blocked; renders nothing otherwise.
+/// server is blocked, see [isServerBlocked]. Sits on every screen that lets
+/// the server be changed, so it stays in view for as long as the sign-in
+/// buttons are blocked; renders nothing otherwise.
+///
+/// For the server the user was signed out from it also says so, and does so
+/// from the first frame, before the fresh check has answered.
 class ServerCompatibilityAlert extends ConsumerWidget {
   const ServerCompatibilityAlert({super.key});
 
@@ -22,14 +26,17 @@ class ServerCompatibilityAlert extends ConsumerWidget {
     final url = ref.watch(serverSelectionProvider).value?.selectedServer?.url;
     if (url == null) return const SizedBox.shrink();
 
+    final rejected = ref.watch(rejectedServerProvider);
+    final signedOut = rejected != null && rejected.isFor(url);
     final compatibility = ref.watch(serverCompatibilityProvider(url)).value;
-    if (compatibility == null || !compatibility.isIncompatible) {
+    if (!isServerBlocked(compatibility, wasRejected: signedOut)) {
       return const SizedBox.shrink();
     }
 
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
-    final version = compatibility.serverVersion;
+    final version =
+        compatibility?.serverVersion ?? (signedOut ? rejected.version : null);
 
     return Semantics(
       liveRegion: true,
@@ -71,6 +78,13 @@ class ServerCompatibilityAlert extends ConsumerWidget {
                       color: theme.colorScheme.onErrorContainer,
                     ),
                   ),
+                  if (signedOut)
+                    Text(
+                      l10n.server_incompatible_signed_out,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onErrorContainer,
+                      ),
+                    ),
                   if (version != null)
                     Text(
                       l10n.server_incompatible_version(version),
@@ -81,7 +95,7 @@ class ServerCompatibilityAlert extends ConsumerWidget {
                   TextButton(
                     style: TextButton.styleFrom(
                       padding: EdgeInsets.zero,
-                      minimumSize: const Size(0, 36),
+                      minimumSize: const Size(0, 48),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       foregroundColor: theme.colorScheme.onErrorContainer,
                       textStyle: theme.textTheme.bodySmall?.copyWith(

@@ -40,66 +40,95 @@ class WelcomeScreen extends ConsumerWidget {
           Positioned.fill(child: TopographyBackground()),
 
           SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32.0),
-              child: Column(
-                children: [
-                  const Spacer(flex: 1),
-
-                  SvgPicture.asset(
-                    "assets/svgs/logo_text_${Theme.of(context).brightness.name}.svg",
-                    semanticsLabel: 'wanderer logo',
-                    height: 80,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    "${AppLocalizations.of(context)!.welcome_to} wanderer",
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-
-                  const Spacer(flex: 1),
-                  const Spacer(flex: 2),
-
-                  ServerSelector(),
-                  if (isServerIncompatible) ...[
-                    const SizedBox(height: 12),
-                    const ServerCompatibilityAlert(),
-                  ],
-                  const SizedBox(height: 24),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      WandererButton(
-                        onPressed: authState.isLoading
-                            ? null
-                            : () => {router.push('/login')},
-                        primary: true,
-                        disabled: !canSignIn,
-                        child: Text(AppLocalizations.of(context)!.login),
-                      ),
-                      if (!signupDisabled) ...[
-                        const SizedBox(height: 12),
-                        WandererButton(
-                          onPressed: authState.isLoading
-                              ? null
-                              : () => {router.push('/register')},
-                          secondary: true,
-                          disabled: !canSignIn,
-                          child: Text(AppLocalizations.of(context)!.register),
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32.0),
+                    // The free space of a tall screen is split into four equal
+                    // gaps by `spaceBetween`: one above the logo and three
+                    // below the title, so the sign-in controls stay at the
+                    // bottom. A short screen has none and scrolls. The
+                    // layout is not measured with `IntrinsicHeight`, because
+                    // a list tile reports a height that is too small at large
+                    // text sizes.
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const SizedBox.shrink(),
+                        Column(
+                          children: [
+                            SvgPicture.asset(
+                              "assets/svgs/logo_text_${Theme.of(context).brightness.name}.svg",
+                              semanticsLabel: 'wanderer logo',
+                              height: 80,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              "${AppLocalizations.of(context)!.welcome_to} wanderer",
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.headlineMedium
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: -0.5,
+                                  ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox.shrink(),
+                        const SizedBox.shrink(),
+                        Column(
+                          children: [
+                            ServerSelector(),
+                            if (isServerIncompatible) ...[
+                              const SizedBox(height: 12),
+                              const ServerCompatibilityAlert(),
+                            ],
+                            const SizedBox(height: 24),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                WandererButton(
+                                  onPressed: authState.isLoading
+                                      ? null
+                                      : () => {router.push('/login')},
+                                  primary: true,
+                                  disabled: !canSignIn,
+                                  child: Text(
+                                    AppLocalizations.of(context)!.login,
+                                  ),
+                                ),
+                                if (!signupDisabled) ...[
+                                  const SizedBox(height: 12),
+                                  WandererButton(
+                                    onPressed: authState.isLoading
+                                        ? null
+                                        : () => {router.push('/register')},
+                                    secondary: true,
+                                    disabled: !canSignIn,
+                                    child: Text(
+                                      AppLocalizations.of(context)!.register,
+                                    ),
+                                  ),
+                                ],
+                                if (serverSelection.value?.selectedServer !=
+                                    null)
+                                  OAuthProviderButtons(
+                                    serverUrl: serverSelection
+                                        .value!
+                                        .selectedServer!
+                                        .url,
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 32),
+                          ],
                         ),
                       ],
-                      if (serverSelection.value?.selectedServer != null)
-                        OAuthProviderButtons(
-                          serverUrl: serverSelection.value!.selectedServer!.url,
-                        ),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 32),
-                ],
+                ),
               ),
             ),
           ),

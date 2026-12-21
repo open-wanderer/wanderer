@@ -1,6 +1,7 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/welcome/rejected_server_provider.dart';
 import 'package:wanderer/provider/welcome/server_selection_provider.dart';
 import 'package:wanderer/util/server_compatibility.dart';
 
@@ -17,18 +18,30 @@ Future<ServerCompatibility> serverCompatibility(Ref ref, String serverUrl) {
   return checkServerCompatibility(ref.read(apiProvider), serverUrl);
 }
 
-/// Whether the currently selected server is known to be incompatible — what
-/// the welcome, login and register screens block on.
+/// Whether a server is blocked given what its NodeInfo check [answer]ed, once
+/// it has: [wasRejected] is whether the user was signed out from it for being
+/// too old.
 ///
-/// False while the check is still running or could not tell: blocking on
-/// anything less than a definite answer would lock people out of a working
-/// server over a moment offline.
+/// A definite answer decides. Without one (the check is running, or could not
+/// tell) only a server the user was signed out from stays blocked: any other
+/// server is not blocked on anything less than a definite answer, which would
+/// lock people out of a working server over a moment offline.
+bool isServerBlocked(ServerCompatibility? answer, {required bool wasRejected}) {
+  if (answer?.isCompatible != null) return answer!.isIncompatible;
+  return wasRejected;
+}
+
+/// Whether the currently selected server is blocked, see [isServerBlocked] -
+/// what the welcome, login and register screens block on.
 @riverpod
 bool selectedServerIncompatible(Ref ref) {
   final url = ref.watch(serverSelectionProvider).value?.selectedServer?.url;
   if (url == null) return false;
-  return ref.watch(serverCompatibilityProvider(url)).value?.isIncompatible ??
-      false;
+  final wasRejected = ref.watch(rejectedServerProvider)?.isFor(url) ?? false;
+  return isServerBlocked(
+    ref.watch(serverCompatibilityProvider(url)).value,
+    wasRejected: wasRejected,
+  );
 }
 
 /// Whether the signed-in user's server can fetch terrain heights, from its

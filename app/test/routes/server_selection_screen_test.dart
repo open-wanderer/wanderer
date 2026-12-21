@@ -4,12 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:dio/dio.dart';
 import 'package:wanderer/models/server_instance.dart';
+import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/welcome/recent_servers_provider.dart';
+import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/welcome/server_selection_provider.dart';
 import 'package:wanderer/routes/server_selection_screen.dart';
 import 'package:wanderer/util/recent_servers.dart';
+import 'package:wanderer/util/server_compatibility.dart';
 
 /// Serves a selection without touching the network — the real notifier fetches
 /// wanderer.to/server/servers.json in `build()`. An empty instance list keeps
@@ -47,6 +52,11 @@ class _StubRecentServers extends RecentServersNotifier {
   void remove(ServerInstance server) {
     state = removeRecentServer(state, server);
   }
+}
+
+class _StubApi extends Api {
+  @override
+  Dio build() => Dio();
 }
 
 Widget _harness(
@@ -204,9 +214,7 @@ void main() {
       await tester.pumpWidget(
         _harness(
           null,
-          available: const [
-            ServerInstance(url: 'https://nameless.example'),
-          ],
+          available: const [ServerInstance(url: 'https://nameless.example')],
         ),
       );
       await tester.pumpAndSettle();
@@ -215,4 +223,68 @@ void main() {
       expect(find.text('nameless.example'), findsOneWidget);
     },
   );
+
+  testWidgets('choosing a server asks it for its version again', (
+    tester,
+  ) async {
+    const old = ServerInstance(name: 'Old', url: 'https://old.example');
+    var asked = 0;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, _) => Consumer(
+            builder: (context, ref, _) {
+              ref.watch(serverCompatibilityProvider(old.url));
+              return TextButton(
+                onPressed: () => context.push('/select'),
+                child: const Text('open'),
+              );
+            },
+          ),
+        ),
+        GoRoute(
+          path: '/select',
+          builder: (context, _) => const ServerSelectionScreen(),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          serverSelectionProvider.overrideWith(
+            () => _StubServerSelection(old, const []),
+          ),
+          recentServersProvider.overrideWith(
+            () => _StubRecentServers(const [old]),
+          ),
+          apiProvider.overrideWith(_StubApi.new),
+          serverCompatibilityProvider(old.url).overrideWith((ref) async {
+            asked++;
+            return const ServerCompatibility(false, '0.21.2');
+          }),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('en')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(asked, 1);
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Old'));
+    await tester.pumpAndSettle();
+
+    expect(asked, 2);
+  });
 }

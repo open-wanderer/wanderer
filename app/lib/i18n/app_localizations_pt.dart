@@ -936,6 +936,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get server_incompatible_docs => 'How to update the server';
 
   @override
+  String get server_incompatible_signed_out =>
+      'You were signed out because this server is too old for this version of the app. Your downloaded trails and recordings stay on this device. You can use them again after the server is updated and you sign in.';
+
+  @override
   String get you_have_arrived => 'You\'ve arrived';
 
   @override

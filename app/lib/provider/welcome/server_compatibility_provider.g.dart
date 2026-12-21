@@ -120,33 +120,21 @@ final class ServerCompatibilityFamily extends $Family
   String toString() => r'serverCompatibilityProvider';
 }
 
-/// Whether the currently selected server is known to be incompatible — what
-/// the welcome, login and register screens block on.
-///
-/// False while the check is still running or could not tell: blocking on
-/// anything less than a definite answer would lock people out of a working
-/// server over a moment offline.
+/// Whether the currently selected server is blocked, see [isServerBlocked] -
+/// what the welcome, login and register screens block on.
 
 @ProviderFor(selectedServerIncompatible)
 final selectedServerIncompatibleProvider =
     SelectedServerIncompatibleProvider._();
 
-/// Whether the currently selected server is known to be incompatible — what
-/// the welcome, login and register screens block on.
-///
-/// False while the check is still running or could not tell: blocking on
-/// anything less than a definite answer would lock people out of a working
-/// server over a moment offline.
+/// Whether the currently selected server is blocked, see [isServerBlocked] -
+/// what the welcome, login and register screens block on.
 
 final class SelectedServerIncompatibleProvider
     extends $FunctionalProvider<bool, bool, bool>
     with $Provider<bool> {
-  /// Whether the currently selected server is known to be incompatible — what
-  /// the welcome, login and register screens block on.
-  ///
-  /// False while the check is still running or could not tell: blocking on
-  /// anything less than a definite answer would lock people out of a working
-  /// server over a moment offline.
+  /// Whether the currently selected server is blocked, see [isServerBlocked] -
+  /// what the welcome, login and register screens block on.
   SelectedServerIncompatibleProvider._()
     : super(
         from: null,
@@ -181,7 +169,7 @@ final class SelectedServerIncompatibleProvider
 }
 
 String _$selectedServerIncompatibleHash() =>
-    r'83f31f91a4d744e1954152fb65653003f0923e18';
+    r'eb8eeff65bd60c5b225caad64ddba7d87a72aed9';
 
 /// Whether the signed-in user's server can fetch terrain heights, from its
 /// NodeInfo. False while that is unknown or nobody is signed in, so the

@@ -7,6 +7,7 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/server_instance.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/welcome/recent_servers_provider.dart';
+import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/welcome/server_selection_provider.dart';
 import 'package:wanderer/util/image_cache.dart';
 import 'package:wanderer/util/server_url.dart';
@@ -78,6 +79,8 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
         .read(serverSelectionProvider.notifier)
         .setSelectedServer(server.copyWith(url: url));
     ref.read(apiProvider.notifier).updateBaseUrl(url);
+    // A server that was updated since it was last asked is asked again.
+    ref.invalidate(serverCompatibilityProvider(url));
 
     context.pop();
   }
