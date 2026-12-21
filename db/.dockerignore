@@ -9,10 +9,12 @@
 !*.go
 *_test.go
 !migrations
+!moderation
 !plugins
 !pluginsystem
 !routes
 !tagname
 !templates
 !services
+!suspension
 !util
