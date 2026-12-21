@@ -4,18 +4,25 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wanderer/components/async_loader.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
+import 'package:wanderer/components/moderation/blocked_content_state.dart';
+import 'package:wanderer/components/moderation/blocked_notice.dart';
 import 'package:wanderer/components/trail/like_button.dart';
 import 'package:wanderer/components/trail/trail_dropdown.dart';
 import 'package:wanderer/components/trail/trail_panel.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
+import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/block_set_change.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/local_trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_state_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/actions/launch_navigation.dart';
+import 'package:wanderer/util/format.dart';
+import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class TrailDetailScreen extends ConsumerStatefulWidget {
   final String id;
@@ -31,7 +38,12 @@ class TrailDetailScreen extends ConsumerStatefulWidget {
   ConsumerState<TrailDetailScreen> createState() => _TrailDetailScreenState();
 }
 
-class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen> {
+class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
+    with BlockedContentState {
+  /// Keeps the menu's state when the like button leaves the app bar for the
+  /// notice and returns.
+  static const _menuKey = ValueKey('trail_menu');
+
   bool _isLaunching = false;
   late final ScrollController _scrollController = ScrollController();
 
@@ -50,6 +62,24 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    ref.listenManual(blockedUsersProvider, _onBlockSetChanged);
+  }
+
+  /// The trail on screen was loaded while its author was blocked, or before
+  /// the notice replaced it. Once the author is unblocked it is loaded again.
+  /// A block never loads it again: the like state it holds is not saved
+  /// anywhere else, and for a downloaded trail the new request could fail.
+  void _onBlockSetChanged(BlockedUsersState? previous, BlockedUsersState next) {
+    if (widget.localId != null) return;
+    final removed = blockSetChange(previous, next)?.removed;
+    if (removed == null || removed.isEmpty) return;
+    final authorId = ref
+        .read(trailProvider(widget.id))
+        .value
+        ?.summaryAuthorActorId;
+    if (authorId == null || !removed.contains(authorId)) return;
+    if (_isDownloadedId(widget.id)) return;
+    ref.invalidate(trailProvider(widget.id));
   }
 
   @override
@@ -131,6 +161,41 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen> {
       );
     }
 
+    // The server answers a request for a blocked author's trail like any
+    // other, so the notice is decided from the block set. A trail on this
+    // device is decided from the library, which needs no answer from anywhere.
+    final loaded = trailAsync.value;
+    final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
+    final view = loaded == null
+        ? BlockedView.content
+        : showsBlockedNotice(
+            blocks: ref.watch(blockedUsersProvider),
+            authorId: loaded.summaryAuthorActorId,
+            ownActorId: ownActorId,
+            isRevealed: isRevealed,
+            isDownloaded: _availableOffline(loaded),
+          );
+    if (view == BlockedView.waiting) {
+      return _buildScreen(
+        context,
+        null,
+        panel: AsyncLoader<Trail>(
+          asyncValue: const AsyncLoading<Trail>(),
+          mockData: Trail.mock(),
+          builder: (trail) =>
+              TrailPanel(trail: trail, scrollController: _scrollController),
+        ),
+      );
+    }
+    if (view == BlockedView.notice) {
+      return _buildScreen(
+        context,
+        loaded,
+        isNotice: true,
+        panel: _notice(loaded!),
+      );
+    }
+
     // Only the panel goes through AsyncLoader. Skeletonizing the chrome too
     // turned every icon button into a filled circle bone -- three of them,
     // with the leading one butting into the date bone below -- and boned the
@@ -150,6 +215,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen> {
           trail: trail,
           scrollController: _scrollController,
           availableOffline: _availableOffline(trail),
+          headingFocus: headingFocus,
         ),
       ),
     );
@@ -159,6 +225,45 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen> {
       .watch(trailLibraryProvider)
       .any((t) => t.id.isNotEmpty && t.id == trail.id);
 
+  bool _isDownloadedId(String id) =>
+      id.isNotEmpty && ref.read(trailLibraryProvider).any((t) => t.id == id);
+
+  String _acct(Trail trail) {
+    final author = trail.expand?.author;
+    return author == null
+        ? ''
+        : actorHandle(author.preferredUsername, author.domain);
+  }
+
+  /// The trail of a user the viewer blocked, in place of the trail.
+  Widget _notice(Trail trail) {
+    final authorId = trail.summaryAuthorActorId!;
+    final acct = _acct(trail);
+    return SingleChildScrollView(
+      controller: _scrollController,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: kToolbarHeight + 16),
+          BlockedNotice(
+            kind: BlockedContentKind.trail,
+            acct: acct,
+            isUnblocking: isUnblocking,
+            titleFocusNode: noticeFocus,
+            onUnblock: () => unblock(actorId: authorId, acct: acct),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A block from the menu. A trail on this device stays as it is and the menu
+  /// toasts; any other trail turns into the notice.
+  void _onAuthorBlocked() {
+    if (_isDownloadedId(widget.id)) return;
+    focusNotice();
+  }
+
   /// The screen's chrome. [trail] is null while the first fetch is in flight —
   /// the app bar actions and the bottom action bar are withheld until then,
   /// since none of them has anything to act on. The body's reserved bottom
@@ -167,6 +272,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen> {
     BuildContext context,
     Trail? trail, {
     required Widget panel,
+    bool isNotice = false,
   }) {
     final theme = Theme.of(context);
     final isUnsynced = trail != null && isUnsyncedState(trail.syncState);
@@ -208,11 +314,18 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen> {
 
             actions: [
               if (trail != null) ...[
-                if (!isUnsynced) ...[
+                if (!isUnsynced && !isNotice) ...[
                   LikeButton(trail: trail),
                   const SizedBox(width: 8),
                 ],
-                TrailDropdown(trail: trail, availableOffline: availableOffline),
+                TrailDropdown(
+                  key: _menuKey,
+                  trail: trail,
+                  availableOffline: availableOffline,
+                  isBlockedNotice: isNotice,
+                  onBlocked: _onAuthorBlocked,
+                  onUnblocked: focusHeading,
+                ),
               ],
             ],
           ),
@@ -227,7 +340,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen> {
             ),
           ),
 
-          if (trail != null)
+          if (trail != null && !isNotice)
             Positioned(
               left: 0,
               right: 0,

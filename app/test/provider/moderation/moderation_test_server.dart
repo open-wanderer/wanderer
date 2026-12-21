@@ -146,6 +146,59 @@ class TestList {
   };
 }
 
+/// A comment on a trail the fake server returns.
+class TestComment {
+  final String id;
+  final String trailId;
+  final String author;
+  final String text;
+
+  const TestComment(this.id, this.trailId, this.author, [this.text = 'text']);
+
+  Map<String, dynamic> toRecord(TestActor? actor) => {
+    'id': id,
+    'text': text,
+    'author': author,
+    'trail': trailId,
+    'created': '2024-01-01 00:00:00.000Z',
+    'updated': '2024-01-01 00:00:00.000Z',
+    'expand': {'author': ?actor?.toJson()},
+  };
+}
+
+/// A summit log the fake server returns.
+class TestSummitLog {
+  final String id;
+  final String trailId;
+  final String author;
+  final String text;
+
+  /// Name of the GPX file the log carries, or null for none.
+  final String? gpx;
+
+  const TestSummitLog(
+    this.id,
+    this.trailId,
+    this.author, {
+    this.text = 'text',
+    this.gpx,
+  });
+
+  Map<String, dynamic> toRecord(TestActor? actor) => {
+    'id': id,
+    'date': '2024-05-01',
+    'collectionId': 'summit_logs',
+    'collectionName': 'summit_logs',
+    'text': text,
+    'author': author,
+    'trail': trailId,
+    'gpx': ?gpx,
+    'created': '2024-01-01 00:00:00.000Z',
+    'updated': '2024-01-01 00:00:00.000Z',
+    'expand': {'author': ?actor?.toJson()},
+  };
+}
+
 class _Block {
   final String id;
   final String blocked;
@@ -174,6 +227,8 @@ class ModerationTestServer implements HttpClientAdapter {
   final Map<String, TestActor> actors = {};
   final List<TestTrail> trails = [];
   final List<TestList> lists = [];
+  final List<TestComment> comments = [];
+  final List<TestSummitLog> summitLogs = [];
 
   /// Ids of the actors the user search finds.
   final List<String> searchableActorIds = [];
@@ -388,6 +443,20 @@ class ModerationTestServer implements HttpClientAdapter {
       return _listDetail(who, path.substring('/list/'.length), query);
     }
 
+    if (method == 'GET' && RegExp(r'^/trail/[^/]+/comment$').hasMatch(path)) {
+      return _comments(who, path.split('/')[2], query);
+    }
+
+    if (method == 'GET' && path == '/summit-log') {
+      return _summitLogs(who, query);
+    }
+
+    if (method == 'GET' &&
+        path != '/trail/filter' &&
+        RegExp(r'^/trail/[^/]+$').hasMatch(path)) {
+      return _trailDetail(path.substring('/trail/'.length));
+    }
+
     if (method == 'GET' && (path == '/trail' || path == '/list')) {
       return _json({'items': [], 'totalItems': 0});
     }
@@ -483,6 +552,55 @@ class ModerationTestServer implements HttpClientAdapter {
     }
 
     return _json({'message': 'unexpected request $method $path'}, 500);
+  }
+
+  /// A trail with its author. The server answers for a blocked author's trail
+  /// like for any other.
+  ResponseBody _trailDetail(String id) {
+    final trail = trails.where((t) => t.id == id).firstOrNull;
+    if (trail == null) return _json({}, 404);
+    return _json({
+      ...trail.toRecord(),
+      'expand': {'author': ?actors[trail.author]?.toJson()},
+    });
+  }
+
+  Map<String, dynamic> _page(List<Map<String, dynamic>> items) => {
+    'items': items,
+    'page': 1,
+    'perPage': 30,
+    'totalItems': items.length,
+    'totalPages': 1,
+  };
+
+  /// The comments of a trail. Those of blocked authors stay out unless
+  /// `show_blocked` names the author.
+  ResponseBody _comments(String who, String trailId, Map<String, dynamic> q) {
+    final blocked = blockedBy(who);
+    return _json(
+      _page([
+        for (final c in comments)
+          if (c.trailId == trailId &&
+              (!blocked.contains(c.author) || q['show_blocked'] == c.author))
+            c.toRecord(actors[c.author]),
+      ]),
+    );
+  }
+
+  /// The summit logs of a trail. Those of blocked authors stay out, whatever
+  /// `show_blocked` says.
+  ResponseBody _summitLogs(String who, Map<String, dynamic> q) {
+    final blocked = blockedBy(who);
+    final trailId = RegExp(r"trail='([^']+)'")
+        .firstMatch('${q['filter']}')
+        ?.group(1);
+    return _json(
+      _page([
+        for (final l in summitLogs)
+          if (l.trailId == trailId && !blocked.contains(l.author))
+            l.toRecord(actors[l.author]),
+      ]),
+    );
   }
 
   /// A list with its author and trails. The server still answers for a list

@@ -23,15 +23,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/components/trail/trail_dropdown.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/trail/local_trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_state_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
+
+import '../../provider/moderation/moderation_test_server.dart';
 
 /// Copied from `test/routes/settings_account_screen_test.dart` -- a stub
 /// `Auth` notifier returning a fixture user synchronously so `_canEditTrail`
@@ -110,6 +115,11 @@ class _FailingAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+class _Offline extends OnlineStatus {
+  @override
+  bool build() => false;
+}
+
 Widget _harness(
   Trail trail, {
   Set<String> inFlight = const {},
@@ -124,9 +134,15 @@ Widget _harness(
   // not-yet-uploaded capture. Defaults to false (the common case: a plain
   // downloaded/server trail owns nothing local).
   bool ownLiveCapture = false,
+  // The users the account has blocked.
+  Set<String> blocked = const {},
+  bool online = true,
+  bool noticeMenu = false,
 }) {
   return ProviderScope(
     overrides: [
+      blockedUsersProvider.overrideWith(() => SettableBlockedUsers(blocked)),
+      if (!online) onlineStatusProvider.overrideWith(_Offline.new),
       authProvider.overrideWith(_StubAuth.new),
       trailSyncProvider.overrideWith(() => _StubTrailSync(inFlight)),
       downloadingTrailIdsProvider.overrideWith(
@@ -160,7 +176,11 @@ Widget _harness(
       home: Scaffold(
         appBar: AppBar(
           actions: [
-            TrailDropdown(trail: trail, availableOffline: availableOffline),
+            TrailDropdown(
+              trail: trail,
+              availableOffline: availableOffline,
+              isBlockedNotice: noticeMenu,
+            ),
           ],
         ),
         // TrailDropdown's own build() only watches downloadingTrailIdsProvider
@@ -574,4 +594,175 @@ void main() {
       expect(find.text('Remove'), findsNothing);
     },
   );
+
+  group('blocking the author', () {
+    final bob = Actor.fromJson(
+      const TestActor(
+        id: 'actor-bob',
+        preferredUsername: 'bob',
+        domain: 'other.example',
+        username: 'Bob',
+      ).toJson(),
+    );
+    final byBob = Trail.empty().copyWith(
+      id: 'server-5',
+      author: 'actor-bob',
+      name: 'Trail by Bob',
+      syncState: TrailSyncState.synced,
+      lat: 1,
+      lon: 1,
+      expand: TrailExpand(author: bob),
+    );
+
+    /// The entries of the open menu from top to bottom: an action, or
+    /// 'divider'.
+    List<Object> entries() {
+      final all = find.byWidgetPredicate(
+        (w) => w is PopupMenuItem<TrailAction> || w is PopupMenuDivider,
+      );
+      return [
+        for (final e in all.evaluate())
+          if (e.widget is PopupMenuItem<TrailAction>)
+            (e.widget as PopupMenuItem<TrailAction>).value!
+          else
+            'divider',
+      ];
+    }
+
+    testWidgets('is offered after the download family, behind a divider', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_harness(byBob));
+      await _openMenu(tester);
+
+      expect(entries(), [
+        TrailAction.open,
+        TrailAction.directions,
+        'divider',
+        TrailAction.download,
+        'divider',
+        TrailAction.block,
+      ]);
+      expect(find.text('Block user'), findsOneWidget);
+    });
+
+    testWidgets('comes before the Delete group', (tester) async {
+      await tester.pumpWidget(_harness(byBob, ownLiveCapture: true));
+      await _openMenu(tester);
+
+      expect(entries(), [
+        TrailAction.open,
+        TrailAction.directions,
+        'divider',
+        TrailAction.block,
+        'divider',
+        TrailAction.delete,
+      ]);
+    });
+
+    testWidgets('says Unblock user for a blocked author', (tester) async {
+      await tester.pumpWidget(_harness(byBob, blocked: {'actor-bob'}));
+      await _openMenu(tester);
+
+      expect(find.text('Unblock user'), findsOneWidget);
+      expect(find.text('Block user'), findsNothing);
+      expect(entries().last, TrailAction.unblock);
+    });
+
+    testWidgets('is not offered on the own trail', (tester) async {
+      final own = byBob.copyWith(
+        author: 'actor-id',
+        expand: TrailExpand(
+          author: Actor.fromJson(
+            const TestActor(
+              id: 'actor-id',
+              preferredUsername: 'tester',
+            ).toJson(),
+          ),
+        ),
+      );
+      await tester.pumpWidget(_harness(own));
+      await _openMenu(tester);
+
+      expect(find.text('Block user'), findsNothing);
+      expect(find.text('Unblock user'), findsNothing);
+    });
+
+    testWidgets('is not offered for a recording that is not on the server', (
+      tester,
+    ) async {
+      final recording = byBob.copyWith(
+        id: '',
+        localId: 'local-3-0',
+        syncState: TrailSyncState.pending,
+      );
+      await tester.pumpWidget(_harness(recording));
+      await _openMenu(tester);
+
+      expect(find.text('Block user'), findsNothing);
+      expect(find.text('Unblock user'), findsNothing);
+    });
+
+    testWidgets('is not offered without the author record', (tester) async {
+      await tester.pumpWidget(_harness(byBob.copyWith(expand: null)));
+      await _openMenu(tester);
+
+      expect(find.text('Block user'), findsNothing);
+    });
+
+    testWidgets('shrinks the menu of the notice to Unblock user', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _harness(byBob, blocked: {'actor-bob'}, noticeMenu: true),
+      );
+      await _openMenu(tester);
+
+      expect(entries(), [TrailAction.unblock]);
+    });
+
+    for (final blocked in [false, true]) {
+      testWidgets(
+        'wraps ${blocked ? 'Unblock' : 'Block'} user at 200 percent text',
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 800);
+          tester.view.devicePixelRatio = 1.0;
+          tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+          await tester.pumpWidget(
+            _harness(byBob, blocked: blocked ? {'actor-bob'} : const {}),
+          );
+          await _openMenu(tester);
+
+          expect(
+            find.text(blocked ? 'Unblock user' : 'Block user'),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('offline shows the offline toast and opens nothing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_harness(byBob, online: false));
+      await _openMenu(tester);
+
+      await tester.tap(find.text('Block user'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TrailDropdown)),
+      );
+      final toasts = container.read(toastProvider);
+      expect(toasts, hasLength(1));
+      expect(toasts.single.type, ToastType.warning);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
 }

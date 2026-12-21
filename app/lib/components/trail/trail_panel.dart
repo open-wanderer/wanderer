@@ -47,11 +47,15 @@ class TrailPanel extends ConsumerWidget {
     required this.trail,
     required this.scrollController,
     this.availableOffline = false,
+    this.headingFocus,
   });
 
   final Trail trail;
   final bool availableOffline;
   final ScrollController scrollController;
+
+  /// Takes focus when the screen moves it to the name of the trail.
+  final FocusNode? headingFocus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -308,10 +312,12 @@ class TrailPanel extends ConsumerWidget {
                       ],
                     ],
                   ),
-                  Text(
-                    trail.name,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+                  Focus(
+                    focusNode: isSkeleton ? null : headingFocus,
+                    child: Text(
+                      trail.name,
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(fontWeight: FontWeight.bold),
                     ),
                   ),
                   if (trail.expand?.author != null)

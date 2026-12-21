@@ -50,10 +50,10 @@ class BlockedNotice extends StatelessWidget {
     this.showAnywayFocusNode,
   });
 
-  String? _body(AppLocalizations l10n) => switch (kind) {
+  String _body(AppLocalizations l10n) => switch (kind) {
     BlockedContentKind.profile => l10n.blocked_notice_profile,
     BlockedContentKind.list => l10n.blocked_notice_list,
-    BlockedContentKind.trail => null,
+    BlockedContentKind.trail => l10n.blocked_notice_trail,
   };
 
   @override
@@ -98,14 +98,12 @@ class BlockedNotice extends StatelessWidget {
                   ),
                 ),
               ),
-              if (body != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  body,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyLarge?.copyWith(color: secondary),
-                ),
-              ],
+              const SizedBox(height: 8),
+              Text(
+                body,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyLarge?.copyWith(color: secondary),
+              ),
               const SizedBox(height: 4),
               Text(
                 acct,

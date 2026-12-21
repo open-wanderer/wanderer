@@ -1409,6 +1409,10 @@ class AppLocalizationsNo extends AppLocalizations {
       'This list was created by a user you blocked.';
 
   @override
+  String get blocked_notice_trail =>
+      'This trail was created by a user you blocked.';
+
+  @override
   String get show_anyway => 'Show anyway';
 
   @override

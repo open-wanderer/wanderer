@@ -2488,6 +2488,12 @@ abstract class AppLocalizations {
   /// **'This list was created by a user you blocked.'**
   String get blocked_notice_list;
 
+  /// Text of the notice shown on a trail by a user the viewer blocked.
+  ///
+  /// In en, this message translates to:
+  /// **'This trail was created by a user you blocked.'**
+  String get blocked_notice_trail;
+
   /// Button in the notice for blocked content that loads the content for this visit only.
   ///
   /// In en, this message translates to:

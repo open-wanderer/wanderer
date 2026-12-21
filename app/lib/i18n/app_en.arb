@@ -879,6 +879,10 @@
   "@blocked_notice_list": {
     "description": "Text of the notice shown on a list by a user the viewer blocked."
   },
+  "blocked_notice_trail": "This trail was created by a user you blocked.",
+  "@blocked_notice_trail": {
+    "description": "Text of the notice shown on a trail by a user the viewer blocked."
+  },
   "show_anyway": "Show anyway",
   "@show_anyway": {
     "description": "Button in the notice for blocked content that loads the content for this visit only."

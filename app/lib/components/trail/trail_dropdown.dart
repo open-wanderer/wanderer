@@ -5,13 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:wanderer/actions/block_user.dart';
 import 'package:wanderer/components/trail/map_app_sheet.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_share.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/elevation_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
@@ -25,6 +28,7 @@ import 'package:wanderer/provider/trail/trail_search_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/provider/trail/local_trail_provider.dart';
 import 'package:wanderer/store/local_trail_store.dart';
+import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/route/map_app.dart';
 import 'package:wanderer/util/trail/route_location.dart';
 
@@ -36,6 +40,8 @@ enum TrailAction {
   removeDownload,
   edit,
   elevation,
+  block,
+  unblock,
   delete,
 }
 
@@ -43,10 +49,23 @@ class TrailDropdown extends ConsumerStatefulWidget {
   final Trail trail;
   final bool availableOffline;
 
+  /// Whether the screen shows the notice for a blocked author in place of the
+  /// trail. The menu then holds only what applies to the author.
+  final bool isBlockedNotice;
+
+  /// Called after the author of the trail was blocked from this menu.
+  final VoidCallback? onBlocked;
+
+  /// Called after the author of the trail was unblocked from this menu.
+  final VoidCallback? onUnblocked;
+
   const TrailDropdown({
     super.key,
     required this.trail,
     this.availableOffline = false,
+    this.isBlockedNotice = false,
+    this.onBlocked,
+    this.onUnblocked,
   });
 
   @override
@@ -152,17 +171,49 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
     final elevationBusy = ref
         .watch(elevationCorrectionsInFlightProvider)
         .contains(elevationCorrectionKey('trails', trail.id));
-    return PopupMenuButton<TrailAction>(
-      offset: const Offset(0, 48),
-      borderRadius: BorderRadius.all(Radius.circular(56)),
-      icon: FaIcon(
-        FontAwesomeIcons.ellipsisVertical,
-        color: Theme.of(context).colorScheme.onSurface,
-        size: 18,
-      ),
-      style: IconButton.styleFrom(
-        backgroundColor: Theme.of(context).colorScheme.surface,
-      ),
+
+    // Another user's trail that exists on the server. The block set is only
+    // read when the entry can show, so a menu without one never starts it.
+    final author = trail.expand?.author;
+    final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
+    final canBlockAuthor =
+        author != null &&
+        ownActorId != null &&
+        author.id != ownActorId &&
+        trailHasServerId(trail.id);
+    final authorBlocked =
+        canBlockAuthor &&
+        ref.watch(blockedUsersProvider.select((s) => s.contains(author.id)));
+    final PopupMenuItem<TrailAction>? blockItem = !canBlockAuthor
+        ? null
+        : authorBlocked
+        ? PopupMenuItem<TrailAction>(
+            value: TrailAction.unblock,
+            onTap: () => _unblock(author),
+            child: ListTile(
+              leading: const FaIcon(FontAwesomeIcons.unlock, size: 18),
+              title: Text(l18n.unblock_user),
+              contentPadding: EdgeInsets.zero,
+            ),
+          )
+        : PopupMenuItem<TrailAction>(
+            value: TrailAction.block,
+            onTap: () => _block(author),
+            child: ListTile(
+              leading: const FaIcon(FontAwesomeIcons.ban, size: 18),
+              title: Text(l18n.block_user),
+              contentPadding: EdgeInsets.zero,
+            ),
+          );
+    if (widget.isBlockedNotice) {
+      return _menuButton(
+        itemBuilder: (BuildContext context) => <PopupMenuEntry<TrailAction>>[
+          ?blockItem,
+        ],
+      );
+    }
+
+    return _menuButton(
       itemBuilder: (BuildContext context) => <PopupMenuEntry<TrailAction>>[
         PopupMenuItem<TrailAction>(
           value: TrailAction.open,
@@ -388,6 +439,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
             ),
           ],
         ],
+        if (blockItem != null) ...[const PopupMenuDivider(), blockItem],
         if (_allowDelete(ref, isOwnLiveCapture: isOwnLiveCapture)) ...[
           const PopupMenuDivider(),
           PopupMenuItem<TrailAction>(
@@ -410,6 +462,44 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
         ],
       ],
     );
+  }
+
+  Widget _menuButton({required PopupMenuItemBuilder<TrailAction> itemBuilder}) {
+    return PopupMenuButton<TrailAction>(
+      offset: const Offset(0, 48),
+      borderRadius: BorderRadius.all(Radius.circular(56)),
+      icon: FaIcon(
+        FontAwesomeIcons.ellipsisVertical,
+        color: Theme.of(context).colorScheme.onSurface,
+        size: 18,
+      ),
+      style: IconButton.styleFrom(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+      ),
+      itemBuilder: itemBuilder,
+    );
+  }
+
+  /// Blocks [author] after a confirmation. A trail on this device stays where
+  /// it is, so the screen gives no other sign of the block and a toast does.
+  Future<void> _block(Actor author) async {
+    final done = await confirmAndBlockUser(
+      context,
+      ref,
+      author,
+      toastOnDone: widget.availableOffline,
+    );
+    if (done && mounted) widget.onBlocked?.call();
+  }
+
+  Future<void> _unblock(Actor author) async {
+    final done = await unblockUser(
+      context,
+      ref,
+      actorId: author.id,
+      acct: actorHandle(author.preferredUsername, author.domain),
+    );
+    if (done && mounted) widget.onUnblocked?.call();
   }
 
   /// Mirrors `settings_offline_regions_screen.dart`'s `_onDeleteRegion`
