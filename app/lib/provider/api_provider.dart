@@ -150,6 +150,25 @@ class Api extends _$Api {
     }
   }
 
+  /// A token the caller can cancel on its own, which [cancelPendingRequests]
+  /// cancels as well.
+  ///
+  /// A request that brings an ordinary [CancelToken] is not part of the
+  /// session and survives a sign-out. Use this one for a request that the
+  /// caller must be able to stop and that must not outlive the session, such
+  /// as an upload whose answer could set a cookie.
+  CancelToken sessionBoundCancelToken() {
+    final token = CancelToken();
+    // Weak, so a token nobody holds any more can be collected while the
+    // session token's listener list still holds this closure.
+    final weak = WeakReference(token);
+    _sessionCancelToken.whenCancel.then((error) {
+      final bound = weak.target;
+      if (bound != null && !bound.isCancelled) bound.cancel(error.error);
+    });
+    return token;
+  }
+
   /// Points the shared client at [baseUrl].
   ///
   /// Normalised first, so a bare host still yields a valid absolute URL —
