@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:wanderer/models/report.dart';
@@ -47,16 +48,17 @@ class ReportService {
       ..add(MapEntry('comment', input.comment.trim()));
     final image = input.image;
     if (image != null) {
-      form.files.add(
-        MapEntry(
-          'attachment',
-          await MultipartFile.fromFile(
-            image.path,
-            filename: image.name,
-            contentType: image.mediaType,
-          ),
-        ),
-      );
+      final MultipartFile file;
+      try {
+        file = await MultipartFile.fromFile(
+          image.path,
+          filename: image.name,
+          contentType: image.mediaType,
+        );
+      } on FileSystemException {
+        throw const ReportException(ReportFailure.generic);
+      }
+      form.files.add(MapEntry('attachment', file));
     }
     if (input.forward) form.fields.add(const MapEntry('forward', 'true'));
 

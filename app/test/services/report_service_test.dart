@@ -467,6 +467,22 @@ void main() {
       expect(await _failureOf(service, _input()), ReportFailure.generic);
     });
 
+    test('maps an image that is no longer there to generic', () async {
+      final input = ReportInput(
+        kind: ReportKind.trail,
+        id: 'trail0000000001',
+        category: ReportCategory.spam,
+        comment: 'text',
+        image: ReportImage(
+          path: '${Directory.systemTemp.path}/no-such-report-image.jpg',
+          name: 'gone.jpg',
+          mediaType: DioMediaType('image', 'jpeg'),
+        ),
+      );
+
+      expect(await _failureOf(service, input), ReportFailure.generic);
+    });
+
     test('maps a timeout to generic', () async {
       server.handler = (options, _) async => throw DioException.receiveTimeout(
         timeout: const Duration(minutes: 1),
