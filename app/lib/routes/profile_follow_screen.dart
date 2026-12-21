@@ -104,9 +104,19 @@ class _ProfileFollowScreenState extends ConsumerState<ProfileFollowScreen> {
       _checkFillsViewport();
     });
 
-    final shown =
-        _keepRowsOnError && followsAsync.hasError && followsAsync.hasValue
-        ? AsyncData(followsAsync.value!)
+    // With no row left and more pages to come there is nothing to keep, only
+    // the row that says the next page is loading.
+    final loaded = followsAsync.value;
+    final keepsRows =
+        loaded != null &&
+        (!loaded.hasMore ||
+            withoutBlockedAuthors(
+              loaded.items,
+              blocks,
+              (actor) => actor.id,
+            ).isNotEmpty);
+    final shown = _keepRowsOnError && followsAsync.hasError && keepsRows
+        ? AsyncData(loaded)
         : followsAsync;
 
     return Scaffold(

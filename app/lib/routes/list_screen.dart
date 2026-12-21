@@ -104,9 +104,19 @@ class _ListScreenState extends ConsumerState<ListScreen> {
       _checkFillsViewport();
     });
 
-    final shown =
-        _keepRowsOnError && searchState.hasError && searchState.hasValue
-        ? AsyncData(searchState.value!)
+    // With no row left and more pages to come there is nothing to keep, only
+    // the row that says the next page is loading.
+    final loaded = searchState.value;
+    final keepsRows =
+        loaded != null &&
+        (!loaded.hasMore ||
+            withoutBlockedAuthors(
+              loaded.lists,
+              blocks,
+              (list) => list.author,
+            ).isNotEmpty);
+    final shown = _keepRowsOnError && searchState.hasError && keepsRows
+        ? AsyncData(loaded)
         : searchState;
 
     return SafeArea(

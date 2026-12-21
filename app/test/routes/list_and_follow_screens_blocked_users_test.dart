@@ -223,6 +223,29 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('a failed reload with no row left to show is an error, not a '
+        'spinner', (tester) async {
+      server.listPageSize = 20;
+      server.lists
+        ..clear()
+        ..addAll([
+          for (var i = 0; i < 20; i++) TestList('l-bob$i', 'actor-bob'),
+          const TestList('l-eve', 'actor-eve'),
+        ]);
+      final container = await pump(tester, const ListScreen());
+      expect(find.text('l-bob0'), findsOneWidget);
+      expect(searches('/search/lists'), 1);
+
+      server.respondWith('POST', '/search/lists', 500);
+      blocks(container).set({'actor-bob'});
+      await settle(tester);
+
+      expect(find.text('l-bob0'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('No lists found'), findsNothing);
+      await unmount(tester);
+    });
+
     testWidgets('a reload that fails without a block still shows the error', (
       tester,
     ) async {
@@ -351,6 +374,26 @@ void main() {
 
       expect(find.text('bob'), findsNothing);
       expect(find.text('carol'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a failed reload with no row left to show is an error, not a '
+        'spinner', (tester) async {
+      server.followsPageSize = 60;
+      server.setFollows('@alice@a.example', 'followers', [
+        ...List.filled(60, 'actor-bob'),
+        'actor-carol',
+      ]);
+      final container = await pump(tester, screen);
+      expect(find.text('bob'), findsWidgets);
+
+      server.respondWith('GET', '/profile/@alice@a.example/follows', 500);
+      blocks(container).set({'actor-bob'});
+      await settle(tester);
+
+      expect(find.text('bob'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('No followers yet'), findsNothing);
       await unmount(tester);
     });
 
