@@ -97,12 +97,13 @@ class _StubFeed extends ProfileFeedNotifier {
   final Future<ProfileFeedState> Function() _factory;
 
   @override
-  Future<ProfileFeedState> build(String handle) => _factory();
+  Future<ProfileFeedState> build(String handle, {String? showBlocked}) =>
+      _factory();
 }
 
 class _StubLists extends ProfileListsNotifier {
   @override
-  Future<ProfileListsState> build(String handle) async =>
+  Future<ProfileListsState> build(String handle, {String? showBlocked}) async =>
       const ProfileListsState(lists: [], page: 1, perPage: 5, totalPages: 1);
 }
 

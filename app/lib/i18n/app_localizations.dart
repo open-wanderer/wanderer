@@ -2481,6 +2481,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Their profile, trails and statistics are hidden from you.'**
   String get blocked_notice_profile;
+
+  /// Text of the notice shown on a list by a user the viewer blocked.
+  ///
+  /// In en, this message translates to:
+  /// **'This list was created by a user you blocked.'**
+  String get blocked_notice_list;
+
+  /// Button in the notice for blocked content that loads the content for this visit only.
+  ///
+  /// In en, this message translates to:
+  /// **'Show anyway'**
+  String get show_anyway;
+
+  /// Text of the bar above content of a blocked user that the viewer chose to see. Names what stays out.
+  ///
+  /// In en, this message translates to:
+  /// **'You blocked this user. Some of their content is shown for now. Summit logs and counts are not included.'**
+  String get blocked_reveal_bar;
+
+  /// Button in the bar above revealed content of a blocked user that brings the notice back.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide content again'**
+  String get hide_content_again;
+
+  /// Spoken status while the content of a blocked user is loading after Show anyway.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading content'**
+  String get blocked_content_loading;
+
+  /// Error line in the notice when loading the content of a blocked user failed and a new try can help.
+  ///
+  /// In en, this message translates to:
+  /// **'The content could not be loaded. Please try again.'**
+  String get error_showing_blocked_content;
+
+  /// Error line in the notice when the server no longer returns the content of a blocked user.
+  ///
+  /// In en, this message translates to:
+  /// **'This content is no longer available. It may have been deleted, or a share from this user ended when you blocked them.'**
+  String get blocked_reveal_unavailable;
 }
 
 class _AppLocalizationsDelegate

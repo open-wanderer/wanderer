@@ -874,5 +874,33 @@
   "blocked_notice_profile": "Their profile, trails and statistics are hidden from you.",
   "@blocked_notice_profile": {
     "description": "Text of the notice shown on the profile of a user the viewer blocked."
+  },
+  "blocked_notice_list": "This list was created by a user you blocked.",
+  "@blocked_notice_list": {
+    "description": "Text of the notice shown on a list by a user the viewer blocked."
+  },
+  "show_anyway": "Show anyway",
+  "@show_anyway": {
+    "description": "Button in the notice for blocked content that loads the content for this visit only."
+  },
+  "blocked_reveal_bar": "You blocked this user. Some of their content is shown for now. Summit logs and counts are not included.",
+  "@blocked_reveal_bar": {
+    "description": "Text of the bar above content of a blocked user that the viewer chose to see. Names what stays out."
+  },
+  "hide_content_again": "Hide content again",
+  "@hide_content_again": {
+    "description": "Button in the bar above revealed content of a blocked user that brings the notice back."
+  },
+  "blocked_content_loading": "Loading content",
+  "@blocked_content_loading": {
+    "description": "Spoken status while the content of a blocked user is loading after Show anyway."
+  },
+  "error_showing_blocked_content": "The content could not be loaded. Please try again.",
+  "@error_showing_blocked_content": {
+    "description": "Error line in the notice when loading the content of a blocked user failed and a new try can help."
+  },
+  "blocked_reveal_unavailable": "This content is no longer available. It may have been deleted, or a share from this user ended when you blocked them.",
+  "@blocked_reveal_unavailable": {
+    "description": "Error line in the notice when the server no longer returns the content of a blocked user."
   }
 }

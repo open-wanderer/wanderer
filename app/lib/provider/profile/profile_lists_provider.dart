@@ -39,11 +39,18 @@ abstract class ProfileListsState
 class ProfileListsNotifier extends _$ProfileListsNotifier
     with PagedLoadMore<ProfileListsState> {
   late String _handle;
+  String? _showBlocked;
   String _q = '';
 
+  /// [showBlocked] is the actor id of a blocked user whose lists the viewer
+  /// chose to see; the server leaves them out for any other value.
   @override
-  FutureOr<ProfileListsState> build(String handle) async {
+  FutureOr<ProfileListsState> build(
+    String handle, {
+    String? showBlocked,
+  }) async {
     _handle = handle;
+    _showBlocked = showBlocked;
     resetPaging();
     ref.watch(listFilterProvider('profile_list_$handle'));
     return await _fetchPage(handle: handle, page: 1, q: _q);
@@ -86,6 +93,7 @@ class ProfileListsNotifier extends _$ProfileListsNotifier
 
     final response = await api.post(
       '/profile/$handle/lists',
+      queryParameters: {'show_blocked': ?_showBlocked},
       data: {
         'q': q,
         'options': {

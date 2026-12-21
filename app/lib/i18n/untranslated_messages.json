@@ -54,7 +54,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "cs": [
@@ -112,7 +119,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "de": [
@@ -162,7 +176,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "es": [
@@ -220,7 +241,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "eu": [
@@ -278,7 +306,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "fr": [
@@ -336,7 +371,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "hu": [
@@ -394,7 +436,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "it": [
@@ -452,7 +501,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "nl": [
@@ -510,7 +566,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "no": [
@@ -568,7 +631,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "pl": [
@@ -626,7 +696,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "pt": [
@@ -684,7 +761,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "ru": [
@@ -742,7 +826,14 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ],
 
   "zh": [
@@ -800,6 +891,13 @@
     "error_blocking_user_limit",
     "error_unblocking_user",
     "blocked_notice_title",
-    "blocked_notice_profile"
+    "blocked_notice_profile",
+    "blocked_notice_list",
+    "show_anyway",
+    "blocked_reveal_bar",
+    "hide_content_again",
+    "blocked_content_loading",
+    "error_showing_blocked_content",
+    "blocked_reveal_unavailable"
   ]
 }

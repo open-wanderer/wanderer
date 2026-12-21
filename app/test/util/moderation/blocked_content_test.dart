@@ -170,4 +170,78 @@ void main() {
       );
     });
   });
+
+  group('showsBlockedNotice', () {
+    BlockedView view({
+      BlockedUsersState? blocks,
+      String? authorId = 'actor-bob',
+      String? ownActorId = 'actor-me',
+      bool isRevealed = false,
+      bool isDownloaded = false,
+    }) => showsBlockedNotice(
+      blocks: blocks ?? _blocks(['actor-bob']),
+      authorId: authorId,
+      ownActorId: ownActorId,
+      isRevealed: isRevealed,
+      isDownloaded: isDownloaded,
+    );
+
+    BlockedUsersState loading(Iterable<String> ids) => BlockedUsersState(
+      accountId: 'user-me',
+      byActorId: _blocks(ids).byActorId,
+      isLoading: true,
+    );
+
+    test('an author in the set gives the notice', () {
+      expect(view(), BlockedView.notice);
+    });
+
+    test('an author outside the set gives the content', () {
+      expect(view(authorId: 'actor-eve'), BlockedView.content);
+    });
+
+    test('the signed-in user gives the content, also while loading', () {
+      expect(
+        view(authorId: 'actor-me', blocks: _blocks(['actor-me'])),
+        BlockedView.content,
+      );
+      expect(
+        view(authorId: 'actor-me', blocks: loading([])),
+        BlockedView.content,
+      );
+    });
+
+    test('a set that is loading gives waiting', () {
+      expect(view(blocks: loading([])), BlockedView.waiting);
+      expect(view(blocks: loading(['actor-bob'])), BlockedView.waiting);
+    });
+
+    test('content the viewer chose to see gives the content', () {
+      expect(view(isRevealed: true), BlockedView.content);
+    });
+
+    test('a downloaded trail gives the content, also while loading', () {
+      expect(view(isDownloaded: true), BlockedView.content);
+      expect(
+        view(isDownloaded: true, blocks: loading([])),
+        BlockedView.content,
+      );
+    });
+
+    test('a missing author id gives the content', () {
+      expect(view(authorId: null), BlockedView.content);
+      expect(view(authorId: ''), BlockedView.content);
+      expect(view(authorId: null, blocks: loading([])), BlockedView.content);
+    });
+
+    test('a signed-out viewer with an empty set gives the content', () {
+      expect(
+        view(
+          blocks: const BlockedUsersState(accountId: null),
+          ownActorId: null,
+        ),
+        BlockedView.content,
+      );
+    });
+  });
 }

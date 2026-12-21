@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:wanderer/components/base/inline_error_line.dart';
 import 'package:wanderer/components/base/wanderer_button.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 
@@ -18,6 +19,23 @@ class BlockedNotice extends StatelessWidget {
   /// content.
   final FocusNode? titleFocusNode;
 
+  /// Loads the content for this visit. Without it the notice has no
+  /// "Show anyway".
+  final VoidCallback? onShowAnyway;
+
+  /// Whether the content is being loaded.
+  final bool isRevealing;
+
+  /// Whether loading the content failed in a way a new try can fix.
+  final bool hasRevealError;
+
+  /// Whether the server no longer returns the content, so a new try cannot
+  /// help and "Show anyway" is left out.
+  final bool isUnavailable;
+
+  /// Lets the screen return focus to "Show anyway" after a failed try.
+  final FocusNode? showAnywayFocusNode;
+
   const BlockedNotice({
     super.key,
     required this.kind,
@@ -25,11 +43,17 @@ class BlockedNotice extends StatelessWidget {
     required this.onUnblock,
     this.isUnblocking = false,
     this.titleFocusNode,
+    this.onShowAnyway,
+    this.isRevealing = false,
+    this.hasRevealError = false,
+    this.isUnavailable = false,
+    this.showAnywayFocusNode,
   });
 
   String? _body(AppLocalizations l10n) => switch (kind) {
     BlockedContentKind.profile => l10n.blocked_notice_profile,
-    BlockedContentKind.trail || BlockedContentKind.list => null,
+    BlockedContentKind.list => l10n.blocked_notice_list,
+    BlockedContentKind.trail => null,
   };
 
   @override
@@ -89,6 +113,15 @@ class BlockedNotice extends StatelessWidget {
                 style: theme.textTheme.bodyMedium?.copyWith(color: secondary),
               ),
               const SizedBox(height: 24),
+              if (isUnavailable || hasRevealError) ...[
+                InlineErrorLine(
+                  isUnavailable
+                      ? l10n.blocked_reveal_unavailable
+                      : l10n.error_showing_blocked_content,
+                  liveRegion: true,
+                ),
+                const SizedBox(height: 16),
+              ],
               WandererButton(
                 primary: true,
                 large: true,
@@ -96,6 +129,44 @@ class BlockedNotice extends StatelessWidget {
                 onPressed: onUnblock,
                 child: Text(l10n.unblock_user),
               ),
+              if (onShowAnyway != null && !isUnavailable) ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: TextButton(
+                    focusNode: showAnywayFocusNode,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: isRevealing || isUnblocking
+                        ? null
+                        : onShowAnyway,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            l10n.show_anyway,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        if (isRevealing) ...[
+                          const SizedBox(width: 8),
+                          Semantics(
+                            container: true,
+                            label: l10n.blocked_content_loading,
+                            liveRegion: true,
+                            child: const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

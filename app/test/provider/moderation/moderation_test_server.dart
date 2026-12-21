@@ -157,6 +157,10 @@ class ModerationTestServer implements HttpClientAdapter {
   /// on one page.
   int? listPageSize;
 
+  /// How many items one page of a profile's feed, lists or trails holds. Null
+  /// puts all of them on one page.
+  int? profilePageSize;
+
   /// How many actors one page of a follower or following list holds.
   int followsPageSize = 20;
 
@@ -341,21 +345,18 @@ class ModerationTestServer implements HttpClientAdapter {
       if (parts[1] == 'follows') {
         return _listFollows(who, actor.handle, options.uri.queryParameters);
       }
-      if (parts[1] == 'feed') {
-        return _json({
-          'items': [],
-          'page': 1,
-          'perPage': 10,
-          'totalPages': 1,
-          'totalItems': 0,
-        });
-      }
+      if (parts[1] == 'feed') return _profileFeed(who, actor, query);
     }
 
     if (method == 'POST' &&
         path.startsWith('/profile/') &&
-        path.endsWith('/lists')) {
-      return _json({'hits': [], 'totalPages': 1});
+        (path.endsWith('/lists') || path.endsWith('/trails'))) {
+      final parts = path.substring('/profile/'.length).split('/');
+      final actor = actors.values
+          .where((a) => a.handle == Uri.decodeComponent(parts.first))
+          .firstOrNull;
+      if (actor == null) return _json({}, 404);
+      return _profileHits(who, actor, parts[1], query, options.data);
     }
 
     if (method == 'GET' && (path == '/trail' || path == '/list')) {
@@ -453,6 +454,69 @@ class ModerationTestServer implements HttpClientAdapter {
     }
 
     return _json({'message': 'unexpected request $method $path'}, 500);
+  }
+
+  /// Whether [who] sees nothing of [actor]'s profile content: the actor is
+  /// blocked and the request does not carry the actor id in `show_blocked`.
+  bool _hidden(String who, TestActor actor, Map<String, dynamic> query) =>
+      blockedBy(who).contains(actor.id) && query['show_blocked'] != actor.id;
+
+  ResponseBody _profileFeed(
+    String who,
+    TestActor actor,
+    Map<String, dynamic> query,
+  ) {
+    final rows = _hidden(who, actor, query)
+        ? const <TestList>[]
+        : [
+            for (final l in lists)
+              if (l.author == actor.id) l,
+          ];
+    final page = int.tryParse('${query['page']}') ?? 1;
+    final size = profilePageSize ?? (rows.isEmpty ? 10 : rows.length);
+    return _json({
+      'items': [
+        for (final l in rows.skip((page - 1) * size).take(size))
+          {
+            'id': 'feed-${l.id}',
+            'actor': actor.id,
+            'type': 'list',
+            'created': '2024-01-01 00:00:00.000Z',
+            'expand': {
+              'item': {'id': l.id, 'name': l.id, 'author': l.author},
+            },
+          },
+      ],
+      'page': page,
+      'perPage': size,
+      'totalPages': rows.isEmpty ? 1 : (rows.length / size).ceil(),
+      'totalItems': rows.length,
+    });
+  }
+
+  ResponseBody _profileHits(
+    String who,
+    TestActor actor,
+    String kind,
+    Map<String, dynamic> query,
+    Object? data,
+  ) {
+    final hidden = _hidden(who, actor, query);
+    final rows = <Map<String, dynamic>>[
+      if (!hidden && kind == 'lists')
+        for (final l in lists)
+          if (l.author == actor.id) l.toSearchHit(),
+      if (!hidden && kind == 'trails')
+        for (final t in trails)
+          if (t.author == actor.id) t.toSearchHit(),
+    ];
+    final settings = data is Map ? data['options'] : null;
+    final page = settings is Map ? (settings['page'] as int? ?? 1) : 1;
+    final size = profilePageSize ?? (rows.isEmpty ? 10 : rows.length);
+    return _json({
+      'hits': rows.skip((page - 1) * size).take(size).toList(),
+      'totalPages': rows.isEmpty ? 1 : (rows.length / size).ceil(),
+    });
   }
 
   ResponseBody _listFollows(

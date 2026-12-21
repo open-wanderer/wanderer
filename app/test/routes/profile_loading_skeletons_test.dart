@@ -66,7 +66,7 @@ class _HungTrails extends ProfileTrailsNotifier {
 
 class _HungLists extends ProfileListsNotifier {
   @override
-  Future<ProfileListsState> build(String handle) =>
+  Future<ProfileListsState> build(String handle, {String? showBlocked}) =>
       Completer<ProfileListsState>().future;
 }
 

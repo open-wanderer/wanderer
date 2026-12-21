@@ -16,7 +16,7 @@ final class ProfileListsNotifierProvider
     extends $AsyncNotifierProvider<ProfileListsNotifier, ProfileListsState> {
   ProfileListsNotifierProvider._({
     required ProfileListsNotifierFamily super.from,
-    required String super.argument,
+    required (String, {String? showBlocked}) super.argument,
   }) : super(
          retry: null,
          name: r'profileListsProvider',
@@ -32,7 +32,7 @@ final class ProfileListsNotifierProvider
   String toString() {
     return r'profileListsProvider'
         ''
-        '($argument)';
+        '$argument';
   }
 
   @$internal
@@ -51,7 +51,7 @@ final class ProfileListsNotifierProvider
 }
 
 String _$profileListsNotifierHash() =>
-    r'3a6539270fec12462a002614357ee0859cbf6baa';
+    r'2ee11005137d061e4efd5c8eaaea421b1ac89022';
 
 final class ProfileListsNotifierFamily extends $Family
     with
@@ -60,7 +60,7 @@ final class ProfileListsNotifierFamily extends $Family
           AsyncValue<ProfileListsState>,
           ProfileListsState,
           FutureOr<ProfileListsState>,
-          String
+          (String, {String? showBlocked})
         > {
   ProfileListsNotifierFamily._()
     : super(
@@ -71,8 +71,11 @@ final class ProfileListsNotifierFamily extends $Family
         isAutoDispose: true,
       );
 
-  ProfileListsNotifierProvider call(String handle) =>
-      ProfileListsNotifierProvider._(argument: handle, from: this);
+  ProfileListsNotifierProvider call(String handle, {String? showBlocked}) =>
+      ProfileListsNotifierProvider._(
+        argument: (handle, showBlocked: showBlocked),
+        from: this,
+      );
 
   @override
   String toString() => r'profileListsProvider';
@@ -80,10 +83,11 @@ final class ProfileListsNotifierFamily extends $Family
 
 abstract class _$ProfileListsNotifier
     extends $AsyncNotifier<ProfileListsState> {
-  late final _$args = ref.$arg as String;
-  String get handle => _$args;
+  late final _$args = ref.$arg as (String, {String? showBlocked});
+  String get handle => _$args.$1;
+  String? get showBlocked => _$args.showBlocked;
 
-  FutureOr<ProfileListsState> build(String handle);
+  FutureOr<ProfileListsState> build(String handle, {String? showBlocked});
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
@@ -97,6 +101,9 @@ abstract class _$ProfileListsNotifier
               Object?,
               Object?
             >;
-    return element.handleCreate(ref, () => build(_$args));
+    return element.handleCreate(
+      ref,
+      () => build(_$args.$1, showBlocked: _$args.showBlocked),
+    );
   }
 }

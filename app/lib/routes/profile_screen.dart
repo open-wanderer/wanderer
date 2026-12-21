@@ -5,14 +5,15 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
-import 'package:wanderer/actions/block_user.dart';
 import 'package:wanderer/components/async_loader.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/base/wanderer_button.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/base/wanderer_offline_state.dart';
 import 'package:wanderer/components/list/list_card.dart';
+import 'package:wanderer/components/moderation/blocked_content_state.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
+import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
 import 'package:wanderer/components/moderation/content_actions_menu.dart';
 import 'package:wanderer/components/profile/feed_item_card.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
@@ -28,6 +29,7 @@ import 'package:wanderer/provider/profile/profile_local_trail_count_provider.dar
 import 'package:wanderer/provider/profile/profile_lists_provider.dart';
 import 'package:wanderer/provider/profile/profile_provider.dart';
 import 'package:wanderer/util/format.dart';
+import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   final String? handle;
@@ -37,11 +39,13 @@ class ProfileScreen extends ConsumerStatefulWidget {
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+class _ProfileScreenState extends ConsumerState<ProfileScreen>
+    with BlockedContentState<ProfileScreen> {
   late final ScrollController _scrollController;
-  final FocusNode _noticeTitleFocus = FocusNode();
-  final FocusNode _nameFocus = FocusNode();
-  bool _unblocking = false;
+
+  /// Keeps the first page of a revealed feed loaded until the screen watches
+  /// it itself.
+  ProviderSubscription<AsyncValue<ProfileFeedState>>? _feedHold;
 
   bool get isOwn => widget.handle == null;
 
@@ -60,9 +64,26 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   void dispose() {
     _scrollController.dispose();
-    _noticeTitleFocus.dispose();
-    _nameFocus.dispose();
     super.dispose();
+  }
+
+  @override
+  void clearRevealed() => _releaseFeedHold();
+
+  void _releaseFeedHold() {
+    _feedHold?.close();
+    _feedHold = null;
+  }
+
+  Future<ProfileFeedState> _loadRevealedFeed(String handle, String actorId) {
+    _releaseFeedHold();
+    final provider = profileFeedProvider(handle, showBlocked: actorId);
+    _feedHold = ref.listenManual(provider, (_, _) {});
+    return ref.read(provider.future);
+  }
+
+  void _releaseFeedHoldAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _releaseFeedHold());
   }
 
   void _onScroll() {
@@ -72,9 +93,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (pos.extentAfter < kPagedPrefetchExtent) {
       final h = _handle;
       if (h == null) return;
-      final feed = ref.read(profileFeedProvider(h));
+      final provider = profileFeedProvider(h, showBlocked: revealedActorId);
+      final feed = ref.read(provider);
       if (feed.value?.hasMore == true && !feed.isLoading) {
-        ref.read(profileFeedProvider(h).notifier).loadNextPage();
+        ref.read(provider.notifier).loadNextPage();
       }
     }
   }
@@ -154,9 +176,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget _buildProfile(Actor actor) {
     final h = _handle;
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
-    final blocked =
-        actor.id != ownActorId &&
-        ref.watch(blockedUsersProvider.select((s) => s.contains(actor.id)));
+    final view = showsBlockedNotice(
+      blocks: ref.watch(blockedUsersProvider),
+      authorId: actor.id,
+      ownActorId: ownActorId,
+      isRevealed: isRevealed,
+    );
+    final blocked = view != BlockedView.content;
+    final showBlocked = revealedActorId;
+    final acct = actorHandle(actor.preferredUsername, actor.domain);
 
     return RefreshIndicator(
       color: Theme.of(context).colorScheme.onSurface,
@@ -167,8 +195,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ref.invalidate(ownProfileProvider);
         }
         if (h != null) {
-          ref.invalidate(profileFeedProvider(h));
-          ref.invalidate(profileListsProvider(h));
+          ref.invalidate(profileFeedProvider(h, showBlocked: showBlocked));
+          ref.invalidate(profileListsProvider(h, showBlocked: showBlocked));
           // Recomputed from the store rather than fetched, so nothing else
           // pushes it: a capture saved since this screen was built only shows
           // up on an explicit refresh.
@@ -232,7 +260,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 actor: actor,
                 isOwn: isOwn,
                 showJoined: !blocked,
-                nameFocusNode: _nameFocus,
+                nameFocusNode: headingFocus,
               ),
             ),
             actions: _actionButtons(actor),
@@ -244,14 +272,34 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 padding: const EdgeInsets.only(top: 16),
                 child: BlockedNotice(
                   kind: BlockedContentKind.profile,
-                  acct: actorHandle(actor.preferredUsername, actor.domain),
-                  isUnblocking: _unblocking,
-                  titleFocusNode: _noticeTitleFocus,
-                  onUnblock: () => _unblock(actor),
+                  acct: acct,
+                  isUnblocking: isUnblocking,
+                  titleFocusNode: noticeFocus,
+                  showAnywayFocusNode: showAnywayFocus,
+                  isRevealing: isRevealing,
+                  hasRevealError: hasRevealError,
+                  isUnavailable: isUnavailable,
+                  onUnblock: () => unblock(actorId: actor.id, acct: acct),
+                  onShowAnyway: h == null
+                      ? null
+                      : () => reveal(
+                          () => _loadRevealedFeed(h, actor.id),
+                          actorId: actor.id,
+                          onLoaded: (_) => _releaseFeedHoldAfterFrame(),
+                        ),
                 ),
               ),
             )
           else ...[
+            if (showBlocked != null)
+              SliverToBoxAdapter(
+                child: BlockedRevealBar(
+                  isUnblocking: isUnblocking,
+                  onHide: hideAgain,
+                  onUnblock: () => unblock(actorId: actor.id, acct: acct),
+                ),
+              ),
+
             // Bio section
             SliverToBoxAdapter(
               child: _BioSection(summary: actor.summary, isOwn: isOwn),
@@ -259,7 +307,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
             // Stats row — follower/following counts + follow button
             SliverToBoxAdapter(
-              child: _StatsRow(actor: actor, isOwn: isOwn, handle: _handle),
+              child: _StatsRow(
+                actor: actor,
+                isOwn: isOwn,
+                showFollow: showBlocked == null,
+                handle: _handle,
+              ),
             ),
 
             if (h != null)
@@ -269,12 +322,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
 
             // Lists heading + preview
-            if (h != null) SliverToBoxAdapter(child: _ListsPreview(handle: h)),
+            if (h != null)
+              SliverToBoxAdapter(
+                child: _ListsPreview(handle: h, showBlocked: showBlocked),
+              ),
 
             // Feed
             if (h != null)
               SliverToBoxAdapter(
-                child: _FeedSection(handle: h, actor: actor, isOwn: isOwn),
+                child: _FeedSection(
+                  handle: h,
+                  actor: actor,
+                  isOwn: isOwn,
+                  showBlocked: showBlocked,
+                ),
               ),
           ],
 
@@ -286,34 +347,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ],
       ),
     );
-  }
-
-  Future<void> _unblock(Actor actor) async {
-    setState(() => _unblocking = true);
-    final done = await unblockUser(
-      context,
-      ref,
-      actorId: actor.id,
-      acct: actorHandle(actor.preferredUsername, actor.domain),
-    );
-    if (!mounted) return;
-    setState(() => _unblocking = false);
-    if (done) _afterUnblock();
-  }
-
-  /// Moves focus to the name. The profile itself is read again by the block
-  /// refetch provider, since the server hid parts of it while the user was
-  /// blocked.
-  void _afterUnblock() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _nameFocus.requestFocus();
-    });
-  }
-
-  void _afterBlock() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _noticeTitleFocus.requestFocus();
-    });
   }
 
   List<Widget> _actionButtons(Actor actor) {
@@ -333,8 +366,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ContentActionsMenu(
           author: actor,
           iconSize: 16,
-          onBlocked: _afterBlock,
-          onUnblocked: _afterUnblock,
+          onBlocked: focusNotice,
+          onUnblocked: focusHeading,
         ),
       ];
     }
@@ -496,12 +529,15 @@ class _BioSectionState extends State<_BioSection> {
 
 class _ListsPreview extends ConsumerWidget {
   final String handle;
+  final String? showBlocked;
 
-  const _ListsPreview({required this.handle});
+  const _ListsPreview({required this.handle, this.showBlocked});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final listsAsync = ref.watch(profileListsProvider(handle));
+    final listsAsync = ref.watch(
+      profileListsProvider(handle, showBlocked: showBlocked),
+    );
 
     // Lists are network-only and already hide themselves when empty, so
     // offline they hide too rather than surfacing a raw error block.
@@ -557,16 +593,20 @@ class _FeedSection extends ConsumerWidget {
   final String handle;
   final Actor actor;
   final bool isOwn;
+  final String? showBlocked;
 
   const _FeedSection({
     required this.handle,
     required this.actor,
     required this.isOwn,
+    this.showBlocked,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final feedAsync = ref.watch(profileFeedProvider(handle));
+    final feedAsync = ref.watch(
+      profileFeedProvider(handle, showBlocked: showBlocked),
+    );
 
     // The feed is network-only. Offline, keep the heading and say why it's
     // missing — silently dropping it makes the profile look empty rather than
@@ -699,10 +739,12 @@ class _FeedEmptyState extends StatelessWidget {
 class _StatsRow extends StatelessWidget {
   final Actor actor;
   final bool isOwn;
+  final bool showFollow;
   final String? handle;
   const _StatsRow({
     required this.actor,
     required this.isOwn,
+    required this.showFollow,
     required this.handle,
   });
 
@@ -735,7 +777,7 @@ class _StatsRow extends StatelessWidget {
                   : null,
             ),
           ),
-          if (!isOwn) ...[
+          if (!isOwn && showFollow) ...[
             const SizedBox(width: 12),
             SizedBox(
               width: 100,

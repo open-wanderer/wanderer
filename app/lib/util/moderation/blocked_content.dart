@@ -22,6 +22,41 @@ List<T> withoutBlockedAuthors<T>(
 bool _isHidden(String? author, BlockedUsersState blocks, String? revealed) =>
     author != null && author != revealed && blocks.contains(author);
 
+/// What a screen for one author's content shows.
+enum BlockedView {
+  /// The content itself.
+  content,
+
+  /// Nothing yet: the block set is still loading.
+  waiting,
+
+  /// The notice that the author is blocked.
+  notice,
+}
+
+/// Decides from the block set whether a screen shows the content of
+/// [authorId] or the notice in its place.
+///
+/// The server still answers a request for a blocked author's content, so the
+/// answer never counts. Content the viewer wrote, content on this device
+/// ([isDownloaded]) and content the viewer asked to see ([isRevealed]) are
+/// shown whatever the set holds. A set that could not be loaded counts as
+/// empty.
+BlockedView showsBlockedNotice({
+  required BlockedUsersState blocks,
+  required String? authorId,
+  required String? ownActorId,
+  required bool isRevealed,
+  bool isDownloaded = false,
+}) {
+  if (authorId == null || authorId.isEmpty) return BlockedView.content;
+  if (authorId == ownActorId || isDownloaded || isRevealed) {
+    return BlockedView.content;
+  }
+  if (blocks.isLoading) return BlockedView.waiting;
+  return blocks.contains(authorId) ? BlockedView.notice : BlockedView.content;
+}
+
 /// The search history without the entries of blocked users. The stored
 /// history is not touched, so the entries return when the user is unblocked.
 List<SearchHistoryItem> historyWithoutBlocked(

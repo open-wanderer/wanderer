@@ -16,7 +16,7 @@ final class ProfileFeedNotifierProvider
     extends $AsyncNotifierProvider<ProfileFeedNotifier, ProfileFeedState> {
   ProfileFeedNotifierProvider._({
     required ProfileFeedNotifierFamily super.from,
-    required String super.argument,
+    required (String, {String? showBlocked}) super.argument,
   }) : super(
          retry: null,
          name: r'profileFeedProvider',
@@ -32,7 +32,7 @@ final class ProfileFeedNotifierProvider
   String toString() {
     return r'profileFeedProvider'
         ''
-        '($argument)';
+        '$argument';
   }
 
   @$internal
@@ -51,7 +51,7 @@ final class ProfileFeedNotifierProvider
 }
 
 String _$profileFeedNotifierHash() =>
-    r'6ecc9546ce7dcb89c3c3862d55bc1d148b014352';
+    r'd31d3ab0bfd010f139beb9024f076386917a7a26';
 
 final class ProfileFeedNotifierFamily extends $Family
     with
@@ -60,7 +60,7 @@ final class ProfileFeedNotifierFamily extends $Family
           AsyncValue<ProfileFeedState>,
           ProfileFeedState,
           FutureOr<ProfileFeedState>,
-          String
+          (String, {String? showBlocked})
         > {
   ProfileFeedNotifierFamily._()
     : super(
@@ -71,18 +71,22 @@ final class ProfileFeedNotifierFamily extends $Family
         isAutoDispose: true,
       );
 
-  ProfileFeedNotifierProvider call(String handle) =>
-      ProfileFeedNotifierProvider._(argument: handle, from: this);
+  ProfileFeedNotifierProvider call(String handle, {String? showBlocked}) =>
+      ProfileFeedNotifierProvider._(
+        argument: (handle, showBlocked: showBlocked),
+        from: this,
+      );
 
   @override
   String toString() => r'profileFeedProvider';
 }
 
 abstract class _$ProfileFeedNotifier extends $AsyncNotifier<ProfileFeedState> {
-  late final _$args = ref.$arg as String;
-  String get handle => _$args;
+  late final _$args = ref.$arg as (String, {String? showBlocked});
+  String get handle => _$args.$1;
+  String? get showBlocked => _$args.showBlocked;
 
-  FutureOr<ProfileFeedState> build(String handle);
+  FutureOr<ProfileFeedState> build(String handle, {String? showBlocked});
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
@@ -96,6 +100,9 @@ abstract class _$ProfileFeedNotifier extends $AsyncNotifier<ProfileFeedState> {
               Object?,
               Object?
             >;
-    return element.handleCreate(ref, () => build(_$args));
+    return element.handleCreate(
+      ref,
+      () => build(_$args.$1, showBlocked: _$args.showBlocked),
+    );
   }
 }

@@ -44,10 +44,14 @@ abstract class ProfileFeedState with _$ProfileFeedState implements PagedState {
 class ProfileFeedNotifier extends _$ProfileFeedNotifier
     with PagedLoadMore<ProfileFeedState> {
   late String _handle;
+  String? _showBlocked;
 
+  /// [showBlocked] is the actor id of a blocked user whose feed the viewer
+  /// chose to see; the server leaves it out for any other value.
   @override
-  FutureOr<ProfileFeedState> build(String handle) async {
+  FutureOr<ProfileFeedState> build(String handle, {String? showBlocked}) async {
     _handle = handle;
+    _showBlocked = showBlocked;
     resetPaging();
     return await _fetchPage(handle: handle, page: 1);
   }
@@ -78,7 +82,12 @@ class ProfileFeedNotifier extends _$ProfileFeedNotifier
 
     final response = await api.get(
       '/profile/$handle/feed',
-      queryParameters: {'page': page, 'perPage': perPage, 'sort': '-created'},
+      queryParameters: {
+        'page': page,
+        'perPage': perPage,
+        'sort': '-created',
+        'show_blocked': ?_showBlocked,
+      },
     );
 
     if (response.data is! Map<String, dynamic>) {

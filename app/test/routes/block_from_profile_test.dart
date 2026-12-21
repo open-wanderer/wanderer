@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:wanderer/components/moderation/block_confirm_dialog.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
+import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/api_provider.dart';
@@ -19,6 +20,8 @@ import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/moderation/block_refetch_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
+import 'package:wanderer/provider/profile/profile_feed_provider.dart';
+import 'package:wanderer/provider/profile/profile_lists_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/map_cluster_search_provider.dart';
 import 'package:wanderer/provider/trail/map_trail_search_provider.dart';
@@ -94,6 +97,7 @@ void main() {
     Size size = const Size(1080, 4000),
     double textScale = 1.0,
     bool ignoreOverflow = true,
+    Duration? Function(int, Object)? retry,
   }) async {
     // The follow button's fixed 100 px slot overflows under the test
     // environment's wide fallback font; that is not what these tests are about.
@@ -123,11 +127,16 @@ void main() {
           builder: (context, state) =>
               ProfileScreen(handle: state.pathParameters['handle']),
         ),
+        GoRoute(
+          path: '/elsewhere',
+          builder: (context, state) => const Scaffold(body: Text('elsewhere')),
+        ),
       ],
     );
 
     await tester.pumpWidget(
       ProviderScope(
+        retry: retry,
         overrides: [
           apiProvider.overrideWith(() => _StubApi(dio)),
           authProvider.overrideWith(_StubAuth.new),
@@ -551,4 +560,296 @@ void main() {
       await unmount(tester);
     },
   );
+
+  group('Show anyway on a profile', () {
+    const bobFeedPath = '/profile/$_bobHandle/feed';
+    const actorId = 'actor-bob';
+
+    setUp(() {
+      server
+        ..lists.addAll(const [
+          TestList('list_a_of_bob', 'actor-bob'),
+          TestList('list_b_of_bob', 'actor-bob'),
+          TestList('list_c_of_bob', 'actor-bob'),
+        ])
+        ..blockFor('user-me', actorId);
+    });
+
+    Finder inNotice(String text) => find.descendant(
+      of: find.byType(BlockedNotice),
+      matching: find.text(text),
+    );
+
+    Future<void> showAnyway(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Show anyway'));
+      await tester.pump();
+      await tester.tap(find.text('Show anyway'));
+      await tester.pumpAndSettle();
+    }
+
+    bool revealedProvidersExist(ProviderContainer container) =>
+        container.exists(profileFeedProvider(_bobHandle, showBlocked: actorId));
+
+    testWidgets('the notice offers it and sends no content request', (
+      tester,
+    ) async {
+      await pumpProfile(tester);
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.text('Show anyway'), findsOneWidget);
+      expect(server.requestsOf('GET', bobFeedPath), isEmpty);
+      expect(server.requestsOf('POST', '/profile/$_bobHandle/lists'), isEmpty);
+      await unmount(tester);
+    });
+
+    testWidgets('loads feed and lists with the actor id and shows the bar', (
+      tester,
+    ) async {
+      await pumpProfile(tester);
+
+      await showAnyway(tester);
+
+      final feed = server.requestsOf('GET', bobFeedPath);
+      expect(feed, isNotEmpty);
+      expect(feed.map((r) => r.query['show_blocked']), everyElement(actorId));
+      final lists = server.requestsOf('POST', '/profile/$_bobHandle/lists');
+      expect(lists, isNotEmpty);
+      expect(lists.map((r) => r.query['show_blocked']), everyElement(actorId));
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+      expect(
+        find.text(
+          'You blocked this user. Some of their content is shown for now. '
+          'Summit logs and counts are not included.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Joined'), findsOneWidget);
+      expect(find.text('Follow'), findsNothing);
+      expect(find.text('Following'), findsOneWidget, reason: 'the count card');
+      expect(find.text('list_a_of_bob'), findsWidgets);
+      await unmount(tester);
+    });
+
+    testWidgets('the menu offers Unblock user and the bar sits first', (
+      tester,
+    ) async {
+      await pumpProfile(tester);
+      await showAnyway(tester);
+
+      await openMenu(tester);
+      expect(menuItem('Unblock user'), findsOneWidget);
+      expect(menuItem('Block user'), findsNothing);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+
+      final bar = tester.getTopLeft(find.byType(BlockedRevealBar)).dy;
+      expect(bar, lessThan(tester.getTopLeft(find.text('Followers')).dy));
+      await unmount(tester);
+    });
+
+    testWidgets('the next page of the feed carries it too', (tester) async {
+      server.profilePageSize = 1;
+      await pumpProfile(tester, size: const Size(800, 700));
+      await showAnyway(tester);
+      expect(
+        server.requestsOf('GET', bobFeedPath).map((r) => r.query['page']),
+        ['1'],
+      );
+
+      for (var i = 0; i < 6; i++) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+
+      final feed = server.requestsOf('GET', bobFeedPath);
+      expect(feed.map((r) => r.query['page']), contains('2'));
+      expect(feed.map((r) => r.query['show_blocked']), everyElement(actorId));
+      await unmount(tester);
+    });
+
+    testWidgets('pull to refresh keeps the revealed content', (tester) async {
+      await pumpProfile(tester, size: const Size(800, 700));
+      await showAnyway(tester);
+      final before = server.requestsOf('GET', bobFeedPath).length;
+
+      await tester.fling(
+        find.byType(CustomScrollView),
+        const Offset(0, 400),
+        1000,
+      );
+      await tester.pumpAndSettle();
+
+      final feed = server.requestsOf('GET', bobFeedPath);
+      expect(feed.length, greaterThan(before));
+      expect(feed.map((r) => r.query['show_blocked']), everyElement(actorId));
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+      expect(find.text('list_a_of_bob'), findsWidgets);
+      await unmount(tester);
+    });
+
+    testWidgets('Hide content again drops the content and the data', (
+      tester,
+    ) async {
+      final container = await pumpProfile(tester);
+      await showAnyway(tester);
+      expect(revealedProvidersExist(container), isTrue);
+
+      await tester.tap(find.text('Hide content again'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(BlockedRevealBar), findsNothing);
+      expect(find.text('list_a_of_bob'), findsNothing);
+      expect(revealedProvidersExist(container), isFalse);
+      expect(
+        container.exists(
+          profileListsProvider(_bobHandle, showBlocked: actorId),
+        ),
+        isFalse,
+      );
+      await unmount(tester);
+    });
+
+    testWidgets('leaving the screen and coming back shows the notice', (
+      tester,
+    ) async {
+      final container = await pumpProfile(tester);
+      await showAnyway(tester);
+      expect(revealedProvidersExist(container), isTrue);
+      final router = GoRouter.of(tester.element(find.byType(Scaffold)));
+
+      router.go('/elsewhere');
+      await tester.pumpAndSettle();
+      expect(find.text('elsewhere'), findsOneWidget);
+      expect(revealedProvidersExist(container), isFalse);
+
+      router.go('/profile/$_bobHandle');
+      await tester.pumpAndSettle();
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(BlockedRevealBar), findsNothing);
+      expect(revealedProvidersExist(container), isFalse);
+      await unmount(tester);
+    });
+
+    testWidgets('a 404 on the feed shows the unavailable line', (tester) async {
+      await pumpProfile(tester, retry: (_, _) => null);
+      server.respondWith('GET', bobFeedPath, 404, {'message': 'gone'});
+
+      await showAnyway(tester);
+
+      expect(
+        inNotice(
+          'This content is no longer available. It may have been deleted, or '
+          'a share from this user ended when you blocked them.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Show anyway'), findsNothing);
+      expect(inNotice('Unblock user'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a 500 on the feed shows the retry line and a new try works', (
+      tester,
+    ) async {
+      await pumpProfile(tester, retry: (_, _) => null);
+      server.respondWith('GET', bobFeedPath, 500, {'message': 'broken'});
+
+      await showAnyway(tester);
+      expect(
+        inNotice('The content could not be loaded. Please try again.'),
+        findsOneWidget,
+      );
+      expect(find.text('Show anyway'), findsOneWidget);
+
+      server.clearOverrides();
+      await showAnyway(tester);
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a failing feed ends in the retry line with the retries of the '
+        'app', (tester) async {
+      await pumpProfile(
+        tester,
+        retry: (count, _) =>
+            count >= 2 ? null : Duration(milliseconds: 400 * (1 << count)),
+      );
+      server.respondWith('GET', bobFeedPath, 500, {'message': 'broken'});
+
+      await tester.ensureVisible(find.text('Show anyway'));
+      await tester.tap(find.text('Show anyway'));
+      await tester.pump();
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+
+      expect(
+        inNotice('The content could not be loaded. Please try again.'),
+        findsOneWidget,
+      );
+      expect(
+        server.requestsOf('GET', bobFeedPath),
+        hasLength(3),
+        reason: 'one request and two retries',
+      );
+      await unmount(tester);
+    });
+
+    testWidgets('Unblock user on the bar shows the ordinary profile', (
+      tester,
+    ) async {
+      await pumpProfile(tester);
+      await showAnyway(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BlockedRevealBar),
+          matching: find.text('Unblock user'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BlockedRevealBar), findsNothing);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('Follow'), findsOneWidget);
+      final focused = FocusManager.instance.primaryFocus?.context;
+      expect(
+        find.descendant(
+          of: find.byElementPredicate((e) => e == focused),
+          matching: find.text('Bob Remote'),
+        ),
+        findsOneWidget,
+      );
+      await unmount(tester);
+    });
+
+    testWidgets('an unblock from another device ends the reveal', (
+      tester,
+    ) async {
+      final container = await pumpProfile(tester);
+      await showAnyway(tester);
+
+      server.unblockFor('user-me', actorId);
+      final refreshed = container.read(blockedUsersProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+      await refreshed;
+
+      expect(find.byType(BlockedRevealBar), findsNothing);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('Follow'), findsOneWidget);
+
+      server.blockFor('user-me', actorId);
+      final blockedAgain = container
+          .read(blockedUsersProvider.notifier)
+          .refresh();
+      await tester.pumpAndSettle();
+      await blockedAgain;
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      await unmount(tester);
+    });
+  });
 }

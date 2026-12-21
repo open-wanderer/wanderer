@@ -1396,4 +1396,29 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get blocked_notice_profile =>
       'Their profile, trails and statistics are hidden from you.';
+
+  @override
+  String get blocked_notice_list =>
+      'This list was created by a user you blocked.';
+
+  @override
+  String get show_anyway => 'Show anyway';
+
+  @override
+  String get blocked_reveal_bar =>
+      'You blocked this user. Some of their content is shown for now. Summit logs and counts are not included.';
+
+  @override
+  String get hide_content_again => 'Hide content again';
+
+  @override
+  String get blocked_content_loading => 'Loading content';
+
+  @override
+  String get error_showing_blocked_content =>
+      'The content could not be loaded. Please try again.';
+
+  @override
+  String get blocked_reveal_unavailable =>
+      'This content is no longer available. It may have been deleted, or a share from this user ended when you blocked them.';
 }
