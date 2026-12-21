@@ -1,13 +1,26 @@
 import 'package:dio/dio.dart';
 
-/// The oldest wanderer server version this app works with, as reported in
+/// The oldest wanderer server version the app works with, as reported in
 /// `software.version` of the server's NodeInfo 2.1 document.
 ///
-/// NodeInfo itself is the first gate: it ships only with app-compatible
-/// servers (the `-app` images, then every release from v0.22.0, which merges
-/// the app branch). A server without it is too old regardless of version.
-/// Raise this when the app starts depending on a newer server.
-const List<int> kMinimumServerVersion = [0, 21, 2];
+/// Raise this when the app starts to depend on a newer server. It applies to
+/// new sign-ins and to a session restored at app start.
+const List<int> kReleaseMinimumServerVersion = [0, 22, 0];
+
+/// The minimum a build enforces: [kReleaseMinimumServerVersion] unless the
+/// build sets `--dart-define=WANDERER_MIN_SERVER_VERSION=major.minor.patch`,
+/// which exists for builds that talk to servers from before that release.
+final List<int> kMinimumServerVersion = minimumServerVersionFrom(
+  const String.fromEnvironment('WANDERER_MIN_SERVER_VERSION'),
+);
+
+/// The minimum version named by [defined], or [kReleaseMinimumServerVersion]
+/// when it is not exactly three dot-separated numbers.
+List<int> minimumServerVersionFrom(String defined) {
+  final match = RegExp(r'^(\d+)\.(\d+)\.(\d+)$').firstMatch(defined);
+  if (match == null) return kReleaseMinimumServerVersion;
+  return [for (var i = 1; i <= 3; i++) int.parse(match.group(i)!)];
+}
 
 /// Thrown when signing in to a server whose wanderer version the app cannot
 /// talk to — the backstop for a sign-in started before
@@ -54,12 +67,17 @@ bool _isAtLeast(List<int> version, List<int> minimum) {
 ///   server from before NodeInfo, or not a wanderer server.
 /// - Any other status is undecided: a server or proxy error says nothing
 ///   about the version behind it.
-bool? isCompatibleNodeInfo(int? statusCode, Object? data) {
+bool? isCompatibleNodeInfo(
+  int? statusCode,
+  Object? data, {
+  List<int>? minimum,
+}) {
   final software = data is Map ? data['software'] : null;
   if (software is Map && software['name'] == 'wanderer') {
     final raw = software['version'];
     final version = raw is String ? _parseVersion(raw) : null;
-    return version == null || _isAtLeast(version, kMinimumServerVersion);
+    return version == null ||
+        _isAtLeast(version, minimum ?? kMinimumServerVersion);
   }
   if (statusCode == 404) return false;
   if (statusCode != null && statusCode >= 200 && statusCode < 300) {

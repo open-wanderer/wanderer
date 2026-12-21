@@ -78,7 +78,7 @@ void main() {
 
   testWidgets('stays hidden on a compatible server', (tester) async {
     await tester.pumpWidget(
-      _harness(const ServerCompatibility(true, '0.21.0')),
+      _harness(const ServerCompatibility(true, '0.22.0')),
     );
     await tester.pumpAndSettle();
 

@@ -35,7 +35,7 @@ Future<ServerCompatibility> _check(int status, Object body) =>
     );
 
 Map<String, dynamic> nodeInfo({
-  Object? version = '0.21.0',
+  Object? version = '0.22.0',
   String name = 'wanderer',
 }) => {
   'version': '2.1',
@@ -52,23 +52,61 @@ void main() {
         ),
         isTrue,
       );
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.22.0')), isTrue);
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: 'v0.22.0')), isTrue);
     });
 
     test('accepts newer versions', () {
-      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.22.0')), isTrue);
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.22.1')), isTrue);
       expect(isCompatibleNodeInfo(200, nodeInfo(version: '1.0.0')), isTrue);
-      expect(isCompatibleNodeInfo(200, nodeInfo(version: 'v0.21.3')), isTrue);
     });
 
-    test('ignores a pre-release suffix', () {
+    test('accepts a suffix of the minimum itself', () {
       expect(
         isCompatibleNodeInfo(200, nodeInfo(version: '0.22.0-rc.1')),
         isTrue,
       );
+      expect(
+        isCompatibleNodeInfo(200, nodeInfo(version: '0.22.0-app')),
+        isTrue,
+      );
     });
 
-    test('rejects an older version', () {
-      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.20.9')), isFalse);
+    test('rejects a version one patch below the minimum', () {
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.21.99')), isFalse);
+    });
+
+    test('rejects older versions whatever their suffix', () {
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.21.2')), isFalse);
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: 'v0.21.3')), isFalse);
+      expect(
+        isCompatibleNodeInfo(200, nodeInfo(version: '0.21.2-dev+abc')),
+        isFalse,
+      );
+    });
+
+    test('compares each part as a number', () {
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.9.0')), isFalse);
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.100.0')), isTrue);
+    });
+
+    test('takes another minimum when it is given', () {
+      expect(
+        isCompatibleNodeInfo(
+          200,
+          nodeInfo(version: '0.22.0'),
+          minimum: const [0, 22, 1],
+        ),
+        isFalse,
+      );
+      expect(
+        isCompatibleNodeInfo(
+          200,
+          nodeInfo(version: '0.22.1'),
+          minimum: const [0, 22, 1],
+        ),
+        isTrue,
+      );
     });
 
     test('accepts an unparseable version, e.g. a development build', () {
@@ -91,6 +129,61 @@ void main() {
     test('is undecided on a server error', () {
       expect(isCompatibleNodeInfo(500, {'message': 'boom'}), isNull);
       expect(isCompatibleNodeInfo(503, null), isNull);
+    });
+  });
+
+  group('the build-time minimum', () {
+    const defined = String.fromEnvironment('WANDERER_MIN_SERVER_VERSION');
+
+    test('is what the build was given, or the release value without it', () {
+      expect(
+        kMinimumServerVersion,
+        defined.isEmpty ? kReleaseMinimumServerVersion : const [0, 21, 2],
+      );
+    });
+
+    test('is the release value by default', () {
+      expect(kReleaseMinimumServerVersion, const [0, 22, 0]);
+      expect(minimumServerVersionFrom(''), kReleaseMinimumServerVersion);
+    });
+
+    test('lets an older server pass when it is lowered', () {
+      final lowered = minimumServerVersionFrom('0.21.2');
+      expect(lowered, const [0, 21, 2]);
+      expect(
+        isCompatibleNodeInfo(
+          200,
+          nodeInfo(version: '0.21.2'),
+          minimum: lowered,
+        ),
+        isTrue,
+      );
+      expect(
+        isCompatibleNodeInfo(
+          200,
+          nodeInfo(version: '0.21.1'),
+          minimum: lowered,
+        ),
+        isFalse,
+      );
+    });
+
+    test('ignores a malformed value', () {
+      for (final malformed in [
+        '0.21',
+        'abc',
+        '0.21.2-app',
+        'v0.21.2',
+        ' 0.21.2',
+        '0.21.2 ',
+        '0.21.2.1',
+      ]) {
+        expect(
+          minimumServerVersionFrom(malformed),
+          kReleaseMinimumServerVersion,
+          reason: malformed,
+        );
+      }
     });
   });
 
