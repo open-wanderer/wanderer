@@ -16,4 +16,11 @@ class AppColors {
   static final backgroundDark = _rgb(18, 20, 28);
   static final contentDark = _rgb(255, 255, 255);
   static final inputBorderDark = _rgb(50, 54, 64);
+
+  // Error text: dark enough to read on the page and on the input fill.
+  static final errorTextLight = _rgb(220, 38, 38);
+  static final errorTextDark = _rgb(248, 113, 113);
+
+  static Color errorText(Brightness brightness) =>
+      brightness == Brightness.dark ? errorTextDark : errorTextLight;
 }
