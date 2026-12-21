@@ -1433,6 +1433,16 @@ class AppLocalizationsRu extends AppLocalizations {
       'The content could not be loaded. Please try again.';
 
   @override
+  String comment_actions_label(String handle) {
+    return 'Actions for the comment by $handle';
+  }
+
+  @override
+  String summit_log_actions_label(String handle) {
+    return 'Actions for the summit log by $handle';
+  }
+
+  @override
   String get blocked_reveal_unavailable =>
       'This content is no longer available. It may have been deleted, or a share from this user ended when you blocked them.';
 }

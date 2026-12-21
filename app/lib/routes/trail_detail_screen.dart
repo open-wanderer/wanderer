@@ -219,6 +219,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
           availableOffline: _availableOffline(trail),
           headingFocus: headingFocus,
           revealedAuthorId: revealedActorId,
+          onAuthorBlocked: _onAuthorBlocked,
           banner: revealedActorId == null
               ? null
               : BlockedRevealBar(

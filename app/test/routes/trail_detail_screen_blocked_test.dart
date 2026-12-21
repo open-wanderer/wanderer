@@ -1051,6 +1051,104 @@ void main() {
     });
   });
 
+  group('blocking from a comment', () {
+    Future<void> blockFromComment(WidgetTester tester, String handle) async {
+      await tester.tap(find.text('Comments'));
+      await settle(tester);
+      await tester.tap(
+        find
+            .byWidgetPredicate(
+              (w) =>
+                  w is IconButton &&
+                  w.tooltip == 'Actions for the comment by $handle',
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(menuItem('Block user'));
+      await tester.pumpAndSettle();
+      await tester.tap(inDialog(find.text('Block user')));
+      await settle(tester);
+    }
+
+    testWidgets('the author of the trail turns the screen into the notice', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+
+      await blockFromComment(tester, '@bob@other.example');
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(TrailPanel), findsNothing);
+      expect(toasts(container), isEmpty);
+      expect(focusedText('You blocked this user'), findsOneWidget);
+      // The title itself has focus, not a scope around the whole screen.
+      expect(
+        find.descendant(
+          of: find.byElementPredicate(
+            (e) => e == FocusManager.instance.primaryFocus?.context,
+          ),
+          matching: find.byType(Text),
+        ),
+        findsOneWidget,
+      );
+      await unmount(tester);
+    });
+
+    testWidgets('the author of a trail on this device leaves the screen as it '
+        'is and shows a toast', (tester) async {
+      store.rows<TrailEntity>().add(downloaded('trail_of_bob'));
+      final container = await pump(tester);
+
+      await blockFromComment(tester, '@bob@other.example');
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      expect(find.text('Comment by bob'), findsNothing);
+      expect(toasts(container), [
+        'Blocked @bob@other.example. You no longer see their content.',
+      ]);
+      await unmount(tester);
+    });
+
+    testWidgets('the last comment moves focus to the tab bar', (tester) async {
+      server.comments.removeWhere(
+        (c) => c.trailId == 'trail_of_bob' && c.author != 'actor-eve',
+      );
+      await pump(tester);
+
+      await blockFromComment(tester, '@eve');
+
+      expect(find.text('No comments so far'), findsOneWidget);
+      final focused = find.byElementPredicate(
+        (e) => e == FocusManager.instance.primaryFocus?.context,
+      );
+      expect(
+        find.descendant(of: focused, matching: find.byType(TabBar)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: focused, matching: find.byType(TrailPanel)),
+        findsNothing,
+      );
+      await unmount(tester);
+    });
+
+    testWidgets('another user removes their comments and keeps the trail', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+
+      await blockFromComment(tester, '@eve');
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('Comment by eve'), findsNothing);
+      expect(find.text('Comment by bob'), findsOneWidget);
+      expect(toasts(container), hasLength(1));
+      await unmount(tester);
+    });
+  });
+
   group('the notice at a large text size', () {
     testWidgets('wraps its menu and its buttons without an overflow', (
       tester,

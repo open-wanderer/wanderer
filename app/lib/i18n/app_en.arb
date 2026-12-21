@@ -903,6 +903,20 @@
   "@error_showing_blocked_content": {
     "description": "Error line in the notice when loading the content of a blocked user failed and a new try can help."
   },
+  "comment_actions_label": "Actions for the comment by {handle}",
+  "@comment_actions_label": {
+    "description": "Accessible name of the menu button on a comment by another user. handle is the author's handle, for example @name@example.com.",
+    "placeholders": {
+      "handle": { "type": "String" }
+    }
+  },
+  "summit_log_actions_label": "Actions for the summit log by {handle}",
+  "@summit_log_actions_label": {
+    "description": "Accessible name of the menu button on a summit log by another user. handle is the author's handle, for example @name@example.com.",
+    "placeholders": {
+      "handle": { "type": "String" }
+    }
+  },
   "blocked_reveal_unavailable": "This content is no longer available. It may have been deleted, or a share from this user ended when you blocked them.",
   "@blocked_reveal_unavailable": {
     "description": "Error line in the notice when the server no longer returns the content of a blocked user."

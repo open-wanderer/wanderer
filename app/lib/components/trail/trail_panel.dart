@@ -50,6 +50,7 @@ class TrailPanel extends ConsumerWidget {
     this.headingFocus,
     this.banner,
     this.revealedAuthorId,
+    this.onAuthorBlocked,
   });
 
   final Trail trail;
@@ -65,6 +66,10 @@ class TrailPanel extends ConsumerWidget {
   /// The blocked author whose content the viewer chose to see. Their comments
   /// are listed; those of other blocked users stay out.
   final String? revealedAuthorId;
+
+  /// Called when the author of the trail was blocked from a comment or a
+  /// summit log. The screen then shows the notice in place of the trail.
+  final VoidCallback? onAuthorBlocked;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -238,246 +243,276 @@ class TrailPanel extends ConsumerWidget {
       ),
     );
 
-    return DefaultTabController(
-      length: showsServerTabs ? 3 : 1,
-      child: SingleChildScrollView(
-        controller: scrollController,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (banner != null ||
-                (trail.localPhotos.isEmpty && webPhotos.isEmpty))
-              const SizedBox(height: kToolbarHeight + 16),
-            ?banner,
-            if (trail.localPhotos.isNotEmpty || webPhotos.isNotEmpty)
-              PhotoCollage(
-                webPhotos: webPhotos,
-                localPhotos: trail.localPhotos,
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      if (trail.summaryDate != null)
-                        Text(
-                          DateFormat.yMMMMd(
-                            Localizations.localeOf(context).toString(),
-                          ).format(trail.summaryDate!),
-                          style: TextStyle(color: Colors.grey[600]),
-                        ),
-                      // This badge's axis is "is it stored on
-                      // this device", which is library membership
-                      // (`trailLibraryProvider`) and nothing else -- never
-                      // the cache-provenance flag the trail model carries.
-                      // That flag is hardcoded `true` by
-                      // `TrailEntity.toModel()` for every cached row, and
-                      // `TrailNotifier.build()` falls back to the cache on
-                      // any fetch exception, so gating on it flips with
-                      // network conditions: it used to appear when a fetch
-                      // failed and vanish when one succeeded. Unsynced-ness
-                      // and library membership are independent axes and a
-                      // row can be both -- which is exactly why this badge
-                      // is derived from
-                      // membership alone: membership is a fact about this
-                      // account, so the badge stays correct on an overlap
-                      // row instead of depending on a premise that does not
-                      // hold.
-                      if (availableOffline) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
+    return _TabBarFocusScope(
+      builder: (_, tabBarFocus) => DefaultTabController(
+        length: showsServerTabs ? 3 : 1,
+        child: SingleChildScrollView(
+          controller: scrollController,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (banner != null ||
+                  (trail.localPhotos.isEmpty && webPhotos.isEmpty))
+                const SizedBox(height: kToolbarHeight + 16),
+              ?banner,
+              if (trail.localPhotos.isNotEmpty || webPhotos.isNotEmpty)
+                PhotoCollage(
+                  webPhotos: webPhotos,
+                  localPhotos: trail.localPhotos,
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (trail.summaryDate != null)
+                          Text(
+                            DateFormat.yMMMMd(
+                              Localizations.localeOf(context).toString(),
+                            ).format(trail.summaryDate!),
+                            style: TextStyle(color: Colors.grey[600]),
                           ),
-                          decoration: BoxDecoration(
-                            color: Colors.greenAccent.withValues(alpha: 0.25),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: Colors.green.shade400,
-                              width: 1,
+                        // This badge's axis is "is it stored on
+                        // this device", which is library membership
+                        // (`trailLibraryProvider`) and nothing else -- never
+                        // the cache-provenance flag the trail model carries.
+                        // That flag is hardcoded `true` by
+                        // `TrailEntity.toModel()` for every cached row, and
+                        // `TrailNotifier.build()` falls back to the cache on
+                        // any fetch exception, so gating on it flips with
+                        // network conditions: it used to appear when a fetch
+                        // failed and vanish when one succeeded. Unsynced-ness
+                        // and library membership are independent axes and a
+                        // row can be both -- which is exactly why this badge
+                        // is derived from
+                        // membership alone: membership is a fact about this
+                        // account, so the badge stays correct on an overlap
+                        // row instead of depending on a premise that does not
+                        // hold.
+                        if (availableOffline) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.greenAccent.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Colors.green.shade400,
+                                width: 1,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.cloud_done,
+                                  size: 9,
+                                  color: Colors.green.shade500,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  l18n.available_offline,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.cloud_done,
-                                size: 9,
-                                color: Colors.green.shade500,
+                        ],
+                      ],
+                    ),
+                    Focus(
+                      focusNode: isSkeleton ? null : headingFocus,
+                      child: Text(
+                        trail.name,
+                        style: Theme.of(context).textTheme.headlineMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    if (trail.expand?.author != null)
+                      InkWell(
+                        // The profile screen is server-only -- it has no cached
+                        // fallback -- so offline the tap can only land on an
+                        // error state. Null onTap also drops the ripple, which
+                        // is the feedback that the row is inert right now.
+                        onTap: !isOnline
+                            ? null
+                            : () => context.push(
+                                '/profile/${actorHandle(trail.expand!.author!.preferredUsername, trail.expand!.author!.domain)}',
                               ),
-                              const SizedBox(width: 4),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4.0),
+                          child: Row(
+                            children: [
+                              ActorAvatar.fromActor(
+                                actor: trail.expand!.author,
+                                radius: 16,
+                              ),
+                              const SizedBox(width: 6),
                               Text(
-                                l18n.available_offline,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.grey.shade600,
+                                actorHandle(
+                                  trail.expand!.author!.preferredUsername,
+                                  trail.expand!.author!.domain,
                                 ),
+                                style: Theme.of(context).textTheme.labelLarge,
                               ),
                             ],
                           ),
                         ),
-                      ],
-                    ],
-                  ),
-                  Focus(
-                    focusNode: isSkeleton ? null : headingFocus,
-                    child: Text(
-                      trail.name,
-                      style: Theme.of(context).textTheme.headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  if (trail.expand?.author != null)
-                    InkWell(
-                      // The profile screen is server-only -- it has no cached
-                      // fallback -- so offline the tap can only land on an
-                      // error state. Null onTap also drops the ripple, which
-                      // is the feedback that the row is inert right now.
-                      onTap: !isOnline
-                          ? null
-                          : () => context.push(
-                              '/profile/${actorHandle(trail.expand!.author!.preferredUsername, trail.expand!.author!.domain)}',
-                            ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(4.0),
-                        child: Row(
-                          children: [
-                            ActorAvatar.fromActor(
-                              actor: trail.expand!.author,
-                              radius: 16,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              actorHandle(
-                                trail.expand!.author!.preferredUsername,
-                                trail.expand!.author!.domain,
-                              ),
-                              style: Theme.of(context).textTheme.labelLarge,
-                            ),
-                          ],
-                        ),
                       ),
-                    ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children:
-                        [
-                              if (trail.categoryId?.isNotEmpty == true)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children:
+                          [
+                                if (trail.categoryId?.isNotEmpty == true)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey.withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: TrailCategoryLabel(
+                                      categoryId: trail.categoryId!,
+                                      subcategoryId: trail.subcategoryId,
+                                    ),
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.grey.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: TrailCategoryLabel(
-                                    categoryId: trail.categoryId!,
-                                    subcategoryId: trail.subcategoryId,
-                                  ),
-                                ),
-                              StatChip(
-                                icon: FontAwesomeIcons.ruler,
-                                label: formatDistance(
-                                  trail.distance,
-                                  unit: unit,
-                                ),
-                              ),
-                              if (displayDuration != null &&
-                                  displayDuration > 0)
                                 StatChip(
-                                  icon: FontAwesomeIcons.clock,
-                                  label:
-                                      Duration(
-                                        seconds: displayDuration.toInt(),
-                                      ).pretty(
-                                        abbreviated: true,
-                                        tersity: DurationTersity.minute,
-                                      ),
+                                  icon: FontAwesomeIcons.ruler,
+                                  label: formatDistance(
+                                    trail.distance,
+                                    unit: unit,
+                                  ),
                                 ),
-                              StatChip(
-                                icon: FontAwesomeIcons.arrowTrendUp,
-                                label: formatElevation(
-                                  trail.elevationGain,
-                                  unit: unit,
+                                if (displayDuration != null &&
+                                    displayDuration > 0)
+                                  StatChip(
+                                    icon: FontAwesomeIcons.clock,
+                                    label:
+                                        Duration(
+                                          seconds: displayDuration.toInt(),
+                                        ).pretty(
+                                          abbreviated: true,
+                                          tersity: DurationTersity.minute,
+                                        ),
+                                  ),
+                                StatChip(
+                                  icon: FontAwesomeIcons.arrowTrendUp,
+                                  label: formatElevation(
+                                    trail.elevationGain,
+                                    unit: unit,
+                                  ),
                                 ),
-                              ),
-                              StatChip(
-                                icon: FontAwesomeIcons.arrowTrendDown,
-                                label: formatElevation(
-                                  trail.elevationLoss,
-                                  unit: unit,
+                                StatChip(
+                                  icon: FontAwesomeIcons.arrowTrendDown,
+                                  label: formatElevation(
+                                    trail.elevationLoss,
+                                    unit: unit,
+                                  ),
                                 ),
-                              ),
-                            ]
-                            // Each chip is a tinted pill wrapping an icon and a label,
-                            // which skeletonizes into a pill with two bones rattling
-                            // around inside it -- four of those was the busiest band
-                            // on the loading screen. United, a chip is one clean pill.
-                            // Inert when the skeleton is off.
-                            .map(
-                              (chip) => Skeleton.unite(
-                                borderRadius: BorderRadius.circular(32),
-                                child: chip,
-                              ),
-                            )
-                            .toList(),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Outside the 20px content padding on purpose: the section is a
-            // full-bleed band. Gated on isUnsyncedState (rather than relying
-            // on the section's own synced self-suppression) so a downloaded or
-            // synced trail's widget tree is provably unchanged -- nothing
-            // constructed at all. On the detail screen this replaces the title
-            // chip; trail_card.dart and trail_list_item.dart keep
-            // SyncStatusChip.
-            if (isUnsyncedState(trail.syncState)) SyncStatusSection(trail: trail),
-
-            const Divider(height: 1, thickness: 1),
-            if (showsServerTabs)
-              // Replaced while loading: the selected-tab indicator keeps its
-              // real colour under Skeletonizer, so it was the one dark stroke
-              // on an otherwise grey screen. One block of the same height
-              // holds the space without drawing attention.
-              Skeleton.replace(
-                width: double.infinity,
-                height: 46,
-                child: TabBar(
-                  labelStyle: Theme.of(
-                    context,
-                  ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
-                  unselectedLabelStyle: Theme.of(context).textTheme.labelLarge,
-                  dividerHeight: 0,
-                  tabs: [
-                    Tab(text: l18n.about),
-                    Tab(text: l18n.summit_book),
-                    Tab(text: l18n.comment(2)),
+                              ]
+                              // Each chip is a tinted pill wrapping an icon and a label,
+                              // which skeletonizes into a pill with two bones rattling
+                              // around inside it -- four of those was the busiest band
+                              // on the loading screen. United, a chip is one clean pill.
+                              // Inert when the skeleton is off.
+                              .map(
+                                (chip) => Skeleton.unite(
+                                  borderRadius: BorderRadius.circular(32),
+                                  child: chip,
+                                ),
+                              )
+                              .toList(),
+                    ),
                   ],
                 ),
               ),
 
-            // dart format off
-            _TabContent(
-              children: showsServerTabs ? [aboutTab, SummitLogList(trail: trail), CommentList(trail: trail, revealedAuthorId: revealedAuthorId)] : [aboutTab],
-            ),
-            // dart format on
-          ],
+              const SizedBox(height: 16),
+
+              // Outside the 20px content padding on purpose: the section is a
+              // full-bleed band. Gated on isUnsyncedState (rather than relying
+              // on the section's own synced self-suppression) so a downloaded or
+              // synced trail's widget tree is provably unchanged -- nothing
+              // constructed at all. On the detail screen this replaces the title
+              // chip; trail_card.dart and trail_list_item.dart keep
+              // SyncStatusChip.
+              if (isUnsyncedState(trail.syncState)) SyncStatusSection(trail: trail),
+
+              const Divider(height: 1, thickness: 1),
+              if (showsServerTabs)
+                // Replaced while loading: the selected-tab indicator keeps its
+                // real colour under Skeletonizer, so it was the one dark stroke
+                // on an otherwise grey screen. One block of the same height
+                // holds the space without drawing attention.
+                Skeleton.replace(
+                  width: double.infinity,
+                  height: 46,
+                  child: Focus(
+                    focusNode: tabBarFocus,
+                    child: TabBar(
+                      labelStyle: Theme.of(context).textTheme.labelLarge
+                          ?.copyWith(fontWeight: FontWeight.w600),
+                      unselectedLabelStyle: Theme.of(context)
+                          .textTheme
+                          .labelLarge,
+                      dividerHeight: 0,
+                      tabs: [
+                        Tab(text: l18n.about),
+                        Tab(text: l18n.summit_book),
+                        Tab(text: l18n.comment(2)),
+                      ],
+                    ),
+                  ),
+                ),
+
+              // dart format off
+              _TabContent(
+                children: showsServerTabs ? [aboutTab, SummitLogList(trail: trail, availableOffline: availableOffline, tabBarFocus: tabBarFocus, onTrailAuthorBlocked: onAuthorBlocked), CommentList(trail: trail, revealedAuthorId: revealedAuthorId, availableOffline: availableOffline, tabBarFocus: tabBarFocus, onTrailAuthorBlocked: onAuthorBlocked)] : [aboutTab],
+              ),
+              // dart format on
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Owns the focus node of the tab bar, where focus goes when the item that had
+/// it left a list and no other item with a menu is left.
+class _TabBarFocusScope extends StatefulWidget {
+  const _TabBarFocusScope({required this.builder});
+
+  final Widget Function(BuildContext context, FocusNode tabBarFocus) builder;
+
+  @override
+  State<_TabBarFocusScope> createState() => _TabBarFocusScopeState();
+}
+
+class _TabBarFocusScopeState extends State<_TabBarFocusScope> {
+  final _focus = FocusNode(debugLabel: 'tab bar');
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _focus);
 }
 
 /// Trail description with a show more / show less toggle.

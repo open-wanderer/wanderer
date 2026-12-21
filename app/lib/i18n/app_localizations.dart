@@ -2524,6 +2524,18 @@ abstract class AppLocalizations {
   /// **'The content could not be loaded. Please try again.'**
   String get error_showing_blocked_content;
 
+  /// Accessible name of the menu button on a comment by another user. handle is the author's handle, for example @name@example.com.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions for the comment by {handle}'**
+  String comment_actions_label(String handle);
+
+  /// Accessible name of the menu button on a summit log by another user. handle is the author's handle, for example @name@example.com.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions for the summit log by {handle}'**
+  String summit_log_actions_label(String handle);
+
   /// Error line in the notice when the server no longer returns the content of a blocked user.
   ///
   /// In en, this message translates to:

@@ -10,6 +10,14 @@ import 'package:wanderer/util/format.dart';
 
 enum _ContentAction { block, unblock }
 
+/// Whether the menu has anything to offer for content written by [author]:
+/// the author is known and is somebody else than the signed-in user.
+bool hasContentActions(Actor? author, String? ownActorId) =>
+    author != null &&
+    author.id.isNotEmpty &&
+    ownActorId != null &&
+    author.id != ownActorId;
+
 /// The "..." menu for content written by someone else. Renders nothing for
 /// the signed-in user's own content.
 class ContentActionsMenu extends ConsumerWidget {
@@ -37,6 +45,13 @@ class ContentActionsMenu extends ConsumerWidget {
   /// over the content as on the detail screens.
   final bool overContent;
 
+  /// Whether the trigger is the one for the cards of a list: 48 x 48 dp with a
+  /// small icon, so identical triggers can sit in every card.
+  final bool card;
+
+  /// Focus node of the trigger of a [card], so the list can move focus to it.
+  final FocusNode? triggerFocusNode;
+
   const ContentActionsMenu({
     super.key,
     required this.author,
@@ -46,12 +61,14 @@ class ContentActionsMenu extends ConsumerWidget {
     this.iconSize = 18,
     this.toastOnBlocked = false,
     this.overContent = false,
+    this.card = false,
+    this.triggerFocusNode,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
-    if (ownActorId == null || ownActorId == author.id) {
+    if (!hasContentActions(author, ownActorId)) {
       return const SizedBox.shrink();
     }
 
@@ -61,6 +78,30 @@ class ContentActionsMenu extends ConsumerWidget {
     );
 
     final colors = Theme.of(context).colorScheme;
+
+    if (card) {
+      // The popup menu button takes no focus node for its trigger, so the
+      // trigger is a plain button that opens the same menu at its own place.
+      return Builder(
+        builder: (triggerContext) => IconButton(
+          focusNode: triggerFocusNode,
+          tooltip:
+              triggerLabel ?? MaterialLocalizations.of(context).showMenuTooltip,
+          style: IconButton.styleFrom(
+            fixedSize: const Size.square(48),
+            minimumSize: const Size.square(48),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: FaIcon(
+            FontAwesomeIcons.ellipsisVertical,
+            size: 16,
+            color: colors.onSurface.withValues(alpha: 0.6),
+          ),
+          onPressed: () => _open(triggerContext, ref, blocked),
+        ),
+      );
+    }
 
     return PopupMenuButton<_ContentAction>(
       tooltip: triggerLabel,
@@ -76,27 +117,58 @@ class ContentActionsMenu extends ConsumerWidget {
             : colors.onSurface.withValues(alpha: 0.6),
       ),
       onSelected: (action) => _onSelected(context, ref, action),
-      itemBuilder: (context) => [
-        if (blocked)
-          PopupMenuItem(
-            value: _ContentAction.unblock,
-            child: ListTile(
-              leading: const FaIcon(FontAwesomeIcons.unlock, size: 18),
-              title: Text(l10n.unblock_user),
-              contentPadding: EdgeInsets.zero,
-            ),
-          )
-        else
-          PopupMenuItem(
-            value: _ContentAction.block,
-            child: ListTile(
-              leading: const FaIcon(FontAwesomeIcons.ban, size: 18),
-              title: Text(l10n.block_user),
-              contentPadding: EdgeInsets.zero,
-            ),
-          ),
-      ],
+      itemBuilder: (context) => _items(l10n, blocked),
     );
+  }
+
+  List<PopupMenuEntry<_ContentAction>> _items(
+    AppLocalizations l10n,
+    bool blocked,
+  ) => [
+    if (blocked)
+      PopupMenuItem(
+        value: _ContentAction.unblock,
+        child: ListTile(
+          leading: const FaIcon(FontAwesomeIcons.unlock, size: 18),
+          title: Text(l10n.unblock_user),
+          contentPadding: EdgeInsets.zero,
+        ),
+      )
+    else
+      PopupMenuItem(
+        value: _ContentAction.block,
+        child: ListTile(
+          leading: const FaIcon(FontAwesomeIcons.ban, size: 18),
+          title: Text(l10n.block_user),
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+  ];
+
+  /// Opens the menu over the trigger and runs the chosen action.
+  Future<void> _open(
+    BuildContext triggerContext,
+    WidgetRef ref,
+    bool blocked,
+  ) async {
+    final box = triggerContext.findRenderObject() as RenderBox;
+    final overlay =
+        Navigator.of(triggerContext).overlay!.context.findRenderObject()
+            as RenderBox;
+    final position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        box.localToGlobal(Offset.zero, ancestor: overlay),
+        box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
+      ),
+      Offset.zero & overlay.size,
+    );
+    final action = await showMenu<_ContentAction>(
+      context: triggerContext,
+      position: position,
+      items: _items(AppLocalizations.of(triggerContext)!, blocked),
+    );
+    if (action == null || !triggerContext.mounted) return;
+    await _onSelected(triggerContext, ref, action);
   }
 
   Future<void> _onSelected(

@@ -162,7 +162,7 @@ class TestComment {
     'trail': trailId,
     'created': '2024-01-01 00:00:00.000Z',
     'updated': '2024-01-01 00:00:00.000Z',
-    'expand': {'author': ?actor?.toJson()},
+    if (actor != null) 'expand': {'author': actor.toJson()},
   };
 }
 
@@ -193,9 +193,10 @@ class TestSummitLog {
     'author': author,
     'trail': trailId,
     'gpx': ?gpx,
+    if (gpx != null) 'file_has_elevation': true,
     'created': '2024-01-01 00:00:00.000Z',
     'updated': '2024-01-01 00:00:00.000Z',
-    'expand': {'author': ?actor?.toJson()},
+    if (actor != null) 'expand': {'author': actor.toJson()},
   };
 }
 

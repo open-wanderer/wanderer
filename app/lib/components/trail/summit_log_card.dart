@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/base/wanderer_photo.dart';
+import 'package:wanderer/components/moderation/content_actions_menu.dart';
 import 'package:wanderer/components/trail/photo_collage.dart';
 import 'package:wanderer/components/trail/stat_chip.dart';
 import 'package:wanderer/components/trail/summit_log_elevation_menu.dart';
@@ -15,11 +16,27 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/routes/photo_gallery_screen.dart';
 import 'package:wanderer/util/format.dart';
+import 'package:wanderer/util/moderation/author_label.dart';
 
 class SummitLogCard extends ConsumerWidget {
   final SummitLog summitLog;
 
-  const SummitLogCard({super.key, required this.summitLog});
+  /// Whether a successful block shows a toast.
+  final bool toastOnBlocked;
+
+  /// Called after the author of the log was blocked from its menu.
+  final VoidCallback? onAuthorBlocked;
+
+  /// Focus node of the menu trigger, so the list can move focus to it.
+  final FocusNode? menuFocusNode;
+
+  const SummitLogCard({
+    super.key,
+    required this.summitLog,
+    this.toastOnBlocked = true,
+    this.onAuthorBlocked,
+    this.menuFocusNode,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -27,6 +44,11 @@ class SummitLogCard extends ConsumerWidget {
     if (user == null) return const SizedBox.shrink();
     final unit = ref.watch(unitProvider);
     final author = summitLog.expand?.author;
+    final hasElevationMenu = summitLogHasElevationMenu(summitLog, user.actorId);
+    // The elevation menu is for the author's own log and the block menu for
+    // somebody else's, so a card never carries two.
+    final hasBlockMenu =
+        !hasElevationMenu && hasContentActions(author, user.actorId);
 
     final bool hasStats =
         (summitLog.distance != null && summitLog.distance! > 0) ||
@@ -162,17 +184,30 @@ class SummitLogCard extends ConsumerWidget {
                               size: 13,
                               color: Colors.grey[500],
                             ),
-                          if (summitLogHasElevationMenu(
-                            summitLog,
-                            user.actorId,
-                          ))
+                          if (hasElevationMenu)
                             SummitLogElevationMenu(summitLog: summitLog),
+                          if (hasBlockMenu)
+                            ContentActionsMenu(
+                              author: author!,
+                              card: true,
+                              toastOnBlocked: toastOnBlocked,
+                              triggerFocusNode: menuFocusNode,
+                              triggerLabel: AppLocalizations.of(context)!
+                                  .summit_log_actions_label(
+                                    actorHandle(
+                                      author.preferredUsername,
+                                      author.domain,
+                                    ),
+                                  ),
+                              onBlocked: onAuthorBlocked,
+                            ),
                         ],
                       ),
 
                       const SizedBox(height: 3),
                       if (author != null) ...[
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               AppLocalizations.of(context)?.by ?? 'by',
@@ -186,13 +221,11 @@ class SummitLogCard extends ConsumerWidget {
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
-                                '${author.username} (${author.preferredUsername}@${author.preferredUsername})',
+                                authorLabel(author),
                                 style: TextStyle(
                                   color: Colors.grey[500],
                                   fontSize: 11,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],
