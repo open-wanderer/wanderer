@@ -1,3 +1,4 @@
+import type { TrackCollection } from "#lib/util/track_util.ts";
 import type { Actor } from "./activitypub/actor";
 import type { Trail } from "./trail";
 
@@ -12,6 +13,9 @@ class SummitLog {
   distance?: number
   elevation_gain?: number
   elevation_loss?: number
+  // Set by the server, as on a trail.
+  elevation_dem?: boolean
+  file_has_elevation?: boolean
   duration?: number
   author: string;
   trail?: string;
@@ -20,6 +24,9 @@ class SummitLog {
 
   expand?: {
     gpx_data?: string;
+    // The server's track for display. gpx_data holds the GPX text for the
+    // editor, and for display when the track can't be read.
+    track?: TrackCollection;
     trail?: Trail;
     author?: Actor
   }

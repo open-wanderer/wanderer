@@ -164,6 +164,11 @@ class TrailEntity {
   @Property(type: PropertyType.dateUtc)
   DateTime? syncNextAttemptAt;
 
+  /// The `validation_gpx_*` code the server refused this trail's file with,
+  /// or null. A refused row is parked as failed without retries, and the
+  /// detail screen shows the reason.
+  String? syncErrorCode;
+
   @Transient()
   TrailDifficulty? difficulty;
 
@@ -402,6 +407,7 @@ extension TrailEntityMapping on TrailEntity {
       localPhotos: localPhotos.isNotEmpty ? localPhotos : photos,
       localId: localId,
       syncState: syncState,
+      syncErrorCode: syncErrorCode,
       originalGpxData: includeGpx ? originalGpxData : null,
       trackFollowsRoads: trackFollowsRoads,
       trackHeightsRecalculated: trackHeightsRecalculated,

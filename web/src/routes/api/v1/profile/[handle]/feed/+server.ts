@@ -72,6 +72,8 @@ export async function GET(event: RequestEvent) {
             feed = await event.locals.pb.collection(Collection.profile_feed)
                 .getList<FeedItem>(safeSearchParams.page, safeSearchParams.perPage, {
                     ...safeSearchParams,
+                    // The view has no order of its own; id breaks ties between entries created at the same time.
+                    sort: safeSearchParams.sort || "-created,id",
                     filter: `actor='${actor.id}'`,
                     ...(revealBlocked ? { query: { show_blocked: revealBlocked } } : {}),
                 })

@@ -1,6 +1,7 @@
 import 'package:gpx/gpx.dart';
 import 'package:maplibre/maplibre.dart';
-import 'package:wanderer/util/gpx/conversion.dart' show haversineMeters;
+import 'package:wanderer/util/gpx/conversion.dart'
+    show haversineMeters, measuredTracks;
 
 // sanitizeGpxEmail lived here. The non-standard
 // `<email>user@example.com</email>` text form is now handled where the
@@ -64,8 +65,12 @@ Gpx buildGpxFromPoints(List<Wpt> points) {
 // the same GPX. Both former consumers (elevation_profile.dart,
 // trail_panel.dart) now call computeTrailMetrics.
 extension GpxMappingUtils on Gpx {
+  /// The points of the tracks the metrics measure: the `<trk>` points or, in a
+  /// file where no `<trk>` has a usable point, the usable points of its routes. The map, elevation
+  /// profile, bounds, navigation and download therefore draw the same track
+  /// the numbers describe.
   List<Wpt> get allWaypoints {
-    return trks
+    return measuredTracks(this)
         .expand((track) => track.trksegs)
         .expand((seg) => seg.trkpts)
         .where((pt) => pt.lat != null && pt.lon != null)

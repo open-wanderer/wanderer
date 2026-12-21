@@ -89,7 +89,7 @@ describe("TrailBlockGate", () => {
             filtered.id,
             "author@remote.example",
             "token",
-            true,
+            "track",
             expect.any(Function),
             { showBlocked: AUTHOR },
         );
@@ -242,7 +242,7 @@ describe("TrailBlockGate", () => {
                 filtered.id,
                 "author@remote.example",
                 "token",
-                true,
+                "track",
                 expect.any(Function),
                 { showBlocked: AUTHOR },
             );

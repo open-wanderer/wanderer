@@ -2,7 +2,6 @@
     import emptyStateTrailDark from "#lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
     import emptyStateTrailLight from "#lib/assets/svgs/empty_states/empty_state_trail_light.svg";
     import type { Trail } from "#lib/models/trail.ts";
-    import { theme } from "#lib/stores/theme_store.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { getFileURL, isVideoURL } from "#lib/util/file_util.ts";
     import {
@@ -34,6 +33,8 @@
         hovered = false,
     }: Props = $props();
 
+    // Without a photo, both placeholders render and CSS picks one by theme,
+    // so the server-rendered markup matches the client in either theme.
     let thumbnail = $derived(
         trail.photos.length
             ? getFileURL(
@@ -41,9 +42,7 @@
                   trail.photos.at(trail.thumbnail ?? 0) ?? trail.photos[0],
                   "600x0",
               )
-            : $theme === "light"
-              ? emptyStateTrailLight
-              : emptyStateTrailDark,
+            : null,
     );
 
     let trailIsShared = $derived(
@@ -72,11 +71,25 @@
     <div
         class="relative w-full basis-full max-h-48 overflow-hidden rounded-t-2xl"
     >
-        {#if isVideoURL(thumbnail)}
+        {#if !thumbnail}
+            <img
+                loading="lazy"
+                class="header-img w-full h-full dark:hidden"
+                src={emptyStateTrailLight}
+                alt=""
+                aria-hidden="true"
+            />
+            <img
+                loading="lazy"
+                class="header-img w-full h-full hidden dark:block"
+                src={emptyStateTrailDark}
+                alt=""
+                aria-hidden="true"
+            />
+        {:else if isVideoURL(thumbnail)}
             <!-- svelte-ignore a11y_media_has_caption -->
             <video
-                id="header-img"
-                class="w-full h-full object-cover"
+                class="header-img w-full h-full object-cover"
                 autoplay
                 loop
                 src={thumbnail}
@@ -84,8 +97,7 @@
         {:else}
             <img
                 loading="lazy"
-                class="w-full h-full"
-                id="header-img"
+                class="header-img w-full h-full"
                 src={thumbnail}
                 alt=""
             />
@@ -132,11 +144,11 @@
     {/if}
     <div class="p-4">
         <div>
-            <h4 class="font-semibold text-lg line-clamp-2 wrap-anywhere">
+            <h3 class="font-semibold text-lg line-clamp-2 wrap-anywhere">
                 {trail.name}
-            </h4>
+            </h3>
             {#if trail.date}
-                <p class="text-xs text-gray-500 mb-3">
+                <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
                     {new Date(trail.date).toLocaleDateString(undefined, {
                         month: "long",
                         day: "2-digit",
@@ -146,7 +158,7 @@
                 </p>
             {/if}
             {#if trail.expand?.author}
-                <p class="text-xs text-gray-500 mb-3">
+                <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
                     {$_("by")}
                     <img
                         class="rounded-full w-5 aspect-square mx-1 inline"
@@ -169,7 +181,7 @@
                     {#if trail.tags.length > 2}
                         <button
                             onclick={toggleExpandTags}
-                            class="text-sm text-gray-500 hover:underline focus:outline-none"
+                            class="text-sm text-gray-500 dark:text-gray-400 hover:underline focus:outline-none"
                             type="button"
                         >
                             {#if expandedTags}
@@ -198,7 +210,7 @@
                             $locale,
                         ) || "-"}
                         {#if trail.expand?.subcategory}
-                            <span class="text-gray-500">
+                            <span class="text-gray-500 dark:text-gray-400">
                                 / {displaySubcategoryLabel(
                                     trail.expand.subcategory,
                                     $locale,
@@ -220,7 +232,7 @@
             </div>
         </div>
         <div
-            class="grid grid-cols-2 mt-2 gap-1 text-sm text-gray-500 whitespace-nowrap"
+            class="grid grid-cols-2 mt-2 gap-1 text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap"
         >
             <span
                 ><i class="fa fa-left-right mr-2"></i>{formatDistance(
@@ -247,14 +259,14 @@
 </div>
 
 <style>
-    .trail-card #header-img {
+    .trail-card .header-img {
         object-fit: cover;
         transition: 0.25s ease;
     }
 
     @media (hover: hover) {
-        .trail-card:hover #header-img,
-        .trail-card.hovered #header-img {
+        .trail-card:hover .header-img,
+        .trail-card.hovered .header-img {
             scale: 1.075;
         }
     }

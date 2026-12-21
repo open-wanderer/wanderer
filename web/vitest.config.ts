@@ -19,6 +19,7 @@ export default defineConfig({
                 test: {
                     name: "browser",
                     environment: "jsdom",
+                    setupFiles: ["./vitest.browser_setup.ts"],
                     include: ["src/**/*.browser.test.ts"],
                 },
             },

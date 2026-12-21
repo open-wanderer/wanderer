@@ -34,7 +34,7 @@ const source = `
         :global(.trail-result) { position: relative; width: 400px; margin-top: 20px; }
         :global(.trail-card) { height: 386px; }
         :global(.trail-card > div:first-child) { height: 192px; overflow: hidden; }
-        :global(#header-img) { width: 100%; height: 100%; }
+        :global(.header-img) { width: 100%; height: 100%; }
         :global(.trail-result li) { min-height: 160px; padding: 16px; }
         :global(.trail-result li > div:first-child) { display: none; }
         /* The fixture does not build Tailwind; retain its selection utility. */
@@ -45,7 +45,7 @@ const source = `
 async function expectResting(result: Locator, display: string) {
     // Touch can report the click before CSS transitions start in the next frame.
     await result.page().evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    if (display === 'cards') await expect(result.locator('#header-img')).toHaveCSS('scale', 'none');
+    if (display === 'cards') await expect(result.locator('.header-img').first()).toHaveCSS('scale', 'none');
     else await expect(result.locator('li')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 }
 
@@ -62,7 +62,7 @@ for (const dev of [true, false]) {
                 await result.locator('a').hover();
                 const checkbox = result.getByRole('checkbox', { name: 'Select Ridge loop', exact: true });
                 await checkbox.hover();
-                if (display === 'cards') await expect(result.locator('#header-img')).toHaveCSS('scale', '1.075');
+                if (display === 'cards') await expect(result.locator('.header-img').first()).toHaveCSS('scale', '1.075');
                 else await expect(result.locator('li')).toHaveCSS('background-color', 'rgb(235, 240, 235)');
                 await expect(checkbox).toHaveCSS('cursor', 'pointer');
                 const circle = result.locator('.selection');

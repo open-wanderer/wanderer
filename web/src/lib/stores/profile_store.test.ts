@@ -146,8 +146,8 @@ describe("reveal option on the blocked-state loaders", () => {
     it("trails_show adds show_blocked with the revealed actor id only when asked and does not keep it in the trail store", async () => {
         const plain = respondWith({ id: "t", expand: {} });
         const revealed = respondWith({ id: "t", expand: {} });
-        await trails_show("t", undefined, undefined, false, plain);
-        const shown = await trails_show("t", undefined, undefined, false, revealed, { showBlocked: blockedId });
+        await trails_show("t", undefined, undefined, "none", plain);
+        const shown = await trails_show("t", undefined, undefined, "none", revealed, { showBlocked: blockedId });
 
         const plainParams = new URL(String(plain.mock.calls[0][0]), "http://x").searchParams;
         const revealedParams = new URL(String(revealed.mock.calls[0][0]), "http://x").searchParams;

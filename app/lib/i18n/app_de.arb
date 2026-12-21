@@ -145,7 +145,10 @@
   },
   "elevation_gain": "Höhenunterschied (aufw.)",
   "elevation_loss": "Höhenunterschied (abw.)",
+  "elevation_no_terrain_data": "Für diese Strecke gibt es keine verwendbaren Geländedaten. Es wurde nichts geändert.",
   "elevation_profile": "Höhenprofil",
+  "elevation_update_failed": "Die Höhe konnte nicht aktualisiert werden. Es wurde nichts geändert.",
+  "elevation_updated": "Höhe aktualisiert",
   "email": "E-Mail",
   "email_not_unique": "Diese Email_Adresse wird bereits verwendet",
   "email_updated": "E_Mail aktualisiert",
@@ -298,6 +301,7 @@
   "@reset": {
     "description": "Verb. Button that clears every active filter back to its default. Not 'restart' and not 'reset password'."
   },
+  "reset_elevation_data": "Höhendaten zurücksetzen",
   "resume": "Fortsetzen",
   "resume_navigation_prompt": "Navigation von {trail} fortsetzen?",
   "@resume_navigation_prompt": {
@@ -542,6 +546,7 @@
       }
     }
   },
+  "update_elevation_with_terrain_data": "Höhe mit Geländedaten aktualisieren",
   "use_custom_url_instead": "Eigene URL verwenden",
   "select_instance": "Instanz auswählen",
   "enter_server_url_hint": "Server-URL eingeben (z.B. wanderer.to)",

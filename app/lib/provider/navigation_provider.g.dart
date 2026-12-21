@@ -63,7 +63,7 @@ final class NavigationProvider
   }
 }
 
-String _$navigationHash() => r'cd1f5d2cbd43b317d353a8733dcc0c3c11483faa';
+String _$navigationHash() => r'8549693857345bc245dc8001a8cc3ad4ad062d47';
 
 final class NavigationFamily extends $Family
     with

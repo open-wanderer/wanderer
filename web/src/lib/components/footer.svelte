@@ -1,6 +1,22 @@
-<script>
+<script lang="ts">
+    import type { InstanceSettings } from "#lib/models/instance_settings.ts";
     import LogoTextLightWithVersion from "./logo/logo_text_light_with_version.svelte";
     import { _ } from "svelte-i18n";
+
+    interface Props {
+        instance?: InstanceSettings;
+    }
+
+    let { instance }: Props = $props();
+
+    const instanceLinks = $derived(
+        [
+            { label: "imprint", href: instance?.imprint_url },
+            { label: "privacy-policy", href: instance?.privacy_url },
+            { label: "terms-of-service", href: instance?.terms_url },
+            { label: "contact", href: instance?.contact_url },
+        ].filter((link) => link.href),
+    );
 </script>
 
 <footer
@@ -61,10 +77,22 @@
             </li>
         </ul>
     </div>
+    {#if instanceLinks.length}
+        <nav
+            class="col-span-full border-t border-white/20 pt-6 text-sm"
+            aria-label={$_("legal-and-contact")}
+        >
+            <ul class="instance-links flex flex-wrap gap-x-6 gap-y-2">
+                {#each instanceLinks as link (link.label)}
+                    <li><a href={link.href}>{$_(link.label)}</a></li>
+                {/each}
+            </ul>
+        </nav>
+    {/if}
 </footer>
 
 <style>
-    footer li:not(:last-child) {
+    footer ul:not(.instance-links) li:not(:last-child) {
         margin-bottom: 4px;
     }
 </style>

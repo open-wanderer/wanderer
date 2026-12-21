@@ -27,7 +27,7 @@ abstract class Actor with _$Actor, RecordFunctions implements IRecord {
     String? icon,
     String? followers,
     String? following,
-    @Default(false) bool isLocal,
+    @JsonKey(name: 'is_local') @Default(false) bool isLocal,
     @JsonKey(name: 'public_key') required String publicKey,
     @JsonKey(name: 'last_fetched') required String lastFetched,
     required String user,

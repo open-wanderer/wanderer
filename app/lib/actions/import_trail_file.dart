@@ -27,22 +27,25 @@ const trailImportExtensions = ['gpx', 'kml', 'kmz', 'tcx', 'fit'];
 /// `/trail/create/edit`'s route builder falls back to this instead.
 Trail? pendingImportedTrail;
 
-/// Uploads a local trail file for conversion, parses the returned GPX, and
-/// navigates to the trail create/edit screen with the resulting [Trail].
-/// Shared by the Import picker and the OS share-sheet handler.
+/// Turns a local trail file into an unsaved [Trail] and navigates to the trail
+/// create/edit screen with it. Shared by the Import picker and the OS
+/// share-sheet handler.
 ///
-/// A `.gpx` file is read and converted entirely on-device — no
-/// network call for the conversion itself. Every other supported extension
-/// is transcoded server-side via [transcodeToGpx] and then
-/// measured locally, same as a native `.gpx`.
+/// A `.gpx` file is read on-device. Every other supported extension
+/// is converted to GPX by the server via [transcodeToGpx], which needs a
+/// connection.
 ///
-/// The parsed track is used unchanged and also kept as the trail's original
+/// The GPX is measured on the device ([buildLocalTrail]), and the editor shows
+/// those numbers until the save. The save measures the file again on the
+/// server, and the upload drain adopts the server's numbers.
+///
+/// The parsed track is also kept as the trail's original
 /// track; "Follow roads" and "Recalculate heights" are offered in the editor
-/// (see `track_transforms.dart`). A `.gpx` import therefore completes
-/// end to end with no network call.
+/// (see `track_transforms.dart`).
 ///
-/// Shows an error toast (and does not navigate) on an unsupported extension
-/// or a genuine conversion failure.
+/// Shows an error toast (and does not navigate) on an unsupported extension,
+/// a non-GPX file while offline, a file without a usable point, or a failed
+/// conversion or parse.
 Future<void> importTrailFile({
   required WidgetRef ref,
   required String path,
@@ -110,6 +113,8 @@ Future<void> importTrailFile({
       return;
     }
 
+    // The device's numbers are shown only until the save: the server measures
+    // the file again then, and its numbers are the ones stored.
     final built = await buildLocalTrail(
       ref,
       gpx,

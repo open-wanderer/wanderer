@@ -6,13 +6,15 @@
     import Modal from "../base/modal.svelte";
     import SummitLogTableRow from "./summit_log_table_row.svelte";
 
+    import { page } from "$app/state";
     import type { Trail } from "#lib/models/trail.ts";
-    import { gpx2trail } from "#lib/util/gpx_util.ts";
     import * as M from "maplibre-gl";
     import { _ } from "svelte-i18n";
     import MapWithElevationMaplibre from "../trail/map_with_elevation_maplibre.svelte";
-    import { fetchGPX } from "#lib/stores/trail_store.ts";
+    import { fetchDisplayRoute } from "#lib/stores/trail_store.ts";
+    import { summitLogMapTrail } from "#lib/util/summit_log_track.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
+    import type { ElevationCorrection } from "#lib/models/elevation.ts";
 
     interface Props {
         summitLogs?: SummitLog[];
@@ -32,6 +34,10 @@
         /** Runs after the author of a log was blocked from its menu; `opener` is that log's id. */
         onblocked?: (block: Block, opener: string) => void;
         onunblock?: () => void | Promise<void>;
+        onelevationupdate?: (
+            summitLog: SummitLog,
+            correction: ElevationCorrection,
+        ) => void;
     }
 
     let {
@@ -50,6 +56,7 @@
         onedit,
         onblocked,
         onunblock,
+        onelevationupdate,
     }: Props = $props();
 
     let mapModal: Modal;
@@ -64,17 +71,16 @@
     onMount(async () => {});
 
     async function openMap(log: SummitLog) {
-        if (!log.expand?.gpx_data) {
-            const gpxData: string = await fetchGPX(log as any, fetch);
+        if (!log.expand?.track && !log.expand?.gpx_data) {
+            // A missing track falls back to the GPX.
+            const share = page.url.searchParams.get("share") ?? undefined;
             log.expand = {
                 ...(log.expand ?? {}),
-                gpx_data: gpxData,
+                ...(await fetchDisplayRoute(log, "summit_logs", fetch, share)),
             };
         }
 
-        trail = (await gpx2trail(log.expand.gpx_data!)).trail;
-        trail.id = log.id;
-        trail.expand!.gpx_data = log.expand.gpx_data;
+        trail = summitLogMapTrail(log, log.expand ?? {});
 
         mapModal.openModal();
         await tick();
@@ -187,6 +193,7 @@
                 {onedit}
                 {onblocked}
                 {onunblock}
+                {onelevationupdate}
             ></SummitLogTableRow>
         {/each}
     </tbody>

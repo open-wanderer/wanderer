@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:collection/collection.dart';
 import 'package:gpx/gpx.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/navigate_response.dart';
+import 'package:wanderer/util/route/maneuver.dart';
 import 'package:wanderer/util/route/map_matcher.dart';
 
 part 'navigation_provider.g.dart';
@@ -11,14 +14,25 @@ class NavigationState {
   const NavigationState({
     required this.response,
     required this.currentManeuverIndex,
+    required this.nextActionIndex,
     required this.breadcrumb,
     required this.breadcrumbLength,
+    this.metersToNextAction,
   });
 
   final NavigateResponse response;
 
   /// Never decrements — advancement is forward-only.
   final int currentManeuverIndex;
+
+  /// The upcoming maneuver the user has to act on, as shown in the banner and
+  /// on the map. Forward-only, and separate from [currentManeuverIndex], which
+  /// runs [Navigation._kManeuverAdvanceThresholdMeters] ahead of the user.
+  final int nextActionIndex;
+
+  /// Along-track distance in metres to [nextActionIndex]; null until the
+  /// first fix has been matched to the route.
+  final double? metersToNextAction;
 
   /// Session-only; discarded on screen exit (never persisted to disk or GPX).
   ///
@@ -36,12 +50,16 @@ class NavigationState {
   NavigationState copyWith({
     NavigateResponse? response,
     int? currentManeuverIndex,
+    int? nextActionIndex,
+    double? metersToNextAction,
     List<Wpt>? breadcrumb,
     int? breadcrumbLength,
   }) {
     return NavigationState(
       response: response ?? this.response,
       currentManeuverIndex: currentManeuverIndex ?? this.currentManeuverIndex,
+      nextActionIndex: nextActionIndex ?? this.nextActionIndex,
+      metersToNextAction: metersToNextAction ?? this.metersToNextAction,
       breadcrumb: breadcrumb ?? this.breadcrumb,
       breadcrumbLength: breadcrumbLength ?? this.breadcrumbLength,
     );
@@ -51,6 +69,10 @@ class NavigationState {
 @riverpod
 class Navigation extends _$Navigation {
   static const _kManeuverAdvanceThresholdMeters = 30.0;
+
+  /// How far past a turn the user must be before the next action replaces it,
+  /// so that GPS noise at the junction does not switch it early.
+  static const _kManeuverPassedMarginMeters = 10.0;
 
   /// Resolves each GPS fix's position along the route. See [RouteMapMatcher].
   late final RouteMapMatcher _matcher;
@@ -125,10 +147,21 @@ class Navigation extends _$Navigation {
       initialAlongTrackMeters: seedAlongTrackMeters,
     );
 
+    // A resumed index can be a turn that is still up to the advance threshold
+    // ahead, so it is kept rather than skipped; the first fix corrects it.
+    final maneuvers = response.maneuvers;
+    final initialNextAction = nextActionIndexFrom(
+      maneuvers,
+      resumeManeuverIndex == null || maneuvers.isEmpty
+          ? 0
+          : resumeManeuverIndex.clamp(0, maneuvers.length - 1),
+    );
+
     _breadcrumb = [...?resumeBreadcrumb];
     return NavigationState(
       response: response,
       currentManeuverIndex: initialManeuverIndex,
+      nextActionIndex: initialNextAction,
       breadcrumb: UnmodifiableListView(_breadcrumb),
       breadcrumbLength: _breadcrumb.length,
     );
@@ -136,8 +169,10 @@ class Navigation extends _$Navigation {
 
   /// Feeds a GPS fix into the map matcher and advances
   /// [NavigationState.currentManeuverIndex] as far as the matched along-track
-  /// distance warrants. [heading]/[headingAccuracy]/[speed]/[accuracy] are
-  /// optional; passing them improves the matcher's accuracy.
+  /// distance warrants, and updates [NavigationState.nextActionIndex] and
+  /// [NavigationState.metersToNextAction] from the same position.
+  /// [heading]/[headingAccuracy]/[speed]/[accuracy] are optional; passing them
+  /// improves the matcher's accuracy.
   ///
   /// [recordBreadcrumb] gates only the breadcrumb append (the data persisted
   /// to disk and exported as the saved trail's GPX) — pass `false` while
@@ -197,10 +232,36 @@ class Navigation extends _$Navigation {
       }
     }
 
-    if (newIndex > current) {
-      state = state.copyWith(currentManeuverIndex: newIndex);
-      return true;
+    // The next action moves on only once the turn is behind the user. A turn
+    // right behind another one is passed earlier, so the second is already
+    // shown before the first is reached.
+    var next = state.nextActionIndex;
+    while (next < lastIndex) {
+      final following = nextActionIndexFrom(maneuvers, next + 1);
+      final gap =
+          _maneuverCumulativeMeters[following] -
+          _maneuverCumulativeMeters[next];
+      final margin = math.max(
+        0.0,
+        math.min(_kManeuverPassedMarginMeters, gap / 2),
+      );
+      if (atd < _maneuverCumulativeMeters[next] + margin) break;
+      next = following;
     }
-    return false;
+    // Arrival is announced early, so the destination takes over with it.
+    if (newIndex >= lastIndex) next = lastIndex;
+
+    final meters = math.max(0.0, _maneuverCumulativeMeters[next] - atd);
+
+    if (newIndex != current ||
+        next != state.nextActionIndex ||
+        meters != state.metersToNextAction) {
+      state = state.copyWith(
+        currentManeuverIndex: newIndex,
+        nextActionIndex: next,
+        metersToNextAction: meters,
+      );
+    }
+    return newIndex > current;
   }
 }

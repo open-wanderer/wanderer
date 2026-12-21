@@ -24,7 +24,7 @@ type TrailLoadEvent = {
 export async function loadTrailWithBlock(event: TrailLoadEvent): Promise<{ trail: Trail; block: Block | null }> {
     const { params, url, fetch } = event;
     try {
-        const trail = await trails_show(params.id!, params.handle, url.searchParams.get("share") ?? undefined, true, fetch);
+        const trail = await trails_show(params.id!, params.handle, url.searchParams.get("share") ?? undefined, "track", fetch);
 
         const { user } = await event.parent();
         const block = user?.actor && trail.author !== user.actor ? await blocks_for(trail.author, fetch) : null;

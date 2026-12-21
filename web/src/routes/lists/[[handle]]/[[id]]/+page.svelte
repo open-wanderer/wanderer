@@ -413,7 +413,7 @@
             trail.iri ? trail.iri.substring(trail.iri.length - 15) : trail.id!,
             handleFromRecordWithIRI(trail),
             undefined,
-            true,
+            "track",
             fetch,
             { showBlocked: trailRevealed(trail) ? trail.author : undefined },
         );
@@ -558,6 +558,11 @@
                         onunblock={trailRevealed(selectedTrail) ? unblockAuthor : undefined}
                         {markers}
                         handle={handleFromRecordWithIRI(selectedTrail)}
+                        ontrailupdate={(updated) => {
+                            if (selectedTrail && updated.id === selectedTrail.id) {
+                                selectedTrail = updated;
+                            }
+                        }}
                     ></TrailInfoPanel>
                 {/if}
             </div>

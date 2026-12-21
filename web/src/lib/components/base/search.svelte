@@ -22,6 +22,7 @@
         large?: boolean;
         extraClasses?: string;
         label?: string;
+        ariaLabel?: string;
         clearAfterSelect?: boolean;
         dismissOnEscape?: boolean;
         prepend?: Snippet<[any]>;
@@ -38,6 +39,7 @@
         large = false,
         extraClasses = "",
         label = "",
+        ariaLabel,
         clearAfterSelect = true,
         dismissOnEscape = false,
         prepend,
@@ -138,6 +140,7 @@
         name="q"
         autocomplete="off"
         {label}
+        {ariaLabel}
         extraClasses={large
             ? "px-12 py-4 text-xl min-w-80 w-[33vw] max-w-[532px] rounded-xl"
             : "px-10"}

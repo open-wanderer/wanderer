@@ -50,7 +50,7 @@ describe("loadTrailWithBlock", () => {
     it("keeps the share token", async () => {
         await loadTrailWithBlock(event({ actor: VIEWER }, "http://localhost/map/trail/@a@b/ttttttttttttttt?share=token"));
 
-        expect(mocks.trails_show).toHaveBeenCalledExactlyOnceWith(trail.id, "@a@b", "token", true, expect.any(Function));
+        expect(mocks.trails_show).toHaveBeenCalledExactlyOnceWith(trail.id, "@a@b", "token", "track", expect.any(Function));
     });
 
     it("turns an API failure into an error page of the same status", async () => {

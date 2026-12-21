@@ -146,7 +146,10 @@ function writeComment(target: HTMLElement, text: string) {
 
 function stubFetch(handler: () => Response | Promise<Response>) {
     const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => handler());
-    vi.stubGlobal("fetch", fetch);
+    // Opening the trail menu asks the server for its features; only the other requests are counted.
+    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) =>
+        String(url).startsWith("/.well-known/nodeinfo/") ? Promise.resolve(Response.json({})) : fetch(url, init),
+    );
     return fetch;
 }
 

@@ -1,8 +1,17 @@
 <script lang="ts">
     import type { Block } from "#lib/models/block.ts";
+    import type { ElevationCorrection } from "#lib/models/elevation.ts";
     import type { SummitLog } from "#lib/models/summit_log.ts";
     import { confirmBlock } from "#lib/stores/block_dialog_store.svelte.ts";
+    import {
+        elevation_correct,
+        elevationAction,
+        elevationErrorKey,
+        elevationRecordState,
+        terrain_available,
+    } from "#lib/stores/elevation_store.ts";
     import { openReport } from "#lib/stores/report_dialog_store.svelte.ts";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { unblockAuthor } from "#lib/util/block_util.ts";
     import { summitLogReportTarget } from "#lib/util/report_util.ts";
@@ -45,6 +54,10 @@
         /** Runs after the author of this log was blocked from its menu; `opener` is the log's id. */
         onblocked?: (block: Block, opener: string) => void;
         onunblock?: () => void | Promise<void>;
+        onelevationupdate?: (
+            summitLog: SummitLog,
+            correction: ElevationCorrection,
+        ) => void;
     }
 
     let {
@@ -65,6 +78,7 @@
         onedit,
         onblocked,
         onunblock,
+        onelevationupdate,
     }: Props = $props();
 
     let gallery: PhotoGallery | undefined = $state();
@@ -77,11 +91,33 @@
     const isOwn = $derived(!!$currentUser && log.author === $currentUser.actor);
     const authorBlocked = $derived(!!blockedAuthor && blockedAuthor === subject?.authorId);
 
+    let terrainAvailable = $state(false);
+    let elevationLoading = $state(false);
+
+    // Only the user's own logs can be corrected, and their author is local.
+    const elevationDirection = $derived(
+        isOwn && log.id
+            ? elevationAction(elevationRecordState(log, true), terrainAvailable)
+            : null,
+    );
+
     const dropdownItems: DropdownItem[] = $derived(
         isOwn
             ? [
                   { text: $_("edit"), value: "edit" },
                   { text: $_("delete"), value: "delete" },
+                  ...(elevationDirection !== null
+                      ? [
+                            {
+                                text: $_(
+                                    elevationDirection === "dem"
+                                        ? "update-elevation-with-terrain-data"
+                                        : "reset-elevation-data",
+                                ),
+                                value: "elevation",
+                            },
+                        ]
+                      : []),
               ]
             : subject && $currentUser
               ? [
@@ -96,6 +132,37 @@
     const afterBlock = $derived(
         onblocked && log.id ? (block: Block) => onblocked(block, log.id!) : undefined,
     );
+
+    async function loadTerrainAvailable() {
+        terrainAvailable = await terrain_available();
+    }
+
+    async function correctLogElevation() {
+        const direction = elevationDirection;
+        if (elevationLoading || direction === null || !log.id) {
+            return;
+        }
+
+        elevationLoading = true;
+        try {
+            const result = await elevation_correct("summit_logs", log.id, direction);
+            show_toast({
+                type: "success",
+                icon: "check",
+                text: $_("elevation-updated"),
+            });
+            onelevationupdate?.(log, result);
+        } catch (e) {
+            console.error(e);
+            show_toast({
+                type: "error",
+                icon: "close",
+                text: $_(elevationErrorKey(e)),
+            });
+        } finally {
+            elevationLoading = false;
+        }
+    }
     let categoryIconColor = $derived(
         categoryColorMap[trailCategoryKey(log.expand?.trail)],
     );
@@ -135,6 +202,8 @@
             onedit?.(log);
         } else if (item.value == "delete") {
             ondelete?.(log);
+        } else if (item.value == "elevation") {
+            void correctLogElevation();
         } else if (item.value == "report" && subject) {
             openReport({
                 ...subject,
@@ -199,7 +268,7 @@
             {/if}
         </td>
     {/if}
-    <td class:py-4={!log.expand?.gpx_data}
+    <td class:py-4={!log.gpx}
         >{new Date(log.date).toLocaleDateString(undefined, {
             month: "2-digit",
             day: "2-digit",
@@ -321,7 +390,11 @@
     {#if showMenu}
         <td>
             {#if dropdownItems.length}
-                <Dropdown onchange={handleDropdownClick} items={dropdownItems}>
+                <Dropdown
+                    onchange={handleDropdownClick}
+                    items={dropdownItems}
+                    onmenuopen={isOwn ? loadTerrainAvailable : undefined}
+                >
                     {#snippet children({ toggleMenu: openDropdown, isOpen })}
                         <button
                             aria-label={$_("more-actions")}
@@ -329,10 +402,16 @@
                             aria-expanded={isOpen}
                             class="btn-icon flex items-center justify-center"
                             type="button"
+                            disabled={elevationLoading}
+                            aria-busy={elevationLoading}
                             bind:this={triggerButton}
                             onclick={openDropdown}
                         >
-                            <i class="fa fa-ellipsis-vertical"></i>
+                            <i
+                                class="fa {elevationLoading
+                                    ? 'fa-spinner fa-spin'
+                                    : 'fa-ellipsis-vertical'}"
+                            ></i>
                         </button>
                     {/snippet}
                 </Dropdown>

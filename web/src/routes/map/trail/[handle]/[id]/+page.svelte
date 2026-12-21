@@ -72,6 +72,11 @@
                         {onblocked}
                         {onunblock}
                         {markers}
+                        ontrailupdate={(updated) => {
+                            if (updated.id === trail.id) {
+                                trail = updated;
+                            }
+                        }}
                     ></TrailInfoPanel>
                 </div>
                 <div id="trail-details">

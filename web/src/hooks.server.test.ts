@@ -239,6 +239,23 @@ describe("API token authentication", () => {
         expect(event.locals.pb).toBeDefined();
     });
 
+    it.each(["/", "/login"])("keeps client-side navigation to %s public", async (path) => {
+        const { event, resolve } = request(path, false, "");
+        const dataPath = `${path === "/" ? "" : path}/__data.json`;
+        event.request = new Request(new URL(dataPath, event.url));
+        await handle({ event: event as RequestEvent, resolve });
+        expect(resolve).toHaveBeenCalledOnce();
+    });
+
+    it("sends client-side navigation to a protected page to login", async () => {
+        const { event, resolve } = request("/trails", false, "");
+        event.request = new Request(new URL("/trails/__data.json", event.url));
+        await expect(
+            (async () => handle({ event: event as RequestEvent, resolve }))(),
+        ).rejects.toMatchObject({ status: 302, location: "/login?r=/trails" });
+        expect(resolve).not.toHaveBeenCalled();
+    });
+
     it("keeps public requests without a token accessible", async () => {
         const { event, resolve } = request("/api/v1/category", false, "");
         expect((await handle({ event, resolve })).status).toBe(200);

@@ -252,14 +252,36 @@ function rectOf(found: Box) {
     return { ...found, x: found.left, y: found.top, toJSON: () => found } as DOMRect;
 }
 
-// jsdom has no layout, so the trigger, the menu and the scroll container get fixed rectangles.
-function stubLayout(rects: { toggle: Box; menu: Box; container?: Box }) {
+type Layout = { toggle: Box; menu: { width: number; height: number }; windowWidth?: number };
+
+// jsdom has no layout, so the window, the trigger and the menu get fixed sizes.
+function stubLayout(layout: Layout) {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-        if (this.matches(".dropdown-toggle")) return rectOf(rects.toggle);
-        if (this.matches('ul[role="menu"]')) return rectOf(rects.menu);
-        if (this.matches(".scroll-x-only") && rects.container) return rectOf(rects.container);
-        return rectOf(box(0, 0, 0, 0));
+        return rectOf(this.matches(".dropdown-toggle") ? layout.toggle : box(0, 0, 0, 0));
     });
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
+        return this === document.documentElement ? (layout.windowWidth ?? 1024) : 0;
+    });
+    const isMenu = (element: Element) => element.matches('ul[role="menu"]');
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+        return isMenu(this) ? layout.menu.width : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+        return isMenu(this) ? layout.menu.height : 0;
+    });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+        return isMenu(this) ? layout.menu.height : 0;
+    });
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
+        return isMenu(this) ? layout.menu.height : 0;
+    });
+}
+
+function insideScroller(target: HTMLElement) {
+    const scroller = document.createElement("div");
+    scroller.className = "overflow-x-auto overflow-y-clip";
+    document.body.append(scroller);
+    scroller.append(target);
 }
 
 function menuElement(target: HTMLElement) {
@@ -315,30 +337,30 @@ describe("Dropdown pointer selection", () => {
 });
 
 describe("Dropdown vertical placement", () => {
-    const menu = box(0, 0, 160, 100);
+    const menu = { width: 160, height: 100 };
 
     it("opens upwards on the first opening when there is no room below", async () => {
         stubLayout({ toggle: box(900, 700, 40, 40), menu });
         const target = mountDropdown();
         await open(target);
 
-        expect(menuElement(target).style.top).toBe("-108px");
+        expect(menuElement(target).style.top).toBe("592px");
         expect(menuElement(target).classList.contains("rounded-t-xl")).toBe(true);
         expect(menuElement(target).classList.contains("rounded-b-xl")).toBe(false);
     });
 
-    it("sets no offset when there is room below, on the first and on later openings", async () => {
+    it("opens below the trigger when there is room, on the first and on later openings", async () => {
         stubLayout({ toggle: box(900, 100, 40, 40), menu });
         const target = mountDropdown();
         await open(target);
-        expect(menuElement(target).style.top).toBe("");
+        expect(menuElement(target).style.top).toBe("148px");
         expect(menuElement(target).classList.contains("rounded-b-xl")).toBe(true);
 
         await open(target);
         await wait(50);
         await open(target);
 
-        expect(menuElement(target).style.top).toBe("");
+        expect(menuElement(target).style.top).toBe("148px");
     });
 
     it("measures again on every opening", async () => {
@@ -346,34 +368,34 @@ describe("Dropdown vertical placement", () => {
         stubLayout(layout);
         const target = mountDropdown();
         await open(target);
-        expect(menuElement(target).style.top).toBe("");
+        expect(menuElement(target).style.top).toBe("148px");
 
         await open(target);
         await wait(50);
         layout.toggle = box(900, 700, 40, 40);
         await open(target);
 
-        expect(menuElement(target).style.top).toBe("-108px");
+        expect(menuElement(target).style.top).toBe("592px");
     });
 
     it("stays below and scrolls inside when there is no room above either", async () => {
-        stubLayout({ toggle: box(900, 50, 40, 40), menu: box(0, 0, 160, 700) });
+        stubLayout({ toggle: box(900, 50, 40, 40), menu: { width: 160, height: 700 } });
         const target = mountDropdown();
         await open(target);
 
-        expect(menuElement(target).style.top).toBe("");
-        expect(menuElement(target).style.maxHeight).toBe("670px");
+        expect(menuElement(target).style.top).toBe("98px");
+        expect(menuElement(target).style.maxHeight).toBe("662px");
         expect(menuElement(target).style.overflowY).toBe("auto");
     });
 
     it("opens on the larger side and scrolls inside when the menu fits on neither", async () => {
-        stubLayout({ toggle: box(900, 380, 40, 40), menu: box(0, 0, 160, 700) });
+        stubLayout({ toggle: box(900, 380, 40, 40), menu: { width: 160, height: 700 } });
         const target = mountDropdown();
         await open(target);
 
         expect(menuElement(target).style.maxHeight).toBe("364px");
         expect(menuElement(target).style.overflowY).toBe("auto");
-        expect(menuElement(target).style.top).toBe("-372px");
+        expect(menuElement(target).style.top).toBe("8px");
         expect(menuElement(target).classList.contains("rounded-t-xl")).toBe(true);
     });
 
@@ -386,89 +408,125 @@ describe("Dropdown vertical placement", () => {
         expect(menuElement(target).style.overflowY).toBe("");
     });
 
-    it("uses the closest scroll container when it is tighter than the viewport", async () => {
-        stubLayout({ toggle: box(900, 300, 40, 40), menu, container: box(0, 0, 1000, 380) });
+    it("opens below inside a scroll container that ends there, because the container does not clip it", async () => {
+        stubLayout({ toggle: box(900, 300, 40, 40), menu });
         const target = mountDropdown();
-        const scroller = document.createElement("div");
-        scroller.className = "scroll-x-only";
-        document.body.append(scroller);
-        scroller.append(target);
+        insideScroller(target);
         await open(target);
 
-        expect(menuElement(target).style.top).toBe("-108px");
+        expect(menuElement(target).classList.contains("fixed")).toBe(true);
+        expect(menuElement(target).style.top).toBe("348px");
+    });
+
+    it("follows the trigger when the page scrolls or the window changes while it is open", async () => {
+        const layout = { toggle: box(900, 100, 40, 40), menu };
+        stubLayout(layout);
+        const target = mountDropdown();
+        await open(target);
+
+        layout.toggle = box(900, 60, 40, 40);
+        document.dispatchEvent(new Event("scroll"));
+        flushSync();
+        expect(menuElement(target).style.top).toBe("108px");
+
+        layout.toggle = box(900, 700, 40, 40);
+        window.dispatchEvent(new Event("resize"));
+        flushSync();
+        expect(menuElement(target).style.top).toBe("592px");
+    });
+
+    it("is placed again when items that arrive late make it taller", async () => {
+        const observers: (() => void)[] = [];
+        vi.stubGlobal(
+            "ResizeObserver",
+            class {
+                constructor(callback: () => void) {
+                    observers.push(callback);
+                }
+                observe() {}
+                unobserve() {}
+                disconnect() {}
+            },
+        );
+        try {
+            const layout = { toggle: box(900, 600, 40, 40), menu: { width: 160, height: 100 } };
+            stubLayout(layout);
+            const target = mountDropdown();
+            await open(target);
+            expect(menuElement(target).style.top).toBe("648px");
+
+            layout.menu = { width: 160, height: 140 };
+            observers.forEach((report) => report());
+            flushSync();
+
+            expect(menuElement(target).style.top).toBe("452px");
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("focuses the first item only once the menu is visible", async () => {
+        stubLayout({ toggle: box(900, 100, 40, 40), menu });
+        const target = mountDropdown();
+        const visibility: string[] = [];
+        const focus = HTMLElement.prototype.focus;
+        vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options) {
+            if (this.matches('[role="menuitem"]')) visibility.push(menuElement(target).style.visibility);
+            focus.call(this, options);
+        });
+        await open(target);
+
+        expect(visibility).toEqual(["visible"]);
     });
 });
 
 describe("Dropdown horizontal placement", () => {
     it("stays right-aligned when the left edge is inside the window", async () => {
-        stubLayout({ toggle: box(900, 100, 40, 40), menu: box(780, 0, 160, 100) });
+        stubLayout({ toggle: box(900, 100, 40, 40), menu: { width: 160, height: 100 } });
         const target = mountDropdown();
         await open(target);
 
-        const classes = menuElement(target).classList;
-        expect(classes.contains("right-0")).toBe(true);
-        expect(classes.contains("left-0")).toBe(false);
+        expect(menuElement(target).style.left).toBe("780px");
     });
 
-    it("aligns to the trigger's left edge when the left edge would fall below 8px", async () => {
-        stubLayout({ toggle: box(10, 100, 40, 40), menu: box(-100, 0, 160, 100) });
+    it("starts 8px from the edge when right-aligned it would leave the window on the left", async () => {
+        stubLayout({ toggle: box(10, 100, 40, 40), menu: { width: 160, height: 100 } });
         const target = mountDropdown();
         await open(target);
 
-        const classes = menuElement(target).classList;
-        expect(classes.contains("left-0")).toBe(true);
-        expect(classes.contains("right-auto")).toBe(true);
-        expect(classes.contains("right-0")).toBe(false);
+        expect(menuElement(target).style.left).toBe("8px");
     });
 
-    it("aligns to the trigger's left edge when the left edge would leave the scroll container", async () => {
-        stubLayout({ toggle: box(250, 100, 40, 40), menu: box(20, 0, 245, 100), container: box(40, 0, 260, 400) });
+    it("stays right-aligned when it reaches past the left edge of a scroll container", async () => {
+        stubLayout({ toggle: box(250, 100, 40, 40), menu: { width: 245, height: 100 } });
         const target = mountDropdown();
-        const scroller = document.createElement("div");
-        scroller.className = "scroll-x-only";
-        document.body.append(scroller);
-        scroller.append(target);
+        insideScroller(target);
         await open(target);
 
-        const classes = menuElement(target).classList;
-        expect(classes.contains("left-0")).toBe(true);
-        expect(classes.contains("right-0")).toBe(false);
+        expect(menuElement(target).style.left).toBe("45px");
     });
 
     it("measures again after a resize on the next opening", async () => {
-        const layout = { toggle: box(10, 100, 40, 40), menu: box(-100, 0, 160, 100) };
+        const layout = { toggle: box(10, 100, 40, 40), menu: { width: 160, height: 100 } };
         stubLayout(layout);
         const target = mountDropdown();
         await open(target);
-        expect(menuElement(target).classList.contains("left-0")).toBe(true);
+        expect(menuElement(target).style.left).toBe("8px");
 
         await open(target);
         await wait(50);
-        layout.menu = box(300, 0, 160, 100);
+        layout.toggle = box(420, 100, 40, 40);
         await open(target);
 
-        const classes = menuElement(target).classList;
-        expect(classes.contains("right-0")).toBe(true);
-        expect(classes.contains("left-0")).toBe(false);
+        expect(menuElement(target).style.left).toBe("300px");
     });
 
-    it("shifts a left-aligned menu back into the window when it would leave on the right", async () => {
-        vi.stubGlobal("innerWidth", 320);
-        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-            if (this.matches(".dropdown-toggle")) return rectOf(box(150, 100, 40, 40));
-            if (this.matches('ul[role="menu"]')) {
-                return rectOf(this.classList.contains("left-0") ? box(150, 0, 300, 100) : box(-100, 0, 300, 100));
-            }
-            return rectOf(box(0, 0, 0, 0));
-        });
-        try {
-            const target = mountDropdown();
-            await open(target);
+    it("keeps a menu inside a window that is hardly wider than the menu", async () => {
+        stubLayout({ toggle: box(150, 100, 40, 40), menu: { width: 300, height: 100 }, windowWidth: 320 });
+        const target = mountDropdown();
+        await open(target);
 
-            expect(menuElement(target).style.left).toBe("-138px");
-        } finally {
-            vi.unstubAllGlobals();
-        }
+        expect(menuElement(target).style.left).toBe("8px");
     });
 
     it("lets the labels wrap and keeps the menu inside the window width", async () => {

@@ -1,5 +1,4 @@
 import adapter from '@sveltejs/adapter-node';
-import { enhancedImages } from '@sveltejs/enhanced-img';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
@@ -12,7 +11,6 @@ const packageJson = JSON.parse(fs.readFileSync('./package.json', 'utf-8'));
 
 export default defineConfig({
 	plugins: [
-		enhancedImages(),
 		openapiPlugin(openapiOptions(packageJson.version)),
 		tailwindcss(),
 		sveltekit({
@@ -27,7 +25,6 @@ export default defineConfig({
 		})
 	],
 	test: { include: ['src/**/*.{test,spec}.{js,ts}'] },
-	ssr: { noExternal: ['three'] },
 	...(process.env.WANDERER_ENV == "dev" ? {
 		server: {
 			// https: {

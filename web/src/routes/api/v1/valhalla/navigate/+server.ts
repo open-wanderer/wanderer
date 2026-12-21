@@ -1,15 +1,12 @@
-import { handleError } from '#lib/util/api_util.ts';
-import { NavigateRequestSchema } from '#lib/models/api/valhalla_navigate_schema.ts';
-import { error, json, type RequestEvent } from '@sveltejs/kit';
-import { getValhallaUrl } from '#lib/server/valhalla.ts';
-import { stitchNavigateTrips, traceCostingOptions, traceRouteTrips } from '#lib/server/valhalla_trace.ts';
+import { forwardValhalla } from "#lib/server/valhalla_forward.ts";
+import type { RequestEvent } from "@sveltejs/kit";
 
 /**
  * @swagger
  * /api/v1/valhalla/navigate:
  *   post:
  *     summary: Get turn-by-turn navigation maneuvers
- *     description: Accepts a trail waypoint array and returns a structured maneuver list with decoded shape points for Flutter navigation
+ *     description: Accepts a trail waypoint array and returns a structured maneuver list with decoded shape points for Flutter navigation. Each Valhalla request is bounded at 15 seconds.
  *     tags:
  *       - Valhalla
  *     requestBody:
@@ -69,56 +66,12 @@ import { stitchNavigateTrips, traceCostingOptions, traceRouteTrips } from '#lib/
  *                     items:
  *                       type: number
  *       400:
- *         description: Invalid request body or missing VALHALLA_URL
+ *         description: Invalid request body or routing not configured on the backend
  *       401:
  *         description: Unauthorized
  *       502:
- *         description: Valhalla upstream error
+ *         description: Valhalla request failed or answered an error
  */
-export async function POST(event: RequestEvent) {
-  if (!event.locals.user) {
-    return error(401, "Unauthorized");
-  }
-
-  try {
-    // Check the base before appending the path: null + '/trace_route' would be the
-    // truthy string "null/trace_route".
-    const valhallaUrl = getValhallaUrl();
-    const navigateUrl = valhallaUrl + '/trace_route';
-    if (!valhallaUrl) {
-      return json({ message: "VALHALLA_URL not set" }, { status: 400 });
-    }
-
-    const body = NavigateRequestSchema.parse(await event.request.json());
-
-    const costingOptions = traceCostingOptions(body.costing);
-    const valhallaReq = {
-      shape: body.shape,
-      costing: body.costing,
-      directions_type: "instructions",
-      shape_match: "map_snap",
-      ...(costingOptions && { costing_options: costingOptions }),
-    };
-
-    const res = await event.fetch(navigateUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(valhallaReq),
-    });
-
-    if (!res.ok) {
-      const detail = await res.text();
-      return json({ message: "valhalla_error", detail }, { status: 502 });
-    }
-
-    const data = await res.json();
-    const trips = traceRouteTrips(data);
-    if (trips.length === 0) {
-      return json({ message: "valhalla_error", detail: "unexpected response shape" }, { status: 502 });
-    }
-
-    return json(stitchNavigateTrips(trips));
-  } catch (e: any) {
-    return handleError(e);
-  }
+export async function POST(event: RequestEvent): Promise<Response> {
+  return forwardValhalla(event, "navigate");
 }

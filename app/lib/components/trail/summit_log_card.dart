@@ -8,6 +8,7 @@ import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/base/wanderer_photo.dart';
 import 'package:wanderer/components/trail/photo_collage.dart';
 import 'package:wanderer/components/trail/stat_chip.dart';
+import 'package:wanderer/components/trail/summit_log_elevation_menu.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/summit_log.dart';
 import 'package:wanderer/provider/auth_provider.dart';
@@ -161,6 +162,11 @@ class SummitLogCard extends ConsumerWidget {
                               size: 13,
                               color: Colors.grey[500],
                             ),
+                          if (summitLogHasElevationMenu(
+                            summitLog,
+                            user.actorId,
+                          ))
+                            SummitLogElevationMenu(summitLog: summitLog),
                         ],
                       ),
 

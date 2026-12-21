@@ -10,7 +10,8 @@
 
 <script lang="ts">
     import { closeDropdownOnEscape } from "#lib/util/dropdown_escape.ts";
-    import { tick, type Snippet } from "svelte";
+    import { placeDropdownMenu, type DropdownPlacement } from "#lib/util/dropdown_position.ts";
+    import { flushSync, tick, type Snippet } from "svelte";
     import { fly } from "svelte/transition";
 
     interface Props {
@@ -18,9 +19,10 @@
         size?: string;
         children?: Snippet<[any]>;
         onchange?: (item: DropdownItem) => void;
+        onmenuopen?: () => void;
     }
 
-    let { items = [], size = "regular", children, onchange }: Props = $props();
+    let { items = [], size = "regular", children, onchange, onmenuopen }: Props = $props();
 
     let isOpen = $state(false);
     let dropdownRoot: HTMLDivElement;
@@ -36,10 +38,10 @@
         if (event.isComposing || event.defaultPrevented) return;
         const active = document.activeElement;
         if (
-            !dropdownElement ||
+            !menuElement ||
             !active ||
             !dropdownRoot.contains(active) ||
-            dropdownElement.contains(active)
+            menuElement.contains(active)
         ) {
             return;
         }
@@ -47,66 +49,10 @@
         focusItem(event.key === "ArrowDown" ? 0 : -1);
     }
 
-    let dropdownElement: HTMLUListElement | undefined = $state();
+    let menuElement: HTMLUListElement | undefined = $state();
     let dropdownToggleElement: HTMLDivElement;
-
-    const EDGE_MARGIN = 8;
-
-    // The smallest height a menu is squeezed to when the window leaves it less room.
-    const MIN_MENU_HEIGHT = 96;
-
-    // Opens the menu where it can be read: upwards when the space below, bounded by the
-    // window and the closest scroll container, is too small and the space above is not;
-    // on the larger side, scrolling inside itself, when it fits on neither; and aligned to
-    // the trigger's left edge when right-aligned it would leave the window or the container.
-    function placeMenu(menu: HTMLUListElement) {
-        menu.style.top = "";
-        menu.style.left = "";
-        menu.style.maxHeight = "";
-        menu.style.overflowY = "";
-        menu.classList.remove("left-0", "right-auto", "rounded-t-xl");
-        menu.classList.add("right-0", "rounded-b-xl");
-
-        const toggleRect = dropdownToggleElement.getBoundingClientRect();
-        const menuRect = menu.getBoundingClientRect();
-        const containerRect = menu.closest(".scroll-x-only")?.getBoundingClientRect();
-
-        const spaceBelow =
-            Math.min(window.innerHeight, containerRect?.bottom ?? Infinity) -
-            toggleRect.bottom;
-        const spaceAbove = toggleRect.top - Math.max(0, containerRect?.top ?? 0);
-
-        const fitsBelow = spaceBelow >= menuRect.height;
-        const above = !fitsBelow && spaceAbove > spaceBelow;
-        const fitsSide = above ? spaceAbove > menuRect.height : fitsBelow;
-        let height = menuRect.height;
-        if (!fitsSide) {
-            const room = above ? spaceAbove - 2 * EDGE_MARGIN : spaceBelow - EDGE_MARGIN;
-            height = Math.min(menuRect.height, Math.max(room, MIN_MENU_HEIGHT));
-            menu.style.maxHeight = `${height}px`;
-            menu.style.overflowY = "auto";
-        }
-        if (above) {
-            menu.classList.remove("rounded-b-xl");
-            menu.classList.add("rounded-t-xl");
-            menu.style.top = `${-EDGE_MARGIN - height}px`;
-        }
-
-        const leftBound = Math.max(EDGE_MARGIN, containerRect?.left ?? 0);
-        const rightBound = Math.min(
-            window.innerWidth - EDGE_MARGIN,
-            containerRect?.right ?? Infinity,
-        );
-        if (menuRect.left < leftBound) {
-            menu.classList.remove("right-0");
-            menu.classList.add("left-0", "right-auto");
-            const aligned = menu.getBoundingClientRect();
-            const overflow = aligned.right - rightBound;
-            if (overflow > 0) {
-                menu.style.left = `${-Math.min(overflow, Math.max(aligned.left - leftBound, 0))}px`;
-            }
-        }
-    }
+    let originProbe: HTMLSpanElement | undefined = $state();
+    let placement: DropdownPlacement | undefined = $state();
 
     export async function toggleMenu(e: MouseEvent | KeyboardEvent) {
         e.stopPropagation();
@@ -119,15 +65,20 @@
         isOpen = !isOpen;
 
         if (!isOpen) return;
+        placement = undefined;
+        onmenuopen?.();
         await tick();
-        if (!isOpen) return;
-        if (dropdownElement) placeMenu(dropdownElement);
-        if (byKeyboard) focusItem(0);
+        if (!isOpen || !menuElement) return;
+        placeMenu(menuElement);
+        if (!byKeyboard) return;
+        // The menu is hidden until its placement is rendered, and hidden items can't take focus.
+        flushSync();
+        focusItem(0);
     }
 
     function menuItemElements() {
         return Array.from(
-            dropdownElement?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+            menuElement?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
         );
     }
 
@@ -136,8 +87,8 @@
         if (entries.length === 0) return;
         const entry = entries[(index + entries.length) % entries.length];
         entry.focus({ preventScroll: true });
-        // A menu that fits neither above nor below the trigger reaches past the window,
-        // and the focused item has to be seen; nothing moves when it already is.
+        // A menu taller than the room beside its trigger scrolls inside itself, and the
+        // focused item has to be seen; nothing moves when it already is.
         entry.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
 
@@ -180,6 +131,50 @@
         e.preventDefault();
         e.stopPropagation();
     }
+
+    function placeMenu(menu: HTMLUListElement): void {
+        const toggle = dropdownToggleElement.getBoundingClientRect();
+        // A max height from an earlier placement must not hide how tall the menu really is.
+        const borders = menu.offsetHeight - menu.clientHeight;
+        const origin = originProbe?.getBoundingClientRect();
+        placement = placeDropdownMenu({
+            toggle,
+            menu: { width: menu.offsetWidth, height: menu.scrollHeight + borders },
+            viewport: {
+                width: document.documentElement.clientWidth,
+                height: window.innerHeight,
+            },
+            origin: { x: origin?.left ?? 0, y: origin?.top ?? 0 },
+        });
+    }
+
+    // The menu is fixed so overflow ancestors cannot clip it; it is measured when it opens,
+    // again when its size changes (late items) and when the page scrolls or resizes.
+    $effect(() => {
+        const menu = menuElement;
+        if (!isOpen || !menu) return;
+
+        let active = true;
+        const replace = () => {
+            if (active) placeMenu(menu);
+        };
+        const handleScroll = (event: Event) => {
+            if (event.target instanceof Node && menu.contains(event.target)) return;
+            replace();
+        };
+
+        const observer = new ResizeObserver(replace);
+        observer.observe(menu);
+        window.addEventListener("resize", replace);
+        document.addEventListener("scroll", handleScroll, true);
+
+        return () => {
+            active = false;
+            observer.disconnect();
+            window.removeEventListener("resize", replace);
+            document.removeEventListener("scroll", handleScroll, true);
+        };
+    });
 
     function closeMenu() {
         isOpen = false;
@@ -228,14 +223,29 @@
     </div>
 
     {#if isOpen}
+        <!-- Zero-size fixed probe: its position is the origin of the containing block for fixed descendants
+             (0, 0 unless a transformed or filtered ancestor establishes one). -->
+        <span
+            aria-hidden="true"
+            class="fixed top-0 left-0 w-0 h-0 pointer-events-none"
+            style="transition: none"
+            bind:this={originProbe}
+        ></span>
         <ul
-            class="menu absolute w-max max-w-[calc(100vw-1rem)] bg-menu-background border border-input-border shadow-md rounded-l-xl rounded-b-xl right-0 overflow-hidden"
+            class="menu fixed w-max max-w-[calc(100vw-1rem)] bg-menu-background border border-input-border shadow-md rounded-l-xl overflow-hidden"
             class:none={isOpen}
+            class:rounded-b-xl={!placement?.upward}
+            class:rounded-t-xl={placement?.upward}
             role="menu"
             style="z-index: 1001"
+            style:visibility={placement ? "visible" : "hidden"}
+            style:top="{placement?.top ?? 0}px"
+            style:left="{placement?.left ?? 0}px"
+            style:max-height={placement?.maxHeight != null ? `${placement.maxHeight}px` : undefined}
+            style:overflow-y={placement?.maxHeight != null ? "auto" : undefined}
             in:fly={{ y: -10, duration: 150 }}
             out:fly={{ y: -10, duration: 150 }}
-            bind:this={dropdownElement}
+            bind:this={menuElement}
         >
             {#each items as item}
                 {#if item.separator}

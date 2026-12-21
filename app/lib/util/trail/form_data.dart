@@ -55,8 +55,8 @@ extension TrailFormData on Trail {
     ];
 
     // Sent on update too, not just create — otherwise an edited route's
-    // track would be silently dropped. Resending unchanged gpxData on a
-    // metadata-only update is harmless since it just replaces the file.
+    // track would be silently dropped. The server keeps the stored file when
+    // the bytes are unchanged, so a metadata-only update is not re-measured.
     final gpxData = expand?.gpxData;
     if (gpxData != null) {
       files.add(

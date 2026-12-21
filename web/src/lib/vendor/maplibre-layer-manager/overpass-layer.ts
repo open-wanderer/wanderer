@@ -106,7 +106,7 @@ export class OverpassLayer implements BaseLayer {
 
         if (this.map.project(this.currentPopupCoordinates as M.LngLatLike).dist(this.map.project(e.lngLat)) > 60) {
             this.popup.remove();
-            this.map.off("mousemove", this.distanceNotifier)
+            this.map.off("mousemove", this.distanceNotifierBinded)
             this.currentPopupCoordinates = null;
         }
     }

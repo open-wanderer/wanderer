@@ -59,7 +59,7 @@
 
     async function revealTrail() {
         const key = recordKey;
-        const revealed = await trails_show(id, handle, share, true, fetch, {
+        const revealed = await trails_show(id, handle, share, "track", fetch, {
             showBlocked: trail.author,
         });
         reveal = { key, trail: revealed };

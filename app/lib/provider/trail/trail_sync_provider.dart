@@ -24,6 +24,7 @@ import 'package:wanderer/util/trail/form_data.dart';
 import 'package:wanderer/util/local/id.dart';
 import 'package:wanderer/store/local_photo_store.dart';
 import 'package:wanderer/store/local_trail_store.dart';
+import 'package:wanderer/util/gpx/gpx_error.dart';
 import 'package:wanderer/util/local/sync_backoff.dart';
 
 part 'trail_sync_provider.g.dart';
@@ -323,6 +324,9 @@ class TrailSync extends _$TrailSync {
         // to find `[]` -- the value `TrailEntity.fromModel` leaves behind --
         // and step 4 persisted that emptiness before deleting the on-disk
         // copies.
+        //
+        // The server's measurements ride along too, so the row shows the
+        // same numbers as the web. Moving time stays the client's.
         final body = response.data;
         final rawBody = body is Map ? body : const {};
         final rawId = rawBody['id'];
@@ -346,6 +350,7 @@ class TrailSync extends _$TrailSync {
             serverPhotoFilenames: rawPhotos is List
                 ? rawPhotos.whereType<String>().toList()
                 : null,
+            measurements: ServerTrailMeasurements.fromRawBody(rawBody),
           );
         }
 
@@ -459,13 +464,20 @@ class TrailSync extends _$TrailSync {
       // caught here rather than escaping the notifier. The photo directory
       // is deliberately NOT deleted on failure; the retry still needs it.
       debugPrint('trail_sync_provider: drain failed for "$localId": $e\n$st');
-      recordDrainFailure(
-        store,
-        localId: localId,
-        now: DateTime.now(),
-        maxAttempts: kMaxSyncAttempts,
-        backoff: syncBackoffDelay,
-      );
+      // The server refused the file itself: every retry would upload it again
+      // and fail the same way.
+      final refusal = gpxErrorCode(e);
+      if (refusal != null) {
+        recordDrainRefusal(store, localId: localId, code: refusal);
+      } else {
+        recordDrainFailure(
+          store,
+          localId: localId,
+          now: DateTime.now(),
+          maxAttempts: kMaxSyncAttempts,
+          backoff: syncBackoffDelay,
+        );
+      }
       // A mounted detail screen must re-read the row's new failed or
       // backed-off state, otherwise its sync section keeps showing a stale
       // pending state with an Upload now button.

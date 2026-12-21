@@ -125,7 +125,7 @@ describe("trails_show", () => {
             Response.json({ id: "trail00000000001", expand: {} }),
         );
 
-        await trails_show("trail00000000001", handle, share, false, request);
+        await trails_show("trail00000000001", handle, share, "none", request);
 
         expect(request).toHaveBeenCalledOnce();
         const url = new URL(String(request.mock.calls[0][0]), "https://wanderer.test");
@@ -139,6 +139,6 @@ describe("trails_show", () => {
         const refusal = { status: 403, message: "x", data: { content: { code: "suspended" } } };
         const request = vi.fn(async () => Response.json(refusal, { status: 403 }));
 
-        await expect(trails_show("trail00000000001", undefined, undefined, false, request)).rejects.toMatchObject({ status: 403, detail: refusal.data });
+        await expect(trails_show("trail00000000001", undefined, undefined, "none", request)).rejects.toMatchObject({ status: 403, detail: refusal.data });
     });
 });

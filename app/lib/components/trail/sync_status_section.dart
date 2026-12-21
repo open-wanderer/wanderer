@@ -8,6 +8,7 @@ import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/theme/sync_state_colors.dart';
+import 'package:wanderer/util/gpx/gpx_error.dart';
 
 /// The detail screen's flat sync-status block for an unsynced trail, with the
 /// right action for each state.
@@ -107,7 +108,9 @@ class SyncStatusSection extends ConsumerWidget {
           color: colors.icon,
         );
         title = l10n.sync_section_failed_title;
-        body = l10n.sync_section_failed_body;
+        body =
+            gpxCodeMessage(l10n, trail.syncErrorCode) ??
+            l10n.sync_section_failed_body;
         if (localId != null) {
           actions.add(
             ElevatedButton(

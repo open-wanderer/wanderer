@@ -204,8 +204,10 @@ type TrailSendInput struct {
 	Instance InstanceRef    `json:"instance"`
 	Auth     map[string]any `json:"auth,omitempty"`
 	Config   map[string]any `json:"config,omitempty"`
-	Name     string         `json:"name,omitempty"`
-	Trail    Track          `json:"trail"`
+	// TrailID identifies the wanderer trail being sent. Older hosts omit it.
+	TrailID string `json:"trailId,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Trail   Track  `json:"trail"`
 }
 
 type TrailSendPlan struct {
