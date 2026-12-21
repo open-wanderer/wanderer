@@ -139,7 +139,13 @@ class WandererButton extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (icon != null) ...[FaIcon(icon, size: 16), const SizedBox(width: 8)],
-        ?child,
+        if (child != null)
+          Flexible(
+            child: DefaultTextStyle.merge(
+              textAlign: TextAlign.center,
+              child: child!,
+            ),
+          ),
       ],
     );
   }

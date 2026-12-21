@@ -1,0 +1,103 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:wanderer/actions/guard_online.dart';
+import 'package:wanderer/components/moderation/block_confirm_dialog.dart';
+import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/toast_provider.dart';
+import 'package:wanderer/util/format.dart';
+
+/// Asks for confirmation and then blocks [actor] for the signed-in account.
+///
+/// Returns true when the block went through. Offline, nothing is sent and the
+/// offline toast shows. A failed block shows an error toast; a successful one
+/// shows a toast only when [toastOnDone] is set, for screens that stay as they
+/// are and so give no other sign of the change.
+Future<bool> confirmAndBlockUser(
+  BuildContext context,
+  WidgetRef ref,
+  Actor actor, {
+  bool toastOnDone = false,
+}) async {
+  final l10n = AppLocalizations.of(context)!;
+  if (!guardOnline(ref, l10n)) return false;
+  final accountId = ref.read(authProvider).value?.id;
+  if (accountId == null) return false;
+
+  final toasts = ref.read(toastProvider.notifier);
+  final blockedUsers = ref.read(blockedUsersProvider.notifier);
+  final acct = actorHandle(actor.preferredUsername, actor.domain);
+
+  BlockOutcome? outcome;
+  final done = await showBlockConfirmDialog(
+    context,
+    acct: acct,
+    onConfirm: () async {
+      outcome = await blockedUsers.block(actor, forAccount: accountId);
+      return outcome == BlockOutcome.done;
+    },
+  );
+
+  switch (outcome) {
+    case BlockOutcome.done when toastOnDone:
+      toasts.add(
+        ToastMessage(
+          type: ToastType.success,
+          icon: FontAwesomeIcons.check,
+          text: l10n.user_blocked(acct),
+        ),
+      );
+    case BlockOutcome.failed:
+      toasts.add(_error(l10n.error_blocking_user));
+    case BlockOutcome.limit:
+      toasts.add(_error(l10n.error_blocking_user_limit(kMaxBlocks)));
+    case BlockOutcome.done || BlockOutcome.superseded || null:
+      break;
+  }
+  return done;
+}
+
+/// Lifts the block on [actorId] for the signed-in account and shows the
+/// result as a toast. Returns true when the block is gone.
+Future<bool> unblockUser(
+  BuildContext context,
+  WidgetRef ref, {
+  required String actorId,
+  required String acct,
+}) async {
+  final l10n = AppLocalizations.of(context)!;
+  if (!guardOnline(ref, l10n)) return false;
+  final accountId = ref.read(authProvider).value?.id;
+  if (accountId == null) return false;
+
+  final toasts = ref.read(toastProvider.notifier);
+  final outcome = await ref
+      .read(blockedUsersProvider.notifier)
+      .unblock(actorId, forAccount: accountId);
+
+  switch (outcome) {
+    case BlockOutcome.done:
+      toasts.add(
+        ToastMessage(
+          type: ToastType.success,
+          icon: FontAwesomeIcons.check,
+          text: l10n.user_unblocked(acct),
+        ),
+      );
+      return true;
+    case BlockOutcome.superseded:
+      return false;
+    case BlockOutcome.failed || BlockOutcome.limit:
+      toasts.add(_error(l10n.error_unblocking_user));
+      return false;
+  }
+}
+
+ToastMessage _error(String text) => ToastMessage(
+  type: ToastType.error,
+  icon: FontAwesomeIcons.circleExclamation,
+  text: text,
+);

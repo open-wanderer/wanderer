@@ -262,4 +262,15 @@ void main() {
       expect(result.truncated, isFalse);
     });
   });
+
+  group('actorHandle', () {
+    test('includes the domain of a remote actor', () {
+      expect(actorHandle('bob', 'other.example'), '@bob@other.example');
+    });
+
+    test('leaves out a missing or empty domain', () {
+      expect(actorHandle('bob', null), '@bob');
+      expect(actorHandle('bob', ''), '@bob');
+    });
+  });
 }

@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:maplibre/maplibre.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -43,7 +45,32 @@ class MapTrailSearch extends _$MapTrailSearch {
       if (next != null) _removeTrail(next.id);
     });
 
+    // A block takes effect at once: the blocked author's hits leave the list
+    // here, and the last bounds are searched again so that an unblock brings
+    // them back without the user moving the map.
+    ref.listen(blockedUsersProvider, (previous, next) {
+      if (previous == null || previous.accountId != next.accountId) return;
+
+      final added = next.actorIds.difference(previous.actorIds);
+      if (added.isNotEmpty) _removeAuthors(added);
+
+      if (_lastBounds != null && !setEquals(previous.actorIds, next.actorIds)) {
+        _debounce?.cancel();
+        unawaited(_executeSearch(_lastBounds!));
+      }
+    });
+
     return [];
+  }
+
+  void _removeAuthors(Set<String> authors) {
+    final current = state.value;
+    if (current == null) return;
+    final remaining = current
+        .where((t) => !authors.contains(t.author))
+        .toList();
+    if (remaining.length == current.length) return;
+    state = AsyncData(remaining);
   }
 
   void _removeTrail(String id) {
@@ -119,7 +146,11 @@ class MapTrailSearch extends _$MapTrailSearch {
       );
 
       final List<dynamic> hits = response.data['hits'] ?? [];
-      return hits.map((json) => TrailSearchResult.fromJson(json)).toList();
+      final blocks = ref.read(blockedUsersProvider);
+      return hits
+          .map((json) => TrailSearchResult.fromJson(json))
+          .where((trail) => !blocks.contains(trail.author))
+          .toList();
     });
   }
 }

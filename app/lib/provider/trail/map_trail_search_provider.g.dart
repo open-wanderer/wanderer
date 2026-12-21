@@ -50,7 +50,7 @@ final class MapTrailSearchProvider
   }
 }
 
-String _$mapTrailSearchHash() => r'44bb3116400449427cc8e935f598102aab44dfbe';
+String _$mapTrailSearchHash() => r'61d6a5178a7b79396ffeeb0d611381376700c1ce';
 
 final class MapTrailSearchFamily extends $Family
     with

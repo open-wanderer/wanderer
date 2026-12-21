@@ -1,0 +1,409 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+
+/// A request the server received.
+class LoggedRequest {
+  final String method;
+
+  /// The path below `/api/v1`, for example `/block/abc`.
+  final String path;
+  final Map<String, dynamic> query;
+  final Object? body;
+
+  const LoggedRequest(this.method, this.path, this.query, this.body);
+
+  @override
+  String toString() => '$method $path';
+}
+
+/// A user of the fake server.
+class TestActor {
+  final String id;
+  final String preferredUsername;
+  final String? domain;
+  final String username;
+  final String? summary;
+  final String? icon;
+
+  const TestActor({
+    required this.id,
+    required this.preferredUsername,
+    this.domain,
+    String? username,
+    this.summary,
+    this.icon,
+  }) : username = username ?? preferredUsername;
+
+  String get handle =>
+      domain == null ? '@$preferredUsername' : '@$preferredUsername@$domain';
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'collectionId': 'activitypub_actors',
+    'collectionName': 'activitypub_actors',
+    'created': '2024-01-01 00:00:00.000Z',
+    'updated': '2024-01-01 00:00:00.000Z',
+    'username': username,
+    'preferred_username': preferredUsername,
+    'domain': ?domain,
+    'summary': ?summary,
+    'icon': ?icon,
+    'follower_count': 0,
+    'following_count': 0,
+    'iri': 'https://${domain ?? 'example.test'}/u/$preferredUsername',
+    'inbox': 'https://${domain ?? 'example.test'}/u/$preferredUsername/inbox',
+    'is_local': domain == null,
+    'public_key': 'key',
+    'last_fetched': '2024-01-01 00:00:00.000Z',
+    'user': 'user-$preferredUsername',
+  };
+
+  Actor toActor() => Actor.fromJson(toJson());
+}
+
+/// A trail the fake search returns.
+class TestTrail {
+  final String id;
+  final String author;
+
+  const TestTrail(this.id, this.author);
+
+  Map<String, dynamic> toSearchHit() => {
+    'id': id,
+    'author': author,
+    'author_name': 'author',
+    'author_avatar': '',
+    'name': id,
+    'description': '',
+    'location': '',
+    'distance': 1000.0,
+    'elevation_gain': 100.0,
+    'elevation_loss': 100.0,
+    'duration': 3600.0,
+    'difficulty': 0,
+    'completed': false,
+    'date': 0,
+    'created': 0,
+    'public': true,
+    'thumbnail': '',
+    'like_count': 0,
+    'gpx': '',
+    '_geo': {'lat': 47.0, 'lng': 11.0},
+  };
+}
+
+class _Block {
+  final String id;
+  final String blocked;
+  final String created;
+
+  const _Block(this.id, this.blocked, this.created);
+}
+
+class _Override {
+  final int status;
+  final Object? body;
+  const _Override(this.status, this.body);
+}
+
+/// A stateful stand-in for the endpoints the moderation code calls. It
+/// answers with the shapes the real server produces and keeps the blocks per
+/// account, so a block sent in a test shows up in the next list.
+///
+/// The account that sends the requests is [account]; change it to act as
+/// another user.
+class ModerationTestServer implements HttpClientAdapter {
+  ModerationTestServer({this.account = 'user-me'});
+
+  String account;
+
+  final Map<String, TestActor> actors = {};
+  final List<TestTrail> trails = [];
+
+  /// Every request in the order it arrived.
+  final List<LoggedRequest> requests = [];
+
+  final Map<String, List<_Block>> _blocks = {};
+  final Map<String, _Override> _overrides = {};
+  final Map<String, Completer<void>> _holds = {};
+  int _blockCounter = 0;
+
+  /// The requests of [method] whose path starts with [pathPrefix].
+  List<LoggedRequest> requestsOf(String method, String pathPrefix) => [
+    for (final r in requests)
+      if (r.method == method && r.path.startsWith(pathPrefix)) r,
+  ];
+
+  void addActor(TestActor actor) => actors[actor.id] = actor;
+
+  /// The actor ids [account] has blocked.
+  Set<String> blockedBy(String account) => {
+    for (final b in _blocks[account] ?? const <_Block>[]) b.blocked,
+  };
+
+  /// Records that [forAccount] blocked [actorId].
+  void blockFor(String forAccount, String actorId) =>
+      _addBlock(forAccount, actorId);
+
+  /// Puts [count] blocks into [forAccount], each on an actor of its own. The
+  /// later the block, the later its `created` value.
+  void seedBlocks(String forAccount, int count) {
+    for (var i = 0; i < count; i++) {
+      final actor = TestActor(
+        id: 'seed${(actors.length).toString().padLeft(9, '0')}x',
+        preferredUsername: 'seed$i',
+        domain: 'seed.example',
+      );
+      addActor(actor);
+      _addBlock(forAccount, actor.id);
+    }
+  }
+
+  /// Answers [method] [path] with [status] and [body] until
+  /// [clearOverrides] is called. [path] is matched as a prefix.
+  void respondWith(String method, String path, int status, [Object? body]) {
+    _overrides['$method $path'] = _Override(status, body);
+  }
+
+  void clearOverrides() => _overrides.clear();
+
+  /// Keeps the answer to [method] [path] back until the returned completer is
+  /// completed. Matched as a prefix.
+  Completer<void> hold(String method, String path) =>
+      _holds['$method $path'] = Completer<void>();
+
+  String _newBlockId() => 'blk${(++_blockCounter).toString().padLeft(12, '0')}';
+
+  String _stamp(int n) {
+    final t = DateTime.utc(2026, 12, 1).add(Duration(seconds: n));
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${t.year}-${two(t.month)}-${two(t.day)} '
+        '${two(t.hour)}:${two(t.minute)}:${two(t.second)}.000Z';
+  }
+
+  _Block _addBlock(String forAccount, String actorId) {
+    final list = _blocks.putIfAbsent(forAccount, () => []);
+    final existing = list.where((b) => b.blocked == actorId).firstOrNull;
+    if (existing != null) return existing;
+    final block = _Block(_newBlockId(), actorId, _stamp(_blockCounter + 1));
+    list.add(block);
+    return block;
+  }
+
+  static final _cursor = RegExp(
+    r'created < "([^"]+)" \|\| \(created = "[^"]+" && id < "([^"]+)"\)',
+  );
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final path = options.uri.path.replaceFirst(RegExp(r'^.*?/api/v1'), '');
+    final method = options.method;
+    requests.add(
+      LoggedRequest(method, path, options.uri.queryParameters, options.data),
+    );
+
+    for (final entry in _holds.entries.toList()) {
+      if ('$method $path'.startsWith(entry.key)) {
+        await entry.value.future;
+        _holds.remove(entry.key);
+      }
+    }
+
+    for (final entry in _overrides.entries) {
+      if ('$method $path'.startsWith(entry.key)) {
+        return _json(entry.value.body ?? {}, entry.value.status);
+      }
+    }
+
+    return _route(method, path, options);
+  }
+
+  ResponseBody _route(String method, String path, RequestOptions options) {
+    final query = options.uri.queryParameters;
+
+    if (method == 'GET' && path == '/block') return _listBlocks(query);
+
+    if (method == 'PUT' && path == '/block') {
+      final data = options.data;
+      final actorId = data is Map ? data['blocked'] as String? : null;
+      if (actorId == null) return _json({}, 400);
+      if (_blocks[account]?.length == kMaxBlocks &&
+          !blockedBy(account).contains(actorId)) {
+        return _json({
+          'status': 400,
+          'message': 'Failed to create record.',
+          'data': {
+            'blocked': {'code': 'block_limit', 'message': 'limit reached'},
+          },
+        }, 400);
+      }
+      final block = _addBlock(account, actorId);
+      return _json({
+        'id': block.id,
+        'blocked': block.blocked,
+        'blocker': account,
+        'created': block.created,
+      });
+    }
+
+    if (method == 'DELETE' && path.startsWith('/block/')) {
+      final id = path.substring('/block/'.length);
+      final list = _blocks[account] ?? [];
+      final before = list.length;
+      list.removeWhere((b) => b.id == id);
+      if (list.length == before) return _json({}, 404);
+      return _json({'acknowledged': true});
+    }
+
+    if (method == 'GET' && path.startsWith('/profile/')) {
+      final rest = path.substring('/profile/'.length);
+      final parts = rest.split('/');
+      final actor = actors.values
+          .where((a) => a.handle == Uri.decodeComponent(parts.first))
+          .firstOrNull;
+      if (actor == null) return _json({}, 404);
+      if (parts.length == 1) return _json({'actor': actor.toJson()});
+      if (parts[1] == 'feed') {
+        return _json({
+          'items': [],
+          'page': 1,
+          'perPage': 10,
+          'totalPages': 1,
+          'totalItems': 0,
+        });
+      }
+    }
+
+    if (method == 'POST' &&
+        path.startsWith('/profile/') &&
+        path.endsWith('/lists')) {
+      return _json({'hits': [], 'totalPages': 1});
+    }
+
+    if (method == 'GET' && (path == '/trail' || path == '/list')) {
+      return _json({'items': [], 'totalItems': 0});
+    }
+
+    if (method == 'GET' && path == '/follow') return _json({'items': []});
+
+    if (method == 'GET' && path == '/trail/filter') {
+      return _json({
+        'min_distance': 0.0,
+        'max_distance': 42000.0,
+        'min_elevation_gain': 0.0,
+        'max_elevation_gain': 3000.0,
+        'min_elevation_loss': 0.0,
+        'max_elevation_loss': 2500.0,
+        'min_duration': 0.0,
+        'max_duration': 86400.0,
+      });
+    }
+
+    if (method == 'POST' && path == '/search/trails') {
+      final blocked = blockedBy(account);
+      return _json({
+        'hits': [
+          for (final t in trails)
+            if (!blocked.contains(t.author)) t.toSearchHit(),
+        ],
+      });
+    }
+
+    if (method == 'POST' && path == '/search/trails/cluster') {
+      final blocked = blockedBy(account);
+      return _json({
+        'type': 'FeatureCollection',
+        'features': [
+          for (final t in trails)
+            if (!blocked.contains(t.author))
+              {
+                'type': 'Feature',
+                'geometry': {
+                  'type': 'Point',
+                  'coordinates': [11.0, 47.0],
+                },
+                'properties': {'id': t.id, 'point_count': 1},
+              },
+        ],
+      });
+    }
+
+    return _json({'message': 'unexpected request $method $path'}, 500);
+  }
+
+  ResponseBody _listBlocks(Map<String, dynamic> query) {
+    var rows = [...(_blocks[account] ?? const <_Block>[])];
+    rows.sort((a, b) {
+      final byCreated = b.created.compareTo(a.created);
+      return byCreated != 0 ? byCreated : b.id.compareTo(a.id);
+    });
+
+    final filter = query['filter'] as String?;
+    if (filter != null) {
+      final match = _cursor.firstMatch(filter);
+      if (match == null) return _json({'message': 'bad filter'}, 400);
+      final created = match.group(1)!;
+      final id = match.group(2)!;
+      rows = [
+        for (final b in rows)
+          if (b.created.compareTo(created) < 0 ||
+              (b.created == created && b.id.compareTo(id) < 0))
+            b,
+      ];
+    }
+
+    final perPage = (int.tryParse('${query['perPage']}') ?? 30).clamp(1, 1000);
+    final page = rows.take(perPage).toList();
+    return _json({
+      'items': [
+        for (final b in page)
+          {
+            'id': b.id,
+            'blocked': b.blocked,
+            'blocker': account,
+            'created': b.created,
+            'expand': {'blocked': ?actors[b.blocked]?.toJson()},
+          },
+      ],
+      'page': 1,
+      'perPage': perPage,
+      'totalItems': rows.length,
+      'totalPages': 1,
+    });
+  }
+
+  ResponseBody _json(Object body, [int status = 200]) =>
+      ResponseBody.fromString(
+        jsonEncode(body),
+        status,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// A [BlockedUsers] that starts from a fixed state and sends nothing, for
+/// tests that only need the set to hold a given answer.
+class StubBlockedUsers extends BlockedUsers {
+  StubBlockedUsers(this._initial);
+
+  final BlockedUsersState _initial;
+
+  @override
+  BlockedUsersState build() => _initial;
+
+  @override
+  Future<void> refresh() async {}
+}

@@ -231,3 +231,10 @@ String formatHtmlAsText(String? html) {
 /// `alice`.
 String usernameFromHandle(String handle) =>
     handle.replaceFirst('@', '').split('@').first;
+
+/// The handle of an actor as shown to people: `@alice@example.com`, or
+/// `@alice` when the actor lives on this server.
+String actorHandle(String preferredUsername, String? domain) =>
+    domain != null && domain.isNotEmpty
+    ? '@$preferredUsername@$domain'
+    : '@$preferredUsername';

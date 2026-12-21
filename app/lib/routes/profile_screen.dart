@@ -5,16 +5,20 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:wanderer/actions/block_user.dart';
 import 'package:wanderer/components/async_loader.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/base/wanderer_button.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/base/wanderer_offline_state.dart';
 import 'package:wanderer/components/list/list_card.dart';
+import 'package:wanderer/components/moderation/blocked_notice.dart';
+import 'package:wanderer/components/moderation/content_actions_menu.dart';
 import 'package:wanderer/components/profile/feed_item_card.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/follow_provider.dart';
@@ -35,6 +39,9 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   late final ScrollController _scrollController;
+  final FocusNode _noticeTitleFocus = FocusNode();
+  final FocusNode _nameFocus = FocusNode();
+  bool _unblocking = false;
 
   bool get isOwn => widget.handle == null;
 
@@ -53,6 +60,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _noticeTitleFocus.dispose();
+    _nameFocus.dispose();
     super.dispose();
   }
 
@@ -83,12 +92,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     // solely when there is no cached actor at all (a pre-upgrade install that
     // has not completed an auth refresh yet); offline, that still needs to
     // keep the settings gear reachable.
+    //
+    // Another user's profile also waits for the block set, because what it
+    // shows depends on it.
+    final waitingForBlocks =
+        !isOwn && ref.watch(blockedUsersProvider.select((s) => s.isLoading));
+
     return Scaffold(
-      body: actorAsync.when(
-        data: (actor) => _buildProfile(actor),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: isOwn ? _buildOwnProfileError : _buildRemoteProfileError,
-      ),
+      body: waitingForBlocks
+          ? const Center(child: CircularProgressIndicator())
+          : actorAsync.when(
+              data: (actor) => _buildProfile(actor),
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: isOwn ? _buildOwnProfileError : _buildRemoteProfileError,
+            ),
     );
   }
 
@@ -136,6 +153,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Widget _buildProfile(Actor actor) {
     final h = _handle;
+    final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
+    final blocked =
+        actor.id != ownActorId &&
+        ref.watch(blockedUsersProvider.select((s) => s.contains(actor.id)));
 
     return RefreshIndicator(
       color: Theme.of(context).colorScheme.onSurface,
@@ -192,7 +213,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   .copyWith(fontWeight: FontWeight.w600),
                             ),
                             Text(
-                              '@${actor.preferredUsername}${(actor.domain?.isNotEmpty == true) ? '@${actor.domain}' : ''}',
+                              actorHandle(
+                                actor.preferredUsername,
+                                actor.domain,
+                              ),
                               style: Theme.of(context).textTheme.labelMedium!
                                   .copyWith(fontWeight: FontWeight.normal),
                             ),
@@ -204,35 +228,55 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 },
               ),
               centerTitle: false,
-              background: _ProfileHeaderBackground(actor: actor, isOwn: isOwn),
+              background: _ProfileHeaderBackground(
+                actor: actor,
+                isOwn: isOwn,
+                showJoined: !blocked,
+                nameFocusNode: _nameFocus,
+              ),
             ),
             actions: _actionButtons(actor),
           ),
 
-          // Bio section
-          SliverToBoxAdapter(
-            child: _BioSection(summary: actor.summary, isOwn: isOwn),
-          ),
-
-          // Stats row — follower/following counts + follow button
-          SliverToBoxAdapter(
-            child: _StatsRow(actor: actor, isOwn: isOwn, handle: _handle),
-          ),
-
-          if (h != null)
-            // Trail / list count cards
+          if (blocked)
             SliverToBoxAdapter(
-              child: _CountsRow(handle: h, actorId: actor.id),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: BlockedNotice(
+                  kind: BlockedContentKind.profile,
+                  acct: actorHandle(actor.preferredUsername, actor.domain),
+                  isUnblocking: _unblocking,
+                  titleFocusNode: _noticeTitleFocus,
+                  onUnblock: () => _unblock(actor),
+                ),
+              ),
+            )
+          else ...[
+            // Bio section
+            SliverToBoxAdapter(
+              child: _BioSection(summary: actor.summary, isOwn: isOwn),
             ),
 
-          // Lists heading + preview
-          if (h != null) SliverToBoxAdapter(child: _ListsPreview(handle: h)),
-
-          // Feed
-          if (h != null)
+            // Stats row — follower/following counts + follow button
             SliverToBoxAdapter(
-              child: _FeedSection(handle: h, actor: actor, isOwn: isOwn),
+              child: _StatsRow(actor: actor, isOwn: isOwn, handle: _handle),
             ),
+
+            if (h != null)
+              // Trail / list count cards
+              SliverToBoxAdapter(
+                child: _CountsRow(handle: h, actorId: actor.id),
+              ),
+
+            // Lists heading + preview
+            if (h != null) SliverToBoxAdapter(child: _ListsPreview(handle: h)),
+
+            // Feed
+            if (h != null)
+              SliverToBoxAdapter(
+                child: _FeedSection(handle: h, actor: actor, isOwn: isOwn),
+              ),
+          ],
 
           // Bottom padding -- inside the shell's `extendBody` Scaffold the
           // bottom inset is the nav bar's full height, which overlaps the page.
@@ -242,6 +286,35 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _unblock(Actor actor) async {
+    setState(() => _unblocking = true);
+    final done = await unblockUser(
+      context,
+      ref,
+      actorId: actor.id,
+      acct: actorHandle(actor.preferredUsername, actor.domain),
+    );
+    if (!mounted) return;
+    setState(() => _unblocking = false);
+    if (done) _afterUnblock();
+  }
+
+  /// Reads the profile again, since the server hid parts of it while the user
+  /// was blocked, and moves focus to the name.
+  void _afterUnblock() {
+    final handle = widget.handle;
+    if (handle != null) ref.invalidate(profileProvider(handle));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _nameFocus.requestFocus();
+    });
+  }
+
+  void _afterBlock() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _noticeTitleFocus.requestFocus();
+    });
   }
 
   List<Widget> _actionButtons(Actor actor) {
@@ -257,7 +330,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ),
       ];
     } else {
-      return [SizedBox.shrink()];
+      return [
+        ContentActionsMenu(
+          author: actor,
+          iconSize: 16,
+          onBlocked: _afterBlock,
+          onUnblocked: _afterUnblock,
+        ),
+      ];
     }
   }
 }
@@ -269,46 +349,68 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 class _ProfileHeaderBackground extends StatelessWidget {
   final Actor actor;
   final bool isOwn;
-  const _ProfileHeaderBackground({required this.actor, required this.isOwn});
+  final bool showJoined;
+  final FocusNode nameFocusNode;
+  const _ProfileHeaderBackground({
+    required this.actor,
+    required this.isOwn,
+    required this.showJoined,
+    required this.nameFocusNode,
+  });
 
   @override
   Widget build(BuildContext context) {
     final locale = Localizations.localeOf(context).toString();
     final joinedDate = DateFormat.yMMMM(locale).format(actor.created);
-    final handleDisplay =
-        '@${actor.preferredUsername}${(actor.domain?.isNotEmpty == true) ? '@${actor.domain}' : ''}';
+    final handleDisplay = actorHandle(actor.preferredUsername, actor.domain);
 
+    // The header has a fixed height, so a long handle at a large text size
+    // scales the whole block down instead of overflowing it.
     return SafeArea(
       child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            ActorAvatar.fromActor(actor: actor, radius: 44),
-            const SizedBox(height: 8),
-            Text(
-              actor.username,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            Text(
-              handleDisplay,
-              style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: 0.6),
+        child: LayoutBuilder(
+          builder: (context, constraints) => FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SizedBox(
+              width: constraints.maxWidth,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ActorAvatar.fromActor(actor: actor, radius: 44),
+                  const SizedBox(height: 8),
+                  Focus(
+                    focusNode: nameFocusNode,
+                    child: Text(
+                      actor.username,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    handleDisplay,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurface
+                          .withValues(alpha: 0.6),
+                    ),
+                  ),
+                  if (showJoined) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '${AppLocalizations.of(context)!.joined} $joinedDate',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.6),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              '${AppLocalizations.of(context)!.joined} $joinedDate',
-              style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: 0.6),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -747,9 +849,8 @@ class _CountCard extends StatelessWidget {
                     label,
                     style: TextStyle(
                       fontSize: 12,
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: 0.6),
+                      color: Theme.of(context).colorScheme.onSurface
+                          .withValues(alpha: 0.6),
                     ),
                   ),
                   Skeletonizer(

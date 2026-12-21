@@ -2373,6 +2373,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show track'**
   String get show_track;
+
+  /// Item in the actions menu of another user's content, and confirm button of the block dialog. Blocks the author of that content.
+  ///
+  /// In en, this message translates to:
+  /// **'Block user'**
+  String get block_user;
+
+  /// Item in the actions menu of another user's content, and button in the notice shown in place of a blocked user's content. Lifts a block.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock user'**
+  String get unblock_user;
+
+  /// Title of the dialog that asks for confirmation before blocking a user. acct is the handle, for example @name@example.com.
+  ///
+  /// In en, this message translates to:
+  /// **'Block {acct}?'**
+  String block_confirm_title(String acct);
+
+  /// Sentence above the list of effects in the block dialog. acct is the handle, for example @name@example.com.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocking {acct} has these effects:'**
+  String block_confirm_lead(String acct);
+
+  /// First effect listed in the block dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Their trails, lists, summit logs and comments are hidden from you, and their notifications are removed.'**
+  String get block_effect_hidden;
+
+  /// Second effect listed in the block dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Follows between you are removed in both directions and are not restored if you unblock.'**
+  String get block_effect_follows;
+
+  /// Third effect listed in the block dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Trail and list shares between you are revoked.'**
+  String get block_effect_shares;
+
+  /// Fourth effect listed in the block dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'They are not told, and they can still see your public content.'**
+  String get block_effect_private;
+
+  /// Button of the block dialog that closes it without blocking.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t block user'**
+  String get block_cancel;
+
+  /// Accessible label of the progress indicator in the block dialog while the block is being sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocking user'**
+  String get blocking_user;
+
+  /// Toast shown after a block when the screen stays as it is. acct is the handle, for example @name@example.com.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked {acct}. You no longer see their content.'**
+  String user_blocked(String acct);
+
+  /// Toast shown after a user was unblocked. acct is the handle, for example @name@example.com.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblocked {acct}.'**
+  String user_unblocked(String acct);
+
+  /// Error toast shown when blocking a user failed.
+  ///
+  /// In en, this message translates to:
+  /// **'The user could not be blocked. Please try again.'**
+  String get error_blocking_user;
+
+  /// Error toast shown when the limit of blocked users is reached.
+  ///
+  /// In en, this message translates to:
+  /// **'You can block up to {limit} users. Unblock someone before blocking another.'**
+  String error_blocking_user_limit(int limit);
+
+  /// Error toast shown when unblocking a user failed.
+  ///
+  /// In en, this message translates to:
+  /// **'The user could not be unblocked. Please try again.'**
+  String get error_unblocking_user;
+
+  /// Heading of the notice shown in place of the content of a user the viewer blocked.
+  ///
+  /// In en, this message translates to:
+  /// **'You blocked this user'**
+  String get blocked_notice_title;
+
+  /// Text of the notice shown on the profile of a user the viewer blocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Their profile, trails and statistics are hidden from you.'**
+  String get blocked_notice_profile;
 }
 
 class _AppLocalizationsDelegate

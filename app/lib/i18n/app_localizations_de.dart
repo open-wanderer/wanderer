@@ -1346,4 +1346,76 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get show_track => 'Show track';
+
+  @override
+  String get block_user => 'Block user';
+
+  @override
+  String get unblock_user => 'Unblock user';
+
+  @override
+  String block_confirm_title(String acct) {
+    return 'Block $acct?';
+  }
+
+  @override
+  String block_confirm_lead(String acct) {
+    return 'Blocking $acct has these effects:';
+  }
+
+  @override
+  String get block_effect_hidden =>
+      'Their trails, lists, summit logs and comments are hidden from you, and their notifications are removed.';
+
+  @override
+  String get block_effect_follows =>
+      'Follows between you are removed in both directions and are not restored if you unblock.';
+
+  @override
+  String get block_effect_shares =>
+      'Trail and list shares between you are revoked.';
+
+  @override
+  String get block_effect_private =>
+      'They are not told, and they can still see your public content.';
+
+  @override
+  String get block_cancel => 'Don\'t block user';
+
+  @override
+  String get blocking_user => 'Blocking user';
+
+  @override
+  String user_blocked(String acct) {
+    return 'Blocked $acct. You no longer see their content.';
+  }
+
+  @override
+  String user_unblocked(String acct) {
+    return 'Unblocked $acct.';
+  }
+
+  @override
+  String get error_blocking_user =>
+      'The user could not be blocked. Please try again.';
+
+  @override
+  String error_blocking_user_limit(int limit) {
+    final intl.NumberFormat limitNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String limitString = limitNumberFormat.format(limit);
+
+    return 'You can block up to $limitString users. Unblock someone before blocking another.';
+  }
+
+  @override
+  String get error_unblocking_user =>
+      'The user could not be unblocked. Please try again.';
+
+  @override
+  String get blocked_notice_title => 'You blocked this user';
+
+  @override
+  String get blocked_notice_profile =>
+      'Their profile, trails and statistics are hidden from you.';
 }

@@ -787,5 +787,88 @@
   "show_track": "Show track",
   "@show_track": {
     "description": "Label of an on/off button on the navigation map that shows or hides the planned trail with its markers, not the track being recorded."
+  },
+  "block_user": "Block user",
+  "@block_user": {
+    "description": "Item in the actions menu of another user's content, and confirm button of the block dialog. Blocks the author of that content."
+  },
+  "unblock_user": "Unblock user",
+  "@unblock_user": {
+    "description": "Item in the actions menu of another user's content, and button in the notice shown in place of a blocked user's content. Lifts a block."
+  },
+  "block_confirm_title": "Block {acct}?",
+  "@block_confirm_title": {
+    "description": "Title of the dialog that asks for confirmation before blocking a user. acct is the handle, for example @name@example.com.",
+    "placeholders": {
+      "acct": { "type": "String" }
+    }
+  },
+  "block_confirm_lead": "Blocking {acct} has these effects:",
+  "@block_confirm_lead": {
+    "description": "Sentence above the list of effects in the block dialog. acct is the handle, for example @name@example.com.",
+    "placeholders": {
+      "acct": { "type": "String" }
+    }
+  },
+  "block_effect_hidden": "Their trails, lists, summit logs and comments are hidden from you, and their notifications are removed.",
+  "@block_effect_hidden": {
+    "description": "First effect listed in the block dialog."
+  },
+  "block_effect_follows": "Follows between you are removed in both directions and are not restored if you unblock.",
+  "@block_effect_follows": {
+    "description": "Second effect listed in the block dialog."
+  },
+  "block_effect_shares": "Trail and list shares between you are revoked.",
+  "@block_effect_shares": {
+    "description": "Third effect listed in the block dialog."
+  },
+  "block_effect_private": "They are not told, and they can still see your public content.",
+  "@block_effect_private": {
+    "description": "Fourth effect listed in the block dialog."
+  },
+  "block_cancel": "Don't block user",
+  "@block_cancel": {
+    "description": "Button of the block dialog that closes it without blocking."
+  },
+  "blocking_user": "Blocking user",
+  "@blocking_user": {
+    "description": "Accessible label of the progress indicator in the block dialog while the block is being sent."
+  },
+  "user_blocked": "Blocked {acct}. You no longer see their content.",
+  "@user_blocked": {
+    "description": "Toast shown after a block when the screen stays as it is. acct is the handle, for example @name@example.com.",
+    "placeholders": {
+      "acct": { "type": "String" }
+    }
+  },
+  "user_unblocked": "Unblocked {acct}.",
+  "@user_unblocked": {
+    "description": "Toast shown after a user was unblocked. acct is the handle, for example @name@example.com.",
+    "placeholders": {
+      "acct": { "type": "String" }
+    }
+  },
+  "error_blocking_user": "The user could not be blocked. Please try again.",
+  "@error_blocking_user": {
+    "description": "Error toast shown when blocking a user failed."
+  },
+  "error_blocking_user_limit": "You can block up to {limit} users. Unblock someone before blocking another.",
+  "@error_blocking_user_limit": {
+    "description": "Error toast shown when the limit of blocked users is reached.",
+    "placeholders": {
+      "limit": { "type": "int", "format": "decimalPattern" }
+    }
+  },
+  "error_unblocking_user": "The user could not be unblocked. Please try again.",
+  "@error_unblocking_user": {
+    "description": "Error toast shown when unblocking a user failed."
+  },
+  "blocked_notice_title": "You blocked this user",
+  "@blocked_notice_title": {
+    "description": "Heading of the notice shown in place of the content of a user the viewer blocked."
+  },
+  "blocked_notice_profile": "Their profile, trails and statistics are hidden from you.",
+  "@blocked_notice_profile": {
+    "description": "Text of the notice shown on the profile of a user the viewer blocked."
   }
 }

@@ -1,0 +1,542 @@
+// Mounts the real profile screen with the real block set and map search. Only
+// the HTTP adapter, the signed-in user and the store-bound providers are
+// replaced.
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:maplibre/maplibre.dart';
+import 'package:wanderer/components/moderation/block_confirm_dialog.dart';
+import 'package:wanderer/components/moderation/blocked_notice.dart';
+import 'package:wanderer/entities/user_entity.dart';
+import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/provider/api_provider.dart';
+import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/local_settings_provider.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/online_status_provider.dart';
+import 'package:wanderer/provider/toast_provider.dart';
+import 'package:wanderer/provider/trail/map_cluster_search_provider.dart';
+import 'package:wanderer/provider/trail/map_trail_search_provider.dart';
+import 'package:wanderer/provider/trail/trail_sync_provider.dart';
+import 'package:wanderer/routes/profile_screen.dart';
+
+import '../provider/moderation/moderation_test_server.dart';
+
+class _StubAuth extends Auth {
+  @override
+  Future<UserEntity?> build() async => UserEntity(
+    id: 'user-me',
+    collectionId: 'users',
+    collectionName: 'users',
+    actorId: 'actor-me',
+    username: 'tester',
+    preferredUsername: 'tester',
+    email: 'tester@example.com',
+    iri: 'https://example.test/u/tester',
+    serverUrl: 'https://example.test',
+    created: DateTime(2024),
+    updated: DateTime(2024),
+  );
+}
+
+class _StubApi extends Api {
+  _StubApi(this._dio);
+
+  final Dio _dio;
+
+  @override
+  Dio build() => _dio;
+}
+
+class _StubTrailSync extends TrailSync {
+  @override
+  Set<String> build() => {};
+}
+
+const _me = TestActor(id: 'actor-me', preferredUsername: 'tester');
+const _bob = TestActor(
+  id: 'actor-bob',
+  preferredUsername: 'bob',
+  username: 'Bob Remote',
+  domain: 'other.example',
+  summary: 'Walks a lot.',
+);
+const _bobHandle = '@bob@other.example';
+
+final _bounds = LngLatBounds(
+  longitudeWest: 10.0,
+  latitudeSouth: 46.0,
+  longitudeEast: 12.0,
+  latitudeNorth: 48.0,
+);
+
+void main() {
+  late ModerationTestServer server;
+
+  setUp(() {
+    server = ModerationTestServer()
+      ..addActor(_me)
+      ..addActor(_bob)
+      ..trails.addAll(const [
+        TestTrail('trail_of_bob', 'actor-bob'),
+        TestTrail('trail_of_eve', 'actor-eve'),
+      ]);
+  });
+
+  Future<ProviderContainer> pumpProfile(
+    WidgetTester tester, {
+    String location = '/profile/$_bobHandle',
+    Size size = const Size(1080, 4000),
+    double textScale = 1.0,
+    bool ignoreOverflow = true,
+  }) async {
+    // The follow button's fixed 100 px slot overflows under the test
+    // environment's wide fallback font; that is not what these tests are about.
+    if (ignoreOverflow) {
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        if (details.exceptionAsString().contains('overflowed')) return;
+        originalOnError?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = originalOnError);
+    }
+
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
+      ..httpClientAdapter = server;
+    final router = GoRouter(
+      initialLocation: location,
+      routes: [
+        GoRoute(
+          path: '/profile/:handle',
+          builder: (context, state) =>
+              ProfileScreen(handle: state.pathParameters['handle']),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiProvider.overrideWith(() => _StubApi(dio)),
+          authProvider.overrideWith(_StubAuth.new),
+          unitProvider.overrideWithValue('metric'),
+          trailSyncProvider.overrideWith(() => _StubTrailSync()),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return ProviderScope.containerOf(tester.element(find.byType(Scaffold)));
+  }
+
+  final menuButton = find.byWidgetPredicate((w) => w is PopupMenuButton);
+
+  Future<void> openMenu(WidgetTester tester) async {
+    await tester.tap(menuButton);
+    await tester.pumpAndSettle();
+  }
+
+  Finder menuItem(String label) => find.widgetWithText(ListTile, label);
+
+  Finder inDialog(Finder finder) =>
+      find.descendant(of: find.byType(AlertDialog), matching: finder);
+
+  Future<void> blockFromMenu(WidgetTester tester) async {
+    await openMenu(tester);
+    await tester.tap(menuItem('Block user'));
+    await tester.pumpAndSettle();
+    await tester.tap(inDialog(find.text('Block user')));
+    await tester.pumpAndSettle();
+  }
+
+  List<String> toastTexts(ProviderContainer container) => [
+    for (final t in container.read(toastProvider)) t.text,
+  ];
+
+  Future<void> unmount(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  }
+
+  testWidgets('the menu is offered on another profile and not on the own one', (
+    tester,
+  ) async {
+    await pumpProfile(tester);
+    expect(menuButton, findsOneWidget);
+    await unmount(tester);
+
+    // The own profile opened by handle: the route does not say whose it is,
+    // the actor id does.
+    await pumpProfile(tester, location: '/profile/@tester');
+    expect(find.text('tester'), findsWidgets);
+    expect(menuButton, findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('declining the dialog sends nothing and keeps the profile', (
+    tester,
+  ) async {
+    final container = await pumpProfile(tester);
+
+    await openMenu(tester);
+    await tester.tap(menuItem('Block user'));
+    await tester.pumpAndSettle();
+    expect(find.text('Block $_bobHandle?'), findsOneWidget);
+
+    await tester.tap(find.text("Don't block user"));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(server.requestsOf('PUT', '/block'), isEmpty);
+    expect(find.text('Followers'), findsOneWidget);
+    expect(find.byType(BlockedNotice), findsNothing);
+    expect(container.read(blockedUsersProvider).actorIds, isEmpty);
+    await unmount(tester);
+  });
+
+  testWidgets('blocking switches the profile to the notice in place', (
+    tester,
+  ) async {
+    final container = await pumpProfile(tester);
+    expect(find.text('Followers'), findsOneWidget);
+    expect(find.text('Walks a lot.'), findsOneWidget);
+    expect(find.textContaining('Joined'), findsOneWidget);
+
+    await blockFromMenu(tester);
+
+    final puts = server.requestsOf('PUT', '/block');
+    expect(puts, hasLength(1));
+    expect((puts.single.body as Map)['blocked'], 'actor-bob');
+
+    expect(find.text('You blocked this user'), findsOneWidget);
+    expect(
+      find.text('Their profile, trails and statistics are hidden from you.'),
+      findsOneWidget,
+    );
+    expect(find.text('Followers'), findsNothing);
+    expect(find.text('Walks a lot.'), findsNothing);
+    expect(find.text('Feed'), findsNothing);
+    expect(find.textContaining('Joined'), findsNothing);
+    expect(find.text('Bob Remote'), findsWidgets);
+    expect(toastTexts(container), isEmpty);
+
+    await openMenu(tester);
+    expect(menuItem('Unblock user'), findsOneWidget);
+    expect(menuItem('Block user'), findsNothing);
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pumpAndSettle();
+
+    final focused = FocusManager.instance.primaryFocus?.context;
+    expect(focused, isNotNull);
+    expect(
+      find.descendant(
+        of: find.byElementPredicate((e) => e == focused),
+        matching: find.text('You blocked this user'),
+      ),
+      findsOneWidget,
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('a block removes the trails of that user from the map list', (
+    tester,
+  ) async {
+    final container = await pumpProfile(tester);
+    final search = mapTrailSearchProvider(authorId: null, filterId: 'map');
+    container.listen(search, (_, _) {});
+
+    container.read(search.notifier).searchInBounds(_bounds);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(container.read(search).value!.map((t) => t.id), [
+      'trail_of_bob',
+      'trail_of_eve',
+    ]);
+    final searchesBefore = server.requestsOf('POST', '/search/trails').length;
+
+    await blockFromMenu(tester);
+
+    expect(container.read(search).value!.map((t) => t.id), ['trail_of_eve']);
+    await tester.pumpAndSettle();
+    expect(
+      server.requestsOf('POST', '/search/trails').length,
+      greaterThan(searchesBefore),
+    );
+    expect(container.read(search).value!.map((t) => t.id), ['trail_of_eve']);
+    await unmount(tester);
+  });
+
+  testWidgets('a search answer that still holds a blocked author is filtered', (
+    tester,
+  ) async {
+    server.blockFor('user-me', 'actor-bob');
+    server.respondWith('POST', '/search/trails', 200, {
+      'hits': [for (final t in server.trails) t.toSearchHit()],
+    });
+    final container = await pumpProfile(tester);
+    final search = mapTrailSearchProvider(authorId: null, filterId: 'map');
+    container.listen(search, (_, _) {});
+
+    container.read(search.notifier).searchInBounds(_bounds);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(container.read(search).value!.map((t) => t.id), ['trail_of_eve']);
+    await unmount(tester);
+  });
+
+  testWidgets('a block and an unblock refresh the map markers', (tester) async {
+    final container = await pumpProfile(tester);
+    final clusters = mapClusterSearchProvider(authorId: null, filterId: 'map');
+    container.listen(clusters, (_, _) {});
+    container.read(clusters.notifier).searchInBounds(_bounds, 12);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    List<Object?> markerIds() => [
+      for (final f in container.read(clusters).value!['features'] as List)
+        ((f as Map)['properties'] as Map)['id'],
+    ];
+    expect(markerIds(), ['trail_of_bob', 'trail_of_eve']);
+
+    await blockFromMenu(tester);
+    expect(markerIds(), ['trail_of_eve']);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BlockedNotice),
+        matching: find.text('Unblock user'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(markerIds(), ['trail_of_bob', 'trail_of_eve']);
+    await unmount(tester);
+  });
+
+  testWidgets('unblocking brings the content and the map trails back', (
+    tester,
+  ) async {
+    server.blockFor('user-me', 'actor-bob');
+    final container = await pumpProfile(tester);
+    final search = mapTrailSearchProvider(authorId: null, filterId: 'map');
+    container.listen(search, (_, _) {});
+    container.read(search.notifier).searchInBounds(_bounds);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(container.read(search).value!.map((t) => t.id), ['trail_of_eve']);
+
+    expect(find.byType(BlockedNotice), findsOneWidget);
+    final blockId = container
+        .read(blockedUsersProvider)
+        .byActorId['actor-bob']!
+        .blockId;
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BlockedNotice),
+        matching: find.text('Unblock user'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final deletes = server.requestsOf('DELETE', '/block/');
+    expect(deletes, hasLength(1));
+    expect(deletes.single.path, '/block/$blockId');
+    expect(find.byType(BlockedNotice), findsNothing);
+    expect(find.text('Followers'), findsOneWidget);
+    expect(find.text('Walks a lot.'), findsOneWidget);
+    expect(toastTexts(container), ['Unblocked $_bobHandle.']);
+    expect(container.read(search).value!.map((t) => t.id), [
+      'trail_of_bob',
+      'trail_of_eve',
+    ]);
+    await unmount(tester);
+  });
+
+  testWidgets('a failed block closes the dialog and keeps the profile', (
+    tester,
+  ) async {
+    final container = await pumpProfile(tester);
+    server.respondWith('PUT', '/block', 500, {'message': 'broken'});
+
+    await blockFromMenu(tester);
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BlockedNotice), findsNothing);
+    expect(find.text('Followers'), findsOneWidget);
+    expect(toastTexts(container), [
+      'The user could not be blocked. Please try again.',
+    ]);
+    expect(container.read(blockedUsersProvider).actorIds, isEmpty);
+    await unmount(tester);
+  });
+
+  testWidgets('the block limit has its own message', (tester) async {
+    final container = await pumpProfile(tester);
+    server.respondWith('PUT', '/block', 400, {
+      'status': 400,
+      'data': {
+        'blocked': {'code': 'block_limit'},
+      },
+    });
+
+    await blockFromMenu(tester);
+
+    expect(toastTexts(container), [
+      'You can block up to 2,000 users. Unblock someone before blocking '
+          'another.',
+    ]);
+    await unmount(tester);
+  });
+
+  testWidgets('the dialog cannot be closed while the block is sent', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await pumpProfile(tester);
+    final gate = server.hold('PUT', '/block');
+
+    await openMenu(tester);
+    await tester.tap(menuItem('Block user'));
+    await tester.pumpAndSettle();
+    await tester.tap(inDialog(find.text('Block user')));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final deny = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, "Don't block user"),
+    );
+    final confirm = tester.widget<ElevatedButton>(
+      inDialog(find.byType(ElevatedButton)),
+    );
+    expect(deny.onPressed, isNull);
+    expect(confirm.onPressed, isNull);
+    expect(find.bySemanticsLabel('Blocking user'), findsOneWidget);
+
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BlockedNotice), findsOneWidget);
+    semantics.dispose();
+    await unmount(tester);
+  });
+
+  testWidgets('offline, block and unblock send nothing', (tester) async {
+    final container = await pumpProfile(tester);
+    container.read(onlineStatusProvider.notifier).markOffline();
+
+    await openMenu(tester);
+    await tester.tap(menuItem('Block user'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(toastTexts(container), [
+      "You're offline — try again once you're back online.",
+    ]);
+    expect(server.requestsOf('PUT', '/block'), isEmpty);
+    await unmount(tester);
+
+    server.blockFor('user-me', 'actor-bob');
+    final blocked = await pumpProfile(tester);
+    blocked.read(onlineStatusProvider.notifier).markOffline();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BlockedNotice),
+        matching: find.text('Unblock user'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(server.requestsOf('DELETE', '/block/'), isEmpty);
+    expect(toastTexts(blocked), [
+      "You're offline — try again once you're back online.",
+    ]);
+    expect(find.byType(BlockedNotice), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets(
+    'a long handle at large text overflows neither dialog nor notice',
+    (tester) async {
+      final longName = 'a' * 60;
+      final handle = '@$longName@other.example';
+      server.addActor(
+        TestActor(
+          id: 'actor-long',
+          preferredUsername: longName,
+          domain: 'other.example',
+        ),
+      );
+
+      tester.view.physicalSize = const Size(320, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showBlockConfirmDialog(
+                context,
+                acct: handle,
+                onConfirm: () async => true,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text("Don't block user"));
+      await tester.pumpAndSettle();
+      await unmount(tester);
+
+      server.blockFor('user-me', 'actor-long');
+      await pumpProfile(
+        tester,
+        location: '/profile/$handle',
+        size: const Size(320, 1200),
+        textScale: 2.0,
+        ignoreOverflow: false,
+      );
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await unmount(tester);
+    },
+  );
+}
