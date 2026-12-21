@@ -35,7 +35,7 @@ func TestIncomingRepliesValidateAuthorBeforeFetchingParent(t *testing.T) {
 				if kind == "comment" {
 					err = processCreateOrUpdateCommentActivity(activity, f.app, sender)
 				} else {
-					err = processCreateOrUpdateSummitLogActivity(activity, f.app, sender)
+					err = processCreateOrUpdateSummitLogActivity(activity, f.app, sender, nil)
 				}
 				if scenario == "local-sender" && err != nil {
 					t.Errorf("local sender was not ignored: %v", err)
