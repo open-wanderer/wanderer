@@ -34,7 +34,7 @@ final class ServerSelectionNotifierProvider
 }
 
 String _$serverSelectionNotifierHash() =>
-    r'c25b514f9c984625c36368fd623b688044114e51';
+    r'bffe00944a55cccf21a2776cabeb3c9f89c23e77';
 
 abstract class _$ServerSelectionNotifier extends $AsyncNotifier<ServerState> {
   FutureOr<ServerState> build();

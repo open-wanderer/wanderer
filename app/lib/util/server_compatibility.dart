@@ -100,10 +100,15 @@ class ServerCompatibility {
   /// say.
   final bool terrainElevation;
 
+  /// Whether the answer was a wanderer NodeInfo document. False for a server
+  /// without NodeInfo, or one that is not a wanderer server.
+  final bool isWanderer;
+
   const ServerCompatibility(
     this.isCompatible, [
     this.serverVersion,
     this.terrainElevation = false,
+    this.isWanderer = true,
   ]);
 
   bool get isIncompatible => isCompatible == false;
@@ -135,11 +140,13 @@ Future<ServerCompatibility> checkServerCompatibility(
   final data = response.data;
   final software = data is Map ? data['software'] : null;
   final version = software is Map ? software['version'] : null;
+  final isWanderer = software is Map && software['name'] == 'wanderer';
   final metadata = data is Map ? data['metadata'] : null;
   final features = metadata is Map ? metadata['features'] : null;
   return ServerCompatibility(
     isCompatibleNodeInfo(response.statusCode, data),
     version is String ? version : null,
     features is Map && features['terrainElevation'] == true,
+    isWanderer,
   );
 }

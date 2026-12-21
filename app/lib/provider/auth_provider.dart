@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:objectbox/objectbox.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/entities/actor_entity.dart';
@@ -12,11 +13,16 @@ import 'package:wanderer/models/user.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/models/api_error.dart';
+import 'package:wanderer/models/server_instance.dart';
 import 'package:wanderer/provider/settings_provider.dart';
+import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/welcome/recent_servers_provider.dart';
+import 'package:wanderer/provider/welcome/rejected_server_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/welcome/server_selection_provider.dart';
 import 'package:wanderer/store/account_data_purge.dart';
+import 'package:wanderer/store/active_navigation_store.dart' as active_nav;
 import 'package:wanderer/store/avatar_cache.dart';
 import 'package:wanderer/util/oauth_app_state.dart';
 import 'package:wanderer/util/server_compatibility.dart';
@@ -45,8 +51,19 @@ const _legacyOAuthAppStateMarker = ".wanderer-app";
 class Auth extends _$Auth {
   Box<UserEntity> get _box => ref.read(objectBoxProvider).box<UserEntity>();
 
+  /// Raised by every [build]. The notifier instance survives a rebuild and
+  /// [Ref.mounted] is true again afterwards, so this is what tells work begun
+  /// for the previous session from work for the current one.
+  int _generation = 0;
+
+  /// Whether the server of the restored session has no wanderer NodeInfo at
+  /// all. One such answer is not enough to sign anybody out; see
+  /// [_signOutOfUnsupportedServer].
+  bool _serverLacksNodeInfo = false;
+
   @override
   FutureOr<UserEntity?> build() async {
+    _generation++;
     final store = ref.watch(objectBoxProvider);
 
     final box = store.box<UserEntity>();
@@ -90,11 +107,19 @@ class Auth extends _$Auth {
   /// still-valid token window, plus fresher profile data. Both are fine to
   /// land late.
   Future<void> _validateInBackground(UserEntity cached) async {
+    final generation = _generation;
+    if (await _signOutOfUnsupportedServer(cached, generation)) return;
+    // The check can take a while. A sign-out or another account's sign-in
+    // in the meantime ends this validation: the user request below would
+    // otherwise write the old account back.
+    if (!_isCurrentSession(cached, generation)) return;
+
     final UserEntity? fresh;
     try {
       fresh = await _updateUserEntity(cached.id);
     } catch (err) {
       if (_isAuthError(err)) {
+        _explainSuspendedAccount(err);
         await logout();
       }
       // Any other error (a 5xx, or a Dio connectionError/connectionTimeout) is
@@ -103,6 +128,13 @@ class Auth extends _$Auth {
     }
 
     if (fresh == null || !ref.mounted) return;
+
+    // The server answered for this user but has no wanderer NodeInfo: it is
+    // a wanderer server from before the document existed.
+    if (_serverLacksNodeInfo &&
+        await _signOutFromServer(cached, generation, version: null)) {
+      return;
+    }
 
     // Only a material change is published. 29 call sites watch this provider,
     // and two of them (trail_search_provider, profile_provider) watch
@@ -113,6 +145,124 @@ class Auth extends _$Auth {
     if (_materiallyDiffers(state.value, fresh)) {
       state = AsyncData(fresh);
     }
+  }
+
+  /// Signs the restored session out when its server is definitely too old
+  /// for the app, and says whether it did. Runs once at app start.
+  ///
+  /// A wrong sign-out costs more than a missed one, since the person may be
+  /// out on a trail, so only two answers count:
+  /// - the server's NodeInfo names a wanderer version below the minimum;
+  /// - the server has no wanderer NodeInfo, and its API still answered the
+  ///   request for the signed-in user. That second part is checked by
+  ///   [_validateInBackground], because a 404 or a web page alone is also what
+  ///   a proxy without a running backend or a network login page answers.
+  /// Anything else (the server unreachable, an error status, an answer that
+  /// is not a NodeInfo document) leaves the user signed in, as does a stored
+  /// navigation or recording. The next start asks again.
+  Future<bool> _signOutOfUnsupportedServer(
+    UserEntity cached,
+    int generation,
+  ) async {
+    _serverLacksNodeInfo = false;
+    try {
+      // Waits for build() to publish the restored session.
+      await future;
+      if (!_isCurrentSession(cached, generation) || _sessionRunning()) {
+        return false;
+      }
+
+      final result = await checkServerCompatibility(
+        ref.read(apiProvider),
+        cached.serverUrl,
+      );
+      if (!result.isIncompatible) return false;
+
+      if (!result.isWanderer) {
+        if (_isCurrentSession(cached, generation)) _serverLacksNodeInfo = true;
+        return false;
+      }
+      return await _signOutFromServer(
+        cached,
+        generation,
+        version: result.serverVersion,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Whether this notifier still holds the session that [cached] was
+  /// restored as.
+  bool _isCurrentSession(UserEntity cached, int generation) {
+    if (!ref.mounted || generation != _generation || state.isLoading) {
+      return false;
+    }
+    final current = state.value;
+    return current != null &&
+        current.id == cached.id &&
+        current.serverUrl == cached.serverUrl;
+  }
+
+  bool _sessionRunning() =>
+      active_nav.read(ref.read(objectBoxProvider)) != null;
+
+  /// Records [cached]'s server for the welcome screen and signs out, unless
+  /// the session changed or a navigation or recording started while the
+  /// question was being answered.
+  Future<bool> _signOutFromServer(
+    UserEntity cached,
+    int generation, {
+    required String? version,
+  }) async {
+    if (!_isCurrentSession(cached, generation) || _sessionRunning()) {
+      return false;
+    }
+
+    final rejected = ref.read(rejectedServerProvider.notifier);
+    final known = ref
+        .read(recentServersProvider)
+        .where((s) => RejectedServerState(s).isFor(cached.serverUrl))
+        .firstOrNull;
+    rejected.set(
+      known ?? ServerInstance(url: cached.serverUrl),
+      version: version,
+    );
+    try {
+      await logout();
+    } catch (_) {
+      rejected.clear();
+      rethrow;
+    }
+    return true;
+  }
+
+  /// Tells a user whose account was suspended why they are signed out. Every
+  /// other rejection stays silent.
+  void _explainSuspendedAccount(Object err) {
+    if (err is! DioException || err.response?.statusCode != 403) return;
+    final data = err.response?.data;
+    final account = data is Map && data['data'] is Map
+        ? (data['data'] as Map)['account']
+        : null;
+    if (account is! Map || account['code'] != 'account_suspended') return;
+
+    final String message;
+    try {
+      message = ApiError.fromJson(Map<String, dynamic>.from(data as Map))
+          .message;
+    } catch (_) {
+      return;
+    }
+    ref
+        .read(toastProvider.notifier)
+        .add(
+          ToastMessage(
+            type: ToastType.error,
+            icon: FontAwesomeIcons.circleExclamation,
+            text: message,
+          ),
+        );
   }
 
   /// Whether re-publishing [fresh] would change anything a widget can see.
@@ -273,6 +423,7 @@ class Auth extends _$Auth {
     // Fetch user data with expanded actor
     final userEntity = await _updateUserEntity(authData.record.id);
     _recordLastUsedServer();
+    ref.read(rejectedServerProvider.notifier).clear();
     return userEntity;
   }
 
@@ -371,6 +522,7 @@ class Auth extends _$Auth {
 
       final userEntity = await _updateUserEntity(authData.record.id);
       _recordLastUsedServer();
+      ref.read(rejectedServerProvider.notifier).clear();
       return userEntity;
     });
     return state.value;

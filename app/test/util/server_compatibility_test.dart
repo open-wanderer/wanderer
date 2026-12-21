@@ -187,6 +187,18 @@ void main() {
     });
   });
 
+  group('checkServerCompatibility isWanderer', () {
+    test('is true for a wanderer document of any version', () async {
+      expect((await _check(200, nodeInfo(version: '0.21.2'))).isWanderer, true);
+      expect((await _check(200, nodeInfo(version: '0.22.0'))).isWanderer, true);
+    });
+
+    test('is false without a wanderer document', () async {
+      expect((await _check(200, nodeInfo(name: 'mastodon'))).isWanderer, false);
+      expect((await _check(404, {'message': 'not found'})).isWanderer, false);
+    });
+  });
+
   group('checkServerCompatibility terrainElevation', () {
     test('reads the feature from the metadata', () async {
       final result = await _check(200, {
