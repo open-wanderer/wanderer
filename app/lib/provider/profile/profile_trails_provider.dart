@@ -68,6 +68,7 @@ typedef _NetworkPage = ({
 class ProfileTrailsNotifier extends _$ProfileTrailsNotifier
     with PagedLoadMore<ProfileTrailsState> {
   late String _handle;
+  String? _showBlocked;
   String _q = '';
 
   // Recomputed at the top of every `build()`. `_isOwnHandle` is published on
@@ -81,9 +82,15 @@ class ProfileTrailsNotifier extends _$ProfileTrailsNotifier
   // scoping forbids.
   bool _isOwnHandle = false;
 
+  /// [showBlocked] is the actor id of a blocked user whose trails the viewer
+  /// chose to see; the server leaves them out for any other value.
   @override
-  FutureOr<ProfileTrailsState> build(String handle) async {
+  FutureOr<ProfileTrailsState> build(
+    String handle, {
+    String? showBlocked,
+  }) async {
     _handle = handle;
+    _showBlocked = showBlocked;
     resetPaging();
 
     // Watch only the filter's *value*, not its AsyncValue wrapper. A plain
@@ -348,6 +355,7 @@ class ProfileTrailsNotifier extends _$ProfileTrailsNotifier
 
     final response = await api.post(
       '/profile/$handle/trails',
+      queryParameters: {'show_blocked': ?_showBlocked},
       data: {
         'q': q,
         'options': {

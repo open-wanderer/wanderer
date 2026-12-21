@@ -16,7 +16,7 @@ final class ProfileTrailsNotifierProvider
     extends $AsyncNotifierProvider<ProfileTrailsNotifier, ProfileTrailsState> {
   ProfileTrailsNotifierProvider._({
     required ProfileTrailsNotifierFamily super.from,
-    required String super.argument,
+    required (String, {String? showBlocked}) super.argument,
   }) : super(
          retry: null,
          name: r'profileTrailsProvider',
@@ -32,7 +32,7 @@ final class ProfileTrailsNotifierProvider
   String toString() {
     return r'profileTrailsProvider'
         ''
-        '($argument)';
+        '$argument';
   }
 
   @$internal
@@ -51,7 +51,7 @@ final class ProfileTrailsNotifierProvider
 }
 
 String _$profileTrailsNotifierHash() =>
-    r'f1913d3a9ea5cab915a8dbb9841335c38a296f2e';
+    r'86734b1ff7688291712b351eb203ddff72faf6a5';
 
 final class ProfileTrailsNotifierFamily extends $Family
     with
@@ -60,7 +60,7 @@ final class ProfileTrailsNotifierFamily extends $Family
           AsyncValue<ProfileTrailsState>,
           ProfileTrailsState,
           FutureOr<ProfileTrailsState>,
-          String
+          (String, {String? showBlocked})
         > {
   ProfileTrailsNotifierFamily._()
     : super(
@@ -71,8 +71,11 @@ final class ProfileTrailsNotifierFamily extends $Family
         isAutoDispose: true,
       );
 
-  ProfileTrailsNotifierProvider call(String handle) =>
-      ProfileTrailsNotifierProvider._(argument: handle, from: this);
+  ProfileTrailsNotifierProvider call(String handle, {String? showBlocked}) =>
+      ProfileTrailsNotifierProvider._(
+        argument: (handle, showBlocked: showBlocked),
+        from: this,
+      );
 
   @override
   String toString() => r'profileTrailsProvider';
@@ -80,10 +83,11 @@ final class ProfileTrailsNotifierFamily extends $Family
 
 abstract class _$ProfileTrailsNotifier
     extends $AsyncNotifier<ProfileTrailsState> {
-  late final _$args = ref.$arg as String;
-  String get handle => _$args;
+  late final _$args = ref.$arg as (String, {String? showBlocked});
+  String get handle => _$args.$1;
+  String? get showBlocked => _$args.showBlocked;
 
-  FutureOr<ProfileTrailsState> build(String handle);
+  FutureOr<ProfileTrailsState> build(String handle, {String? showBlocked});
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
@@ -97,6 +101,9 @@ abstract class _$ProfileTrailsNotifier
               Object?,
               Object?
             >;
-    return element.handleCreate(ref, () => build(_$args));
+    return element.handleCreate(
+      ref,
+      () => build(_$args.$1, showBlocked: _$args.showBlocked),
+    );
   }
 }

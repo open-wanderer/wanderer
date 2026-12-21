@@ -85,7 +85,7 @@ class _CountingOwnProfile extends OwnProfile {
 
 class _CountingProfileTrails extends ProfileTrailsNotifier {
   @override
-  Future<ProfileTrailsState> build(String handle) async {
+  Future<ProfileTrailsState> build(String handle, {String? showBlocked}) async {
     _profileTrailsBuilds++;
     return const ProfileTrailsState(
       trails: [],

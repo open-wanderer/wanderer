@@ -10,13 +10,25 @@ import 'package:wanderer/components/list/list_list_item.dart';
 import 'package:wanderer/components/list/list_quick_filter_bar.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/block_set_change.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/profile_lists_provider.dart';
 import 'package:wanderer/util/format.dart';
+import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class ProfileListScreen extends ConsumerStatefulWidget {
   final String handle;
-  const ProfileListScreen({super.key, required this.handle});
+
+  /// The actor id of a blocked user whose profile the viewer chose to see.
+  /// Their lists are loaded and shown; for anybody else it changes nothing.
+  final String? revealedActorId;
+
+  const ProfileListScreen({
+    super.key,
+    required this.handle,
+    this.revealedActorId,
+  });
 
   @override
   ConsumerState<ProfileListScreen> createState() => _ProfileListScreenState();
@@ -25,6 +37,14 @@ class ProfileListScreen extends ConsumerStatefulWidget {
 class _ProfileListScreenState extends ConsumerState<ProfileListScreen> {
   late final ScrollController _scrollController;
   String _query = '';
+
+  /// Set when the block set changed, until the list loads without an error or
+  /// the user asks for a reload. While it is set, a failed reload leaves the
+  /// rows that are already there on screen.
+  bool _keepRowsOnError = false;
+
+  ProfileListsNotifierProvider get _provider =>
+      profileListsProvider(widget.handle, showBlocked: widget.revealedActorId);
 
   @override
   void initState() {
@@ -47,18 +67,33 @@ class _ProfileListScreenState extends ConsumerState<ProfileListScreen> {
     if (!pos.hasContentDimensions) return;
     if (pos.maxScrollExtent <= 0) return;
     if (pos.extentAfter < kPagedPrefetchExtent) {
-      final state = ref.read(profileListsProvider(widget.handle));
+      final state = ref.read(_provider);
       if (state.value?.hasMore == true && !state.isLoading) {
-        ref.read(profileListsProvider(widget.handle).notifier).loadNextPage();
+        ref.read(_provider.notifier).loadNextPage();
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final listsAsync = ref.watch(profileListsProvider(widget.handle));
+    final listsAsync = ref.watch(_provider);
+    final blocks = ref.watch(blockedUsersProvider);
     final ownUsername = ref.watch(authProvider).value?.preferredUsername;
     final isOwn = ownUsername != null && widget.handle == '@$ownUsername';
+
+    ref.listen(blockedUsersProvider, (previous, next) {
+      if (blockSetChange(previous, next) != null) _keepRowsOnError = true;
+    });
+    ref.listen(_provider, (_, next) {
+      if (next.hasValue && !next.hasError && !next.isLoading) {
+        _keepRowsOnError = false;
+      }
+    });
+
+    final loaded = listsAsync.value;
+    final shown = _keepRowsOnError && listsAsync.hasError && loaded != null
+        ? AsyncData(loaded)
+        : listsAsync;
 
     return Scaffold(
       appBar: AppBar(
@@ -74,9 +109,8 @@ class _ProfileListScreenState extends ConsumerState<ProfileListScreen> {
               hintText: AppLocalizations.of(context)!.search,
               onChanged: (q) {
                 setState(() => _query = q.trim());
-                ref
-                    .read(profileListsProvider(widget.handle).notifier)
-                    .search(q);
+                _keepRowsOnError = false;
+                ref.read(_provider.notifier).search(q);
               },
             ),
           ),
@@ -91,45 +125,57 @@ class _ProfileListScreenState extends ConsumerState<ProfileListScreen> {
             const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: AsyncLoader<ProfileListsState>(
-              asyncValue: listsAsync,
+              asyncValue: shown,
               mockData: ProfileListsState.mock(),
               keepValueWhileLoading: true,
-              builder: (state) => RefreshIndicator(
-                color: Theme.of(context).colorScheme.onSurface,
-                onRefresh: () async =>
-                    ref.invalidate(profileListsProvider(widget.handle)),
-                child: state.lists.isEmpty
-                    ? (_query.isNotEmpty
-                          ? WandererNoResults(query: _query)
-                          : _EmptyState(
-                              isOwn: isOwn,
-                              username: usernameFromHandle(widget.handle),
-                            ))
-                    : ListView.builder(
-                        // Not on the skeleton: it is on screen alongside the
-                        // real list during the cross-fade.
-                        controller: listsAsync.hasValue
-                            ? _scrollController
-                            : null,
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        itemCount: state.lists.length + (state.hasMore ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (index == state.lists.length) {
-                            return const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 16),
-                              child: Center(child: CircularProgressIndicator()),
+              builder: (state) {
+                final lists = withoutBlockedAuthors(
+                  state.lists,
+                  blocks,
+                  (list) => list.summaryAuthorActorId,
+                  revealedAuthorId: widget.revealedActorId,
+                );
+                return RefreshIndicator(
+                  color: Theme.of(context).colorScheme.onSurface,
+                  onRefresh: () async {
+                    _keepRowsOnError = false;
+                    ref.invalidate(_provider);
+                  },
+                  child: lists.isEmpty
+                      ? (_query.isNotEmpty
+                            ? WandererNoResults(query: _query)
+                            : _EmptyState(
+                                isOwn: isOwn,
+                                username: usernameFromHandle(widget.handle),
+                              ))
+                      : ListView.builder(
+                          // Not on the skeleton: it is on screen alongside
+                          // the real list during the cross-fade.
+                          controller: listsAsync.hasValue
+                              ? _scrollController
+                              : null,
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                          itemCount: lists.length + (state.hasMore ? 1 : 0),
+                          itemBuilder: (context, index) {
+                            if (index == lists.length) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                              );
+                            }
+                            final list = lists[index];
+                            return ListListItem(
+                              key: ValueKey(list.id),
+                              list: list,
+                              onListSelect: () =>
+                                  context.push('/list/${list.id}'),
                             );
-                          }
-                          final list = state.lists[index];
-                          return ListListItem(
-                            key: ValueKey(list.id),
-                            list: list,
-                            onListSelect: () =>
-                                context.push('/list/${list.id}'),
-                          );
-                        },
-                      ),
-              ),
+                          },
+                        ),
+                );
+              },
             ),
           ),
         ],

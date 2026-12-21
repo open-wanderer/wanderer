@@ -57,6 +57,7 @@ import 'package:wanderer/routes/waypoint_create_screen.dart';
 import 'package:wanderer/routes/welcome_screen.dart';
 import 'package:wanderer/util/geo/polyline.dart';
 import 'package:wanderer/util/inbound_uri_guard.dart';
+import 'package:wanderer/util/moderation/blocked_content.dart';
 import 'package:wanderer/actions/import_trail_file.dart';
 
 part 'router_provider.g.dart';
@@ -563,7 +564,10 @@ class Router extends _$Router {
               path: 'trails',
               builder: (context, state) {
                 final handle = state.pathParameters['handle']!;
-                return ProfileTrailScreen(handle: handle);
+                return ProfileTrailScreen(
+                  handle: handle,
+                  revealedActorId: revealedActorIdOf(state.extra),
+                );
               },
               routes: [
                 GoRoute(
@@ -579,7 +583,10 @@ class Router extends _$Router {
               path: 'lists',
               builder: (context, state) {
                 final handle = state.pathParameters['handle']!;
-                return ProfileListScreen(handle: handle);
+                return ProfileListScreen(
+                  handle: handle,
+                  revealedActorId: revealedActorIdOf(state.extra),
+                );
               },
             ),
             GoRoute(

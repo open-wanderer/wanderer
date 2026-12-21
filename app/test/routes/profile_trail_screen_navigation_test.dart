@@ -64,7 +64,10 @@ class _StubProfileTrails extends ProfileTrailsNotifier {
   final ProfileTrailsState _state;
 
   @override
-  Future<ProfileTrailsState> build(String handle) async => _state;
+  Future<ProfileTrailsState> build(
+    String handle, {
+    String? showBlocked,
+  }) async => _state;
 }
 
 /// Fixed [TrailFilterNotifier] returning the offline-fallback default

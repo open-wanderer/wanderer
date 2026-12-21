@@ -60,7 +60,7 @@ class _HungListFilter extends ListFilterNotifier {
 
 class _HungTrails extends ProfileTrailsNotifier {
   @override
-  Future<ProfileTrailsState> build(String handle) =>
+  Future<ProfileTrailsState> build(String handle, {String? showBlocked}) =>
       Completer<ProfileTrailsState>().future;
 }
 

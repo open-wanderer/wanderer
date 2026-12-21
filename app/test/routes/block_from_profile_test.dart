@@ -128,6 +128,16 @@ void main() {
               ProfileScreen(handle: state.pathParameters['handle']),
         ),
         GoRoute(
+          path: '/profile/:handle/trails',
+          builder: (context, state) =>
+              Scaffold(body: Text('trails extra=${state.extra}')),
+        ),
+        GoRoute(
+          path: '/profile/:handle/lists',
+          builder: (context, state) =>
+              Scaffold(body: Text('lists extra=${state.extra}')),
+        ),
+        GoRoute(
           path: '/elsewhere',
           builder: (context, state) => const Scaffold(body: Text('elsewhere')),
         ),
@@ -687,6 +697,42 @@ void main() {
       expect(feed.map((r) => r.query['show_blocked']), everyElement(actorId));
       expect(find.byType(BlockedRevealBar), findsOneWidget);
       expect(find.text('list_a_of_bob'), findsWidgets);
+      await unmount(tester);
+    });
+
+    testWidgets('the trails and lists of a revealed profile get the reveal', (
+      tester,
+    ) async {
+      await pumpProfile(tester);
+      await showAnyway(tester);
+
+      await tester.tap(find.text('Trails').first);
+      await tester.pumpAndSettle();
+      expect(find.text('trails extra=actor-bob'), findsOneWidget);
+
+      GoRouter.of(tester.element(find.byType(Scaffold))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lists').first);
+      await tester.pumpAndSettle();
+      expect(find.text('lists extra=actor-bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('the trails and lists of an ordinary profile get no reveal', (
+      tester,
+    ) async {
+      server.unblockFor('user-me', actorId);
+      await pumpProfile(tester);
+
+      await tester.tap(find.text('Trails').first);
+      await tester.pumpAndSettle();
+      expect(find.text('trails extra=null'), findsOneWidget);
+
+      GoRouter.of(tester.element(find.byType(Scaffold))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lists').first);
+      await tester.pumpAndSettle();
+      expect(find.text('lists extra=null'), findsOneWidget);
       await unmount(tester);
     });
 

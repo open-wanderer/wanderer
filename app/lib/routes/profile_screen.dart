@@ -318,7 +318,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             if (h != null)
               // Trail / list count cards
               SliverToBoxAdapter(
-                child: _CountsRow(handle: h, actorId: actor.id),
+                child: _CountsRow(
+                  handle: h,
+                  actorId: actor.id,
+                  showBlocked: showBlocked,
+                ),
               ),
 
             // Lists heading + preview
@@ -797,7 +801,15 @@ class _StatsRow extends StatelessWidget {
 class _CountsRow extends ConsumerWidget {
   final String actorId;
   final String handle;
-  const _CountsRow({required this.handle, required this.actorId});
+
+  /// Handed to the trail and list screens so they show a blocked user's items
+  /// the viewer chose to see.
+  final String? showBlocked;
+  const _CountsRow({
+    required this.handle,
+    required this.actorId,
+    this.showBlocked,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -828,7 +840,8 @@ class _CountsRow extends ConsumerWidget {
                   : l10n.trail(2),
               count: localTrailCount ?? counts?.trailCount,
               unavailable: unavailable && localTrailCount == null,
-              onTap: () => context.push('/profile/$handle/trails'),
+              onTap: () =>
+                  context.push('/profile/$handle/trails', extra: showBlocked),
             ),
           ),
           const SizedBox(width: 12),
@@ -838,7 +851,8 @@ class _CountsRow extends ConsumerWidget {
               label: l10n.list(2),
               count: counts?.listCount,
               unavailable: unavailable,
-              onTap: () => context.push('/profile/$handle/lists'),
+              onTap: () =>
+                  context.push('/profile/$handle/lists', extra: showBlocked),
             ),
           ),
         ],

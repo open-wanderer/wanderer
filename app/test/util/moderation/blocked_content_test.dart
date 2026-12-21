@@ -244,4 +244,17 @@ void main() {
       );
     });
   });
+
+  group('revealedActorIdOf', () {
+    test('takes a string', () {
+      expect(revealedActorIdOf('actor-bob'), 'actor-bob');
+    });
+
+    test('ignores anything else', () {
+      expect(revealedActorIdOf(null), isNull);
+      expect(revealedActorIdOf(42), isNull);
+      expect(revealedActorIdOf(const {'actor': 'actor-bob'}), isNull);
+      expect(revealedActorIdOf(['actor-bob']), isNull);
+    });
+  });
 }

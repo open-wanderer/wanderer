@@ -57,6 +57,11 @@ BlockedView showsBlockedNotice({
   return blocks.contains(authorId) ? BlockedView.notice : BlockedView.content;
 }
 
+/// The actor id a route carries in its `extra` for a screen that shows a
+/// blocked user's items the viewer chose to see. Anything else, including a
+/// missing `extra`, means nothing is revealed.
+String? revealedActorIdOf(Object? extra) => extra is String ? extra : null;
+
 /// The search history without the entries of blocked users. The stored
 /// history is not touched, so the entries return when the user is unblocked.
 List<SearchHistoryItem> historyWithoutBlocked(

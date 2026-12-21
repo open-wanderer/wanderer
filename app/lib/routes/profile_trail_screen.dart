@@ -11,14 +11,26 @@ import 'package:wanderer/components/trail/trail_quick_filter_bar.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_summary.dart';
+import 'package:wanderer/provider/moderation/block_set_change.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/util/format.dart';
+import 'package:wanderer/util/moderation/blocked_content.dart';
 import 'package:wanderer/util/trail/route_location.dart';
 
 class ProfileTrailScreen extends ConsumerStatefulWidget {
   final String handle;
-  const ProfileTrailScreen({super.key, required this.handle});
+
+  /// The actor id of a blocked user whose profile the viewer chose to see.
+  /// Their trails are loaded and shown; for anybody else it changes nothing.
+  final String? revealedActorId;
+
+  const ProfileTrailScreen({
+    super.key,
+    required this.handle,
+    this.revealedActorId,
+  });
 
   @override
   ConsumerState<ProfileTrailScreen> createState() => _ProfileTrailScreenState();
@@ -27,6 +39,14 @@ class ProfileTrailScreen extends ConsumerStatefulWidget {
 class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
   late final ScrollController _scrollController;
   String _query = '';
+
+  /// Set when the block set changed, until the list loads without an error or
+  /// the user asks for a reload. While it is set, a failed reload leaves the
+  /// rows that are already there on screen.
+  bool _keepRowsOnError = false;
+
+  ProfileTrailsNotifierProvider get _provider =>
+      profileTrailsProvider(widget.handle, showBlocked: widget.revealedActorId);
 
   @override
   void initState() {
@@ -46,9 +66,9 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
     if (!pos.hasContentDimensions) return;
     if (pos.maxScrollExtent <= 0) return;
     if (pos.extentAfter < kPagedPrefetchExtent) {
-      final state = ref.read(profileTrailsProvider(widget.handle));
+      final state = ref.read(_provider);
       if (state.value?.hasMore == true && !state.isLoading) {
-        ref.read(profileTrailsProvider(widget.handle).notifier).loadNextPage();
+        ref.read(_provider.notifier).loadNextPage();
       }
     }
   }
@@ -78,9 +98,24 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final trailsAsync = ref.watch(profileTrailsProvider(widget.handle));
+    final trailsAsync = ref.watch(_provider);
+    final blocks = ref.watch(blockedUsersProvider);
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+
+    ref.listen(blockedUsersProvider, (previous, next) {
+      if (blockSetChange(previous, next) != null) _keepRowsOnError = true;
+    });
+    ref.listen(_provider, (_, next) {
+      if (next.hasValue && !next.hasError && !next.isLoading) {
+        _keepRowsOnError = false;
+      }
+    });
+
+    final loaded = trailsAsync.value;
+    final shown = _keepRowsOnError && trailsAsync.hasError && loaded != null
+        ? AsyncData(loaded)
+        : trailsAsync;
 
     return Scaffold(
       appBar: AppBar(
@@ -88,12 +123,14 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
         leading: BackButton(onPressed: () => context.pop()),
         title: Text(l10n.trail(2)),
         actions: [
-          IconButton(
-            icon: const FaIcon(FontAwesomeIcons.mapLocationDot, size: 18),
-            tooltip: l10n.map,
-            onPressed: () =>
-                context.push('/profile/${widget.handle}/trails/map'),
-          ),
+          // The map search has no way to show a blocked user's trails.
+          if (widget.revealedActorId == null)
+            IconButton(
+              icon: const FaIcon(FontAwesomeIcons.mapLocationDot, size: 18),
+              tooltip: l10n.map,
+              onPressed: () =>
+                  context.push('/profile/${widget.handle}/trails/map'),
+            ),
         ],
       ),
       body: Column(
@@ -104,22 +141,30 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
               hintText: l10n.search,
               onChanged: (q) {
                 setState(() => _query = q.trim());
-                ref
-                    .read(profileTrailsProvider(widget.handle).notifier)
-                    .search(q);
+                _keepRowsOnError = false;
+                ref.read(_provider.notifier).search(q);
               },
             ),
           ),
           TrailQuickFilterBar(filterId: 'profile_trail_${widget.handle}'),
           Expanded(
             child: AsyncLoader<ProfileTrailsState>(
-              asyncValue: trailsAsync,
+              asyncValue: shown,
               mockData: ProfileTrailsState.mock(),
               // Without this a dependency-driven reload (e.g. the filter
               // provider settling after a retry) would replace an
               // already-rendered list with the skeleton.
               keepValueWhileLoading: true,
               builder: (state) {
+                final trails = withoutBlockedAuthors(
+                  state.trails,
+                  blocks,
+                  // A recording on this device is the viewer's own.
+                  (trail) =>
+                      trail.localId != null ? null : trail.summaryAuthorActorId,
+                  revealedAuthorId: widget.revealedActorId,
+                );
+
                 // Standing condition, not a one-off event -- a persistent
                 // banner, not a toast.
                 final showOfflineBanner = state.offline && state.isOwnHandle;
@@ -165,10 +210,11 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
                     Expanded(
                       child: RefreshIndicator(
                         color: Theme.of(context).colorScheme.onSurface,
-                        onRefresh: () async => ref.invalidate(
-                          profileTrailsProvider(widget.handle),
-                        ),
-                        child: state.trails.isEmpty
+                        onRefresh: () async {
+                          _keepRowsOnError = false;
+                          ref.invalidate(_provider);
+                        },
+                        child: trails.isEmpty
                             ? (_query.isNotEmpty
                                   ? WandererNoResults(query: _query)
                                   : state.isOwnHandle
@@ -204,10 +250,9 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
                                   16,
                                 ),
                                 itemCount:
-                                    state.trails.length +
-                                    (state.hasMore ? 1 : 0),
+                                    trails.length + (state.hasMore ? 1 : 0),
                                 itemBuilder: (context, index) {
-                                  if (index == state.trails.length) {
+                                  if (index == trails.length) {
                                     return const Padding(
                                       padding: EdgeInsets.symmetric(
                                         vertical: 16,
@@ -217,7 +262,7 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
                                       ),
                                     );
                                   }
-                                  final trail = state.trails[index];
+                                  final trail = trails[index];
                                   return TrailListItem(
                                     key: ValueKey(trail.localId ?? trail.id),
                                     trail: trail,
