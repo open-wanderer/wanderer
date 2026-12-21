@@ -40,5 +40,5 @@ export const load: PageLoad = async ({ data, fetch, parent }) => {
             }),
     ]);
 
-    return { trails: trails ?? [], feed, about: data.about }
+    return { trails: trails ?? [], feed, about: data.about, connected: data.connected }
 };
