@@ -447,6 +447,8 @@ class ModerationTestServer implements HttpClientAdapter {
       return _comments(who, path.split('/')[2], query);
     }
 
+    if (method == 'PUT' && path == '/trail-like') return _json({});
+
     if (method == 'GET' && path == '/summit-log') {
       return _summitLogs(who, query);
     }

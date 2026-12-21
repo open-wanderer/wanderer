@@ -16,7 +16,7 @@ final class CommentNotifierProvider
     extends $AsyncNotifierProvider<CommentNotifier, List<Comment>> {
   CommentNotifierProvider._({
     required CommentNotifierFamily super.from,
-    required String super.argument,
+    required (String, {String? showBlocked}) super.argument,
   }) : super(
          retry: null,
          name: r'commentProvider',
@@ -32,7 +32,7 @@ final class CommentNotifierProvider
   String toString() {
     return r'commentProvider'
         ''
-        '($argument)';
+        '$argument';
   }
 
   @$internal
@@ -50,7 +50,7 @@ final class CommentNotifierProvider
   }
 }
 
-String _$commentNotifierHash() => r'f93bccd8ce6b99c10eed028ab9ef516533ce6194';
+String _$commentNotifierHash() => r'9092736df58274690ed2c33eec08c9f7c72801eb';
 
 final class CommentNotifierFamily extends $Family
     with
@@ -59,7 +59,7 @@ final class CommentNotifierFamily extends $Family
           AsyncValue<List<Comment>>,
           List<Comment>,
           FutureOr<List<Comment>>,
-          String
+          (String, {String? showBlocked})
         > {
   CommentNotifierFamily._()
     : super(
@@ -70,18 +70,22 @@ final class CommentNotifierFamily extends $Family
         isAutoDispose: true,
       );
 
-  CommentNotifierProvider call(String trailId) =>
-      CommentNotifierProvider._(argument: trailId, from: this);
+  CommentNotifierProvider call(String trailId, {String? showBlocked}) =>
+      CommentNotifierProvider._(
+        argument: (trailId, showBlocked: showBlocked),
+        from: this,
+      );
 
   @override
   String toString() => r'commentProvider';
 }
 
 abstract class _$CommentNotifier extends $AsyncNotifier<List<Comment>> {
-  late final _$args = ref.$arg as String;
-  String get trailId => _$args;
+  late final _$args = ref.$arg as (String, {String? showBlocked});
+  String get trailId => _$args.$1;
+  String? get showBlocked => _$args.showBlocked;
 
-  FutureOr<List<Comment>> build(String trailId);
+  FutureOr<List<Comment>> build(String trailId, {String? showBlocked});
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
@@ -94,6 +98,9 @@ abstract class _$CommentNotifier extends $AsyncNotifier<List<Comment>> {
               Object?,
               Object?
             >;
-    return element.handleCreate(ref, () => build(_$args));
+    return element.handleCreate(
+      ref,
+      () => build(_$args.$1, showBlocked: _$args.showBlocked),
+    );
   }
 }

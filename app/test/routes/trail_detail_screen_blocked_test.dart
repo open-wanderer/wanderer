@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:objectbox/objectbox.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
+import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
 import 'package:wanderer/components/trail/like_button.dart';
 import 'package:wanderer/components/trail/trail_panel.dart';
 import 'package:wanderer/entities/active_navigation_entity.dart';
@@ -214,6 +215,21 @@ void main() {
       ..addActor(_bob)
       ..addActor(_twin)
       ..addActor(_eve)
+      ..comments.addAll(const [
+        TestComment('c_bob', 'trail_of_bob', 'actor-bob', 'Comment by bob'),
+        TestComment('c_eve', 'trail_of_bob', 'actor-eve', 'Comment by eve'),
+        TestComment('c_twin', 'trail_of_bob', 'actor-twin', 'Comment by twin'),
+      ])
+      ..summitLogs.addAll(const [
+        TestSummitLog('s_bob', 'trail_of_bob', 'actor-bob', text: 'Log by bob'),
+        TestSummitLog('s_eve', 'trail_of_bob', 'actor-eve', text: 'Log by eve'),
+        TestSummitLog(
+          's_twin',
+          'trail_of_bob',
+          'actor-twin',
+          text: 'Log by twin',
+        ),
+      ])
       ..trails.addAll(const [
         TestTrail('trail_of_bob', 'actor-bob'),
         TestTrail('trail_of_twin', 'actor-twin'),
@@ -786,6 +802,251 @@ void main() {
       expect(find.text('trail_without_author'), findsOneWidget);
       await openMenu(tester);
       expect(menuItem('Block user'), findsNothing);
+      await unmount(tester);
+    });
+  });
+
+  group('Show anyway', () {
+    setUp(() => server.blockFor('user-me', 'actor-bob'));
+
+    Future<void> showAnyway(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Show anyway'));
+      await tester.pump();
+      await tester.tap(find.text('Show anyway'));
+      await settle(tester);
+    }
+
+    Future<void> openTab(WidgetTester tester, String label) async {
+      await tester.tap(find.text(label));
+      await settle(tester);
+    }
+
+    List<LoggedRequest> commentRequests() =>
+        server.requestsOf('GET', '/trail/trail_of_bob/comment');
+
+    testWidgets('asks for the trail once more with the actor id and shows it', (
+      tester,
+    ) async {
+      await pump(tester);
+
+      await showAnyway(tester);
+
+      expect(
+        trailRequests('trail_of_bob').map((r) => r.query['show_blocked']),
+        [null, 'actor-bob'],
+      );
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      expect(find.byType(LikeButton), findsOneWidget);
+      expect(bottomBar, findsOneWidget);
+      expect(find.text('Download'), findsWidgets);
+      await openMenu(tester);
+      expect(menuItem('Unblock user'), findsOneWidget);
+      expect(menuItem('Block user'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('puts the bar below the app bar and above the trail', (
+      tester,
+    ) async {
+      await pump(tester);
+      await showAnyway(tester);
+
+      final bar = tester.getTopLeft(find.byType(BlockedRevealBar)).dy;
+      expect(bar, greaterThanOrEqualTo(kToolbarHeight));
+      expect(bar, lessThan(tester.getTopLeft(find.text('trail_of_bob')).dy));
+      await unmount(tester);
+    });
+
+    testWidgets('lists the comments of that user and no other blocked user', (
+      tester,
+    ) async {
+      server.blockFor('user-me', 'actor-eve');
+      await pump(tester);
+      await showAnyway(tester);
+
+      await openTab(tester, 'Comments');
+
+      expect(commentRequests().map((r) => r.query['show_blocked']), [
+        'actor-bob',
+      ]);
+      expect(find.text('Comment by bob'), findsOneWidget);
+      expect(find.text('Comment by twin'), findsOneWidget);
+      expect(find.text('Comment by eve'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('drops the comments of a user blocked while they are listed', (
+      tester,
+    ) async {
+      final container = await pump(tester, settable: {'actor-bob'});
+      await showAnyway(tester);
+      await openTab(tester, 'Comments');
+      expect(find.text('Comment by bob'), findsOneWidget);
+      expect(find.text('Comment by eve'), findsOneWidget);
+
+      settableBlocks(container).set({'actor-bob', 'actor-eve'});
+      await settle(tester);
+
+      expect(find.text('Comment by eve'), findsNothing);
+      expect(find.text('Comment by bob'), findsOneWidget);
+      expect(find.text('Comment by twin'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('lists no summit logs of either blocked user', (tester) async {
+      server.blockFor('user-me', 'actor-eve');
+      await pump(tester);
+      await showAnyway(tester);
+
+      await openTab(tester, 'Summit Book');
+
+      expect(find.text('Log by twin'), findsOneWidget);
+      expect(find.text('Log by bob'), findsNothing);
+      expect(find.text('Log by eve'), findsNothing);
+      expect(
+        server
+            .requestsOf('GET', '/summit-log')
+            .map((r) => r.query['show_blocked']),
+        everyElement(isNull),
+      );
+      await unmount(tester);
+    });
+
+    testWidgets('a 404 shows the unavailable line without a new try', (
+      tester,
+    ) async {
+      await pump(tester);
+      server.respondWith('GET', '/trail/trail_of_bob', 404, {'message': 'x'});
+
+      await showAnyway(tester);
+
+      expect(
+        inNotice(
+          'This content is no longer available. It may have been deleted, or '
+          'a share from this user ended when you blocked them.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Show anyway'), findsNothing);
+      expect(find.byType(BlockedRevealBar), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('a 403 does the same', (tester) async {
+      await pump(tester);
+      server.respondWith('GET', '/trail/trail_of_bob', 403, {'message': 'x'});
+
+      await showAnyway(tester);
+
+      expect(find.text('Show anyway'), findsNothing);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a 500 shows the retry line and a new try works', (
+      tester,
+    ) async {
+      await pump(tester);
+      server.respondWith('GET', '/trail/trail_of_bob', 500, {'message': 'x'});
+
+      await showAnyway(tester);
+      expect(
+        inNotice('The content could not be loaded. Please try again.'),
+        findsOneWidget,
+      );
+      expect(find.text('Show anyway'), findsOneWidget);
+      expect(focusedText('Show anyway'), findsOneWidget);
+
+      server.clearOverrides();
+      await showAnyway(tester);
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('Hide content again shows the notice with the focus on it', (
+      tester,
+    ) async {
+      await pump(tester);
+      await showAnyway(tester);
+
+      await tester.tap(find.text('Hide content again'));
+      await settle(tester);
+
+      expect(find.byType(BlockedRevealBar), findsNothing);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(TrailPanel), findsNothing);
+      expect(focusedText('You blocked this user'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('opening the trail again starts with the notice', (
+      tester,
+    ) async {
+      await pump(tester, location: '/trail/trail_of_twin');
+      router.push('/trail/trail_of_bob');
+      await settle(tester);
+      await showAnyway(tester);
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+
+      router.pop();
+      await settle(tester);
+      router.push('/trail/trail_of_bob');
+      await settle(tester);
+
+      expect(find.byType(BlockedRevealBar), findsNothing);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets(
+      'Unblock user on the bar shows the trail and focuses its name',
+      (tester) async {
+        await pump(tester);
+        await showAnyway(tester);
+
+        await tester.tap(find.text('Unblock user').first);
+        await settle(tester);
+
+        expect(find.byType(BlockedRevealBar), findsNothing);
+        expect(find.byType(BlockedNotice), findsNothing);
+        expect(find.text('trail_of_bob'), findsOneWidget);
+        expect(focusedText('trail_of_bob'), findsOneWidget);
+        await unmount(tester);
+      },
+    );
+
+    testWidgets('an unblock from another device ends the reveal', (
+      tester,
+    ) async {
+      final container = await pump(tester, settable: {'actor-bob'});
+      await showAnyway(tester);
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+
+      server.unblockFor('user-me', 'actor-bob');
+      settableBlocks(container).set({});
+      await settle(tester);
+
+      expect(find.byType(BlockedRevealBar), findsNothing);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a like on the revealed trail updates its count', (
+      tester,
+    ) async {
+      await pump(tester);
+      await showAnyway(tester);
+
+      await tester.tap(find.byType(LikeButton));
+      await settle(tester);
+
+      expect(
+        find.descendant(of: find.byType(LikeButton), matching: find.text('1')),
+        findsOneWidget,
+      );
       await unmount(tester);
     });
   });

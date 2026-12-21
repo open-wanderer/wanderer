@@ -15,12 +15,18 @@ import 'package:wanderer/util/gpx/track_file.dart';
 part 'trail_provider.g.dart';
 
 /// The trail record for [id] with the relations the detail screen shows, and
-/// no line: neither the GPX nor the track is fetched here.
-Future<Trail> _fetchTrailRecord(Dio api, String id) async {
+/// no line: neither the GPX nor the track is fetched here. [showBlocked] is
+/// the actor id of a blocked author whose content the viewer chose to see.
+Future<Trail> _fetchTrailRecord(
+  Dio api,
+  String id, {
+  String? showBlocked,
+}) async {
   final response = await api.get(
     "/trail/$id",
     queryParameters: {
       "expand": "category,waypoints_via_trail,trail_share_via_trail.actor,trail_like_via_trail,tags,author",
+      "show_blocked": ?showBlocked,
     },
   );
 
@@ -41,6 +47,17 @@ Future<Trail> _fetchTrailRecord(Dio api, String id) async {
 /// "no server trail" means for its own flow.
 Future<Trail> fetchServerTrail(Dio api, String id) async {
   return _withServerGpx(api, await _fetchTrailRecord(api, id));
+}
+
+/// Asks the server whether the viewer may see trail [id] while looking at the
+/// content of the blocked user [showBlocked]. Throws when the request fails;
+/// a 403 or 404 means the trail is no longer available to the viewer.
+Future<void> checkTrailAccess(
+  Dio api,
+  String id, {
+  required String showBlocked,
+}) async {
+  await _fetchTrailRecord(api, id, showBlocked: showBlocked);
 }
 
 /// [trail] with the Gpx parsed from its GPX file on the server, as

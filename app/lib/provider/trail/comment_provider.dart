@@ -8,13 +8,17 @@ part 'comment_provider.g.dart';
 @riverpod
 class CommentNotifier extends _$CommentNotifier {
   @override
-  FutureOr<List<Comment>> build(String trailId) async {
+  FutureOr<List<Comment>> build(String trailId, {String? showBlocked}) async {
     try {
       final api = ref.watch(apiProvider);
 
       final response = await api.get(
         "/trail/$trailId/comment",
-        queryParameters: {"expand": "author", "sort": "-created"},
+        queryParameters: {
+          "expand": "author",
+          "sort": "-created",
+          "show_blocked": ?showBlocked,
+        },
       );
 
       if (response.data == null) {

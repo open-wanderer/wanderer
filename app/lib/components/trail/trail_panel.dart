@@ -48,6 +48,8 @@ class TrailPanel extends ConsumerWidget {
     required this.scrollController,
     this.availableOffline = false,
     this.headingFocus,
+    this.banner,
+    this.revealedAuthorId,
   });
 
   final Trail trail;
@@ -56,6 +58,13 @@ class TrailPanel extends ConsumerWidget {
 
   /// Takes focus when the screen moves it to the name of the trail.
   final FocusNode? headingFocus;
+
+  /// Shown above the trail while the content of a blocked user is revealed.
+  final Widget? banner;
+
+  /// The blocked author whose content the viewer chose to see. Their comments
+  /// are listed; those of other blocked users stay out.
+  final String? revealedAuthorId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -236,8 +245,10 @@ class TrailPanel extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (trail.localPhotos.isEmpty && webPhotos.isEmpty)
+            if (banner != null ||
+                (trail.localPhotos.isEmpty && webPhotos.isEmpty))
               const SizedBox(height: kToolbarHeight + 16),
+            ?banner,
             if (trail.localPhotos.isNotEmpty || webPhotos.isNotEmpty)
               PhotoCollage(
                 webPhotos: webPhotos,
@@ -329,7 +340,7 @@ class TrailPanel extends ConsumerWidget {
                       onTap: !isOnline
                           ? null
                           : () => context.push(
-                              '/profile/@${trail.expand!.author!.preferredUsername}@${trail.expand!.author!.domain}',
+                              '/profile/${actorHandle(trail.expand!.author!.preferredUsername, trail.expand!.author!.domain)}',
                             ),
                       child: Padding(
                         padding: const EdgeInsets.all(4.0),
@@ -341,7 +352,10 @@ class TrailPanel extends ConsumerWidget {
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              "@${trail.expand!.author!.preferredUsername}@${trail.expand!.author!.domain}",
+                              actorHandle(
+                                trail.expand!.author!.preferredUsername,
+                                trail.expand!.author!.domain,
+                              ),
                               style: Theme.of(context).textTheme.labelLarge,
                             ),
                           ],
@@ -456,7 +470,7 @@ class TrailPanel extends ConsumerWidget {
 
             // dart format off
             _TabContent(
-              children: showsServerTabs ? [aboutTab, SummitLogList(trail: trail), CommentList(trail: trail)] : [aboutTab],
+              children: showsServerTabs ? [aboutTab, SummitLogList(trail: trail), CommentList(trail: trail, revealedAuthorId: revealedAuthorId)] : [aboutTab],
             ),
             // dart format on
           ],

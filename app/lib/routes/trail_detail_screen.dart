@@ -6,12 +6,14 @@ import 'package:wanderer/components/async_loader.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/moderation/blocked_content_state.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
+import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
 import 'package:wanderer/components/trail/like_button.dart';
 import 'package:wanderer/components/trail/trail_dropdown.dart';
 import 'package:wanderer/components/trail/trail_panel.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
+import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/block_set_change.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
@@ -216,6 +218,15 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
           scrollController: _scrollController,
           availableOffline: _availableOffline(trail),
           headingFocus: headingFocus,
+          revealedAuthorId: revealedActorId,
+          banner: revealedActorId == null
+              ? null
+              : BlockedRevealBar(
+                  isUnblocking: isUnblocking,
+                  onHide: hideAgain,
+                  onUnblock: () =>
+                      unblock(actorId: revealedActorId!, acct: _acct(trail)),
+                ),
         ),
       ),
     );
@@ -250,7 +261,22 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
             acct: acct,
             isUnblocking: isUnblocking,
             titleFocusNode: noticeFocus,
+            showAnywayFocusNode: showAnywayFocus,
+            isRevealing: isRevealing,
+            hasRevealError: hasRevealError,
+            isUnavailable: isUnavailable,
             onUnblock: () => unblock(actorId: authorId, acct: acct),
+            // The answer only tells whether the viewer may still see the
+            // trail, for example after a share ended with the block. The
+            // panel keeps using the trail the provider already holds.
+            onShowAnyway: () => reveal<void>(
+              () => checkTrailAccess(
+                ref.read(apiProvider),
+                widget.id,
+                showBlocked: authorId,
+              ),
+              actorId: authorId,
+            ),
           ),
         ],
       ),
