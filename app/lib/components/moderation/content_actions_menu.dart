@@ -33,6 +33,10 @@ class ContentActionsMenu extends ConsumerWidget {
   /// are and give no other sign of the change.
   final bool toastOnBlocked;
 
+  /// Whether the trigger sits on a filled circle, for an app bar that floats
+  /// over the content as on the detail screens.
+  final bool overContent;
+
   const ContentActionsMenu({
     super.key,
     required this.author,
@@ -41,6 +45,7 @@ class ContentActionsMenu extends ConsumerWidget {
     this.triggerLabel,
     this.iconSize = 18,
     this.toastOnBlocked = false,
+    this.overContent = false,
   });
 
   @override
@@ -55,12 +60,20 @@ class ContentActionsMenu extends ConsumerWidget {
       blockedUsersProvider.select((s) => s.contains(author.id)),
     );
 
+    final colors = Theme.of(context).colorScheme;
+
     return PopupMenuButton<_ContentAction>(
       tooltip: triggerLabel,
+      offset: overContent ? const Offset(0, 48) : Offset.zero,
+      style: overContent
+          ? IconButton.styleFrom(backgroundColor: colors.surface)
+          : null,
       icon: FaIcon(
         FontAwesomeIcons.ellipsisVertical,
         size: iconSize,
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+        color: overContent
+            ? colors.onSurface
+            : colors.onSurface.withValues(alpha: 0.6),
       ),
       onSelected: (action) => _onSelected(context, ref, action),
       itemBuilder: (context) => [

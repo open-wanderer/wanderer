@@ -11,6 +11,10 @@ import 'package:wanderer/components/async_loader.dart';
 import 'package:wanderer/components/base/trail_collection_map.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
+import 'package:wanderer/components/moderation/blocked_content_state.dart';
+import 'package:wanderer/components/moderation/blocked_notice.dart';
+import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
+import 'package:wanderer/components/moderation/content_actions_menu.dart';
 import 'package:wanderer/components/map/trail_layer.dart'
     show TrailLayer, trailPolylineLayers;
 import 'package:wanderer/components/trail/stat_chip.dart';
@@ -19,11 +23,14 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/list.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/list_provider.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/image_cache.dart';
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
+import 'package:wanderer/util/moderation/blocked_content.dart';
 import 'package:collection/collection.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/models/category.dart';
@@ -40,9 +47,17 @@ class ListDetailScreen extends ConsumerStatefulWidget {
   ConsumerState<ListDetailScreen> createState() => _ListDetailScreenState();
 }
 
-class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
+class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
+    with BlockedContentState {
   late final ScrollController _scrollController = ScrollController();
   double _appBarOpacity = 0.0;
+
+  /// The list as the server returned it for a blocked author the viewer chose
+  /// to see. It stands in for the provider's list until the reveal ends.
+  WandererList? _revealedList;
+
+  @override
+  void clearRevealed() => _revealedList = null;
 
   @override
   void initState() {
@@ -81,6 +96,19 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
       );
     }
 
+    final blocks = ref.watch(blockedUsersProvider);
+    final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
+    final shown = _revealedList ?? listAsync.value;
+    final view = shown == null
+        ? BlockedView.content
+        : showsBlockedNotice(
+            blocks: blocks,
+            authorId: shown.summaryAuthorActorId,
+            ownActorId: ownActorId,
+            isRevealed: isRevealed,
+          );
+    final author = shown?.expand?.author;
+
     // Only the body goes through AsyncLoader, as on the trail detail screen:
     // the app bar renders for real so the back button stays live during the
     // fetch instead of being boned into a filled circle.
@@ -96,6 +124,15 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
             ),
           ),
         ),
+        actions: [
+          if (author != null && view != BlockedView.waiting)
+            ContentActionsMenu(
+              author: author,
+              overContent: true,
+              onBlocked: focusNotice,
+              onUnblocked: focusHeading,
+            ),
+        ],
         backgroundColor: theme.colorScheme.surface.withValues(
           alpha: _appBarOpacity,
         ),
@@ -105,19 +142,102 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
       ),
       body: SingleChildScrollView(
         controller: _scrollController,
-        child: AsyncLoader<WandererList>(
-          asyncValue: listAsync,
-          mockData: WandererList.mock(),
-          builder: (list) => _ListHeader(list: list),
-        ),
+        child: switch (view) {
+          BlockedView.notice => _notice(shown!),
+          BlockedView.waiting => AsyncLoader<WandererList>(
+            asyncValue: const AsyncLoading<WandererList>(),
+            mockData: WandererList.mock(),
+            builder: (list) => _ListHeader(list: list),
+          ),
+          BlockedView.content => AsyncLoader<WandererList>(
+            asyncValue: _revealedList != null
+                ? AsyncData(_content(_revealedList!, blocks))
+                : listAsync.whenData((list) => _content(list, blocks)),
+            mockData: WandererList.mock(),
+            builder: (list) => _ListHeader(
+              list: list,
+              headingFocus: headingFocus,
+              revealBar: revealedActorId == null || shown == null
+                  ? null
+                  : BlockedRevealBar(
+                      isUnblocking: isUnblocking,
+                      onHide: hideAgain,
+                      onUnblock: () => unblock(
+                        actorId: shown.summaryAuthorActorId!,
+                        acct: _acct(shown),
+                      ),
+                    ),
+              onOpenMap: () => context.push(
+                '/list/${list.id}/map',
+                extra: _revealedList == null ? null : list,
+              ),
+            ),
+          ),
+        },
       ),
+    );
+  }
+
+  WandererList _content(WandererList list, BlockedUsersState blocks) =>
+      listWithoutBlocked(list, blocks, revealedAuthorId: revealedActorId);
+
+  String _acct(WandererList list) {
+    final author = list.expand?.author;
+    return author == null
+        ? ''
+        : actorHandle(author.preferredUsername, author.domain);
+  }
+
+  Widget _notice(WandererList list) {
+    final authorId = list.summaryAuthorActorId!;
+    final acct = _acct(list);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: kToolbarHeight + 16),
+        BlockedNotice(
+          kind: BlockedContentKind.list,
+          acct: acct,
+          isUnblocking: isUnblocking,
+          titleFocusNode: noticeFocus,
+          showAnywayFocusNode: showAnywayFocus,
+          isRevealing: isRevealing,
+          hasRevealError: hasRevealError,
+          isUnavailable: isUnavailable,
+          onUnblock: () => unblock(actorId: authorId, acct: acct),
+          onShowAnyway: () => reveal(
+            () => fetchList(
+              ref.read(apiProvider),
+              widget.id,
+              showBlocked: authorId,
+            ),
+            actorId: authorId,
+            onLoaded: (list) => _revealedList = list,
+          ),
+        ),
+      ],
     );
   }
 }
 
 class _ListHeader extends ConsumerWidget {
   final WandererList list;
-  const _ListHeader({required this.list});
+
+  /// Takes focus when the screen moves it to the name of the list.
+  final FocusNode? headingFocus;
+
+  /// Shown above the list while a blocked user's list is revealed.
+  final Widget? revealBar;
+
+  /// Opens the full-screen map of the list.
+  final VoidCallback? onOpenMap;
+
+  const _ListHeader({
+    required this.list,
+    this.headingFocus,
+    this.revealBar,
+    this.onOpenMap,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -146,7 +266,9 @@ class _ListHeader extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (avatarUrl == null) const SizedBox(height: kToolbarHeight + 16),
+        if (avatarUrl == null || revealBar != null)
+          const SizedBox(height: kToolbarHeight + 16),
+        ?revealBar,
         if (avatarUrl != null)
           AspectRatio(
             aspectRatio: 16 / 9,
@@ -166,10 +288,15 @@ class _ListHeader extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text(
-                    list.name,
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+                  Flexible(
+                    child: Focus(
+                      focusNode: headingFocus,
+                      child: Text(
+                        list.name,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ),
                   if (list.public) FaIcon(FontAwesomeIcons.globe, size: 18),
@@ -180,7 +307,7 @@ class _ListHeader extends ConsumerWidget {
                 const SizedBox(height: 4),
                 InkWell(
                   onTap: () => context.push(
-                    '/profile/@${author.preferredUsername}@${author.domain}',
+                    '/profile/${actorHandle(author.preferredUsername, author.domain)}',
                   ),
                   borderRadius: BorderRadius.circular(8),
                   child: Padding(
@@ -191,7 +318,7 @@ class _ListHeader extends ConsumerWidget {
                         ActorAvatar.fromActor(actor: author, radius: 16),
                         const SizedBox(width: 6),
                         Text(
-                          "@${author.preferredUsername}@${author.domain}",
+                          actorHandle(author.preferredUsername, author.domain),
                           style: theme.textTheme.labelLarge,
                         ),
                       ],
@@ -317,7 +444,11 @@ class _ListHeader extends ConsumerWidget {
                       child: Material(
                         child: Stack(
                           children: [
-                            _ListMap(list: list, trails: trails),
+                            _ListMap(
+                              list: list,
+                              trails: trails,
+                              onOpenMap: onOpenMap,
+                            ),
                             Align(
                               alignment: Alignment.topRight,
                               child: Padding(
@@ -336,8 +467,7 @@ class _ListHeader extends ConsumerWidget {
                                       context,
                                     ).colorScheme.onSurface,
                                   ),
-                                  onPressed: () =>
-                                      context.push('/list/${list.id}/map'),
+                                  onPressed: onOpenMap,
                                 ),
                               ),
                             ),
@@ -372,7 +502,12 @@ class _ListHeader extends ConsumerWidget {
 class _ListMap extends ConsumerStatefulWidget {
   final WandererList list;
   final List<Trail> trails;
-  const _ListMap({required this.list, required this.trails});
+  final VoidCallback? onOpenMap;
+  const _ListMap({
+    required this.list,
+    required this.trails,
+    required this.onOpenMap,
+  });
 
   @override
   ConsumerState<_ListMap> createState() => _ListMapState();
@@ -465,9 +600,7 @@ class _ListMapState extends ConsumerState<_ListMap> {
         _trailLayer.addArrows(style, lines).ignore();
       },
       onMapEvent: (event) {
-        if (event is ml.MapEventClick) {
-          context.push('/list/${widget.list.id}/map');
-        }
+        if (event is ml.MapEventClick) widget.onOpenMap?.call();
       },
       layers: polylines.isNotEmpty ? trailPolylineLayers(polylines) : null,
       children: [

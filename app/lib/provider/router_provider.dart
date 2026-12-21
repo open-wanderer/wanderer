@@ -548,7 +548,10 @@ class Router extends _$Router {
               path: 'map',
               pageBuilder: mapPageBuilder((context, state) {
                 final listId = state.pathParameters['id']!;
-                return ListDetailMapScreen(id: listId);
+                return ListDetailMapScreen(
+                  id: listId,
+                  revealedList: revealedListOf(state.extra),
+                );
               }),
             ),
           ],

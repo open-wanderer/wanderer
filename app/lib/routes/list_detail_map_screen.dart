@@ -12,17 +12,25 @@ import 'package:wanderer/components/map/trail_layer.dart'
     show TrailLayer, trailPolylineLayers;
 import 'package:wanderer/components/trail/trail_list_item.dart';
 import 'package:wanderer/models/category.dart';
+import 'package:wanderer/models/list.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/trail/list_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/components/category/category_icon.dart';
 import 'package:wanderer/util/geo/polyline.dart';
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
+import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class ListDetailMapScreen extends ConsumerStatefulWidget {
   final String id;
-  const ListDetailMapScreen({super.key, required this.id});
+
+  /// The list of a blocked user that the viewer chose to see on the previous
+  /// screen. Without it the map shows the list as any other.
+  final WandererList? revealedList;
+
+  const ListDetailMapScreen({super.key, required this.id, this.revealedList});
 
   @override
   ConsumerState<ListDetailMapScreen> createState() =>
@@ -67,7 +75,11 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final listAsync = ref.watch(listProvider(widget.id));
+    final revealed = widget.revealedList;
+    final listAsync = revealed != null
+        ? AsyncData(revealed)
+        : ref.watch(listProvider(widget.id));
+    final blocks = ref.watch(blockedUsersProvider);
 
     return listAsync.when(
       loading: () =>
@@ -75,7 +87,12 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
       error: (err, stack) => Scaffold(
         body: WandererError(err: err, stack: stack),
       ),
-      data: (list) {
+      data: (loaded) {
+        final list = listWithoutBlocked(
+          loaded,
+          blocks,
+          revealedAuthorId: revealed?.summaryAuthorActorId,
+        );
         final trails = list.expand?.trails ?? [];
         final allCategories = ref.watch(categoryProvider).value ?? [];
         final allSubcategories = ref.watch(subcategoryProvider);

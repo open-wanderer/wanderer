@@ -1,3 +1,4 @@
+import 'package:wanderer/models/list.dart';
 import 'package:wanderer/models/search_history_item.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 
@@ -21,6 +22,26 @@ List<T> withoutBlockedAuthors<T>(
 
 bool _isHidden(String? author, BlockedUsersState blocks, String? revealed) =>
     author != null && author != revealed && blocks.contains(author);
+
+/// The [list] without the trails of blocked authors, so its trail count and
+/// totals leave them out too. The raw trail ids are not touched. Trails by
+/// [revealedAuthorId] are kept. Returns [list] itself when nothing is removed.
+WandererList listWithoutBlocked(
+  WandererList list,
+  BlockedUsersState blocks, {
+  String? revealedAuthorId,
+}) {
+  final trails = list.expand?.trails;
+  if (trails == null) return list;
+  final kept = withoutBlockedAuthors(
+    trails,
+    blocks,
+    (trail) => trail.summaryAuthorActorId,
+    revealedAuthorId: revealedAuthorId,
+  );
+  if (kept.length == trails.length) return list;
+  return list.copyWith(expand: list.expand!.copyWith(trails: kept));
+}
 
 /// What a screen for one author's content shows.
 enum BlockedView {
@@ -61,6 +82,12 @@ BlockedView showsBlockedNotice({
 /// blocked user's items the viewer chose to see. Anything else, including a
 /// missing `extra`, means nothing is revealed.
 String? revealedActorIdOf(Object? extra) => extra is String ? extra : null;
+
+/// The list a route carries in its `extra` for the full-screen map of a blocked
+/// user's list the viewer chose to see. Anything else means nothing is
+/// revealed.
+WandererList? revealedListOf(Object? extra) =>
+    extra is WandererList ? extra : null;
 
 /// The search history without the entries of blocked users. The stored
 /// history is not touched, so the entries return when the user is unblocked.

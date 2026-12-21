@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/models/blocked_user.dart';
 import 'package:wanderer/models/global_search_models.dart';
+import 'package:wanderer/models/list.dart';
+import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/search_history_item.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/util/moderation/blocked_content.dart';
@@ -255,6 +257,108 @@ void main() {
       expect(revealedActorIdOf(42), isNull);
       expect(revealedActorIdOf(const {'actor': 'actor-bob'}), isNull);
       expect(revealedActorIdOf(['actor-bob']), isNull);
+    });
+  });
+
+  group('listWithoutBlocked', () {
+    Trail trail(String id, String author) => Trail(
+      id: id,
+      name: id,
+      author: author,
+      distance: 1000,
+      elevationGain: 100,
+      elevationLoss: 50,
+      created: DateTime(2024),
+      updated: DateTime(2024),
+    );
+
+    WandererList list() => WandererList(
+      id: 'list',
+      name: 'list',
+      author: 'actor-me',
+      trails: const ['t_bob', 't_eve', 't_carol'],
+      expand: ListExpand(
+        trails: [
+          trail('t_bob', 'actor-bob'),
+          trail('t_eve', 'actor-eve'),
+          trail('t_carol', 'actor-carol'),
+        ],
+      ),
+    );
+
+    test('drops the trails of blocked authors and the totals follow', () {
+      final shown = listWithoutBlocked(list(), _blocks(['actor-bob']));
+
+      expect(shown.expand!.trails!.map((t) => t.id), ['t_eve', 't_carol']);
+      expect(shown.trailCount, 2);
+      expect(shown.distance, 2000);
+      expect(shown.elevationGain, 200);
+      expect(shown.elevationLoss, 100);
+    });
+
+    test('leaves the raw trail ids alone', () {
+      final shown = listWithoutBlocked(list(), _blocks(['actor-bob']));
+
+      expect(shown.trails, ['t_bob', 't_eve', 't_carol']);
+    });
+
+    test('keeps the trails of the revealed author', () {
+      final shown = listWithoutBlocked(
+        list(),
+        _blocks(['actor-bob', 'actor-carol']),
+        revealedAuthorId: 'actor-bob',
+      );
+
+      expect(shown.expand!.trails!.map((t) => t.id), ['t_bob', 't_eve']);
+    });
+
+    test('returns the same list when nothing is blocked or removed', () {
+      final original = list();
+
+      expect(
+        identical(listWithoutBlocked(original, _blocks([])), original),
+        isTrue,
+      );
+      expect(
+        identical(
+          listWithoutBlocked(original, _blocks(['actor-zed'])),
+          original,
+        ),
+        isTrue,
+      );
+    });
+
+    test('leaves a list without expanded trails as it is', () {
+      const bare = WandererList(id: 'bare', name: 'bare');
+
+      expect(
+        identical(listWithoutBlocked(bare, _blocks(['actor-bob'])), bare),
+        isTrue,
+      );
+    });
+
+    test('can leave a list with no trail', () {
+      final shown = listWithoutBlocked(
+        list(),
+        _blocks(['actor-bob', 'actor-eve', 'actor-carol']),
+      );
+
+      expect(shown.trailCount, 0);
+      expect(shown.distance, 0);
+    });
+  });
+
+  group('revealedListOf', () {
+    test('takes a list', () {
+      const list = WandererList(id: 'list', name: 'list');
+
+      expect(identical(revealedListOf(list), list), isTrue);
+    });
+
+    test('ignores anything else', () {
+      expect(revealedListOf(null), isNull);
+      expect(revealedListOf('actor-bob'), isNull);
+      expect(revealedListOf(const {'id': 'list'}), isNull);
     });
   });
 }

@@ -74,6 +74,28 @@ class TestTrail {
 
   const TestTrail(this.id, this.author);
 
+  /// The trail as a record of the trails collection, with a position so a
+  /// map can place it.
+  Map<String, dynamic> toRecord() => {
+    'id': id,
+    'author': author,
+    'name': id,
+    'description': '',
+    'public': true,
+    'distance': 1000.0,
+    'elevation_gain': 100.0,
+    'elevation_loss': 100.0,
+    'duration': 3600.0,
+    'lat': 47.0,
+    'lon': 11.0,
+    'min_lat': 46.9,
+    'max_lat': 47.1,
+    'min_lon': 10.9,
+    'max_lon': 11.1,
+    'created': '2024-01-01 00:00:00.000Z',
+    'updated': '2024-01-01 00:00:00.000Z',
+  };
+
   Map<String, dynamic> toSearchHit() => {
     'id': id,
     'author': author,
@@ -103,7 +125,10 @@ class TestList {
   final String id;
   final String author;
 
-  const TestList(this.id, this.author);
+  /// Ids of the trails in the list, for the list detail request.
+  final List<String> trailIds;
+
+  const TestList(this.id, this.author, {this.trailIds = const []});
 
   Map<String, dynamic> toSearchHit() => {
     'id': id,
@@ -359,6 +384,10 @@ class ModerationTestServer implements HttpClientAdapter {
       return _profileHits(who, actor, parts[1], query, options.data);
     }
 
+    if (method == 'GET' && path.startsWith('/list/')) {
+      return _listDetail(who, path.substring('/list/'.length), query);
+    }
+
     if (method == 'GET' && (path == '/trail' || path == '/list')) {
       return _json({'items': [], 'totalItems': 0});
     }
@@ -454,6 +483,35 @@ class ModerationTestServer implements HttpClientAdapter {
     }
 
     return _json({'message': 'unexpected request $method $path'}, 500);
+  }
+
+  /// A list with its author and trails. The server still answers for a list
+  /// of a blocked author, but leaves the trails of blocked authors out of the
+  /// expanded trails unless `show_blocked` names the author. The raw trail ids
+  /// stay.
+  ResponseBody _listDetail(String who, String id, Map<String, dynamic> query) {
+    final list = lists.where((l) => l.id == id).firstOrNull;
+    if (list == null) return _json({}, 404);
+    final blocked = blockedBy(who);
+    return _json({
+      'id': list.id,
+      'name': list.id,
+      'author': list.author,
+      'public': true,
+      'trails': list.trailIds,
+      'created': '2024-01-01 00:00:00.000Z',
+      'updated': '2024-01-01 00:00:00.000Z',
+      'expand': {
+        'author': ?actors[list.author]?.toJson(),
+        'trails': [
+          for (final t in trails)
+            if (list.trailIds.contains(t.id) &&
+                (!blocked.contains(t.author) ||
+                    query['show_blocked'] == t.author))
+              t.toRecord(),
+        ],
+      },
+    });
   }
 
   /// Whether [who] sees nothing of [actor]'s profile content: the actor is
