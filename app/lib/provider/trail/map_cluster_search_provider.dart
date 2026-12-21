@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show setEquals;
 import 'package:maplibre/maplibre.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/block_set_change.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
@@ -24,11 +24,16 @@ class MapClusterSearch extends _$MapClusterSearch {
   double? _lastZoom;
   Timer? _debounce;
 
+  /// Raised by every search and by every build, so an answer that belongs to
+  /// an earlier search, or to a build before the last one, is dropped.
+  int _request = 0;
+
   @override
   FutureOr<Map<String, dynamic>> build({
     String? authorId,
     required String filterId,
   }) async {
+    _request++;
     ref.onDispose(() => _debounce?.cancel());
 
     ref.listen(trailFilterProvider(filterId), (previous, next) {
@@ -51,8 +56,7 @@ class MapClusterSearch extends _$MapClusterSearch {
     // The markers carry no author, so the last bounds are searched again to
     // drop or bring back the pins of a user who was blocked or unblocked.
     ref.listen(blockedUsersProvider, (previous, next) {
-      if (previous == null || previous.accountId != next.accountId) return;
-      if (_lastBounds == null || setEquals(previous.actorIds, next.actorIds)) {
+      if (_lastBounds == null || blockSetChange(previous, next) == null) {
         return;
       }
       _debounce?.cancel();
@@ -110,16 +114,17 @@ class MapClusterSearch extends _$MapClusterSearch {
     double zoom, {
     TrailFilter? passedFilter,
   }) async {
+    final request = ++_request;
     final TrailFilter filter =
         passedFilter ?? await ref.read(trailFilterProvider(filterId).future);
     final user = await ref.read(authProvider.future);
     // The debounce timer is cancelled on dispose, but a search already past
     // it can still be awaiting the filter or the user when that happens.
-    if (!ref.mounted) return;
+    if (!ref.mounted || request != _request) return;
     final api = ref.read(apiProvider);
 
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
+    final result = await AsyncValue.guard(() async {
       final baseFilterText = filter.toFilterText(
         actor: user?.actorId ?? "",
         includeGeo: false,
@@ -158,6 +163,8 @@ class MapClusterSearch extends _$MapClusterSearch {
 
       return response.data as Map<String, dynamic>;
     });
+    if (!ref.mounted || request != _request) return;
+    state = result;
   }
 
   // Wrap coordinate longitudes to [-180, 180]

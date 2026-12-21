@@ -178,6 +178,10 @@ class ModerationTestServer implements HttpClientAdapter {
   void blockFor(String forAccount, String actorId) =>
       _addBlock(forAccount, actorId);
 
+  /// Records that [forAccount] no longer blocks [actorId].
+  void unblockFor(String forAccount, String actorId) =>
+      _blocks[forAccount]?.removeWhere((b) => b.blocked == actorId);
+
   /// Puts [count] blocks into [forAccount], each on an actor of its own. The
   /// later the block, the later its `created` value.
   void seedBlocks(String forAccount, int count) {

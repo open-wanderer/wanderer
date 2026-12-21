@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show setEquals;
 import 'package:maplibre/maplibre.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/block_set_change.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
@@ -19,11 +19,16 @@ class MapTrailSearch extends _$MapTrailSearch {
   LngLatBounds? _lastBounds;
   Timer? _debounce;
 
+  /// Raised by every search and by every build, so an answer that belongs to
+  /// an earlier search, or to a build before the last one, is dropped.
+  int _request = 0;
+
   @override
   FutureOr<List<TrailSearchResult>> build({
     String? authorId,
     required String filterId,
   }) async {
+    _request++;
     ref.onDispose(() => _debounce?.cancel());
 
     ref.listen(trailFilterProvider(filterId), (previous, next) {
@@ -49,12 +54,12 @@ class MapTrailSearch extends _$MapTrailSearch {
     // here, and the last bounds are searched again so that an unblock brings
     // them back without the user moving the map.
     ref.listen(blockedUsersProvider, (previous, next) {
-      if (previous == null || previous.accountId != next.accountId) return;
+      final change = blockSetChange(previous, next);
+      if (change == null) return;
 
-      final added = next.actorIds.difference(previous.actorIds);
-      if (added.isNotEmpty) _removeAuthors(added);
+      if (change.added.isNotEmpty) _removeAuthors(change.added);
 
-      if (_lastBounds != null && !setEquals(previous.actorIds, next.actorIds)) {
+      if (_lastBounds != null) {
         _debounce?.cancel();
         unawaited(_executeSearch(_lastBounds!));
       }
@@ -97,16 +102,17 @@ class MapTrailSearch extends _$MapTrailSearch {
     LngLatBounds bounds, {
     TrailFilter? passedFilter,
   }) async {
+    final request = ++_request;
     final TrailFilter filter =
         passedFilter ?? await ref.read(trailFilterProvider(filterId).future);
     final user = await ref.read(authProvider.future);
     // The debounce timer is cancelled on dispose, but a search already past
     // it can still be awaiting the filter or the user when that happens.
-    if (!ref.mounted) return;
+    if (!ref.mounted || request != _request) return;
     final api = ref.read(apiProvider);
 
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
+    final result = await AsyncValue.guard(() async {
       final filterText = filter.toFilterText(
         actor: user?.actorId ?? "",
         includeGeo: false,
@@ -152,5 +158,7 @@ class MapTrailSearch extends _$MapTrailSearch {
           .where((trail) => !blocks.contains(trail.author))
           .toList();
     });
+    if (!ref.mounted || request != _request) return;
+    state = result;
   }
 }

@@ -33,6 +33,8 @@ import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_camera_provider.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/map_style_sources_provider.dart';
+import 'package:wanderer/provider/moderation/block_set_change.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/settings_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
@@ -453,6 +455,20 @@ class _MapScreenState extends ConsumerState<MapScreen>
     // bounds search, and that must keep the selection intact.
     ref.listen(trailDeletionsProvider, (previous, next) {
       if (next == null || _selectedTrail?.id != next.id) return;
+      setState(() {
+        _selectedTrail = null;
+        _selectedPolyline = null;
+      });
+    });
+
+    // The selection panel shows the trail's author, so it goes with a block.
+    // A downloaded trail goes as well; only its detail screen stays open.
+    ref.listen(blockedUsersProvider, (previous, next) {
+      final author = _selectedTrail?.author;
+      if (author == null) return;
+      if (blockSetChange(previous, next)?.added.contains(author) != true) {
+        return;
+      }
       setState(() {
         _selectedTrail = null;
         _selectedPolyline = null;
