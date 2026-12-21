@@ -16,6 +16,7 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
+import 'package:wanderer/provider/moderation/block_refetch_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
@@ -147,7 +148,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    return ProviderScope.containerOf(tester.element(find.byType(Scaffold)));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(Scaffold)),
+    );
+    container.listen(blockRefetchProvider, (_, _) {});
+    return container;
   }
 
   final menuButton = find.byWidgetPredicate((w) => w is PopupMenuButton);
@@ -363,6 +368,13 @@ void main() {
     final deletes = server.requestsOf('DELETE', '/block/');
     expect(deletes, hasLength(1));
     expect(deletes.single.path, '/block/$blockId');
+    expect(
+      server
+          .requestsOf('GET', '/profile/$_bobHandle')
+          .where((r) => r.path == '/profile/$_bobHandle'),
+      hasLength(2),
+      reason: 'the profile is read again after an unblock',
+    );
     expect(find.byType(BlockedNotice), findsNothing);
     expect(find.text('Followers'), findsOneWidget);
     expect(find.text('Walks a lot.'), findsOneWidget);

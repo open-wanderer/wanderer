@@ -20,6 +20,7 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/provider/moderation/block_refetch_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
@@ -161,6 +162,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   // Keeps the block set loaded for the whole session, so it is ready before
   // the first screen asks for it. Closed in [dispose].
   ProviderSubscription? _blockedUsersSub;
+  ProviderSubscription? _blockRefetchSub;
 
   StreamSubscription<List<SharedMediaFile>>? _shareSub;
 
@@ -205,6 +207,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     });
 
     _blockedUsersSub = ref.listenManual(blockedUsersProvider, (_, _) {});
+    _blockRefetchSub = ref.listenManual(blockRefetchProvider, (_, _) {});
 
     // One-shot resume check that waits for auth to settle so the GoRouter
     // redirect (which bounces unauthenticated users to /welcome) does not
@@ -278,6 +281,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     _authSub?.close();
     _onlineStatusSub?.close();
     _blockedUsersSub?.close();
+    _blockRefetchSub?.close();
     _shareSub?.cancel();
     _detachResumeRouteWaiter();
     super.dispose();

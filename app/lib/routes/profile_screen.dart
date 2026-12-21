@@ -301,11 +301,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (done) _afterUnblock();
   }
 
-  /// Reads the profile again, since the server hid parts of it while the user
-  /// was blocked, and moves focus to the name.
+  /// Moves focus to the name. The profile itself is read again by the block
+  /// refetch provider, since the server hid parts of it while the user was
+  /// blocked.
   void _afterUnblock() {
-    final handle = widget.handle;
-    if (handle != null) ref.invalidate(profileProvider(handle));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _nameFocus.requestFocus();
     });

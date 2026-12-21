@@ -8,8 +8,11 @@ import 'package:wanderer/components/list/list_quick_filter_bar.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/list/list_filter_provider.dart';
 import 'package:wanderer/provider/list/list_search_provider.dart';
+import 'package:wanderer/provider/moderation/block_set_change.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
+import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class ListScreen extends ConsumerStatefulWidget {
   const ListScreen({super.key});
@@ -21,6 +24,11 @@ class ListScreen extends ConsumerStatefulWidget {
 class _ListScreenState extends ConsumerState<ListScreen> {
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
+
+  /// Set when the block set changed, until the list loads without an error or
+  /// the user asks for a reload. While it is set, a failed reload leaves the
+  /// rows that are already there on screen.
+  bool _keepRowsOnError = false;
 
   @override
   void initState() {
@@ -35,19 +43,38 @@ class _ListScreenState extends ConsumerState<ListScreen> {
     super.dispose();
   }
 
+  void _loadNextPage() {
+    final state = ref.read(listSearchProvider);
+    if (state.value?.hasMore == true && !state.isLoading && !state.hasError) {
+      ref.read(listSearchProvider.notifier).loadNextPage();
+    }
+  }
+
   void _onScroll() {
     final pos = _scrollController.position;
     if (!pos.hasContentDimensions) return;
     if (pos.maxScrollExtent <= 0) return;
-    if (pos.extentAfter < kPagedPrefetchExtent) {
-      final state = ref.read(listSearchProvider);
-      if (state.value?.hasMore == true && !state.isLoading) {
-        ref.read(listSearchProvider.notifier).loadNextPage();
+    if (pos.extentAfter < kPagedPrefetchExtent) _loadNextPage();
+  }
+
+  /// Rows of blocked users are left out, so a page can end up showing less
+  /// than the screen holds. Loads on until it is full or the pages run out.
+  void _checkFillsViewport() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final positions = _scrollController.positions.length;
+      // Two lists share the controller while the skeleton fades into the rows.
+      if (positions > 1) return _checkFillsViewport();
+      if (positions == 0) return;
+      final pos = _scrollController.position;
+      if (pos.hasContentDimensions && pos.maxScrollExtent <= 0) {
+        _loadNextPage();
       }
-    }
+    });
   }
 
   void _onQueryChanged(String value) {
+    _keepRowsOnError = false;
     ref
         .read(listFilterProvider('lists').notifier)
         .updateFilter((f) => f.copyWith(q: value));
@@ -57,14 +84,30 @@ class _ListScreenState extends ConsumerState<ListScreen> {
   Future<void> _retryOnline() async {
     final online = await ref.read(onlineStatusProvider.notifier).refresh();
     if (!online) return;
+    _keepRowsOnError = false;
     ref.invalidate(listSearchProvider);
   }
 
   @override
   Widget build(BuildContext context) {
     final searchState = ref.watch(listSearchProvider);
+    final blocks = ref.watch(blockedUsersProvider);
     final isOnline = ref.watch(onlineStatusProvider);
     final l10n = AppLocalizations.of(context)!;
+
+    ref.listen(blockedUsersProvider, (previous, next) {
+      if (blockSetChange(previous, next) != null) _keepRowsOnError = true;
+    });
+    ref.listen(listSearchProvider, (_, next) {
+      if (!next.hasValue) return;
+      if (!next.hasError && !next.isLoading) _keepRowsOnError = false;
+      _checkFillsViewport();
+    });
+
+    final shown =
+        _keepRowsOnError && searchState.hasError && searchState.hasValue
+        ? AsyncData(searchState.value!)
+        : searchState;
 
     return SafeArea(
       bottom: false,
@@ -113,7 +156,10 @@ class _ListScreenState extends ConsumerState<ListScreen> {
             Expanded(
               child: RefreshIndicator(
                 color: Theme.of(context).colorScheme.onSurface,
-                onRefresh: () async => ref.invalidate(listSearchProvider),
+                onRefresh: () async {
+                  _keepRowsOnError = false;
+                  ref.invalidate(listSearchProvider);
+                },
                 child: !isOnline
                     ? WandererOfflineState(
                         title: l10n.offline_title,
@@ -122,12 +168,18 @@ class _ListScreenState extends ConsumerState<ListScreen> {
                         onRetry: _retryOnline,
                       )
                     : AsyncLoader<ListSearchState>(
-                        asyncValue: searchState,
+                        asyncValue: shown,
                         mockData: ListSearchState.mock(),
                         builder: (state) {
-                          if (state.lists.isEmpty) {
+                          final lists = withoutBlockedAuthors(
+                            state.lists,
+                            blocks,
+                            (list) => list.author,
+                          );
+                          if (lists.isEmpty && !state.hasMore) {
                             return Center(child: Text(l10n.no_lists_found));
                           }
+                          if (lists.isEmpty) _checkFillsViewport();
                           return ListView.builder(
                             controller: _scrollController,
                             // The shell's bottom app bar (system inset
@@ -138,10 +190,9 @@ class _ListScreenState extends ConsumerState<ListScreen> {
                               0,
                               MediaQuery.paddingOf(context).bottom + 24,
                             ),
-                            itemCount:
-                                state.lists.length + (state.hasMore ? 1 : 0),
+                            itemCount: lists.length + (state.hasMore ? 1 : 0),
                             itemBuilder: (context, i) {
-                              if (i == state.lists.length) {
+                              if (i == lists.length) {
                                 return const Padding(
                                   padding: EdgeInsets.symmetric(vertical: 16),
                                   child: Center(
@@ -150,11 +201,11 @@ class _ListScreenState extends ConsumerState<ListScreen> {
                                 );
                               }
                               return ListCard(
-                                key: ValueKey(state.lists[i].id),
-                                list: state.lists[i],
+                                key: ValueKey(lists[i].id),
+                                list: lists[i],
                                 mini: false,
                                 onListSelect: () =>
-                                    context.push('/list/${state.lists[i].id}'),
+                                    context.push('/list/${lists[i].id}'),
                               );
                             },
                           );

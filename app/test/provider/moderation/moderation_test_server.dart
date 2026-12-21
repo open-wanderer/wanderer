@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/models/blocked_user.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 
 /// A request the server received.
@@ -151,6 +152,21 @@ class ModerationTestServer implements HttpClientAdapter {
 
   /// Ids of the actors the user search finds.
   final List<String> searchableActorIds = [];
+
+  /// How many lists one page of the list search holds. Null puts all of them
+  /// on one page.
+  int? listPageSize;
+
+  /// How many actors one page of a follower or following list holds.
+  int followsPageSize = 20;
+
+  final Map<String, List<String>> _follows = {};
+
+  /// Makes the actors [actorIds] the followers (or, for [type] `following`,
+  /// the followed users) of the profile [handle]. The server leaves blocked
+  /// actors out of the answer.
+  void setFollows(String handle, String type, List<String> actorIds) =>
+      _follows['$handle|$type'] = actorIds;
 
   /// Every request in the order it arrived.
   final List<LoggedRequest> requests = [];
@@ -322,6 +338,9 @@ class ModerationTestServer implements HttpClientAdapter {
           .firstOrNull;
       if (actor == null) return _json({}, 404);
       if (parts.length == 1) return _json({'actor': actor.toJson()});
+      if (parts[1] == 'follows') {
+        return _listFollows(who, actor.handle, options.uri.queryParameters);
+      }
       if (parts[1] == 'feed') {
         return _json({
           'items': [],
@@ -370,11 +389,25 @@ class ModerationTestServer implements HttpClientAdapter {
 
     if (method == 'POST' && path == '/search/lists') {
       final blocked = blockedBy(who);
+      final visible = [
+        for (final l in lists)
+          if (!blocked.contains(l.author)) l,
+      ];
+      final size = listPageSize;
+      if (size == null) {
+        return _json({
+          'hits': [for (final l in visible) l.toSearchHit()],
+        });
+      }
+      final data = options.data;
+      final settings = data is Map ? data['options'] : null;
+      final page = settings is Map ? (settings['page'] as int? ?? 1) : 1;
       return _json({
         'hits': [
-          for (final l in lists)
-            if (!blocked.contains(l.author)) l.toSearchHit(),
+          for (final l in visible.skip((page - 1) * size).take(size))
+            l.toSearchHit(),
         ],
+        'totalPages': visible.isEmpty ? 1 : (visible.length / size).ceil(),
       });
     }
 
@@ -420,6 +453,30 @@ class ModerationTestServer implements HttpClientAdapter {
     }
 
     return _json({'message': 'unexpected request $method $path'}, 500);
+  }
+
+  ResponseBody _listFollows(
+    String who,
+    String handle,
+    Map<String, dynamic> query,
+  ) {
+    final type = query['type'] as String? ?? 'followers';
+    final page = int.tryParse('${query['page']}') ?? 1;
+    final blocked = blockedBy(who);
+    final visible = [
+      for (final id in _follows['$handle|$type'] ?? const <String>[])
+        if (!blocked.contains(id) && actors[id] != null) actors[id]!,
+    ];
+    final size = followsPageSize;
+    return _json({
+      'items': [
+        for (final a in visible.skip((page - 1) * size).take(size)) a.toJson(),
+      ],
+      'page': page,
+      'perPage': size,
+      'totalItems': visible.length,
+      'totalPages': visible.isEmpty ? 1 : (visible.length / size).ceil(),
+    });
   }
 
   ResponseBody _listBlocks(String who, Map<String, dynamic> query) {
@@ -488,4 +545,38 @@ class StubBlockedUsers extends BlockedUsers {
 
   @override
   Future<void> refresh() async {}
+}
+
+/// A [BlockedUsers] whose set the test changes by hand. It sends nothing.
+class SettableBlockedUsers extends BlockedUsers {
+  SettableBlockedUsers([this._initial = const {}]);
+
+  final Set<String> _initial;
+
+  @override
+  BlockedUsersState build() => _state(_initial, 'user-me', false);
+
+  @override
+  Future<void> refresh() async {}
+
+  void set(
+    Set<String> actorIds, {
+    String accountId = 'user-me',
+    bool isLoading = false,
+  }) {
+    state = _state(actorIds, accountId, isLoading);
+  }
+
+  static BlockedUsersState _state(
+    Set<String> actorIds,
+    String accountId,
+    bool isLoading,
+  ) => BlockedUsersState(
+    accountId: accountId,
+    isLoading: isLoading,
+    byActorId: {
+      for (final id in actorIds)
+        id: BlockedUser(blockId: 'block-$id', actorId: id),
+    },
+  );
 }

@@ -9,9 +9,12 @@ import 'package:wanderer/components/base/wanderer_empty_state.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/block_set_change.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/profile_follows_provider.dart';
 import 'package:wanderer/util/format.dart';
+import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class ProfileFollowScreen extends ConsumerStatefulWidget {
   final String handle;
@@ -30,6 +33,11 @@ class ProfileFollowScreen extends ConsumerStatefulWidget {
 class _ProfileFollowScreenState extends ConsumerState<ProfileFollowScreen> {
   late final ScrollController _scrollController;
 
+  /// Set when the block set changed, until the list loads without an error.
+  /// While it is set, a failed reload leaves the rows that are already there
+  /// on screen.
+  bool _keepRowsOnError = false;
+
   @override
   void initState() {
     super.initState();
@@ -45,7 +53,7 @@ class _ProfileFollowScreenState extends ConsumerState<ProfileFollowScreen> {
 
   void _maybeLoadNextPage() {
     final s = ref.read(profileFollowsProvider(widget.handle, widget.type));
-    if (s.value?.hasMore == true && !s.isLoading) {
+    if (s.value?.hasMore == true && !s.isLoading && !s.hasError) {
       ref
           .read(profileFollowsProvider(widget.handle, widget.type).notifier)
           .loadNextPage();
@@ -82,13 +90,24 @@ class _ProfileFollowScreenState extends ConsumerState<ProfileFollowScreen> {
     final followsAsync = ref.watch(
       profileFollowsProvider(widget.handle, widget.type),
     );
+    final blocks = ref.watch(blockedUsersProvider);
 
     final ownUsername = ref.watch(authProvider).value?.preferredUsername;
     final isOwn = ownUsername != null && widget.handle == '@$ownUsername';
 
-    ref.listen(profileFollowsProvider(widget.handle, widget.type), (_, next) {
-      if (next.hasValue) _checkFillsViewport();
+    ref.listen(blockedUsersProvider, (previous, next) {
+      if (blockSetChange(previous, next) != null) _keepRowsOnError = true;
     });
+    ref.listen(profileFollowsProvider(widget.handle, widget.type), (_, next) {
+      if (!next.hasValue) return;
+      if (!next.hasError && !next.isLoading) _keepRowsOnError = false;
+      _checkFillsViewport();
+    });
+
+    final shown =
+        _keepRowsOnError && followsAsync.hasError && followsAsync.hasValue
+        ? AsyncData(followsAsync.value!)
+        : followsAsync;
 
     return Scaffold(
       appBar: AppBar(
@@ -97,37 +116,50 @@ class _ProfileFollowScreenState extends ConsumerState<ProfileFollowScreen> {
         title: Text(_title(context)),
       ),
       body: AsyncLoader<ProfileFollowsState>(
-        asyncValue: followsAsync,
+        asyncValue: shown,
         mockData: ProfileFollowsState.mock(),
         keepValueWhileLoading: true,
-        builder: (state) => RefreshIndicator(
-          color: Theme.of(context).colorScheme.onSurface,
-          onRefresh: () async => ref.invalidate(
-            profileFollowsProvider(widget.handle, widget.type),
-          ),
-          child: state.items.isEmpty
-              ? _EmptyState(
-                  type: widget.type,
-                  isOwn: isOwn,
-                  username: usernameFromHandle(widget.handle),
-                )
-              : ListView.builder(
-                  // Not on the skeleton: it is on screen alongside the real
-                  // list during the cross-fade, and a controller attached to
-                  // two lists throws on `.position`.
-                  controller: followsAsync.hasValue ? _scrollController : null,
-                  itemCount: state.items.length + (state.hasMore ? 1 : 0),
-                  itemBuilder: (context, index) {
-                    if (index == state.items.length) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    }
-                    return _ActorTile(actor: state.items[index]);
-                  },
-                ),
-        ),
+        builder: (state) {
+          final items = withoutBlockedAuthors(
+            state.items,
+            blocks,
+            (actor) => actor.id,
+          );
+          if (items.isEmpty && state.hasMore) _checkFillsViewport();
+          return RefreshIndicator(
+            color: Theme.of(context).colorScheme.onSurface,
+            onRefresh: () async {
+              _keepRowsOnError = false;
+              ref.invalidate(
+                profileFollowsProvider(widget.handle, widget.type),
+              );
+            },
+            child: items.isEmpty && !state.hasMore
+                ? _EmptyState(
+                    type: widget.type,
+                    isOwn: isOwn,
+                    username: usernameFromHandle(widget.handle),
+                  )
+                : ListView.builder(
+                    // Not on the skeleton: it is on screen alongside the real
+                    // list during the cross-fade, and a controller attached to
+                    // two lists throws on `.position`.
+                    controller: followsAsync.hasValue
+                        ? _scrollController
+                        : null,
+                    itemCount: items.length + (state.hasMore ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (index == items.length) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+                      return _ActorTile(actor: items[index]);
+                    },
+                  ),
+          );
+        },
       ),
     );
   }

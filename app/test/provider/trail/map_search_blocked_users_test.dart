@@ -45,30 +45,6 @@ class _StubAuth extends Auth {
   );
 }
 
-/// A block set that holds what the test sets and sends nothing.
-class _SettableBlocks extends BlockedUsers {
-  @override
-  BlockedUsersState build() => const BlockedUsersState(accountId: 'user-me');
-
-  @override
-  Future<void> refresh() async {}
-
-  void set(
-    Set<String> actorIds, {
-    String accountId = 'user-me',
-    bool isLoading = false,
-  }) {
-    state = BlockedUsersState(
-      accountId: accountId,
-      isLoading: isLoading,
-      byActorId: {
-        for (final id in actorIds)
-          id: BlockedUser(blockId: 'block-$id', actorId: id),
-      },
-    );
-  }
-}
-
 /// One of the two map providers, seen from the outside.
 class _Probe {
   const _Probe({
@@ -191,7 +167,7 @@ void main() {
       overrides: [
         apiProvider.overrideWith(() => _StubApi(dio)),
         authProvider.overrideWith(_StubAuth.new),
-        blockedUsersProvider.overrideWith(_SettableBlocks.new),
+        blockedUsersProvider.overrideWith(SettableBlockedUsers.new),
       ],
     );
     addTearDown(container.dispose);
@@ -215,8 +191,8 @@ void main() {
     return container;
   }
 
-  _SettableBlocks blocks(ProviderContainer c) =>
-      c.read(blockedUsersProvider.notifier) as _SettableBlocks;
+  SettableBlockedUsers blocks(ProviderContainer c) =>
+      c.read(blockedUsersProvider.notifier) as SettableBlockedUsers;
 
   Future<void> until(bool Function() done, {int millis = 10000}) async {
     final deadline = DateTime.now().add(Duration(milliseconds: millis));
