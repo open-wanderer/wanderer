@@ -233,6 +233,14 @@ class SettingsPrivacyScreen extends ConsumerWidget {
               ],
             ),
           ),
+          const Divider(),
+          ListTile(
+            minTileHeight: 56,
+            leading: const FaIcon(FontAwesomeIcons.ban, size: 18),
+            title: Text(l10n.blocked_users),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/privacy/blocked'),
+          ),
         ],
       ),
     );

@@ -2841,6 +2841,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You can also block {acct}. Blocking has these effects:'**
   String report_sent_block_lead(String acct);
+
+  /// Title of the screen that lists the users the account blocked, and label of the row in the privacy settings that opens it.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked users'**
+  String get blocked_users;
+
+  /// Text above the list of blocked users.
+  ///
+  /// In en, this message translates to:
+  /// **'You do not see content from users you block. They are not told, and they can still see your public content.'**
+  String get blocked_users_description;
+
+  /// Line in a row of the blocked users list with the day the block was created. date is a formatted date.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked on {date}'**
+  String blocked_on(String date);
+
+  /// Accessible name of the Unblock user button in a row of the blocked users list. acct is the handle, for example @name@example.com.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock user {acct}'**
+  String unblock_user_label(String acct);
+
+  /// Heading of the blocked users screen when the account blocked nobody.
+  ///
+  /// In en, this message translates to:
+  /// **'You have not blocked anyone'**
+  String get blocked_users_empty;
+
+  /// Text under the heading of the blocked users screen when the account blocked nobody. Says where to block someone.
+  ///
+  /// In en, this message translates to:
+  /// **'To block someone, open the actions menu on their profile or on anything they posted, and choose Block user.'**
+  String get blocked_users_empty_hint;
+
+  /// Message on the blocked users screen when the first page could not be loaded while online.
+  ///
+  /// In en, this message translates to:
+  /// **'Your blocked users could not be loaded. Try again.'**
+  String get error_loading_blocked_users;
+
+  /// Line at the end of the blocked users list when the next page could not be loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'More users could not be loaded.'**
+  String get error_loading_more_blocked_users;
+
+  /// Text of the offline state of the blocked users screen when nothing is loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to the internet to see the users you blocked.'**
+  String get offline_blocked_users_body;
 }
 
 class _AppLocalizationsDelegate

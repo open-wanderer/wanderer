@@ -114,7 +114,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "cs": [
@@ -232,7 +241,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "de": [
@@ -342,7 +360,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "es": [
@@ -460,7 +487,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "eu": [
@@ -578,7 +614,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "fr": [
@@ -696,7 +741,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "hu": [
@@ -814,7 +868,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "it": [
@@ -932,7 +995,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "nl": [
@@ -1050,7 +1122,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "no": [
@@ -1168,7 +1249,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "pl": [
@@ -1286,7 +1376,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "pt": [
@@ -1404,7 +1503,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "ru": [
@@ -1522,7 +1630,16 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ],
 
   "zh": [
@@ -1640,6 +1757,15 @@
     "report_image_failed",
     "report_error_image_type",
     "report_error_image_size",
-    "report_sent_block_lead"
+    "report_sent_block_lead",
+    "blocked_users",
+    "blocked_users_description",
+    "blocked_on",
+    "unblock_user_label",
+    "blocked_users_empty",
+    "blocked_users_empty_hint",
+    "error_loading_blocked_users",
+    "error_loading_more_blocked_users",
+    "offline_blocked_users_body"
   ]
 }

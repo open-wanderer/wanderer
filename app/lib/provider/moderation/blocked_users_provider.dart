@@ -23,6 +23,18 @@ final RegExp _createdStamp = RegExp(
   r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}Z$',
 );
 
+/// The filter for the page of `GET /block` after [last], or null when its
+/// values do not have the shape the server writes. They end up inside a filter
+/// expression, so nothing else is passed on.
+String? blockCursorFilter(Object? last) {
+  if (last is! Map) return null;
+  final id = last['id'];
+  final created = last['created'];
+  if (id is! String || !_recordId.hasMatch(id)) return null;
+  if (created is! String || !_createdStamp.hasMatch(created)) return null;
+  return '(created < "$created" || (created = "$created" && id < "$id"))';
+}
+
 enum BlockOutcome {
   done,
 
@@ -174,7 +186,7 @@ class BlockedUsers extends _$BlockedUsers {
         }
 
         if (items.length < _pageSize) break;
-        cursorFilter = _cursorFilter(items.last);
+        cursorFilter = blockCursorFilter(items.last);
         if (cursorFilter == null) break;
       }
       return result;
@@ -182,18 +194,6 @@ class BlockedUsers extends _$BlockedUsers {
       debugPrint('blocked_users: reading the block list failed');
       return null;
     }
-  }
-
-  /// The filter for the page after [last], or null when its values do not
-  /// have the shape the server writes. They end up inside a filter expression,
-  /// so nothing else is passed on.
-  String? _cursorFilter(Object? last) {
-    if (last is! Map) return null;
-    final id = last['id'];
-    final created = last['created'];
-    if (id is! String || !_recordId.hasMatch(id)) return null;
-    if (created is! String || !_createdStamp.hasMatch(created)) return null;
-    return '(created < "$created" || (created = "$created" && id < "$id"))';
   }
 
   /// Blocks [actor] for the account [forAccount]. Sends nothing when that is
@@ -239,17 +239,21 @@ class BlockedUsers extends _$BlockedUsers {
   /// Lifts the block on [actorId] for the account [forAccount]. Sends nothing
   /// when that is not the signed-in account. A block that is already gone
   /// counts as lifted.
+  ///
+  /// [blockId] names the block record for a user the set does not know, for
+  /// example because the set could not be loaded. The set's own record wins.
   Future<BlockOutcome> unblock(
     String actorId, {
     required String forAccount,
+    String? blockId,
   }) async {
     if (state.accountId != forAccount) return BlockOutcome.superseded;
-    final entry = state.byActorId[actorId];
-    if (entry == null) return BlockOutcome.done;
+    final id = state.byActorId[actorId]?.blockId ?? blockId;
+    if (id == null || id.isEmpty) return BlockOutcome.done;
     final generation = _generation;
 
     try {
-      await ref.read(apiProvider).delete('/block/${entry.blockId}');
+      await ref.read(apiProvider).delete('/block/$id');
     } catch (err) {
       if (!ref.mounted || generation != _generation || _isCancelled(err)) {
         return BlockOutcome.superseded;

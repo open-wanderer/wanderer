@@ -1144,5 +1144,47 @@
     "placeholders": {
       "acct": { "type": "String" }
     }
+  },
+  "blocked_users": "Blocked users",
+  "@blocked_users": {
+    "description": "Title of the screen that lists the users the account blocked, and label of the row in the privacy settings that opens it."
+  },
+  "blocked_users_description": "You do not see content from users you block. They are not told, and they can still see your public content.",
+  "@blocked_users_description": {
+    "description": "Text above the list of blocked users."
+  },
+  "blocked_on": "Blocked on {date}",
+  "@blocked_on": {
+    "description": "Line in a row of the blocked users list with the day the block was created. date is a formatted date.",
+    "placeholders": {
+      "date": { "type": "String" }
+    }
+  },
+  "unblock_user_label": "Unblock user {acct}",
+  "@unblock_user_label": {
+    "description": "Accessible name of the Unblock user button in a row of the blocked users list. acct is the handle, for example @name@example.com.",
+    "placeholders": {
+      "acct": { "type": "String" }
+    }
+  },
+  "blocked_users_empty": "You have not blocked anyone",
+  "@blocked_users_empty": {
+    "description": "Heading of the blocked users screen when the account blocked nobody."
+  },
+  "blocked_users_empty_hint": "To block someone, open the actions menu on their profile or on anything they posted, and choose Block user.",
+  "@blocked_users_empty_hint": {
+    "description": "Text under the heading of the blocked users screen when the account blocked nobody. Says where to block someone."
+  },
+  "error_loading_blocked_users": "Your blocked users could not be loaded. Try again.",
+  "@error_loading_blocked_users": {
+    "description": "Message on the blocked users screen when the first page could not be loaded while online."
+  },
+  "error_loading_more_blocked_users": "More users could not be loaded.",
+  "@error_loading_more_blocked_users": {
+    "description": "Line at the end of the blocked users list when the next page could not be loaded."
+  },
+  "offline_blocked_users_body": "Connect to the internet to see the users you blocked.",
+  "@offline_blocked_users_body": {
+    "description": "Text of the offline state of the blocked users screen when nothing is loaded."
   }
 }

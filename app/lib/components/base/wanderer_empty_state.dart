@@ -15,6 +15,10 @@ class WandererEmptyState extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
 
+  /// Lets a screen move focus to the title, for example when the last row of
+  /// a list was removed.
+  final FocusNode? titleFocusNode;
+
   const WandererEmptyState({
     super.key,
     required this.icon,
@@ -22,6 +26,7 @@ class WandererEmptyState extends StatelessWidget {
     required this.body,
     this.actionLabel,
     this.onAction,
+    this.titleFocusNode,
   }) : assert((actionLabel == null) == (onAction == null));
 
   @override
@@ -51,10 +56,12 @@ class WandererEmptyState extends StatelessWidget {
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
                 ),
                 const SizedBox(height: 16),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleMedium!.copyWith(color: color),
+                _focusable(
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium!.copyWith(color: color),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 ConstrainedBox(
@@ -83,4 +90,8 @@ class WandererEmptyState extends StatelessWidget {
       ),
     );
   }
+
+  Widget _focusable(Widget title) => titleFocusNode == null
+      ? title
+      : Focus(focusNode: titleFocusNode, child: title);
 }

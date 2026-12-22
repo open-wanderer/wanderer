@@ -1641,4 +1641,40 @@ class AppLocalizationsFr extends AppLocalizations {
   String report_sent_block_lead(String acct) {
     return 'You can also block $acct. Blocking has these effects:';
   }
+
+  @override
+  String get blocked_users => 'Blocked users';
+
+  @override
+  String get blocked_users_description =>
+      'You do not see content from users you block. They are not told, and they can still see your public content.';
+
+  @override
+  String blocked_on(String date) {
+    return 'Blocked on $date';
+  }
+
+  @override
+  String unblock_user_label(String acct) {
+    return 'Unblock user $acct';
+  }
+
+  @override
+  String get blocked_users_empty => 'You have not blocked anyone';
+
+  @override
+  String get blocked_users_empty_hint =>
+      'To block someone, open the actions menu on their profile or on anything they posted, and choose Block user.';
+
+  @override
+  String get error_loading_blocked_users =>
+      'Your blocked users could not be loaded. Try again.';
+
+  @override
+  String get error_loading_more_blocked_users =>
+      'More users could not be loaded.';
+
+  @override
+  String get offline_blocked_users_body =>
+      'Connect to the internet to see the users you blocked.';
 }

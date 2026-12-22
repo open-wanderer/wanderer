@@ -71,7 +71,7 @@ final class BlockedUsersProvider
   }
 }
 
-String _$blockedUsersHash() => r'27792c05e3540bc029fe1e509cc954ea2a4cff4e';
+String _$blockedUsersHash() => r'f02aca8abc5054729502681c6ec7a5f01c9993ab';
 
 /// The users the signed-in account blocked.
 ///

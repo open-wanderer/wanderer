@@ -88,6 +88,27 @@ void main() {
     expect(tester.getCenter(find.text('Body')).dx, screenCenter);
   });
 
+  testWidgets('takes focus on the title when a node is given', (tester) async {
+    final node = FocusNode();
+    addTearDown(node.dispose);
+    await tester.pumpWidget(
+      harness(
+        WandererEmptyState(
+          icon: FontAwesomeIcons.route,
+          title: 'Title',
+          body: 'Body',
+          titleFocusNode: node,
+        ),
+      ),
+    );
+
+    node.requestFocus();
+    await tester.pump();
+
+    expect(node.hasFocus, isTrue);
+    expect(Focus.of(tester.element(find.text('Title'))), same(node));
+  });
+
   test('usernameFromHandle drops the prefix and the domain', () {
     expect(usernameFromHandle('@alice'), 'alice');
     expect(usernameFromHandle('@alice@example.com'), 'alice');

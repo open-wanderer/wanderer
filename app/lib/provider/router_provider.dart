@@ -41,6 +41,7 @@ import 'package:wanderer/routes/server_selection_screen.dart';
 import 'package:wanderer/routes/settings_about_screen.dart';
 import 'package:wanderer/routes/settings_account_screen.dart';
 import 'package:wanderer/routes/settings_appearance_screen.dart';
+import 'package:wanderer/routes/settings_blocked_users_screen.dart';
 import 'package:wanderer/routes/settings_categories_screen.dart';
 import 'package:wanderer/routes/settings_language_screen.dart';
 import 'package:wanderer/routes/settings_notifications_screen.dart';
@@ -316,6 +317,10 @@ class Router extends _$Router {
             GoRoute(
               path: 'privacy',
               builder: (context, state) => const SettingsPrivacyScreen(),
+            ),
+            GoRoute(
+              path: 'privacy/blocked',
+              builder: (context, state) => const SettingsBlockedUsersScreen(),
             ),
             GoRoute(
               path: 'language',

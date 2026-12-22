@@ -34,6 +34,10 @@ class TestActor {
   /// `person` or `instance`; left out of the record when null.
   final String? actorType;
 
+  /// Whether the record is the partial one the server sends for a suspended
+  /// user, without collection, dates and user.
+  final bool suspended;
+
   const TestActor({
     required this.id,
     required this.preferredUsername,
@@ -42,12 +46,30 @@ class TestActor {
     this.summary,
     this.icon,
     this.actorType,
+    this.suspended = false,
   }) : username = username ?? preferredUsername;
 
   String get handle =>
       domain == null ? '@$preferredUsername' : '@$preferredUsername@$domain';
 
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> toJson() => suspended ? _partialJson() : _fullJson();
+
+  Map<String, dynamic> _partialJson() => {
+    'id': id,
+    'username': username,
+    'preferred_username': preferredUsername,
+    'domain': ?domain,
+    'icon': ?icon,
+    'actor_type': ?actorType,
+    'iri': 'https://${domain ?? 'example.test'}/u/$preferredUsername',
+    'inbox': 'https://${domain ?? 'example.test'}/u/$preferredUsername/inbox',
+    'is_local': domain == null,
+    'public_key': '',
+    'last_fetched': '',
+    'suspended': true,
+  };
+
+  Map<String, dynamic> _fullJson() => {
     'id': id,
     'collectionId': 'activitypub_actors',
     'collectionName': 'activitypub_actors',
@@ -69,7 +91,7 @@ class TestActor {
     'user': 'user-$preferredUsername',
   };
 
-  Actor toActor() => Actor.fromJson(toJson());
+  Actor toActor() => Actor.fromJson(_fullJson());
 }
 
 /// A trail the fake search returns.
@@ -289,9 +311,10 @@ class ModerationTestServer implements HttpClientAdapter {
     for (final b in _blocks[account] ?? const <_Block>[]) b.blocked,
   };
 
-  /// Records that [forAccount] blocked [actorId].
-  void blockFor(String forAccount, String actorId) =>
-      _addBlock(forAccount, actorId);
+  /// Records that [forAccount] blocked [actorId], at [created] when given
+  /// (`2026-12-01 00:00:05.000Z`) and else after every earlier block.
+  void blockFor(String forAccount, String actorId, {String? created}) =>
+      _addBlock(forAccount, actorId, created: created);
 
   /// Records that [forAccount] no longer blocks [actorId].
   void unblockFor(String forAccount, String actorId) =>
@@ -339,11 +362,15 @@ class ModerationTestServer implements HttpClientAdapter {
         '${two(t.hour)}:${two(t.minute)}:${two(t.second)}.000Z';
   }
 
-  _Block _addBlock(String forAccount, String actorId) {
+  _Block _addBlock(String forAccount, String actorId, {String? created}) {
     final list = _blocks.putIfAbsent(forAccount, () => []);
     final existing = list.where((b) => b.blocked == actorId).firstOrNull;
     if (existing != null) return existing;
-    final block = _Block(_newBlockId(), actorId, _stamp(_blockCounter + 1));
+    final block = _Block(
+      _newBlockId(),
+      actorId,
+      created ?? _stamp(_blockCounter + 1),
+    );
     list.add(block);
     return block;
   }

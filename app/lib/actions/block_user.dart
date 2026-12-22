@@ -63,12 +63,14 @@ ToastMessage userBlockedToast(AppLocalizations l10n, String acct) =>
     );
 
 /// Lifts the block on [actorId] for the signed-in account and shows the
-/// result as a toast. Returns true when the block is gone.
+/// result as a toast. Returns true when the block is gone. [blockId] is the
+/// block record of a user the block set does not know.
 Future<bool> unblockUser(
   BuildContext context,
   WidgetRef ref, {
   required String actorId,
   required String acct,
+  String? blockId,
 }) async {
   final l10n = AppLocalizations.of(context)!;
   if (!guardOnline(ref, l10n)) return false;
@@ -78,7 +80,7 @@ Future<bool> unblockUser(
   final toasts = ref.read(toastProvider.notifier);
   final outcome = await ref
       .read(blockedUsersProvider.notifier)
-      .unblock(actorId, forAccount: accountId);
+      .unblock(actorId, forAccount: accountId, blockId: blockId);
 
   switch (outcome) {
     case BlockOutcome.done:
