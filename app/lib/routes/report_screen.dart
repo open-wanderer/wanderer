@@ -12,6 +12,7 @@ import 'package:wanderer/components/base/inline_error_line.dart';
 import 'package:wanderer/components/base/wanderer_button.dart';
 import 'package:wanderer/components/base/wanderer_text_area.dart';
 import 'package:wanderer/components/moderation/report_category_group.dart';
+import 'package:wanderer/components/moderation/report_image_field.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/report.dart';
 import 'package:wanderer/provider/api_provider.dart';
@@ -62,9 +63,16 @@ const _kPinnedFooterMaxShare = 0.45;
 const _kCounterFrom = 100;
 
 class ReportScreen extends ConsumerStatefulWidget {
-  const ReportScreen({super.key, required this.target});
+  const ReportScreen({
+    super.key,
+    required this.target,
+    this.imagePicker = pickReportImage,
+  });
 
   final ReportTarget target;
+
+  /// Replaced in tests, which have no plugin.
+  final ReportImagePicker imagePicker;
 
   @override
   ConsumerState<ReportScreen> createState() => _ReportScreenState();
@@ -77,6 +85,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   };
   final _commentFocus = FocusNode(debugLabel: 'report comment');
   final _sendFocus = FocusNode(debugLabel: 'send report');
+  final _imageAddFocus = FocusNode(debugLabel: 'report image add');
+  final _imageRemoveFocus = FocusNode(debugLabel: 'report image remove');
   final _leadFocus = FocusNode(debugLabel: 'report sent');
 
   /// The account that opened the form; a report goes out only for it.
@@ -93,6 +103,12 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   String _comment = '';
   ReportFailure? _commentFailure;
   ReportFailure? _footerFailure;
+
+  ReportImage? _image;
+  bool _imageBusy = false;
+
+  /// The server refused the chosen image.
+  ReportFailure? _imageFailure;
 
   /// The server a report could also go to; empty until the lookup answers
   /// with one.
@@ -115,6 +131,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     }
     _commentFocus.dispose();
     _sendFocus.dispose();
+    _imageAddFocus.dispose();
+    _imageRemoveFocus.dispose();
     _leadFocus.dispose();
     super.dispose();
   }
@@ -170,8 +188,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           kMaxReportCommentLength,
         ),
         ReportFailure.commentRequired => l10n.report_error_comment_required,
-        ReportFailure.imageType ||
-        ReportFailure.imageSize ||
+        ReportFailure.imageType => l10n.report_error_image_type,
+        ReportFailure.imageSize => l10n.report_error_image_size,
         ReportFailure.generic => l10n.report_error_generic,
       };
 
@@ -182,6 +200,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
 
     setState(() {
       _footerFailure = null;
+      _imageFailure = null;
       _categoryMissing = category == null;
       _commentFailure = commentMissing ? ReportFailure.commentRequired : null;
     });
@@ -215,6 +234,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           id: widget.target.id,
           category: category,
           comment: _comment,
+          image: _image,
           forward: _forwardHost.isNotEmpty && _forward,
         ),
         cancelToken: token,
@@ -243,6 +263,12 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           _commentFailure = failure;
         });
         _focusAndReveal(_commentFocus);
+      case ReportFailure.imageType || ReportFailure.imageSize:
+        setState(() {
+          _sending = false;
+          _imageFailure = failure;
+        });
+        _focusAndReveal(_image == null ? _sendFocus : _imageRemoveFocus);
       case ReportFailure.duplicate:
         setState(() {
           _sending = false;
@@ -340,6 +366,20 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       ),
       const SizedBox(height: 24),
       _buildComment(context, l10n),
+      const SizedBox(height: 24),
+      ReportImageField(
+        image: _image,
+        enabled: !_sending,
+        error: _imageFailure,
+        picker: widget.imagePicker,
+        addFocusNode: _imageAddFocus,
+        removeFocusNode: _imageRemoveFocus,
+        onBusyChanged: (busy) => setState(() => _imageBusy = busy),
+        onChanged: (image) => setState(() {
+          _image = image;
+          _imageFailure = null;
+        }),
+      ),
       const SizedBox(height: 24),
       Text(
         l10n.report_recipient,
@@ -469,6 +509,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           primary: true,
           large: true,
           loading: _sending,
+          disabled: _imageBusy,
           focusNode: _sendFocus,
           onPressed: _send,
           child: Text(l10n.report_send),

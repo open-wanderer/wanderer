@@ -1579,4 +1579,47 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get done => 'Done';
+
+  @override
+  String get report_image_add => 'Add image';
+
+  @override
+  String get report_image_hint => 'Optional. JPEG, PNG or WebP, up to 10 MB.';
+
+  @override
+  String get report_image_source_gallery => 'Choose from gallery';
+
+  @override
+  String get report_image_source_camera => 'Take photo';
+
+  @override
+  String get report_image_preparing => 'Preparing image';
+
+  @override
+  String get report_image_remove => 'Remove image';
+
+  @override
+  String report_image_remove_label(String name) {
+    return 'Remove image $name';
+  }
+
+  @override
+  String get report_image_camera_unavailable =>
+      'No camera is available on this device.';
+
+  @override
+  String get report_image_camera_denied =>
+      'Camera access is turned off for wanderer. Turn it on in the system settings, or choose an image from the gallery.';
+
+  @override
+  String get report_image_failed =>
+      'The image could not be loaded. Please try again.';
+
+  @override
+  String get report_error_image_type =>
+      'This image format is not supported. Use JPEG, PNG or WebP.';
+
+  @override
+  String get report_error_image_size =>
+      'The image is larger than 10 MB. Choose a smaller one.';
 }

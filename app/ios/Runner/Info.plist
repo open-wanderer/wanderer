@@ -99,7 +99,7 @@
 		</dict>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Wanderer needs camera access so you can take a new profile photo.</string>
+	<string>Wanderer needs camera access so you can take a profile photo or add a photo to a report.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Wanderer needs your location at all times to continue navigation when the screen locks.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
@@ -107,7 +107,7 @@
 	<key>NSMotionUsageDescription</key>
 	<string>Wanderer uses motion and barometer sensors to show which way you are facing, keep your recorded track accurate between GPS fixes, and measure elevation gain.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Wanderer needs access to your photo library so you can choose a profile avatar.</string>
+	<string>Wanderer needs access to your photo library so you can choose a profile avatar or add an image to a report.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

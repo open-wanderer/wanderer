@@ -1086,5 +1086,56 @@
   "done": "Done",
   "@done": {
     "description": "Button that closes the report screen after the report was sent."
+  },
+  "report_image_add": "Add image",
+  "@report_image_add": {
+    "description": "Button in the report form that lets the user attach an image."
+  },
+  "report_image_hint": "Optional. JPEG, PNG or WebP, up to 10 MB.",
+  "@report_image_hint": {
+    "description": "Hint under the button that attaches an image to a report."
+  },
+  "report_image_source_gallery": "Choose from gallery",
+  "@report_image_source_gallery": {
+    "description": "Row in the sheet for attaching an image: pick an existing photo."
+  },
+  "report_image_source_camera": "Take photo",
+  "@report_image_source_camera": {
+    "description": "Row in the sheet for attaching an image: take a new photo with the camera."
+  },
+  "report_image_preparing": "Preparing image",
+  "@report_image_preparing": {
+    "description": "Spoken status while the chosen image is being checked."
+  },
+  "report_image_remove": "Remove image",
+  "@report_image_remove": {
+    "description": "Button that removes the image attached to a report."
+  },
+  "report_image_remove_label": "Remove image {name}",
+  "@report_image_remove_label": {
+    "description": "Spoken name of the button that removes the attached image. name is the file name of the image.",
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "report_image_camera_unavailable": "No camera is available on this device.",
+  "@report_image_camera_unavailable": {
+    "description": "Error under the image button when the device has no camera."
+  },
+  "report_image_camera_denied": "Camera access is turned off for wanderer. Turn it on in the system settings, or choose an image from the gallery.",
+  "@report_image_camera_denied": {
+    "description": "Error under the image button when the camera permission was refused."
+  },
+  "report_image_failed": "The image could not be loaded. Please try again.",
+  "@report_image_failed": {
+    "description": "Error under the image button when the picker or the file failed."
+  },
+  "report_error_image_type": "This image format is not supported. Use JPEG, PNG or WebP.",
+  "@report_error_image_type": {
+    "description": "Error under the image button when the file is not a JPEG, PNG or WebP image."
+  },
+  "report_error_image_size": "The image is larger than 10 MB. Choose a smaller one.",
+  "@report_error_image_size": {
+    "description": "Error under the image button when the file is larger than 10 MB."
   }
 }

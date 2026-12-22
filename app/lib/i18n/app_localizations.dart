@@ -2763,6 +2763,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Done'**
   String get done;
+
+  /// Button in the report form that lets the user attach an image.
+  ///
+  /// In en, this message translates to:
+  /// **'Add image'**
+  String get report_image_add;
+
+  /// Hint under the button that attaches an image to a report.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional. JPEG, PNG or WebP, up to 10 MB.'**
+  String get report_image_hint;
+
+  /// Row in the sheet for attaching an image: pick an existing photo.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose from gallery'**
+  String get report_image_source_gallery;
+
+  /// Row in the sheet for attaching an image: take a new photo with the camera.
+  ///
+  /// In en, this message translates to:
+  /// **'Take photo'**
+  String get report_image_source_camera;
+
+  /// Spoken status while the chosen image is being checked.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing image'**
+  String get report_image_preparing;
+
+  /// Button that removes the image attached to a report.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove image'**
+  String get report_image_remove;
+
+  /// Spoken name of the button that removes the attached image. name is the file name of the image.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove image {name}'**
+  String report_image_remove_label(String name);
+
+  /// Error under the image button when the device has no camera.
+  ///
+  /// In en, this message translates to:
+  /// **'No camera is available on this device.'**
+  String get report_image_camera_unavailable;
+
+  /// Error under the image button when the camera permission was refused.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera access is turned off for wanderer. Turn it on in the system settings, or choose an image from the gallery.'**
+  String get report_image_camera_denied;
+
+  /// Error under the image button when the picker or the file failed.
+  ///
+  /// In en, this message translates to:
+  /// **'The image could not be loaded. Please try again.'**
+  String get report_image_failed;
+
+  /// Error under the image button when the file is not a JPEG, PNG or WebP image.
+  ///
+  /// In en, this message translates to:
+  /// **'This image format is not supported. Use JPEG, PNG or WebP.'**
+  String get report_error_image_type;
+
+  /// Error under the image button when the file is larger than 10 MB.
+  ///
+  /// In en, this message translates to:
+  /// **'The image is larger than 10 MB. Choose a smaller one.'**
+  String get report_error_image_size;
 }
 
 class _AppLocalizationsDelegate

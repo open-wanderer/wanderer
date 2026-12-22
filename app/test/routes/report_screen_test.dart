@@ -2,6 +2,7 @@
 // adapter, the signed-in user and the online state are the only replacements.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
@@ -20,6 +22,7 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
+import 'package:wanderer/components/moderation/report_image_field.dart';
 import 'package:wanderer/routes/report_screen.dart';
 import 'package:wanderer/theme/colors.dart';
 
@@ -126,6 +129,7 @@ void main() {
     double keyboard = 0,
     bool online = true,
     bool switchableAuth = false,
+    ReportImagePicker? imagePicker,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -163,8 +167,10 @@ void main() {
         ),
         GoRoute(
           path: '/report',
-          builder: (context, state) =>
-              ReportScreen(target: state.extra as ReportTarget),
+          builder: (context, state) => ReportScreen(
+            target: state.extra as ReportTarget,
+            imagePicker: imagePicker ?? (_) async => null,
+          ),
         ),
       ],
     );
@@ -1016,6 +1022,203 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  group('the image', () {
+    late Directory dir;
+
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('report_screen_image');
+      addTearDown(() => dir.deleteSync(recursive: true));
+    });
+
+    String photo(String name) {
+      final file = File('${dir.path}/$name')
+        ..writeAsBytesSync([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0, 0, 0, 0]);
+      return file.path;
+    }
+
+    /// Real file reads finish in the real event loop; each step continues on
+    /// the next pump of the fake clock.
+    Future<void> settleIo(WidgetTester tester) async {
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    Future<void> attach(WidgetTester tester) async {
+      final add = find.text('Add image');
+      await reveal(tester, add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose from gallery'));
+      await tester.pump();
+      await settleIo(tester);
+    }
+
+    Future<void> fill(WidgetTester tester) async {
+      await choose(tester, 'Spam');
+      await typeComment(tester, 'Ads.');
+    }
+
+    testWidgets('goes out as the attachment of the report', (tester) async {
+      final path = photo('summit.heic');
+      await pumpReport(tester, imagePicker: (_) async => XFile(path));
+      await fill(tester);
+      await attach(tester);
+
+      await send(tester);
+      await settleIo(tester);
+
+      final files = (puts().single.body as FormData).files;
+      expect(files.map((f) => f.key), ['attachment']);
+      expect(files.single.value.filename, 'summit.heic');
+      expect(files.single.value.contentType?.mimeType, 'image/jpeg');
+      expect(find.text('Report sent'), findsWidgets);
+    });
+
+    testWidgets('is left out of the request when none is chosen', (
+      tester,
+    ) async {
+      await pumpReport(tester);
+      await fill(tester);
+
+      await send(tester);
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect((puts().single.body as FormData).files, isEmpty);
+    });
+
+    testWidgets('holds back Send report while a photo is prepared', (
+      tester,
+    ) async {
+      final answer = Completer<XFile?>();
+      await pumpReport(tester, imagePicker: (_) => answer.future);
+      await fill(tester);
+      final add = find.text('Add image');
+      await reveal(tester, add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose from gallery'));
+      await tester.pump();
+
+      expect(find.text('Preparing image'), findsOneWidget);
+      final button = find.widgetWithText(ElevatedButton, 'Send report');
+      expect(tester.widget<ElevatedButton>(button).onPressed, isNull);
+
+      answer.complete(null);
+      await settleIo(tester);
+
+      expect(find.text('Preparing image'), findsNothing);
+      expect(tester.widget<ElevatedButton>(button).onPressed, isNotNull);
+    });
+
+    for (final entry in {
+      'validation_invalid_mime_type':
+          'This image format is not supported. Use JPEG, PNG or WebP.',
+      'validation_file_size_limit':
+          'The image is larger than 10 MB. Choose a smaller one.',
+    }.entries) {
+      testWidgets('the server refusing it (${entry.key}) is named under it '
+          'and focuses Remove image', (tester) async {
+        final path = photo('summit.jpg');
+        await pumpReport(tester, imagePicker: (_) async => XFile(path));
+        await fill(tester);
+        await attach(tester);
+        server.respondWith('PUT', '/report/form', 400, {
+          'data': {
+            'attachment': {'code': entry.key},
+          },
+        });
+
+        await send(tester);
+        await settleIo(tester);
+
+        expect(find.text(entry.value), findsOneWidget);
+        expect(inFooter(find.text(entry.value)), findsNothing);
+        expect(find.text('summit.jpg'), findsOneWidget);
+        expect(focused(tester, find.text('Remove image')), isTrue);
+        expect(find.text('Report sent'), findsNothing);
+      });
+    }
+
+    testWidgets('a 413 is the size refusal', (tester) async {
+      final path = photo('summit.jpg');
+      await pumpReport(tester, imagePicker: (_) async => XFile(path));
+      await fill(tester);
+      await attach(tester);
+      server.respondWith('PUT', '/report/form', 413);
+
+      await send(tester);
+      await settleIo(tester);
+
+      expect(
+        find.text('The image is larger than 10 MB. Choose a smaller one.'),
+        findsOneWidget,
+      );
+      expect(focused(tester, find.text('Remove image')), isTrue);
+    });
+
+    testWidgets('removing the refused image clears the line', (tester) async {
+      final path = photo('summit.jpg');
+      await pumpReport(tester, imagePicker: (_) async => XFile(path));
+      await fill(tester);
+      await attach(tester);
+      server.respondWith('PUT', '/report/form', 413);
+      await send(tester);
+      await settleIo(tester);
+
+      await tester.tap(find.text('Remove image'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.textContaining('larger than 10 MB'), findsNothing);
+      expect(find.text('Add image'), findsOneWidget);
+
+      await attach(tester);
+
+      expect(find.text('summit.jpg'), findsOneWidget);
+      expect(find.textContaining('larger than 10 MB'), findsNothing);
+    });
+
+    testWidgets('cannot be changed while the report is sent', (tester) async {
+      final path = photo('summit.jpg');
+      await pumpReport(tester, imagePicker: (_) async => XFile(path));
+      await fill(tester);
+      await attach(tester);
+      final hold = server.hold('PUT', '/report/form');
+
+      await send(tester);
+      await settleIo(tester);
+
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Remove image'))
+            .onPressed,
+        isNull,
+      );
+      hold.complete();
+      await settleIo(tester);
+    });
+
+    testWidgets('keeps a long file name inside 320 dp at 200 percent', (
+      tester,
+    ) async {
+      final path = photo('${'n' * 90}.jpg');
+      await pumpReport(
+        tester,
+        size: const Size(320, 568),
+        textScale: 2.0,
+        imagePicker: (_) async => XFile(path),
+      );
+      await attach(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('nnnn'), findsOneWidget);
     });
   });
 }
