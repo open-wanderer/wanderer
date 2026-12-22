@@ -107,6 +107,9 @@ class WandererButton extends StatelessWidget {
           width: double.infinity,
           child: Opacity(
             opacity: loading ? 0.0 : 1.0,
+            // Screen readers still find the button, disabled, while the
+            // spinner covers it.
+            alwaysIncludeSemantics: true,
             child: primary
                 ? ElevatedButton(
                     focusNode: focusNode,

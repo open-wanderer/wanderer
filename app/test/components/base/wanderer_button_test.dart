@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -51,6 +53,29 @@ WandererButton _button({
 );
 
 void main() {
+  group('while loading', () {
+    testWidgets('stays in the semantics tree as a disabled button', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(
+        tester,
+        _button(
+          label: 'Unblock user',
+          primary: true,
+          large: true,
+          loading: true,
+        ),
+      );
+
+      final node = tester.getSemantics(find.text('Unblock user'));
+      expect(node.label, 'Unblock user');
+      expect(node.flagsCollection.isButton, isTrue);
+      expect(node.flagsCollection.isEnabled, Tristate.isFalse);
+      handle.dispose();
+    });
+  });
+
   group('size of a short label', () {
     final cases = <String, (WandererButton, double)>{
       'primary': (_button(primary: true), 52),

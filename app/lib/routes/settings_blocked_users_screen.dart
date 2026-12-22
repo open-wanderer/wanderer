@@ -370,7 +370,7 @@ class _BlockedUserTile extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final secondary = theme.textTheme.bodyMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
     );
     final locale = Localizations.localeOf(context).toString();
     final createdAt = user.createdAt?.toLocal();

@@ -62,7 +62,10 @@ class CommentCard extends ConsumerWidget {
                               (comment.created != comment.updated
                                   ? " (${l10n.edited})"
                                   : ""),
-                          style: labelStyle?.copyWith(color: Colors.grey),
+                          style: labelStyle?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurface
+                                .withValues(alpha: 0.6),
+                          ),
                         ),
                       ],
                     ),
