@@ -102,7 +102,7 @@ class _ReportImageFieldState extends State<ReportImageField> {
         'camera_access_denied' => _PickProblem.cameraDenied,
         _ => _PickProblem.failed,
       };
-    } on FileSystemException {
+    } on Exception {
       problem = _PickProblem.failed;
     } finally {
       if (mounted) {

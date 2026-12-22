@@ -382,6 +382,24 @@ void main() {
     }
   });
 
+  testWidgets('shows the failed line for any other picker error', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      picker: (_) async => throw MissingPluginException('no image picker'),
+    );
+
+    await choose(tester, 'Take photo');
+
+    expect(
+      find.text('The image could not be loaded. Please try again.'),
+      findsOneWidget,
+    );
+    expect(changes, isEmpty);
+    expect(busy, [true, false]);
+  });
+
   testWidgets('ignores an answer that arrives after the screen is gone', (
     tester,
   ) async {
