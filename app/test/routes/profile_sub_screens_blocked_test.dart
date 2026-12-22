@@ -312,6 +312,39 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets("a remote profile's rows carry the id of their own server and "
+        'still go with a block', (tester) async {
+      server.respondWith('POST', _trailsPath, 200, {
+        'hits': [const TestTrail('trail_r_of_bob', 'remote-bob').toSearchHit()],
+        'totalPages': 1,
+      });
+      final container = await pump(tester, location: _trailsPath);
+      expect(find.text('trail_r_of_bob'), findsOneWidget);
+
+      blocks(container).set({'actor-bob'});
+      await settle(tester);
+
+      expect(find.text('trail_r_of_bob'), findsNothing);
+      expect(find.text('No public trails yet'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a reveal keeps the rows of a remote profile', (tester) async {
+      server.respondWith('POST', _trailsPath, 200, {
+        'hits': [const TestTrail('trail_r_of_bob', 'remote-bob').toSearchHit()],
+        'totalPages': 1,
+      });
+      await pump(
+        tester,
+        location: _trailsPath,
+        revealed: 'actor-bob',
+        blocked: {'actor-bob'},
+      );
+
+      expect(find.text('trail_r_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
     testWidgets('an unblock brings the rows back', (tester) async {
       server.blockFor('user-me', 'actor-bob');
       final container = await pump(
@@ -464,6 +497,23 @@ void main() {
       expect(find.text('No public lists yet'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(server.requestsOf('POST', _listsPath).length, pagesBefore);
+      await unmount(tester);
+    });
+
+    testWidgets("a remote profile's rows carry the id of their own server and "
+        'still go with a block', (tester) async {
+      server.respondWith('POST', _listsPath, 200, {
+        'hits': [const TestList('list_r_of_bob', 'remote-bob').toSearchHit()],
+        'totalPages': 1,
+      });
+      final container = await pump(tester, location: _listsPath);
+      expect(find.text('list_r_of_bob'), findsOneWidget);
+
+      blocks(container).set({'actor-bob'});
+      await settle(tester);
+
+      expect(find.text('list_r_of_bob'), findsNothing);
+      expect(find.text('No public lists yet'), findsOneWidget);
       await unmount(tester);
     });
 

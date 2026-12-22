@@ -13,7 +13,9 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_summary.dart';
 import 'package:wanderer/provider/moderation/block_set_change.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
+import 'package:wanderer/provider/profile/profile_provider.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/moderation/blocked_content.dart';
@@ -96,10 +98,19 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
     }
   }
 
+  /// The profile owner's actor id on this server, or null for the viewer's
+  /// own profile, which needs no lookup and is never blocked.
+  String? _ownerActorId() {
+    final own = ref.watch(authProvider).value?.preferredUsername;
+    if (own != null && widget.handle == '@$own') return null;
+    return ref.watch(profileProvider(widget.handle)).value?.id;
+  }
+
   @override
   Widget build(BuildContext context) {
     final trailsAsync = ref.watch(_provider);
     final blocks = ref.watch(blockedUsersProvider);
+    final ownerActorId = _ownerActorId();
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
@@ -156,12 +167,13 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
               // already-rendered list with the skeleton.
               keepValueWhileLoading: true,
               builder: (state) {
-                final trails = withoutBlockedAuthors(
+                final trails = profileItemsWithoutBlocked(
                   state.trails,
                   blocks,
                   // A recording on this device is the viewer's own.
                   (trail) =>
                       trail.localId != null ? null : trail.summaryAuthorActorId,
+                  ownerActorId: ownerActorId,
                   revealedAuthorId: widget.revealedActorId,
                 );
 

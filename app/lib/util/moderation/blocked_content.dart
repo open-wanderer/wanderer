@@ -23,6 +23,33 @@ List<T> withoutBlockedAuthors<T>(
 bool _isHidden(String? author, BlockedUsersState blocks, String? revealed) =>
     author != null && author != revealed && blocks.contains(author);
 
+/// The [items] of a profile without those of blocked authors.
+///
+/// [ownerActorId] is the profile owner's actor id on this server. The rows of
+/// a remote profile can carry the id the owner has on their own server, which
+/// no block names, so a blocked owner hides every row that has an author.
+/// Nothing is hidden for [revealedAuthorId].
+List<T> profileItemsWithoutBlocked<T>(
+  List<T> items,
+  BlockedUsersState blocks,
+  String? Function(T item) authorOf, {
+  required String? ownerActorId,
+  String? revealedAuthorId,
+}) {
+  if (_isHidden(ownerActorId, blocks, revealedAuthorId)) {
+    return [
+      for (final item in items)
+        if (authorOf(item) == null) item,
+    ];
+  }
+  return withoutBlockedAuthors(
+    items,
+    blocks,
+    authorOf,
+    revealedAuthorId: revealedAuthorId,
+  );
+}
+
 /// The [list] without the trails of blocked authors, so its trail count and
 /// totals leave them out too. The raw trail ids are not touched. Trails by
 /// [revealedAuthorId] are kept. Returns [list] itself when nothing is removed.

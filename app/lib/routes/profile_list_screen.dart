@@ -14,6 +14,7 @@ import 'package:wanderer/provider/moderation/block_set_change.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/profile_lists_provider.dart';
+import 'package:wanderer/provider/profile/profile_provider.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/moderation/blocked_content.dart';
 
@@ -80,6 +81,11 @@ class _ProfileListScreenState extends ConsumerState<ProfileListScreen> {
     final blocks = ref.watch(blockedUsersProvider);
     final ownUsername = ref.watch(authProvider).value?.preferredUsername;
     final isOwn = ownUsername != null && widget.handle == '@$ownUsername';
+    // The owner's actor id on this server; the viewer's own profile is never
+    // blocked and needs no lookup.
+    final ownerActorId = isOwn
+        ? null
+        : ref.watch(profileProvider(widget.handle)).value?.id;
 
     ref.listen(blockedUsersProvider, (previous, next) {
       if (blockSetChange(previous, next) != null) _keepRowsOnError = true;
@@ -129,10 +135,11 @@ class _ProfileListScreenState extends ConsumerState<ProfileListScreen> {
               mockData: ProfileListsState.mock(),
               keepValueWhileLoading: true,
               builder: (state) {
-                final lists = withoutBlockedAuthors(
+                final lists = profileItemsWithoutBlocked(
                   state.lists,
                   blocks,
                   (list) => list.summaryAuthorActorId,
+                  ownerActorId: ownerActorId,
                   revealedAuthorId: widget.revealedActorId,
                 );
                 return RefreshIndicator(
