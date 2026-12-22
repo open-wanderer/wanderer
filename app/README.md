@@ -33,9 +33,11 @@ This README is for people working on the app itself.
 | Dart | `^3.13.0` |
 | Android | `minSdk` 26 (Android 8.0), `compileSdk` 37, JDK 17 |
 | iOS | 15.0 or newer, Xcode with CocoaPods |
-| wanderer server | 0.21.2 or newer, with NodeInfo (see below) |
+| wanderer server | 0.22.0 or newer, with NodeInfo (see below) |
 
-The app refuses servers it cannot talk to. On instance selection it reads the server's NodeInfo 2.1 document and compares `software.version` against `kMinimumServerVersion` in [`lib/util/server_compatibility.dart`](lib/util/server_compatibility.dart). A server without NodeInfo is too old regardless of its version; NodeInfo ships with the `-app` Docker images and every release from v0.22.0. An incompatible server shows **Server not supported** and keeps login and registration disabled. Raise `kMinimumServerVersion` whenever the app starts depending on a newer backend endpoint.
+The app refuses servers it cannot talk to. On instance selection it reads the server's NodeInfo 2.1 document and compares `software.version` against `kMinimumServerVersion` in [`lib/util/server_compatibility.dart`](lib/util/server_compatibility.dart). A server without NodeInfo is too old regardless of its version; NodeInfo ships with every release from v0.22.0. An incompatible server shows **Server not supported** and keeps login and registration disabled. The same check runs once when the app starts with a signed-in user: a server that is definitely too old signs the user out, while an unreachable server or an error answer keeps them signed in. Downloads and recordings on the device are never deleted by it.
+
+The minimum is `kReleaseMinimumServerVersion`. Raise it whenever the app starts depending on a newer backend endpoint. A local build can talk to an older development server with `--dart-define=WANDERER_MIN_SERVER_VERSION=0.21.2` (exactly three dot-separated numbers; anything else is ignored). Builds that are published must not set it.
 
 Administrators find the server-side setup in [Mobile app support](https://wanderer.to/run/backend-configuration/mobile-app).
 

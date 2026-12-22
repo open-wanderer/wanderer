@@ -9,6 +9,8 @@
 
 - New landing page for visitors who are not logged in. Animated contour lines replace the 3D scene, which kept the graphics card busy. On a private instance the page offers login instead of trails and search.
 - Administrators can set an instance name, welcome texts, the about text, an announcement banner and footer links to an imprint, privacy policy, terms and contact, and can hide parts of the landing page. See [landing page and footer](https://wanderer.to/run/frontend-configuration/instance-settings).
+- Users can block other users and report trails, lists, summit logs, comments and profiles, on the web and in the mobile app. A block hides the person's content and ends follows and shares between you, and they are not told. Blocked users are listed in the privacy settings, where they can be unblocked. Reports go to the admins of the instance, with an optional copy to the instance the content comes from.
+- The mobile app needs this release or a newer one.
 
 ## Deprecations
 

@@ -9,7 +9,7 @@ The <span class="-tracking-[0.075em]">wanderer</span> mobile app is a [Flutter](
 The app has not been merged into the main release line yet. Two consequences:
 
 - The `app/` folder only exists on the `feature/app` branch. Check that branch out.
-- The backend the app talks to needs endpoints (region catalogue, health probe, navigation, and more) that are only in the **`-app` Docker images**: `flomp/wanderer-db:<version>-app` and `flomp/wanderer-web:<version>-app`, e.g. `v0.21.0-app`. Both images must carry the same tag, because the web image hosts the `/api/v1/regions` proxy the app relies on.
+- The backend the app talks to needs endpoints (region catalogue, health probe, navigation, and more) that are only in the **`-app` Docker images**: `flomp/wanderer-db:<version>-app` and `flomp/wanderer-web:<version>-app`, e.g. `v0.21.0-app`, or in the regular images from v0.22.0 on. Both images must carry the same tag, because the web image hosts the `/api/v1/regions` proxy the app relies on.
 :::
 
 ## Prerequisites
@@ -87,6 +87,16 @@ export ORIGIN=http://127.0.0.1:5173
 
 Existing actors keep the IRI they were created with. Changing `ORIGIN` after the fact does not fix a user created under the old value; create a fresh user, or edit the user's `activitypub_actors` record (its `iri`, `inbox`, `outbox`, `followers` and `following` URLs) in the PocketBase dashboard.
 :::
+
+### Server version
+
+The app needs a server that reports version 0.22.0 or newer in its NodeInfo document (`/.well-known/nodeinfo/2.1`, `software.version`). It checks this when you pick a server and once each time the app starts with a signed-in user. A development server built between releases reports the version of its last release, so the app can refuse it. To connect a local build to such a server, lower the minimum for that build only:
+
+```bash
+flutter run --dart-define=WANDERER_MIN_SERVER_VERSION=0.21.2
+```
+
+The value is exactly three dot-separated numbers; anything else is ignored. A change that needs a newer server raises `kReleaseMinimumServerVersion` in `lib/util/server_compatibility.dart`; that is all the start-up check depends on. Never set the define for a build you publish.
 
 ## Project layout
 
