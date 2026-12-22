@@ -11,6 +11,7 @@ import 'package:wanderer/components/trail/photo_collage.dart';
 import 'package:wanderer/components/trail/stat_chip.dart';
 import 'package:wanderer/components/trail/summit_log_elevation_menu.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/report.dart';
 import 'package:wanderer/models/summit_log.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
@@ -189,6 +190,13 @@ class SummitLogCard extends ConsumerWidget {
                           if (hasBlockMenu)
                             ContentActionsMenu(
                               author: author!,
+                              reportTarget: ReportTarget.summitLog(
+                                summitLog,
+                                parsedDate != null
+                                    ? dateFormatYMMMMd(locale)
+                                          .format(parsedDate)
+                                    : summitLog.date,
+                              ),
                               card: true,
                               toastOnBlocked: toastOnBlocked,
                               triggerFocusNode: menuFocusNode,

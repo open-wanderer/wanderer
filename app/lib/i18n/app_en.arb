@@ -1137,5 +1137,12 @@
   "report_error_image_size": "The image is larger than 10 MB. Choose a smaller one.",
   "@report_error_image_size": {
     "description": "Error under the image button when the file is larger than 10 MB."
+  },
+  "report_sent_block_lead": "You can also block {acct}. Blocking has these effects:",
+  "@report_sent_block_lead": {
+    "description": "Sentence on the report screen after the report was sent, above the list of what blocking the author does. acct is the handle of the author.",
+    "placeholders": {
+      "acct": { "type": "String" }
+    }
   }
 }

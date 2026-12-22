@@ -1088,7 +1088,7 @@ void main() {
       await fill(tester);
 
       await send(tester);
-      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
 
       expect((puts().single.body as FormData).files, isEmpty);
     });
@@ -1219,6 +1219,42 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.textContaining('nnnn'), findsOneWidget);
+    });
+  });
+
+  group('the sent stage', () {
+    testWidgets('fits 320 x 568 at 200 percent text with a long handle', (
+      tester,
+    ) async {
+      final author = TestActor(
+        id: 'actor-long',
+        preferredUsername: 'u' * 60,
+        domain: 'other.example',
+      );
+      await pumpReport(
+        tester,
+        target: _trailBy(author),
+        size: const Size(320, 568),
+        textScale: 2.0,
+      );
+      await choose(tester, 'Spam');
+      await typeComment(tester, 'Ads.');
+
+      await send(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Report sent'), findsOneWidget);
+      expect(find.textContaining('uuuu'), findsWidgets);
+      await tester.scrollUntilVisible(
+        find.text('Block user'),
+        80,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getTopLeft(find.text('Done')).dy,
+        lessThan(tester.getTopLeft(find.text('Block user')).dy),
+      );
     });
   });
 }

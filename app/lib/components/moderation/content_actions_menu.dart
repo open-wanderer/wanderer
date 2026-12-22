@@ -4,11 +4,13 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:wanderer/actions/block_user.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/models/report.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/routes/report_screen.dart';
 import 'package:wanderer/util/format.dart';
 
-enum _ContentAction { block, unblock }
+enum _ContentAction { report, block, unblock }
 
 /// Whether the menu has anything to offer for content written by [author]:
 /// the author is known and is somebody else than the signed-in user.
@@ -23,6 +25,10 @@ bool hasContentActions(Actor? author, String? ownActorId) =>
 class ContentActionsMenu extends ConsumerWidget {
   /// The author of the content the menu belongs to.
   final Actor author;
+
+  /// The content the menu belongs to, which adds Report to the menu. Left out
+  /// for the profile of a server itself.
+  final ReportTarget? reportTarget;
 
   /// Called after a block went through.
   final VoidCallback? onBlocked;
@@ -55,6 +61,7 @@ class ContentActionsMenu extends ConsumerWidget {
   const ContentActionsMenu({
     super.key,
     required this.author,
+    this.reportTarget,
     this.onBlocked,
     this.onUnblocked,
     this.triggerLabel,
@@ -121,10 +128,24 @@ class ContentActionsMenu extends ConsumerWidget {
     );
   }
 
+  ReportTarget? get _target {
+    final target = reportTarget;
+    return target == null || target.isInstance ? null : target;
+  }
+
   List<PopupMenuEntry<_ContentAction>> _items(
     AppLocalizations l10n,
     bool blocked,
   ) => [
+    if (_target case final target?)
+      PopupMenuItem(
+        value: _ContentAction.report,
+        child: ListTile(
+          leading: const FaIcon(FontAwesomeIcons.flag, size: 18),
+          title: Text(reportTitle(l10n, target.kind)),
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
     if (blocked)
       PopupMenuItem(
         value: _ContentAction.unblock,
@@ -177,6 +198,16 @@ class ContentActionsMenu extends ConsumerWidget {
     _ContentAction action,
   ) async {
     switch (action) {
+      case _ContentAction.report:
+        final target = _target;
+        if (target == null) return;
+        final blockedFromReport = await openReport(
+          context,
+          ref,
+          target,
+          toastOnBlocked: toastOnBlocked,
+        );
+        if (blockedFromReport) onBlocked?.call();
       case _ContentAction.block:
         final done = await confirmAndBlockUser(
           context,

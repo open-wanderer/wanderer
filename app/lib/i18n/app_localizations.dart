@@ -2835,6 +2835,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The image is larger than 10 MB. Choose a smaller one.'**
   String get report_error_image_size;
+
+  /// Sentence on the report screen after the report was sent, above the list of what blocking the author does. acct is the handle of the author.
+  ///
+  /// In en, this message translates to:
+  /// **'You can also block {acct}. Blocking has these effects:'**
+  String report_sent_block_lead(String acct);
 }
 
 class _AppLocalizationsDelegate

@@ -113,7 +113,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "cs": [
@@ -230,7 +231,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "de": [
@@ -339,7 +341,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "es": [
@@ -456,7 +459,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "eu": [
@@ -573,7 +577,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "fr": [
@@ -690,7 +695,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "hu": [
@@ -807,7 +813,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "it": [
@@ -924,7 +931,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "nl": [
@@ -1041,7 +1049,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "no": [
@@ -1158,7 +1167,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "pl": [
@@ -1275,7 +1285,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "pt": [
@@ -1392,7 +1403,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "ru": [
@@ -1509,7 +1521,8 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ],
 
   "zh": [
@@ -1626,6 +1639,7 @@
     "report_image_camera_denied",
     "report_image_failed",
     "report_error_image_type",
-    "report_error_image_size"
+    "report_error_image_size",
+    "report_sent_block_lead"
   ]
 }

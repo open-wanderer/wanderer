@@ -21,6 +21,7 @@ import 'package:wanderer/components/trail/stat_chip.dart';
 import 'package:wanderer/components/trail/trail_list_item.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/list.dart';
+import 'package:wanderer/models/report.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/api_provider.dart';
@@ -128,6 +129,7 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
           if (author != null && view != BlockedView.waiting)
             ContentActionsMenu(
               author: author,
+              reportTarget: shown == null ? null : ReportTarget.list(shown),
               overContent: true,
               onBlocked: focusNotice,
               onUnblocked: focusHeading,

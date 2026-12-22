@@ -301,13 +301,17 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('has a menu with Unblock user and nothing else', (
+    testWidgets('has a menu with Report list and Unblock user only', (
       tester,
     ) async {
       await pump(tester);
 
       await openMenu(tester);
-      expect(find.byWidgetPredicate((w) => w is PopupMenuItem), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is PopupMenuItem),
+        findsNWidgets(2),
+      );
+      expect(menuItem('Report list'), findsOneWidget);
       expect(menuItem('Unblock user'), findsOneWidget);
       expect(menuItem('Block user'), findsNothing);
       await unmount(tester);

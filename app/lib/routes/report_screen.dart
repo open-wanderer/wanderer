@@ -8,15 +8,18 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wanderer/actions/block_user.dart';
 import 'package:wanderer/actions/guard_online.dart';
+import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/base/inline_error_line.dart';
 import 'package:wanderer/components/base/wanderer_button.dart';
 import 'package:wanderer/components/base/wanderer_text_area.dart';
+import 'package:wanderer/components/moderation/block_effects_list.dart';
 import 'package:wanderer/components/moderation/report_category_group.dart';
 import 'package:wanderer/components/moderation/report_image_field.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/report.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/services/report_service.dart';
 import 'package:wanderer/theme/colors.dart';
@@ -48,7 +51,20 @@ Future<bool> openReport(
   return blocked;
 }
 
+/// The name of the report action for [kind]: the menu item and the screen
+/// title.
+String reportTitle(AppLocalizations l10n, ReportKind kind) => switch (kind) {
+  ReportKind.trail => l10n.report_trail,
+  ReportKind.list => l10n.report_list,
+  ReportKind.summitLog => l10n.report_summit_log,
+  ReportKind.comment => l10n.report_comment,
+  ReportKind.actor => l10n.report_profile,
+};
+
 enum _Stage { form, sent }
+
+/// Why blocking the author from the sent report did not go through.
+enum _BlockProblem { failed, limit }
 
 /// Below this much height under the app bar the footer scrolls with the form
 /// instead of staying pinned, so a landscape phone or an open keyboard still
@@ -88,6 +104,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   final _imageAddFocus = FocusNode(debugLabel: 'report image add');
   final _imageRemoveFocus = FocusNode(debugLabel: 'report image remove');
   final _leadFocus = FocusNode(debugLabel: 'report sent');
+  final _doneFocus = FocusNode(debugLabel: 'report done');
+  final _blockFocus = FocusNode(debugLabel: 'report block');
 
   /// The account that opened the form; a report goes out only for it.
   late final String? _accountId;
@@ -97,6 +115,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
 
   _Stage _stage = _Stage.form;
   bool _sending = false;
+  bool _blocking = false;
+  _BlockProblem? _blockProblem;
 
   ReportCategory? _category;
   bool _categoryMissing = false;
@@ -134,6 +154,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     _imageAddFocus.dispose();
     _imageRemoveFocus.dispose();
     _leadFocus.dispose();
+    _doneFocus.dispose();
+    _blockFocus.dispose();
     super.dispose();
   }
 
@@ -168,15 +190,51 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  void _close() => context.pop(false);
+  void _close() {
+    if (_blocking) return;
+    context.pop(false);
+  }
 
-  String _title(AppLocalizations l10n) => switch (widget.target.kind) {
-    ReportKind.trail => l10n.report_trail,
-    ReportKind.list => l10n.report_list,
-    ReportKind.summitLog => l10n.report_summit_log,
-    ReportKind.comment => l10n.report_comment,
-    ReportKind.actor => l10n.report_profile,
-  };
+  Future<void> _block() async {
+    final l10n = AppLocalizations.of(context)!;
+    if (!guardOnline(ref, l10n)) {
+      _focusAndReveal(_blockFocus);
+      return;
+    }
+    final accountId = ref.read(authProvider).value?.id;
+    if (accountId == null || accountId != _accountId) {
+      _close();
+      return;
+    }
+
+    setState(() {
+      _blocking = true;
+      _blockProblem = null;
+    });
+    final outcome = await ref
+        .read(blockedUsersProvider.notifier)
+        .block(widget.target.author, forAccount: accountId);
+    if (!mounted) return;
+    switch (outcome) {
+      case BlockOutcome.done:
+        context.pop(true);
+      case BlockOutcome.superseded:
+        setState(() => _blocking = false);
+        _close();
+      case BlockOutcome.failed:
+        setState(() {
+          _blocking = false;
+          _blockProblem = _BlockProblem.failed;
+        });
+        _focusAndReveal(_blockFocus);
+      case BlockOutcome.limit:
+        setState(() {
+          _blocking = false;
+          _blockProblem = _BlockProblem.limit;
+        });
+        _focusAndReveal(_doneFocus);
+    }
+  }
 
   String _failureText(AppLocalizations l10n, ReportFailure failure) =>
       switch (failure) {
@@ -316,31 +374,36 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       maxHeight: heightUnderAppBar * _kPinnedFooterMaxShare,
     );
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(icon: const BackButtonIcon(), onPressed: _close),
-        title: Text(
-          _stage == _Stage.sent ? l10n.report_sent_title : _title(l10n),
-        ),
-      ),
-      body: SafeArea(
-        top: false,
-        bottom: footerInline,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ..._stage == _Stage.form
-                  ? _formChildren(context, l10n)
-                  : _sentChildren(context, l10n),
-              if (footerInline) ...[const SizedBox(height: 24), footer],
-            ],
+    return PopScope(
+      canPop: !_blocking,
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(icon: const BackButtonIcon(), onPressed: _close),
+          title: Text(
+            _stage == _Stage.sent
+                ? l10n.report_sent_title
+                : reportTitle(l10n, widget.target.kind),
           ),
         ),
+        body: SafeArea(
+          top: false,
+          bottom: footerInline,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ..._stage == _Stage.form
+                    ? _formChildren(context, l10n)
+                    : _sentChildren(context, l10n),
+                if (footerInline) ...[const SizedBox(height: 24), footer],
+              ],
+            ),
+          ),
+        ),
+        bottomNavigationBar: footerInline ? null : footer,
       ),
-      bottomNavigationBar: footerInline ? null : footer,
     );
   }
 
@@ -460,16 +523,42 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     );
   }
 
+  /// Whether the sent stage offers to block the author.
+  bool get _offersBlock => !ref.watch(
+    blockedUsersProvider.select((s) => s.contains(widget.target.author.id)),
+  );
+
   List<Widget> _sentChildren(BuildContext context, AppLocalizations l10n) {
+    final style = Theme.of(context).textTheme.bodyLarge;
+    final author = widget.target.author;
+
     return [
       Focus(
         focusNode: _leadFocus,
-        child: Text(
-          l10n.report_sent_lead,
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
+        child: Text(l10n.report_sent_lead, style: style),
       ),
+      if (_offersBlock) ...[
+        const SizedBox(height: 16),
+        Text(
+          l10n.report_sent_block_lead(
+            actorHandle(author.preferredUsername, author.domain),
+          ),
+          style: style,
+        ),
+        const SizedBox(height: 12),
+        const BlockEffectsList(),
+      ],
     ];
+  }
+
+  String? _footerErrorText(AppLocalizations l10n) {
+    final failure = _footerFailure;
+    if (failure != null) return _failureText(l10n, failure);
+    return switch (_blockProblem) {
+      _BlockProblem.failed => l10n.error_blocking_user,
+      _BlockProblem.limit => l10n.error_blocking_user_limit(kMaxBlocks),
+      null => null,
+    };
   }
 
   Widget _buildFooter(
@@ -480,7 +569,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     required double maxHeight,
   }) {
     final theme = Theme.of(context);
-    final failure = _footerFailure;
+    final errorText = _footerErrorText(l10n);
     // A Scaffold leaves its bottom bar behind the keyboard.
     final bottom = pinned
         ? math.max(media.viewInsets.bottom, media.padding.bottom)
@@ -489,11 +578,11 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     final errorRegion = Semantics(
       liveRegion: true,
       container: true,
-      child: failure == null
+      child: errorText == null
           ? const SizedBox.shrink()
           : Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: InlineErrorLine(_failureText(l10n, failure)),
+              child: InlineErrorLine(errorText),
             ),
     );
     final actions = <Widget>[
@@ -514,13 +603,35 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           onPressed: _send,
           child: Text(l10n.report_send),
         ),
-      ] else
+      ] else ...[
+        if (_blocking)
+          Semantics(
+            liveRegion: true,
+            container: true,
+            label: l10n.blocking_user,
+            child: const SizedBox(height: 1),
+          ),
         WandererButton(
           primary: true,
           large: true,
+          disabled: _blocking,
+          focusNode: _doneFocus,
           onPressed: _close,
           child: Text(l10n.done),
         ),
+        if (_offersBlock) ...[
+          const SizedBox(height: 12),
+          WandererButton(
+            secondary: true,
+            large: true,
+            loading: _blocking,
+            disabled: _blockProblem == _BlockProblem.limit,
+            focusNode: _blockFocus,
+            onPressed: _block,
+            child: Text(l10n.block_user),
+          ),
+        ],
+      ],
     ];
 
     final content = Column(
@@ -569,6 +680,9 @@ class _TargetBox extends StatelessWidget {
       target.author.preferredUsername,
       target.author.domain,
     );
+    final secondaryStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+    );
     final name = target.kind == ReportKind.summitLog
         ? l10n.report_target_summit_log(target.title)
         : target.title;
@@ -593,12 +707,16 @@ class _TargetBox extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              l10n.report_target_by(acct),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-              ),
-            ),
+            if (target.kind == ReportKind.actor)
+              Row(
+                children: [
+                  ActorAvatar.fromActor(actor: target.author, radius: 16),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(acct, style: secondaryStyle)),
+                ],
+              )
+            else
+              Text(l10n.report_target_by(acct), style: secondaryStyle),
           ],
         ),
       ),

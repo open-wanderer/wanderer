@@ -18,6 +18,7 @@ import 'package:wanderer/components/moderation/content_actions_menu.dart';
 import 'package:wanderer/components/profile/feed_item_card.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/models/report.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
@@ -369,6 +370,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       return [
         ContentActionsMenu(
           author: actor,
+          reportTarget: ReportTarget.profile(actor),
           iconSize: 16,
           onBlocked: focusNotice,
           onUnblocked: focusHeading,

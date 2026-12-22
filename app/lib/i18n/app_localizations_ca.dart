@@ -1646,4 +1646,9 @@ class AppLocalizationsCa extends AppLocalizations {
   @override
   String get report_error_image_size =>
       'The image is larger than 10 MB. Choose a smaller one.';
+
+  @override
+  String report_sent_block_lead(String acct) {
+    return 'You can also block $acct. Blocking has these effects:';
+  }
 }

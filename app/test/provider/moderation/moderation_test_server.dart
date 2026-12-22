@@ -31,6 +31,9 @@ class TestActor {
   final String? summary;
   final String? icon;
 
+  /// `person` or `instance`; left out of the record when null.
+  final String? actorType;
+
   const TestActor({
     required this.id,
     required this.preferredUsername,
@@ -38,6 +41,7 @@ class TestActor {
     String? username,
     this.summary,
     this.icon,
+    this.actorType,
   }) : username = username ?? preferredUsername;
 
   String get handle =>
@@ -54,6 +58,7 @@ class TestActor {
     'domain': ?domain,
     'summary': ?summary,
     'icon': ?icon,
+    'actor_type': ?actorType,
     'follower_count': 0,
     'following_count': 0,
     'iri': 'https://${domain ?? 'example.test'}/u/$preferredUsername',

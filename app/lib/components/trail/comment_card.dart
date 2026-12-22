@@ -5,6 +5,7 @@ import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/moderation/content_actions_menu.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/comment.dart';
+import 'package:wanderer/models/report.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/util/format.dart';
@@ -69,6 +70,7 @@ class CommentCard extends ConsumerWidget {
                   if (hasMenu)
                     ContentActionsMenu(
                       author: author!,
+                      reportTarget: ReportTarget.comment(comment),
                       card: true,
                       toastOnBlocked: toastOnBlocked,
                       triggerFocusNode: menuFocusNode,

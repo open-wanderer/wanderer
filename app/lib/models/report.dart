@@ -97,6 +97,7 @@ class ReportTarget {
     required this.id,
     required this.title,
     required this.author,
+    this.isInstance = false,
   });
 
   final ReportKind kind;
@@ -108,6 +109,10 @@ class ReportTarget {
 
   /// Whoever wrote the content, or the profile that is reported.
   final Actor author;
+
+  /// Whether [author] is a server's own actor rather than a person, which has
+  /// no profile to report.
+  final bool isInstance;
 
   static ReportTarget? trail(Trail trail) {
     final author = trail.expand?.author;
@@ -140,6 +145,17 @@ class ReportTarget {
       id: comment.id,
       title: preview.truncated ? '${preview.text}\u2026' : preview.text,
       author: author,
+    );
+  }
+
+  static ReportTarget? profile(Actor actor) {
+    if (actor.id.isEmpty) return null;
+    return ReportTarget._(
+      kind: ReportKind.actor,
+      id: actor.id,
+      title: actor.username.isEmpty ? actor.preferredUsername : actor.username,
+      author: actor,
+      isInstance: actor.actorType == 'instance',
     );
   }
 
