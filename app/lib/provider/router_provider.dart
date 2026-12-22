@@ -9,6 +9,7 @@ import 'package:wanderer/entities/active_navigation_entity.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/navigate_response.dart';
+import 'package:wanderer/models/report.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/auth_methods_provider.dart';
@@ -34,6 +35,7 @@ import 'package:wanderer/routes/profile_share_screen.dart';
 import 'package:wanderer/routes/profile_trail_map_screen.dart';
 import 'package:wanderer/routes/profile_trail_screen.dart';
 import 'package:wanderer/routes/register_screen.dart';
+import 'package:wanderer/routes/report_screen.dart';
 import 'package:wanderer/routes/route_planner_screen.dart';
 import 'package:wanderer/routes/server_selection_screen.dart';
 import 'package:wanderer/routes/settings_about_screen.dart';
@@ -431,9 +433,8 @@ class Router extends _$Router {
                 // its last known breadcrumb point instead of falling all the
                 // way through to Geographic(0, 0).
                 : (resume?.breadcrumbPolyline != null
-                      ? PolylineUtil.decode(
-                          resume!.breadcrumbPolyline!,
-                        ).lastOrNull
+                      ? PolylineUtil.decode(resume!.breadcrumbPolyline!)
+                            .lastOrNull
                       : null);
             final seedPosition = extra is Map
                 ? extra['position'] as geo.Position?
@@ -528,6 +529,14 @@ class Router extends _$Router {
               }),
             ),
           ],
+        ),
+        GoRoute(
+          path: '/report',
+          // The target travels as `extra` and is gone after a process restart.
+          redirect: (context, state) =>
+              state.extra is ReportTarget ? null : '/map',
+          builder: (context, state) =>
+              ReportScreen(target: state.extra as ReportTarget),
         ),
         GoRoute(
           path: '/waypoint/create',

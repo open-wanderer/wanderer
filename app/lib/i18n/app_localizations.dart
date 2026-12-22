@@ -2541,6 +2541,228 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This content is no longer available. It may have been deleted, or a share from this user ended when you blocked them.'**
   String get blocked_reveal_unavailable;
+
+  /// Menu item and screen title for reporting a trail of another user.
+  ///
+  /// In en, this message translates to:
+  /// **'Report trail'**
+  String get report_trail;
+
+  /// Menu item and screen title for reporting a list of another user.
+  ///
+  /// In en, this message translates to:
+  /// **'Report list'**
+  String get report_list;
+
+  /// Menu item and screen title for reporting a summit log of another user.
+  ///
+  /// In en, this message translates to:
+  /// **'Report summit log'**
+  String get report_summit_log;
+
+  /// Menu item and screen title for reporting a comment of another user.
+  ///
+  /// In en, this message translates to:
+  /// **'Report comment'**
+  String get report_comment;
+
+  /// Menu item and screen title for reporting the profile of another user.
+  ///
+  /// In en, this message translates to:
+  /// **'Report profile'**
+  String get report_profile;
+
+  /// Button at the bottom of the report form that sends the report.
+  ///
+  /// In en, this message translates to:
+  /// **'Send report'**
+  String get report_send;
+
+  /// Spoken status while the report is being sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending report'**
+  String get report_sending;
+
+  /// Label above the five categories of the report form.
+  ///
+  /// In en, this message translates to:
+  /// **'What is wrong?'**
+  String get report_category_label;
+
+  /// Report category.
+  ///
+  /// In en, this message translates to:
+  /// **'Spam'**
+  String get report_category_spam;
+
+  /// Explanation under the category Spam in the report form.
+  ///
+  /// In en, this message translates to:
+  /// **'Ads, scams, or the same unwanted content posted again and again.'**
+  String get report_category_spam_hint;
+
+  /// Report category.
+  ///
+  /// In en, this message translates to:
+  /// **'Illegal content'**
+  String get report_category_illegal;
+
+  /// Explanation under the category Illegal content in the report form.
+  ///
+  /// In en, this message translates to:
+  /// **'Content that breaks the law, such as threats or illegal goods.'**
+  String get report_category_illegal_hint;
+
+  /// Report category.
+  ///
+  /// In en, this message translates to:
+  /// **'Harassment'**
+  String get report_category_harassment;
+
+  /// Explanation under the category Harassment in the report form.
+  ///
+  /// In en, this message translates to:
+  /// **'Insults, threats, or abuse aimed at a person or group.'**
+  String get report_category_harassment_hint;
+
+  /// Report category.
+  ///
+  /// In en, this message translates to:
+  /// **'Sexual content'**
+  String get report_category_sexual;
+
+  /// Explanation under the category Sexual content in the report form.
+  ///
+  /// In en, this message translates to:
+  /// **'Explicit sexual images or text.'**
+  String get report_category_sexual_hint;
+
+  /// Report category.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get report_category_other;
+
+  /// Explanation under the category Other in the report form.
+  ///
+  /// In en, this message translates to:
+  /// **'Something else the admins should know about.'**
+  String get report_category_other_hint;
+
+  /// Label of the free text field of the report form.
+  ///
+  /// In en, this message translates to:
+  /// **'Comment'**
+  String get report_comment_label;
+
+  /// Help line between the label and the free text field of the report form.
+  ///
+  /// In en, this message translates to:
+  /// **'Say what is wrong and where you saw it.'**
+  String get report_comment_hint;
+
+  /// Counter under the comment of a report, shown when 100 or fewer characters are left.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, one {{n} character left} other {{n} characters left}}'**
+  String report_comment_remaining(int n);
+
+  /// Line in the report form that says who receives the report.
+  ///
+  /// In en, this message translates to:
+  /// **'Your report goes to the admins of this server. The author is not told.'**
+  String get report_recipient;
+
+  /// Checkbox in the report form for a record that lives on another server. host is that server.
+  ///
+  /// In en, this message translates to:
+  /// **'Also send this report to {host}'**
+  String report_forward_label(String host);
+
+  /// Explanation under the checkbox that forwards a report to another server. host is that server.
+  ///
+  /// In en, this message translates to:
+  /// **'Your comment goes to the admins of {host} without your name.'**
+  String report_forward_hint(String host);
+
+  /// Line under the name of the reported content in the report form. acct is the handle of the author, for example @name@example.com.
+  ///
+  /// In en, this message translates to:
+  /// **'by {acct}'**
+  String report_target_by(String acct);
+
+  /// Name of a reported summit log in the report form. date is the day of the summit.
+  ///
+  /// In en, this message translates to:
+  /// **'Summit log on {date}'**
+  String report_target_summit_log(String date);
+
+  /// Error line when the report form is sent without a category.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose what is wrong.'**
+  String get report_error_category_required;
+
+  /// Error line under the comment of the report form when it is empty.
+  ///
+  /// In en, this message translates to:
+  /// **'Write a comment so the admins know what is wrong.'**
+  String get report_error_comment_required;
+
+  /// Error line under the comment of the report form when it is longer than allowed.
+  ///
+  /// In en, this message translates to:
+  /// **'The comment is too long. Use at most {limit} characters.'**
+  String report_error_comment_long(int limit);
+
+  /// Error line at the bottom of the report form when the same report was sent before.
+  ///
+  /// In en, this message translates to:
+  /// **'You already reported this in this category. If something else applies, choose a different category.'**
+  String get report_error_duplicate;
+
+  /// Error line at the bottom of the report form when too many reports were sent within an hour.
+  ///
+  /// In en, this message translates to:
+  /// **'You sent too many reports. Try again later.'**
+  String get report_error_rate_limited;
+
+  /// Error line at the bottom of the report form when the reported content is gone or can not be reported.
+  ///
+  /// In en, this message translates to:
+  /// **'This item is no longer available, so it can\'t be reported.'**
+  String get report_error_unavailable;
+
+  /// Error line at the bottom of the report form when the content belongs to the signed-in user.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t report your own content.'**
+  String get report_error_own;
+
+  /// Error line at the bottom of the report form when sending failed for any other reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Your report could not be sent. Please try again.'**
+  String get report_error_generic;
+
+  /// Title of the report screen after the report was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Report sent'**
+  String get report_sent_title;
+
+  /// Sentence on the report screen after the report was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'The admins of this server will review your report.'**
+  String get report_sent_lead;
+
+  /// Button that closes the report screen after the report was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get done;
 }
 
 class _AppLocalizationsDelegate

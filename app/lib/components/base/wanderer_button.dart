@@ -12,6 +12,9 @@ class WandererButton extends StatelessWidget {
   final bool disabled;
   final bool large;
 
+  /// Lets a screen move focus to the button.
+  final FocusNode? focusNode;
+
   const WandererButton({
     super.key,
     this.icon,
@@ -23,6 +26,7 @@ class WandererButton extends StatelessWidget {
     this.loading = false,
     this.disabled = false,
     this.large = false,
+    this.focusNode,
   });
 
   @override
@@ -105,11 +109,13 @@ class WandererButton extends StatelessWidget {
             opacity: loading ? 0.0 : 1.0,
             child: primary
                 ? ElevatedButton(
+                    focusNode: focusNode,
                     onPressed: isEnabled ? onPressed : null,
                     style: style,
                     child: _buildContent(),
                   )
                 : OutlinedButton(
+                    focusNode: focusNode,
                     onPressed: isEnabled ? onPressed : null,
                     style: style,
                     child: _buildContent(),

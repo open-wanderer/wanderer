@@ -247,6 +247,15 @@ class ModerationTestServer implements HttpClientAdapter {
 
   final Map<String, List<String>> _follows = {};
 
+  /// The server `GET /report/forward` names for a record, keyed `kind|id`. A
+  /// record without an entry can't be forwarded.
+  final Map<String, String> forwardHosts = {};
+
+  final Set<String> _reported = {};
+
+  /// The requests the client gave up on before they were answered.
+  final List<String> cancelled = [];
+
   /// Makes the actors [actorIds] the followers (or, for [type] `following`,
   /// the followed users) of the profile [handle]. The server leaves blocked
   /// actors out of the answer.
@@ -350,6 +359,7 @@ class ModerationTestServer implements HttpClientAdapter {
     requests.add(
       LoggedRequest(method, path, options.uri.queryParameters, options.data),
     );
+    cancelFuture?.then((_) => cancelled.add('$method $path'));
 
     for (final entry in _holds.entries.toList()) {
       if ('$method $path'.startsWith(entry.key)) {
@@ -449,6 +459,14 @@ class ModerationTestServer implements HttpClientAdapter {
     }
 
     if (method == 'PUT' && path == '/trail-like') return _json({});
+
+    if (method == 'GET' && path == '/report/forward') {
+      return _json({
+        'host': forwardHosts['${query['kind']}|${query['id']}'] ?? '',
+      });
+    }
+
+    if (method == 'PUT' && path == '/report/form') return _report(who, options);
 
     if (method == 'GET' && path == '/summit-log') {
       return _summitLogs(who, query);
@@ -760,6 +778,30 @@ class ModerationTestServer implements HttpClientAdapter {
       'perPage': perPage,
       'totalItems': rows.length,
       'totalPages': 1,
+    });
+  }
+
+  /// Accepts a report once per account, record and category, as the server
+  /// does.
+  ResponseBody _report(String who, RequestOptions options) {
+    final data = options.data;
+    if (data is! FormData) return _json({}, 400);
+    String? field(String name) =>
+        data.fields.where((f) => f.key == name).firstOrNull?.value;
+    final key =
+        '$who|${field('target_kind')}|${field('target_id')}|'
+        '${field('category')}';
+    if (!_reported.add(key)) {
+      return _json({
+        'status': 400,
+        'message': 'Failed to create record.',
+        'data': {
+          'report': {'code': 'report_duplicate', 'message': 'duplicate'},
+        },
+      }, 400);
+    }
+    return _json({
+      'id': 'report${_reported.length.toString().padLeft(9, '0')}',
     });
   }
 

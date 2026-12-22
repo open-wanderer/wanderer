@@ -20,10 +20,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:wanderer/components/trail/trail_dropdown.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/models/report.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
@@ -138,7 +140,46 @@ Widget _harness(
   Set<String> blocked = const {},
   bool online = true,
   bool noticeMenu = false,
+  // Receives what the report route was opened with. The menu then runs on a
+  // router that has that route.
+  void Function(Object? extra)? onReport,
 }) {
+  final home = Scaffold(
+    appBar: AppBar(
+      actions: [
+        TrailDropdown(
+          trail: trail,
+          availableOffline: availableOffline,
+          isBlockedNotice: noticeMenu,
+        ),
+      ],
+    ),
+    // TrailDropdown's own build() only watches downloadingTrailIdsProvider
+    // and trailSyncProvider eagerly; authProvider is read lazily, inside
+    // _canEditTrail/_allowDelete, which only run when the popup menu's
+    // itemBuilder fires. Since @riverpod providers build lazily on first
+    // read, an unprimed authProvider is still AsyncLoading (.value ==
+    // null) at that exact moment, so Edit/Delete would render as absent
+    // on the very first menu open. In the real app this is a non-issue:
+    // `trail_panel.dart` (rendered on the same screen as TrailDropdown,
+    // see trail_detail_screen.dart) already watches authProvider via
+    // `.requireValue!` -- it only renders once auth has resolved, which
+    // primes the provider well before the dropdown is ever tapped. This
+    // inert Consumer reproduces that priming instead of the app's real
+    // widget (which needs a full trail fixture and other scaffolding).
+    body: Consumer(
+      builder: (context, ref, _) {
+        ref.watch(authProvider);
+        return const SizedBox.shrink();
+      },
+    ),
+  );
+  const delegates = [
+    AppLocalizations.delegate,
+    GlobalMaterialLocalizations.delegate,
+    GlobalWidgetsLocalizations.delegate,
+    GlobalCupertinoLocalizations.delegate,
+  ];
   return ProviderScope(
     overrides: [
       blockedUsersProvider.overrideWith(() => SettableBlockedUsers(blocked)),
@@ -157,53 +198,35 @@ Widget _harness(
       // without an override here that watch would reach `objectBoxProvider`,
       // whose `build()` throws `UnimplementedError` -- there is no ObjectBox
       // `Store` set up under this widget-test harness.
-      ownLiveCaptureProvider(
-        trail.localId,
-      ).overrideWithValue(ownLiveCapture),
+      ownLiveCaptureProvider(trail.localId).overrideWithValue(ownLiveCapture),
     ],
-    child: MaterialApp(
-      localizationsDelegates: const [
-        AppLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('en'),
-      // Mounting inside an AppBar matches the only real call site
-      // (trail_detail_screen.dart:98) and gives PopupMenuButton the anchor
-      // it expects.
-      home: Scaffold(
-        appBar: AppBar(
-          actions: [
-            TrailDropdown(
-              trail: trail,
-              availableOffline: availableOffline,
-              isBlockedNotice: noticeMenu,
+    child: onReport == null
+        ? MaterialApp(
+            localizationsDelegates: delegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            // Mounting inside an AppBar matches the only real call site
+            // (trail_detail_screen.dart:98) and gives PopupMenuButton the
+            // anchor it expects.
+            home: home,
+          )
+        : MaterialApp.router(
+            localizationsDelegates: delegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            routerConfig: GoRouter(
+              routes: [
+                GoRoute(path: '/', builder: (context, state) => home),
+                GoRoute(
+                  path: '/report',
+                  builder: (context, state) {
+                    onReport(state.extra);
+                    return const Scaffold(body: Text('report form'));
+                  },
+                ),
+              ],
             ),
-          ],
-        ),
-        // TrailDropdown's own build() only watches downloadingTrailIdsProvider
-        // and trailSyncProvider eagerly; authProvider is read lazily, inside
-        // _canEditTrail/_allowDelete, which only run when the popup menu's
-        // itemBuilder fires. Since @riverpod providers build lazily on first
-        // read, an unprimed authProvider is still AsyncLoading (.value ==
-        // null) at that exact moment, so Edit/Delete would render as absent
-        // on the very first menu open. In the real app this is a non-issue:
-        // `trail_panel.dart` (rendered on the same screen as TrailDropdown,
-        // see trail_detail_screen.dart) already watches authProvider via
-        // `.requireValue!` -- it only renders once auth has resolved, which
-        // primes the provider well before the dropdown is ever tapped. This
-        // inert Consumer reproduces that priming instead of the app's real
-        // widget (which needs a full trail fixture and other scaffolding).
-        body: Consumer(
-          builder: (context, ref, _) {
-            ref.watch(authProvider);
-            return const SizedBox.shrink();
-          },
-        ),
-      ),
-    ),
+          ),
   );
 }
 
@@ -641,6 +664,7 @@ void main() {
         'divider',
         TrailAction.download,
         'divider',
+        TrailAction.report,
         TrailAction.block,
       ]);
       expect(find.text('Block user'), findsOneWidget);
@@ -654,6 +678,7 @@ void main() {
         TrailAction.open,
         TrailAction.directions,
         'divider',
+        TrailAction.report,
         TrailAction.block,
         'divider',
         TrailAction.delete,
@@ -710,7 +735,7 @@ void main() {
       expect(find.text('Block user'), findsNothing);
     });
 
-    testWidgets('shrinks the menu of the notice to Unblock user', (
+    testWidgets('shrinks the menu of the notice to Report trail and Unblock user', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -718,7 +743,7 @@ void main() {
       );
       await _openMenu(tester);
 
-      expect(entries(), [TrailAction.unblock]);
+      expect(entries(), [TrailAction.report, TrailAction.unblock]);
     });
 
     for (final blocked in [false, true]) {
@@ -756,6 +781,150 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(AlertDialog), findsNothing);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TrailDropdown)),
+      );
+      final toasts = container.read(toastProvider);
+      expect(toasts, hasLength(1));
+      expect(toasts.single.type, ToastType.warning);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('reporting the trail', () {
+    final bob = Actor.fromJson(
+      const TestActor(
+        id: 'actor-bob',
+        preferredUsername: 'bob',
+        domain: 'other.example',
+        username: 'Bob',
+      ).toJson(),
+    );
+    final byBob = Trail.empty().copyWith(
+      id: 'server-6',
+      author: 'actor-bob',
+      name: 'Trail by Bob',
+      syncState: TrailSyncState.synced,
+      lat: 1,
+      lon: 1,
+      expand: TrailExpand(author: bob),
+    );
+
+    List<Object> entries() {
+      final all = find.byWidgetPredicate(
+        (w) => w is PopupMenuItem<TrailAction> || w is PopupMenuDivider,
+      );
+      return [
+        for (final e in all.evaluate())
+          if (e.widget is PopupMenuItem<TrailAction>)
+            (e.widget as PopupMenuItem<TrailAction>).value!
+          else
+            'divider',
+      ];
+    }
+
+    testWidgets('comes before Block user', (tester) async {
+      await tester.pumpWidget(_harness(byBob));
+      await _openMenu(tester);
+
+      final labels = [
+        for (final tile in tester.widgetList<ListTile>(
+          find.descendant(
+            of: find.byType(PopupMenuItem<TrailAction>),
+            matching: find.byType(ListTile),
+          ),
+        ))
+          (tile.title as Text).data,
+      ];
+      expect(labels.indexOf('Report trail'), labels.indexOf('Block user') - 1);
+      expect(labels.indexOf('Report trail'), isNonNegative);
+    });
+
+    testWidgets('stays next to Unblock user while the author is blocked', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_harness(byBob, blocked: {'actor-bob'}));
+      await _openMenu(tester);
+
+      final all = entries();
+      expect(all[all.length - 2], TrailAction.report);
+      expect(all.last, TrailAction.unblock);
+    });
+
+    testWidgets('is in the menu of the notice', (tester) async {
+      await tester.pumpWidget(
+        _harness(byBob, blocked: {'actor-bob'}, noticeMenu: true),
+      );
+      await _openMenu(tester);
+
+      expect(find.text('Report trail'), findsOneWidget);
+    });
+
+    testWidgets('is not offered on the own trail', (tester) async {
+      final own = byBob.copyWith(
+        author: 'actor-id',
+        expand: TrailExpand(
+          author: Actor.fromJson(
+            const TestActor(
+              id: 'actor-id',
+              preferredUsername: 'tester',
+            ).toJson(),
+          ),
+        ),
+      );
+      await tester.pumpWidget(_harness(own));
+      await _openMenu(tester);
+
+      expect(find.text('Report trail'), findsNothing);
+    });
+
+    testWidgets('is not offered on a trail without a server id', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_harness(byBob.copyWith(id: '')));
+      await _openMenu(tester);
+
+      expect(find.text('Report trail'), findsNothing);
+    });
+
+    testWidgets('is not offered without an author record', (tester) async {
+      await tester.pumpWidget(_harness(byBob.copyWith(expand: null)));
+      await _openMenu(tester);
+
+      expect(find.text('Report trail'), findsNothing);
+    });
+
+    testWidgets('opens the form with the trail as its target', (tester) async {
+      Object? extra;
+      await tester.pumpWidget(_harness(byBob, onReport: (e) => extra = e));
+      await _openMenu(tester);
+
+      await tester.tap(find.text('Report trail'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('report form'), findsOneWidget);
+      expect(extra, isA<ReportTarget>());
+      final target = extra as ReportTarget;
+      expect(target.kind, ReportKind.trail);
+      expect(target.id, 'server-6');
+      expect(target.title, 'Trail by Bob');
+      expect(target.author.id, 'actor-bob');
+    });
+
+    testWidgets('offline shows the offline toast and opens nothing', (
+      tester,
+    ) async {
+      Object? extra;
+      await tester.pumpWidget(
+        _harness(byBob, online: false, onReport: (e) => extra = e),
+      );
+      await _openMenu(tester);
+
+      await tester.tap(find.text('Report trail'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('report form'), findsNothing);
+      expect(extra, isNull);
       final container = ProviderScope.containerOf(
         tester.element(find.byType(TrailDropdown)),
       );

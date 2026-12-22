@@ -9,6 +9,7 @@ import 'package:wanderer/actions/block_user.dart';
 import 'package:wanderer/components/trail/map_app_sheet.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/models/report.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_share.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
@@ -18,6 +19,7 @@ import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/elevation_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
+import 'package:wanderer/routes/report_screen.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_state_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -40,6 +42,7 @@ enum TrailAction {
   removeDownload,
   edit,
   elevation,
+  report,
   block,
   unblock,
   delete,
@@ -205,9 +208,22 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
               contentPadding: EdgeInsets.zero,
             ),
           );
+    final reportTarget = canBlockAuthor ? ReportTarget.trail(trail) : null;
+    final PopupMenuItem<TrailAction>? reportItem = reportTarget == null
+        ? null
+        : PopupMenuItem<TrailAction>(
+            value: TrailAction.report,
+            onTap: () => _report(reportTarget),
+            child: ListTile(
+              leading: const FaIcon(FontAwesomeIcons.flag, size: 18),
+              title: Text(l18n.report_trail),
+              contentPadding: EdgeInsets.zero,
+            ),
+          );
     if (widget.isBlockedNotice) {
       return _menuButton(
         itemBuilder: (BuildContext context) => <PopupMenuEntry<TrailAction>>[
+          ?reportItem,
           ?blockItem,
         ],
       );
@@ -439,7 +455,11 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
             ),
           ],
         ],
-        if (blockItem != null) ...[const PopupMenuDivider(), blockItem],
+        if (reportItem != null || blockItem != null) ...[
+          const PopupMenuDivider(),
+          ?reportItem,
+          ?blockItem,
+        ],
         if (_allowDelete(ref, isOwnLiveCapture: isOwnLiveCapture)) ...[
           const PopupMenuDivider(),
           PopupMenuItem<TrailAction>(
@@ -490,6 +510,18 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
       toastOnDone: widget.availableOffline,
     );
     if (done && mounted) widget.onBlocked?.call();
+  }
+
+  /// Opens the report form. A block made from it is handled like one made
+  /// from this menu.
+  Future<void> _report(ReportTarget target) async {
+    final blocked = await openReport(
+      context,
+      ref,
+      target,
+      toastOnBlocked: widget.availableOffline,
+    );
+    if (blocked && mounted) widget.onBlocked?.call();
   }
 
   Future<void> _unblock(Actor author) async {

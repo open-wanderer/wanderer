@@ -1447,4 +1447,148 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get blocked_reveal_unavailable =>
       'This content is no longer available. It may have been deleted, or a share from this user ended when you blocked them.';
+
+  @override
+  String get report_trail => 'Report trail';
+
+  @override
+  String get report_list => 'Report list';
+
+  @override
+  String get report_summit_log => 'Report summit log';
+
+  @override
+  String get report_comment => 'Report comment';
+
+  @override
+  String get report_profile => 'Report profile';
+
+  @override
+  String get report_send => 'Send report';
+
+  @override
+  String get report_sending => 'Sending report';
+
+  @override
+  String get report_category_label => 'What is wrong?';
+
+  @override
+  String get report_category_spam => 'Spam';
+
+  @override
+  String get report_category_spam_hint =>
+      'Ads, scams, or the same unwanted content posted again and again.';
+
+  @override
+  String get report_category_illegal => 'Illegal content';
+
+  @override
+  String get report_category_illegal_hint =>
+      'Content that breaks the law, such as threats or illegal goods.';
+
+  @override
+  String get report_category_harassment => 'Harassment';
+
+  @override
+  String get report_category_harassment_hint =>
+      'Insults, threats, or abuse aimed at a person or group.';
+
+  @override
+  String get report_category_sexual => 'Sexual content';
+
+  @override
+  String get report_category_sexual_hint => 'Explicit sexual images or text.';
+
+  @override
+  String get report_category_other => 'Other';
+
+  @override
+  String get report_category_other_hint =>
+      'Something else the admins should know about.';
+
+  @override
+  String get report_comment_label => 'Comment';
+
+  @override
+  String get report_comment_hint => 'Say what is wrong and where you saw it.';
+
+  @override
+  String report_comment_remaining(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n characters left',
+      one: '$n character left',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get report_recipient =>
+      'Your report goes to the admins of this server. The author is not told.';
+
+  @override
+  String report_forward_label(String host) {
+    return 'Also send this report to $host';
+  }
+
+  @override
+  String report_forward_hint(String host) {
+    return 'Your comment goes to the admins of $host without your name.';
+  }
+
+  @override
+  String report_target_by(String acct) {
+    return 'by $acct';
+  }
+
+  @override
+  String report_target_summit_log(String date) {
+    return 'Summit log on $date';
+  }
+
+  @override
+  String get report_error_category_required => 'Choose what is wrong.';
+
+  @override
+  String get report_error_comment_required =>
+      'Write a comment so the admins know what is wrong.';
+
+  @override
+  String report_error_comment_long(int limit) {
+    final intl.NumberFormat limitNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String limitString = limitNumberFormat.format(limit);
+
+    return 'The comment is too long. Use at most $limitString characters.';
+  }
+
+  @override
+  String get report_error_duplicate =>
+      'You already reported this in this category. If something else applies, choose a different category.';
+
+  @override
+  String get report_error_rate_limited =>
+      'You sent too many reports. Try again later.';
+
+  @override
+  String get report_error_unavailable =>
+      'This item is no longer available, so it can\'t be reported.';
+
+  @override
+  String get report_error_own => 'You can\'t report your own content.';
+
+  @override
+  String get report_error_generic =>
+      'Your report could not be sent. Please try again.';
+
+  @override
+  String get report_sent_title => 'Report sent';
+
+  @override
+  String get report_sent_lead =>
+      'The admins of this server will review your report.';
+
+  @override
+  String get done => 'Done';
 }

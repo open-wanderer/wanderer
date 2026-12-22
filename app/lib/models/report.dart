@@ -1,4 +1,10 @@
 import 'package:dio/dio.dart';
+import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/models/comment.dart';
+import 'package:wanderer/models/list.dart';
+import 'package:wanderer/models/summit_log.dart';
+import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/util/format.dart';
 
 /// Length the server accepts for a report's comment, in UTF-16 code units.
 const kMaxReportCommentLength = 1000;
@@ -81,3 +87,73 @@ class ReportException implements Exception {
   @override
   String toString() => 'ReportException(${failure.name})';
 }
+
+/// What a report is about, as the report screen needs it. Built for content
+/// that has a server id and an author record; otherwise there is no target and
+/// nothing to report.
+class ReportTarget {
+  const ReportTarget._({
+    required this.kind,
+    required this.id,
+    required this.title,
+    required this.author,
+  });
+
+  final ReportKind kind;
+  final String id;
+
+  /// What the box on the form names: the name of a trail or list, the text of
+  /// a comment, the date of a summit log or the name of a profile.
+  final String title;
+
+  /// Whoever wrote the content, or the profile that is reported.
+  final Actor author;
+
+  static ReportTarget? trail(Trail trail) {
+    final author = trail.expand?.author;
+    if (author == null || trail.id.isEmpty) return null;
+    return ReportTarget._(
+      kind: ReportKind.trail,
+      id: trail.id,
+      title: trail.name,
+      author: author,
+    );
+  }
+
+  static ReportTarget? list(WandererList list) {
+    final author = list.expand?.author;
+    if (author == null || list.id.isEmpty) return null;
+    return ReportTarget._(
+      kind: ReportKind.list,
+      id: list.id,
+      title: list.name,
+      author: author,
+    );
+  }
+
+  static ReportTarget? comment(Comment comment) {
+    final author = comment.expand?.author;
+    if (author == null || comment.id.isEmpty) return null;
+    final preview = formatHtmlAsTextPreview(comment.text, _kCommentPreview);
+    return ReportTarget._(
+      kind: ReportKind.comment,
+      id: comment.id,
+      title: preview.truncated ? '${preview.text}\u2026' : preview.text,
+      author: author,
+    );
+  }
+
+  /// [dateLabel] is the summit's date as the viewer reads it.
+  static ReportTarget? summitLog(SummitLog log, String dateLabel) {
+    final author = log.expand?.author;
+    if (author == null || log.id.isEmpty) return null;
+    return ReportTarget._(
+      kind: ReportKind.summitLog,
+      id: log.id,
+      title: dateLabel,
+      author: author,
+    );
+  }
+}
+
+const _kCommentPreview = 120;

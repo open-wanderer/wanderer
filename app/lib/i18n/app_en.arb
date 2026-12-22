@@ -920,5 +920,171 @@
   "blocked_reveal_unavailable": "This content is no longer available. It may have been deleted, or a share from this user ended when you blocked them.",
   "@blocked_reveal_unavailable": {
     "description": "Error line in the notice when the server no longer returns the content of a blocked user."
+  },
+  "report_trail": "Report trail",
+  "@report_trail": {
+    "description": "Menu item and screen title for reporting a trail of another user."
+  },
+  "report_list": "Report list",
+  "@report_list": {
+    "description": "Menu item and screen title for reporting a list of another user."
+  },
+  "report_summit_log": "Report summit log",
+  "@report_summit_log": {
+    "description": "Menu item and screen title for reporting a summit log of another user."
+  },
+  "report_comment": "Report comment",
+  "@report_comment": {
+    "description": "Menu item and screen title for reporting a comment of another user."
+  },
+  "report_profile": "Report profile",
+  "@report_profile": {
+    "description": "Menu item and screen title for reporting the profile of another user."
+  },
+  "report_send": "Send report",
+  "@report_send": {
+    "description": "Button at the bottom of the report form that sends the report."
+  },
+  "report_sending": "Sending report",
+  "@report_sending": {
+    "description": "Spoken status while the report is being sent."
+  },
+  "report_category_label": "What is wrong?",
+  "@report_category_label": {
+    "description": "Label above the five categories of the report form."
+  },
+  "report_category_spam": "Spam",
+  "@report_category_spam": {
+    "description": "Report category."
+  },
+  "report_category_spam_hint": "Ads, scams, or the same unwanted content posted again and again.",
+  "@report_category_spam_hint": {
+    "description": "Explanation under the category Spam in the report form."
+  },
+  "report_category_illegal": "Illegal content",
+  "@report_category_illegal": {
+    "description": "Report category."
+  },
+  "report_category_illegal_hint": "Content that breaks the law, such as threats or illegal goods.",
+  "@report_category_illegal_hint": {
+    "description": "Explanation under the category Illegal content in the report form."
+  },
+  "report_category_harassment": "Harassment",
+  "@report_category_harassment": {
+    "description": "Report category."
+  },
+  "report_category_harassment_hint": "Insults, threats, or abuse aimed at a person or group.",
+  "@report_category_harassment_hint": {
+    "description": "Explanation under the category Harassment in the report form."
+  },
+  "report_category_sexual": "Sexual content",
+  "@report_category_sexual": {
+    "description": "Report category."
+  },
+  "report_category_sexual_hint": "Explicit sexual images or text.",
+  "@report_category_sexual_hint": {
+    "description": "Explanation under the category Sexual content in the report form."
+  },
+  "report_category_other": "Other",
+  "@report_category_other": {
+    "description": "Report category."
+  },
+  "report_category_other_hint": "Something else the admins should know about.",
+  "@report_category_other_hint": {
+    "description": "Explanation under the category Other in the report form."
+  },
+  "report_comment_label": "Comment",
+  "@report_comment_label": {
+    "description": "Label of the free text field of the report form."
+  },
+  "report_comment_hint": "Say what is wrong and where you saw it.",
+  "@report_comment_hint": {
+    "description": "Help line between the label and the free text field of the report form."
+  },
+  "report_comment_remaining": "{n, plural, one {{n} character left} other {{n} characters left}}",
+  "@report_comment_remaining": {
+    "description": "Counter under the comment of a report, shown when 100 or fewer characters are left.",
+    "placeholders": {
+      "n": { "type": "int" }
+    }
+  },
+  "report_recipient": "Your report goes to the admins of this server. The author is not told.",
+  "@report_recipient": {
+    "description": "Line in the report form that says who receives the report."
+  },
+  "report_forward_label": "Also send this report to {host}",
+  "@report_forward_label": {
+    "description": "Checkbox in the report form for a record that lives on another server. host is that server.",
+    "placeholders": {
+      "host": { "type": "String" }
+    }
+  },
+  "report_forward_hint": "Your comment goes to the admins of {host} without your name.",
+  "@report_forward_hint": {
+    "description": "Explanation under the checkbox that forwards a report to another server. host is that server.",
+    "placeholders": {
+      "host": { "type": "String" }
+    }
+  },
+  "report_target_by": "by {acct}",
+  "@report_target_by": {
+    "description": "Line under the name of the reported content in the report form. acct is the handle of the author, for example @name@example.com.",
+    "placeholders": {
+      "acct": { "type": "String" }
+    }
+  },
+  "report_target_summit_log": "Summit log on {date}",
+  "@report_target_summit_log": {
+    "description": "Name of a reported summit log in the report form. date is the day of the summit.",
+    "placeholders": {
+      "date": { "type": "String" }
+    }
+  },
+  "report_error_category_required": "Choose what is wrong.",
+  "@report_error_category_required": {
+    "description": "Error line when the report form is sent without a category."
+  },
+  "report_error_comment_required": "Write a comment so the admins know what is wrong.",
+  "@report_error_comment_required": {
+    "description": "Error line under the comment of the report form when it is empty."
+  },
+  "report_error_comment_long": "The comment is too long. Use at most {limit} characters.",
+  "@report_error_comment_long": {
+    "description": "Error line under the comment of the report form when it is longer than allowed.",
+    "placeholders": {
+      "limit": { "type": "int", "format": "decimalPattern" }
+    }
+  },
+  "report_error_duplicate": "You already reported this in this category. If something else applies, choose a different category.",
+  "@report_error_duplicate": {
+    "description": "Error line at the bottom of the report form when the same report was sent before."
+  },
+  "report_error_rate_limited": "You sent too many reports. Try again later.",
+  "@report_error_rate_limited": {
+    "description": "Error line at the bottom of the report form when too many reports were sent within an hour."
+  },
+  "report_error_unavailable": "This item is no longer available, so it can't be reported.",
+  "@report_error_unavailable": {
+    "description": "Error line at the bottom of the report form when the reported content is gone or can not be reported."
+  },
+  "report_error_own": "You can't report your own content.",
+  "@report_error_own": {
+    "description": "Error line at the bottom of the report form when the content belongs to the signed-in user."
+  },
+  "report_error_generic": "Your report could not be sent. Please try again.",
+  "@report_error_generic": {
+    "description": "Error line at the bottom of the report form when sending failed for any other reason."
+  },
+  "report_sent_title": "Report sent",
+  "@report_sent_title": {
+    "description": "Title of the report screen after the report was sent."
+  },
+  "report_sent_lead": "The admins of this server will review your report.",
+  "@report_sent_lead": {
+    "description": "Sentence on the report screen after the report was sent."
+  },
+  "done": "Done",
+  "@done": {
+    "description": "Button that closes the report screen after the report was sent."
   }
 }

@@ -43,13 +43,7 @@ Future<bool> confirmAndBlockUser(
 
   switch (outcome) {
     case BlockOutcome.done when toastOnDone:
-      toasts.add(
-        ToastMessage(
-          type: ToastType.success,
-          icon: FontAwesomeIcons.check,
-          text: l10n.user_blocked(acct),
-        ),
-      );
+      toasts.add(userBlockedToast(l10n, acct));
     case BlockOutcome.failed:
       toasts.add(_error(l10n.error_blocking_user));
     case BlockOutcome.limit:
@@ -59,6 +53,14 @@ Future<bool> confirmAndBlockUser(
   }
   return done;
 }
+
+/// The toast for a block after which the screen stays as it is.
+ToastMessage userBlockedToast(AppLocalizations l10n, String acct) =>
+    ToastMessage(
+      type: ToastType.success,
+      icon: FontAwesomeIcons.check,
+      text: l10n.user_blocked(acct),
+    );
 
 /// Lifts the block on [actorId] for the signed-in account and shows the
 /// result as a toast. Returns true when the block is gone.
