@@ -27,7 +27,7 @@ final class ProfileNotifierProvider
     required ProfileNotifierFamily super.from,
     required String super.argument,
   }) : super(
-         retry: null,
+         retry: profileRetry,
          name: r'profileProvider',
          isAutoDispose: true,
          dependencies: null,
@@ -59,7 +59,7 @@ final class ProfileNotifierProvider
   }
 }
 
-String _$profileNotifierHash() => r'2b8d7e60cbc91d2745a6ae7c7f44b39b7719f372';
+String _$profileNotifierHash() => r'87ee6d9fc1a920552d9e5dcdd608c973457ae6ba';
 
 /// Auto-dispose family provider — fetches any user's profile by handle.
 /// Call site: `ref.watch(profileProvider(handle))`
@@ -76,7 +76,7 @@ final class ProfileNotifierFamily extends $Family
         > {
   ProfileNotifierFamily._()
     : super(
-        retry: null,
+        retry: profileRetry,
         name: r'profileProvider',
         dependencies: null,
         $allTransitiveDependencies: null,

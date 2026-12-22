@@ -2895,6 +2895,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Connect to the internet to see the users you blocked.'**
   String get offline_blocked_users_body;
+
+  /// Heading shown instead of a trail or list whose author's account is suspended.
+  ///
+  /// In en, this message translates to:
+  /// **'This content is not available.'**
+  String get content_not_available;
+
+  /// Heading of a profile whose account is suspended.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is suspended'**
+  String get account_suspended;
+
+  /// Text under the heading of a suspended profile.
+  ///
+  /// In en, this message translates to:
+  /// **'Its profile, trails and lists are not available.'**
+  String get account_suspended_profile_hint;
 }
 
 class _AppLocalizationsDelegate

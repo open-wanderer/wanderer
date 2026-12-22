@@ -1670,4 +1670,14 @@ class AppLocalizationsNo extends AppLocalizations {
   @override
   String get offline_blocked_users_body =>
       'Connect to the internet to see the users you blocked.';
+
+  @override
+  String get content_not_available => 'This content is not available.';
+
+  @override
+  String get account_suspended => 'This account is suspended';
+
+  @override
+  String get account_suspended_profile_hint =>
+      'Its profile, trails and lists are not available.';
 }

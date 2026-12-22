@@ -464,7 +464,12 @@ class ModerationTestServer implements HttpClientAdapter {
           .where((a) => a.handle == Uri.decodeComponent(parts.first))
           .firstOrNull;
       if (actor == null) return _json({}, 404);
-      if (parts.length == 1) return _json({'actor': actor.toJson()});
+      if (parts.length == 1) {
+        return _json({
+          'profile': {'suspended': actor.suspended},
+          'actor': actor.toJson(),
+        });
+      }
       if (parts[1] == 'follows') {
         return _listFollows(who, actor.handle, options.uri.queryParameters);
       }
@@ -612,11 +617,24 @@ class ModerationTestServer implements HttpClientAdapter {
   ResponseBody _trailDetail(String id) {
     final trail = trails.where((t) => t.id == id).firstOrNull;
     if (trail == null) return _json({}, 404);
+    if (actors[trail.author]?.suspended == true) return _suspendedContent();
     return _json({
       ...trail.toRecord(),
       'expand': {'author': ?actors[trail.author]?.toJson()},
     });
   }
+
+  /// What the server answers for a trail or list of a suspended author.
+  ResponseBody _suspendedContent() => _json({
+    'status': 403,
+    'message': 'This content is not available.',
+    'data': {
+      'content': {
+        'code': 'suspended',
+        'message': 'This content is not available.',
+      },
+    },
+  }, 403);
 
   Map<String, dynamic> _page(List<Map<String, dynamic>> items) => {
     'items': items,
@@ -663,6 +681,7 @@ class ModerationTestServer implements HttpClientAdapter {
   ResponseBody _listDetail(String who, String id, Map<String, dynamic> query) {
     final list = lists.where((l) => l.id == id).firstOrNull;
     if (list == null) return _json({}, 404);
+    if (actors[list.author]?.suspended == true) return _suspendedContent();
     final blocked = blockedBy(who);
     return _json({
       'id': list.id,

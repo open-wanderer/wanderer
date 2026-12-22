@@ -15,6 +15,7 @@ import 'package:wanderer/components/moderation/blocked_content_state.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
 import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
 import 'package:wanderer/components/moderation/content_actions_menu.dart';
+import 'package:wanderer/components/moderation/unavailable_content.dart';
 import 'package:wanderer/components/profile/feed_item_card.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
@@ -171,8 +172,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   /// The remote-profile (another user's) fetch-error fallback — there is no
   /// cached identity to fall back to for someone else's profile, so this
   /// stays a plain [WandererError], unlike the own-profile path above.
-  Widget _buildRemoteProfileError(Object err, StackTrace? stack) =>
-      WandererError(err: err, stack: stack);
+  Widget _buildRemoteProfileError(Object err, StackTrace? stack) {
+    if (err is SuspendedProfileException) {
+      final l10n = AppLocalizations.of(context)!;
+      return UnavailableContentScreen(
+        title: l10n.account_suspended,
+        body: l10n.account_suspended_profile_hint,
+        handle: err.handle,
+      );
+    }
+    return WandererError(err: err, stack: stack);
+  }
 
   Widget _buildProfile(Actor actor) {
     final h = _handle;

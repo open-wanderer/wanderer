@@ -7,6 +7,7 @@ import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/moderation/blocked_content_state.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
 import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
+import 'package:wanderer/components/moderation/unavailable_content.dart';
 import 'package:wanderer/components/trail/like_button.dart';
 import 'package:wanderer/components/trail/trail_dropdown.dart';
 import 'package:wanderer/components/trail/trail_panel.dart';
@@ -155,6 +156,11 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     // method, not a constructor param, and it renders `WandererError` with
     // neither a Scaffold nor the stack trace. Keep the error UX as it was.
     if (trailAsync.hasError && !trailAsync.hasValue) {
+      if (isSuspendedContent(trailAsync.error!)) {
+        return UnavailableContentScreen(
+          title: AppLocalizations.of(context)!.content_not_available,
+        );
+      }
       return Scaffold(
         body: WandererError(
           err: trailAsync.error!,

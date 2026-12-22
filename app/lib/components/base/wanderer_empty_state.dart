@@ -15,6 +15,9 @@ class WandererEmptyState extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
 
+  /// A smaller line above the title, for example the handle of an account.
+  final String? caption;
+
   /// Lets a screen move focus to the title, for example when the last row of
   /// a list was removed.
   final FocusNode? titleFocusNode;
@@ -26,6 +29,7 @@ class WandererEmptyState extends StatelessWidget {
     required this.body,
     this.actionLabel,
     this.onAction,
+    this.caption,
     this.titleFocusNode,
   }) : assert((actionLabel == null) == (onAction == null));
 
@@ -56,6 +60,14 @@ class WandererEmptyState extends StatelessWidget {
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
                 ),
                 const SizedBox(height: 16),
+                if (caption != null) ...[
+                  Text(
+                    caption!,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium!.copyWith(color: color),
+                  ),
+                  const SizedBox(height: 4),
+                ],
                 _focusable(
                   Text(
                     title,
@@ -63,15 +75,19 @@ class WandererEmptyState extends StatelessWidget {
                     style: theme.textTheme.titleMedium!.copyWith(color: color),
                   ),
                 ),
-                const SizedBox(height: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 360),
-                  child: Text(
-                    body,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium!.copyWith(color: color),
+                if (body.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: Text(
+                      body,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium!.copyWith(
+                        color: color,
+                      ),
+                    ),
                   ),
-                ),
+                ],
                 if (actionLabel != null) ...[
                   const SizedBox(height: 24),
                   // WandererButton fills its parent; this is an optional next

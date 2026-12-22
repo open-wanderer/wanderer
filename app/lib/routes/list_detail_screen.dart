@@ -15,6 +15,7 @@ import 'package:wanderer/components/moderation/blocked_content_state.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
 import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
 import 'package:wanderer/components/moderation/content_actions_menu.dart';
+import 'package:wanderer/components/moderation/unavailable_content.dart';
 import 'package:wanderer/components/map/trail_layer.dart'
     show TrailLayer, trailPolylineLayers;
 import 'package:wanderer/components/trail/stat_chip.dart';
@@ -92,6 +93,11 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
     final theme = Theme.of(context);
 
     if (listAsync.hasError) {
+      if (isSuspendedContent(listAsync.error!)) {
+        return UnavailableContentScreen(
+          title: AppLocalizations.of(context)!.content_not_available,
+        );
+      }
       return Scaffold(
         body: WandererError(err: listAsync.error!, stack: listAsync.stackTrace),
       );

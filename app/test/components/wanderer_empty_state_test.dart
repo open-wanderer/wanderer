@@ -88,6 +88,41 @@ void main() {
     expect(tester.getCenter(find.text('Body')).dx, screenCenter);
   });
 
+  testWidgets('leaves out the body line when the body is empty', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      harness(
+        const WandererEmptyState(
+          icon: FontAwesomeIcons.route,
+          title: 'Title',
+          body: '',
+        ),
+      ),
+    );
+
+    expect(find.byType(Text), findsOneWidget);
+    expect(find.text('Title'), findsOneWidget);
+  });
+
+  testWidgets('shows a caption above the title', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        const WandererEmptyState(
+          icon: FontAwesomeIcons.route,
+          title: 'Title',
+          body: 'Body',
+          caption: '@alice@example.com',
+        ),
+      ),
+    );
+
+    expect(
+      tester.getTopLeft(find.text('@alice@example.com')).dy,
+      lessThan(tester.getTopLeft(find.text('Title')).dy),
+    );
+  });
+
   testWidgets('takes focus on the title when a node is given', (tester) async {
     final node = FocusNode();
     addTearDown(node.dispose);

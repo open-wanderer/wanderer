@@ -5,6 +5,7 @@ import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/util/format.dart';
 
 part 'profile_provider.g.dart';
 
@@ -18,16 +19,51 @@ class NotAuthenticatedException implements Exception {
   String toString() => 'NotAuthenticatedException: user is not authenticated';
 }
 
+/// Thrown when the server answers for a suspended account. The profile it
+/// sends is partial, so nothing of it is parsed; [handle] is all the screen
+/// has to name the account with.
+class SuspendedProfileException implements Exception {
+  final String handle;
+
+  const SuspendedProfileException(this.handle);
+
+  @override
+  String toString() => 'SuspendedProfileException: $handle is suspended';
+}
+
+/// The app's usual two retries, except for a suspended account: asking again
+/// cannot change the answer.
+Duration? profileRetry(int retryCount, Object error) {
+  if (error is SuspendedProfileException || retryCount >= 2) return null;
+  return Duration(milliseconds: 400 * (1 << retryCount));
+}
+
 /// Auto-dispose family provider — fetches any user's profile by handle.
 /// Call site: `ref.watch(profileProvider(handle))`
 /// Auto-disposes when no longer watched; re-fetches on each navigation.
-@riverpod
+@Riverpod(retry: profileRetry)
 class ProfileNotifier extends _$ProfileNotifier {
   @override
   FutureOr<Actor> build(String handle) async {
     final api = ref.watch(apiProvider);
     final response = await api.get('/profile/$handle');
-    return Actor.fromJson(response.data["actor"] as Map<String, dynamic>);
+    final data = response.data as Map<String, dynamic>;
+    final actor = data["actor"] as Map<String, dynamic>;
+
+    final profile = data["profile"];
+    if (profile is Map && profile["suspended"] == true) {
+      throw SuspendedProfileException(_handleOf(actor));
+    }
+    return Actor.fromJson(actor);
+  }
+
+  /// The handle from the partial actor of a suspended account, else the one
+  /// that was asked for.
+  String _handleOf(Map<String, dynamic> actor) {
+    final name = actor["preferred_username"];
+    final domain = actor["domain"];
+    if (name is! String || name.isEmpty) return handle;
+    return actorHandle(name, domain is String ? domain : null);
   }
 }
 
