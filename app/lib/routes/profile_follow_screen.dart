@@ -9,12 +9,10 @@ import 'package:wanderer/components/base/wanderer_empty_state.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/profile_follows_provider.dart';
 import 'package:wanderer/util/format.dart';
-import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class ProfileFollowScreen extends ConsumerStatefulWidget {
   final String handle;
@@ -33,7 +31,7 @@ class ProfileFollowScreen extends ConsumerStatefulWidget {
 class _ProfileFollowScreenState extends ConsumerState<ProfileFollowScreen> {
   late final ScrollController _scrollController;
 
-  /// Set when the block set changed, until the list loads without an error.
+  /// Set when the refresh signal fired, until the list loads without an error.
   /// While it is set, a failed reload leaves the rows that are already there
   /// on screen.
   bool _keepRowsOnError = false;
@@ -90,14 +88,11 @@ class _ProfileFollowScreenState extends ConsumerState<ProfileFollowScreen> {
     final followsAsync = ref.watch(
       profileFollowsProvider(widget.handle, widget.type),
     );
-    final blocks = ref.watch(blockedUsersProvider);
 
     final ownUsername = ref.watch(authProvider).value?.preferredUsername;
     final isOwn = ownUsername != null && widget.handle == '@$ownUsername';
 
-    ref.listen(blockedUsersProvider, (previous, next) {
-      if (blockSetChange(previous, next) != null) _keepRowsOnError = true;
-    });
+    ref.listen(contentRefreshProvider, (_, _) => _keepRowsOnError = true);
     ref.listen(profileFollowsProvider(widget.handle, widget.type), (_, next) {
       if (!next.hasValue) return;
       if (!next.hasError && !next.isLoading) _keepRowsOnError = false;
@@ -108,13 +103,7 @@ class _ProfileFollowScreenState extends ConsumerState<ProfileFollowScreen> {
     // the row that says the next page is loading.
     final loaded = followsAsync.value;
     final keepsRows =
-        loaded != null &&
-        (!loaded.hasMore ||
-            withoutBlockedAuthors(
-              loaded.items,
-              blocks,
-              (actor) => actor.id,
-            ).isNotEmpty);
+        loaded != null && (!loaded.hasMore || loaded.items.isNotEmpty);
     final shown = _keepRowsOnError && followsAsync.hasError && keepsRows
         ? AsyncData(loaded)
         : followsAsync;
@@ -130,11 +119,7 @@ class _ProfileFollowScreenState extends ConsumerState<ProfileFollowScreen> {
         mockData: ProfileFollowsState.mock(),
         keepValueWhileLoading: true,
         builder: (state) {
-          final items = withoutBlockedAuthors(
-            state.items,
-            blocks,
-            (actor) => actor.id,
-          );
+          final items = state.items;
           if (items.isEmpty && state.hasMore) _checkFillsViewport();
           return RefreshIndicator(
             color: Theme.of(context).colorScheme.onSurface,

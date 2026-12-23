@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/provider/api_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 
 part 'global_search_provider.g.dart';
 
@@ -103,6 +104,9 @@ class GlobalSearchNotifier extends _$GlobalSearchNotifier {
       _cancelled = true;
       _debounce?.cancel();
     });
+    ref.listen(contentRefreshProvider, (_, _) {
+      if (state.query.isNotEmpty) _search(refresh: true);
+    });
     return GlobalSearchState.initial();
   }
 
@@ -124,19 +128,22 @@ class GlobalSearchNotifier extends _$GlobalSearchNotifier {
     }
   }
 
-  Future<void> _search() async {
+  /// Runs the search for the current query. A [refresh] keeps the results on
+  /// screen while it runs, and a request that fails leaves its category as it
+  /// was.
+  Future<void> _search({bool refresh = false}) async {
     final q = state.query;
     final category = state.category;
     if (q.isEmpty) return;
 
-    state = state.copyWith(isLoading: true, error: null);
+    if (!refresh) state = state.copyWith(isLoading: true, error: null);
 
     final api = ref.read(apiProvider);
 
-    List<TrailSearchResult> trails = [];
-    List<ListSearchResult> lists = [];
-    List<LocationSearchResult> locations = [];
-    List<ActorSearchResult> actors = [];
+    var trails = refresh ? state.trails : <TrailSearchResult>[];
+    var lists = refresh ? state.lists : <ListSearchResult>[];
+    var locations = refresh ? state.locations : <LocationSearchResult>[];
+    var actors = refresh ? state.actors : <ActorSearchResult>[];
 
     final bool searchTrails =
         category == GlobalSearchCategory.all ||

@@ -8,10 +8,8 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/search_history_item.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/search/global_search_provider.dart';
 import 'package:wanderer/provider/search/search_history_provider.dart';
-import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class GlobalSearchScreen extends ConsumerStatefulWidget {
   const GlobalSearchScreen({super.key});
@@ -39,15 +37,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final blocks = ref.watch(blockedUsersProvider);
-    final searched = ref.watch(globalSearchProvider);
-    // Hidden here and not in the provider, so unblocking brings the rows back
-    // without a new search.
-    final state = searched.copyWith(
-      trails: withoutBlockedAuthors(searched.trails, blocks, (t) => t.author),
-      lists: withoutBlockedAuthors(searched.lists, blocks, (l) => l.author),
-      actors: withoutBlockedAuthors(searched.actors, blocks, (a) => a.id),
-    );
+    final state = ref.watch(globalSearchProvider);
     final notifier = ref.read(globalSearchProvider.notifier);
     final unit = ref.watch(unitProvider);
 
@@ -232,10 +222,7 @@ class _ResultsList extends ConsumerWidget {
     }
 
     if (state.query.isEmpty) {
-      final history = historyWithoutBlocked(
-        ref.watch(searchHistoryProvider),
-        ref.watch(blockedUsersProvider),
-      );
+      final history = ref.watch(searchHistoryProvider);
       if (history.isNotEmpty) {
         return SearchHistoryList(
           items: history,

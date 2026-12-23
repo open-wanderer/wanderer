@@ -1,9 +1,6 @@
-// The lists screen, the follower and following lists and the library with a
-// block set the test changes by hand. Content comes from the fake server;
-// the screens, the paged providers and the refetch provider are the real ones.
-
-import 'dart:async';
-import 'dart:typed_data';
+// The lists screen, the follower and following lists and the library. Content
+// comes from the fake server, which leaves out what the account blocked; the
+// screens, the paged providers and the refetch provider are the real ones.
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -55,36 +52,6 @@ class _StubAuth extends Auth {
   );
 }
 
-/// Passes requests on to the server and can keep the answer to the second
-/// page of a list search back. The answer is worked out when the request
-/// arrives, so it can be older than the block set it is delivered into.
-class _PageGate implements HttpClientAdapter {
-  _PageGate(this._inner);
-
-  final ModerationTestServer _inner;
-  Completer<void>? holdSecondPage;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    final answer = await _inner.fetch(options, requestStream, cancelFuture);
-    final data = options.data;
-    final settings = data is Map ? data['options'] : null;
-    final page = settings is Map ? settings['page'] : null;
-    final gate = holdSecondPage;
-    if (gate != null && options.path.endsWith('/search/lists') && page == 2) {
-      await gate.future;
-    }
-    return answer;
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
-
 class _StubRouter extends app_router.Router {
   _StubRouter(this._router);
 
@@ -130,7 +97,6 @@ Future<void> settle(WidgetTester tester) async {
 
 void main() {
   late ModerationTestServer server;
-  late _PageGate gate;
 
   setUp(() {
     server = ModerationTestServer()
@@ -138,7 +104,6 @@ void main() {
       ..addActor(_alice)
       ..addActor(_bob)
       ..addActor(_carol);
-    gate = _PageGate(server);
   });
 
   Future<ProviderContainer> pump(
@@ -146,7 +111,6 @@ void main() {
     Widget screen, {
     Set<String> blocked = const {},
     List<Override> overrides = const [],
-    bool refetch = true,
   }) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
@@ -154,7 +118,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
-      ..httpClientAdapter = gate;
+      ..httpClientAdapter = server;
     await tester.pumpWidget(
       ProviderScope(
         retry: (_, _) => null,
@@ -183,14 +147,13 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(MaterialApp)),
     );
-    container.listen(blockedUsersProvider, (_, _) {});
-    if (refetch) container.listen(contentRefetchProvider, (_, _) {});
+    container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
   }
 
-  SettableBlockedUsers blocks(ProviderContainer c) =>
-      c.read(blockedUsersProvider.notifier) as SettableBlockedUsers;
+  void reload(ProviderContainer c) =>
+      c.read(contentRefreshProvider.notifier).reload();
 
   Future<void> unmount(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
@@ -207,46 +170,48 @@ void main() {
       ]);
     });
 
-    testWidgets('a block removes the lists of that user, also when the reload '
-        'fails', (tester) async {
+    testWidgets('a block removes the lists of that user once the reload is '
+        'answered', (tester) async {
       final container = await pump(tester, const ListScreen());
       expect(find.text('l-bob'), findsOneWidget);
       expect(find.text('l-eve'), findsOneWidget);
+      final before = searches('/search/lists');
 
-      server.respondWith('POST', '/search/lists', 500);
-      blocks(container).set({'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      reload(container);
       await settle(tester);
 
       expect(find.text('l-bob'), findsNothing);
       expect(find.text('l-eve'), findsOneWidget);
-      expect(find.text('No lists found'), findsNothing);
+      expect(searches('/search/lists'), greaterThan(before));
       await unmount(tester);
     });
 
-    testWidgets('a failed reload with no row left to show is an error, not a '
-        'spinner', (tester) async {
-      server.listPageSize = 20;
-      server.lists
-        ..clear()
-        ..addAll([
-          for (var i = 0; i < 20; i++) TestList('l-bob$i', 'actor-bob'),
-          const TestList('l-eve', 'actor-eve'),
-        ]);
+    testWidgets('the lists the server returns show whatever the block set of '
+        'the device holds', (tester) async {
+      await pump(tester, const ListScreen(), blocked: {'actor-bob'});
+
+      expect(find.text('l-bob'), findsOneWidget);
+      expect(find.text('l-eve'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a reload that fails after the signal keeps the rows', (
+      tester,
+    ) async {
       final container = await pump(tester, const ListScreen());
-      expect(find.text('l-bob0'), findsOneWidget);
-      expect(searches('/search/lists'), 1);
+      expect(find.text('l-bob'), findsOneWidget);
 
       server.respondWith('POST', '/search/lists', 500);
-      blocks(container).set({'actor-bob'});
+      reload(container);
       await settle(tester);
 
-      expect(find.text('l-bob0'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('No lists found'), findsNothing);
+      expect(find.text('l-bob'), findsOneWidget);
+      expect(find.text('l-eve'), findsOneWidget);
       await unmount(tester);
     });
 
-    testWidgets('a reload that fails without a block still shows the error', (
+    testWidgets('a reload that fails without the signal shows the error', (
       tester,
     ) async {
       final container = await pump(tester, const ListScreen());
@@ -261,16 +226,11 @@ void main() {
 
     testWidgets('an unblock brings the lists back', (tester) async {
       server.blockFor('user-me', 'actor-bob');
-      final container = await pump(
-        tester,
-        const ListScreen(),
-        blocked: {'actor-bob'},
-      );
+      final container = await pump(tester, const ListScreen());
       expect(find.text('l-bob'), findsNothing);
 
       server.unblockFor('user-me', 'actor-bob');
-      blocks(container).set({});
-      container.read(contentRefreshProvider.notifier).reload();
+      reload(container);
       await settle(tester);
 
       expect(find.text('l-bob'), findsOneWidget);
@@ -278,53 +238,23 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('a page that arrives after the block shows nothing of that '
-        'user', (tester) async {
+    testWidgets('a page that does not fill the screen loads the next one', (
+      tester,
+    ) async {
       server.listPageSize = 1;
       server.lists
         ..clear()
         ..addAll(const [
           TestList('l-eve1', 'actor-eve'),
-          TestList('l-bob1', 'actor-bob'),
           TestList('l-eve2', 'actor-eve'),
-        ]);
-      final held = Completer<void>();
-      gate.holdSecondPage = held;
-      final container = await pump(tester, const ListScreen(), refetch: false);
-      expect(find.text('l-eve1'), findsOneWidget);
-
-      blocks(container).set({'actor-bob'});
-      held.complete();
-      await settle(tester);
-
-      expect(find.text('l-bob1'), findsNothing);
-      expect(find.text('l-eve1'), findsOneWidget);
-      expect(find.text('l-eve2'), findsOneWidget);
-      await unmount(tester);
-    });
-
-    testWidgets('a page with nothing but blocked users loads the next one', (
-      tester,
-    ) async {
-      server.listPageSize = 2;
-      server.lists
-        ..clear()
-        ..addAll(const [
-          TestList('l-bob1', 'actor-bob'),
-          TestList('l-bob2', 'actor-bob'),
-          TestList('l-eve1', 'actor-eve'),
+          TestList('l-eve3', 'actor-eve'),
         ]);
 
-      await pump(
-        tester,
-        const ListScreen(),
-        blocked: {'actor-bob'},
-        refetch: false,
-      );
+      await pump(tester, const ListScreen());
 
-      expect(searches('/search/lists'), 2);
-      expect(find.text('l-bob1'), findsNothing);
+      expect(searches('/search/lists'), 3);
       expect(find.text('l-eve1'), findsOneWidget);
+      expect(find.text('l-eve3'), findsOneWidget);
       await unmount(tester);
     });
 
@@ -334,13 +264,9 @@ void main() {
       server.lists
         ..clear()
         ..add(const TestList('l-bob1', 'actor-bob'));
+      server.blockFor('user-me', 'actor-bob');
 
-      await pump(
-        tester,
-        const ListScreen(),
-        blocked: {'actor-bob'},
-        refetch: false,
-      );
+      await pump(tester, const ListScreen());
 
       expect(find.text('No lists found'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -362,15 +288,15 @@ void main() {
       ]);
     });
 
-    testWidgets('a block removes that user, also when the reload fails', (
+    testWidgets('a block removes that user once the reload is answered', (
       tester,
     ) async {
       final container = await pump(tester, screen);
       expect(find.text('bob'), findsOneWidget);
       expect(find.text('carol'), findsOneWidget);
 
-      server.respondWith('GET', '/profile/@alice@a.example/follows', 500);
-      blocks(container).set({'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      reload(container);
       await settle(tester);
 
       expect(find.text('bob'), findsNothing);
@@ -378,34 +304,37 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('a failed reload with no row left to show is an error, not a '
-        'spinner', (tester) async {
-      server.followsPageSize = 60;
-      server.setFollows('@alice@a.example', 'followers', [
-        ...List.filled(60, 'actor-bob'),
-        'actor-carol',
-      ]);
+    testWidgets('the users the server returns show whatever the block set of '
+        'the device holds', (tester) async {
+      await pump(tester, screen, blocked: {'actor-bob'});
+
+      expect(find.text('bob'), findsOneWidget);
+      expect(find.text('carol'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a reload that fails after the signal keeps the rows', (
+      tester,
+    ) async {
       final container = await pump(tester, screen);
-      expect(find.text('bob'), findsWidgets);
+      expect(find.text('bob'), findsOneWidget);
 
       server.respondWith('GET', '/profile/@alice@a.example/follows', 500);
-      blocks(container).set({'actor-bob'});
+      reload(container);
       await settle(tester);
 
-      expect(find.text('bob'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('No followers yet'), findsNothing);
+      expect(find.text('bob'), findsOneWidget);
+      expect(find.text('carol'), findsOneWidget);
       await unmount(tester);
     });
 
     testWidgets('an unblock brings that user back', (tester) async {
       server.blockFor('user-me', 'actor-bob');
-      final container = await pump(tester, screen, blocked: {'actor-bob'});
+      final container = await pump(tester, screen);
       expect(find.text('bob'), findsNothing);
 
       server.unblockFor('user-me', 'actor-bob');
-      blocks(container).set({});
-      container.read(contentRefreshProvider.notifier).reload();
+      reload(container);
       await settle(tester);
 
       expect(find.text('bob'), findsOneWidget);
@@ -426,7 +355,8 @@ void main() {
       );
       expect(find.text('bob'), findsOneWidget);
 
-      blocks(container).set({'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      reload(container);
       await settle(tester);
 
       expect(find.text('bob'), findsNothing);
@@ -434,36 +364,14 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('a page that arrives after the block shows nothing of that '
-        'user', (tester) async {
-      server.followsPageSize = 1;
-      server.setFollows('@alice@a.example', 'followers', [
-        'actor-carol',
-        'actor-bob',
-      ]);
-      final container = await pump(tester, screen, refetch: false);
-      expect(find.text('carol'), findsOneWidget);
-
-      blocks(container).set({'actor-bob'});
-      await settle(tester);
-
-      expect(find.text('bob'), findsNothing);
-      expect(find.text('carol'), findsOneWidget);
-      await unmount(tester);
-    });
-
-    testWidgets('a page with nothing but blocked users loads the next one', (
+    testWidgets('a page that does not fill the screen loads the next one', (
       tester,
     ) async {
       server.followsPageSize = 1;
-      server.setFollows('@alice@a.example', 'followers', [
-        'actor-bob',
-        'actor-carol',
-      ]);
 
-      await pump(tester, screen, blocked: {'actor-bob'}, refetch: false);
+      await pump(tester, screen);
 
-      expect(find.text('bob'), findsNothing);
+      expect(find.text('bob'), findsOneWidget);
       expect(find.text('carol'), findsOneWidget);
       await unmount(tester);
     });
@@ -472,8 +380,9 @@ void main() {
       tester,
     ) async {
       server.setFollows('@alice@a.example', 'followers', ['actor-bob']);
+      server.blockFor('user-me', 'actor-bob');
 
-      await pump(tester, screen, blocked: {'actor-bob'}, refetch: false);
+      await pump(tester, screen);
 
       expect(find.text('No followers yet'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);

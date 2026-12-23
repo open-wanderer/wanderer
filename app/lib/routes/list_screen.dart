@@ -8,11 +8,9 @@ import 'package:wanderer/components/list/list_quick_filter_bar.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/list/list_filter_provider.dart';
 import 'package:wanderer/provider/list/list_search_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
-import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class ListScreen extends ConsumerStatefulWidget {
   const ListScreen({super.key});
@@ -25,8 +23,8 @@ class _ListScreenState extends ConsumerState<ListScreen> {
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
 
-  /// Set when the block set changed, until the list loads without an error or
-  /// the user asks for a reload. While it is set, a failed reload leaves the
+  /// Set when the refresh signal fired, until the list loads without an error
+  /// or the user asks for a reload. While it is set, a failed reload leaves the
   /// rows that are already there on screen.
   bool _keepRowsOnError = false;
 
@@ -57,8 +55,8 @@ class _ListScreenState extends ConsumerState<ListScreen> {
     if (pos.extentAfter < kPagedPrefetchExtent) _loadNextPage();
   }
 
-  /// Rows of blocked users are left out, so a page can end up showing less
-  /// than the screen holds. Loads on until it is full or the pages run out.
+  /// A page can show less than the screen holds. Loads on until it is full or
+  /// the pages run out.
   void _checkFillsViewport() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -91,13 +89,10 @@ class _ListScreenState extends ConsumerState<ListScreen> {
   @override
   Widget build(BuildContext context) {
     final searchState = ref.watch(listSearchProvider);
-    final blocks = ref.watch(blockedUsersProvider);
     final isOnline = ref.watch(onlineStatusProvider);
     final l10n = AppLocalizations.of(context)!;
 
-    ref.listen(blockedUsersProvider, (previous, next) {
-      if (blockSetChange(previous, next) != null) _keepRowsOnError = true;
-    });
+    ref.listen(contentRefreshProvider, (_, _) => _keepRowsOnError = true);
     ref.listen(listSearchProvider, (_, next) {
       if (!next.hasValue) return;
       if (!next.hasError && !next.isLoading) _keepRowsOnError = false;
@@ -108,13 +103,7 @@ class _ListScreenState extends ConsumerState<ListScreen> {
     // the row that says the next page is loading.
     final loaded = searchState.value;
     final keepsRows =
-        loaded != null &&
-        (!loaded.hasMore ||
-            withoutBlockedAuthors(
-              loaded.lists,
-              blocks,
-              (list) => list.author,
-            ).isNotEmpty);
+        loaded != null && (!loaded.hasMore || loaded.lists.isNotEmpty);
     final shown = _keepRowsOnError && searchState.hasError && keepsRows
         ? AsyncData(loaded)
         : searchState;
@@ -181,11 +170,7 @@ class _ListScreenState extends ConsumerState<ListScreen> {
                         asyncValue: shown,
                         mockData: ListSearchState.mock(),
                         builder: (state) {
-                          final lists = withoutBlockedAuthors(
-                            state.lists,
-                            blocks,
-                            (list) => list.author,
-                          );
+                          final lists = state.lists;
                           if (lists.isEmpty && !state.hasMore) {
                             return Center(child: Text(l10n.no_lists_found));
                           }

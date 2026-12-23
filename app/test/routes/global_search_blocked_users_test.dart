@@ -1,4 +1,4 @@
-// Mounts the real search screen with the real search and block set. The HTTP
+// Mounts the real search screen with the real search provider. The HTTP
 // adapter, the signed-in user and the history store are replaced.
 
 import 'package:dio/dio.dart';
@@ -16,6 +16,7 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/search/search_history_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
@@ -111,6 +112,7 @@ void main() {
   Future<ProviderContainer> pumpSearch(
     WidgetTester tester, {
     List<SearchHistoryItem> history = const [],
+    Set<String> deviceBlocked = const {},
   }) async {
     tester.view.physicalSize = const Size(1080, 3000);
     tester.view.devicePixelRatio = 1.0;
@@ -125,6 +127,9 @@ void main() {
         overrides: [
           apiProvider.overrideWith(() => _StubApi(dio)),
           authProvider.overrideWith(_StubAuth.new),
+          blockedUsersProvider.overrideWith(
+            () => SettableBlockedUsers(deviceBlocked),
+          ),
           unitProvider.overrideWithValue('metric'),
           categoryProvider.overrideWith(_EmptyCategories.new),
           subcategoryProvider.overrideWithValue(const []),
@@ -159,30 +164,9 @@ void main() {
       )
       .length;
 
-  // The request is answered while the tester pumps; awaiting it first would
-  // never finish in the test's fake time.
-  Future<void> block(
-    WidgetTester tester,
-    ProviderContainer container,
-    TestActor actor,
-  ) async {
-    final outcome = container
-        .read(blockedUsersProvider.notifier)
-        .block(actor.toActor(), forAccount: 'user-me');
+  Future<void> reload(WidgetTester tester, ProviderContainer container) async {
+    container.read(contentRefreshProvider.notifier).reload();
     await tester.pumpAndSettle();
-    expect((await outcome).outcome, BlockOutcome.done);
-  }
-
-  Future<void> unblock(
-    WidgetTester tester,
-    ProviderContainer container,
-    TestActor actor,
-  ) async {
-    final outcome = container
-        .read(blockedUsersProvider.notifier)
-        .unblock(actor.id, forAccount: 'user-me');
-    await tester.pumpAndSettle();
-    expect(await outcome, BlockOutcome.done);
   }
 
   Future<void> unmount(WidgetTester tester) async {
@@ -190,9 +174,8 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   }
 
-  testWidgets('a block removes that author from the results at once', (
-    tester,
-  ) async {
+  testWidgets('a block drops that author from the results once the search '
+      'reloads', (tester) async {
     final container = await pumpSearch(tester);
     await search(tester, 'ridge');
 
@@ -202,7 +185,8 @@ void main() {
     expect(find.text('Bob Remote'), findsOneWidget);
     final requestsBefore = searchRequests();
 
-    await block(tester, container, _bob);
+    server.blockFor('user-me', 'actor-bob');
+    await reload(tester, container);
 
     expect(find.text('trail_of_bob'), findsNothing);
     expect(find.text('list_of_bob'), findsNothing);
@@ -210,7 +194,18 @@ void main() {
     expect(find.text('trail_of_eve'), findsOneWidget);
     expect(find.text('list_of_eve'), findsOneWidget);
     expect(find.text('Eve Local'), findsOneWidget);
-    expect(searchRequests(), requestsBefore);
+    expect(searchRequests(), greaterThan(requestsBefore));
+    await unmount(tester);
+  });
+
+  testWidgets('the results the server returns show whatever the block set of '
+      'the device holds', (tester) async {
+    await pumpSearch(tester, deviceBlocked: {'actor-bob'});
+    await search(tester, 'ridge');
+
+    expect(find.text('trail_of_bob'), findsOneWidget);
+    expect(find.text('list_of_bob'), findsOneWidget);
+    expect(find.text('Bob Remote'), findsOneWidget);
     await unmount(tester);
   });
 
@@ -220,17 +215,57 @@ void main() {
     final container = await pumpSearch(tester);
     await search(tester, 'ridge');
 
-    await block(tester, container, _bob);
-    await block(tester, container, _eve);
+    server.blockFor('user-me', 'actor-bob');
+    server.blockFor('user-me', 'actor-eve');
+    await reload(tester, container);
 
     expect(find.byType(WandererNoResults), findsOneWidget);
     expect(find.text('trail_of_eve'), findsNothing);
     await unmount(tester);
   });
 
-  testWidgets('the history leaves out blocked users and keeps their entries', (
+  testWidgets('an unblock brings the author back into the results', (
     tester,
   ) async {
+    server.blockFor('user-me', 'actor-bob');
+    final container = await pumpSearch(tester);
+    await search(tester, 'ridge');
+    expect(find.text('trail_of_bob'), findsNothing);
+
+    server.unblockFor('user-me', 'actor-bob');
+    await reload(tester, container);
+
+    expect(find.text('trail_of_bob'), findsOneWidget);
+    expect(find.text('Bob Remote'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a reload that fails keeps the results on screen', (
+    tester,
+  ) async {
+    final container = await pumpSearch(tester);
+    await search(tester, 'ridge');
+    expect(find.text('trail_of_bob'), findsOneWidget);
+
+    for (final route in const [
+      ['POST', '/search/trails'],
+      ['POST', '/search/lists'],
+      ['GET', '/search/actor'],
+    ]) {
+      server.respondWith(route[0], route[1], 500, {'message': 'broken'});
+    }
+    await reload(tester, container);
+
+    expect(find.text('trail_of_bob'), findsOneWidget);
+    expect(find.text('list_of_eve'), findsOneWidget);
+    expect(find.text('Bob Remote'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the history shows the entries as stored, whoever is blocked', (
+    tester,
+  ) async {
+    server.blockFor('user-me', 'actor-bob');
     final trailOfBob = TrailHistoryItem(
       TrailSearchResult.fromJson(server.trails[0].toSearchHit()),
     );
@@ -262,23 +297,15 @@ void main() {
     final container = await pumpSearch(
       tester,
       history: [trailOfBob, place, trailOfEve, listOfBob, actorBob],
+      deviceBlocked: {'actor-bob'},
     );
-    expect(find.text('trail_of_bob'), findsOneWidget);
-
-    await block(tester, container, _bob);
-
-    expect(find.text('trail_of_bob'), findsNothing);
-    expect(find.text('list_of_bob'), findsNothing);
-    expect(find.text('Bob Remote'), findsNothing);
-    expect(find.text('trail_of_eve'), findsOneWidget);
-    expect(find.text('Zugspitze'), findsOneWidget);
-    expect(container.read(searchHistoryProvider), hasLength(5));
-
-    await unblock(tester, container, _bob);
 
     expect(find.text('trail_of_bob'), findsOneWidget);
     expect(find.text('list_of_bob'), findsOneWidget);
     expect(find.text('Bob Remote'), findsOneWidget);
+    expect(find.text('trail_of_eve'), findsOneWidget);
+    expect(find.text('Zugspitze'), findsOneWidget);
+    expect(container.read(searchHistoryProvider), hasLength(5));
     await unmount(tester);
   });
 }
