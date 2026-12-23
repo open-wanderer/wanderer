@@ -42,21 +42,25 @@ import 'package:wanderer/store/active_navigation_store.dart' as session;
 
 import '../provider/moderation/moderation_test_server.dart';
 
+UserEntity _user(String id) => UserEntity(
+  id: id,
+  collectionId: 'users',
+  collectionName: 'users',
+  actorId: id == 'user-me' ? 'actor-me' : 'actor-$id',
+  username: 'tester',
+  preferredUsername: 'tester',
+  email: 'tester@example.com',
+  iri: 'https://example.test/u/tester',
+  serverUrl: 'https://example.test',
+  created: DateTime(2024),
+  updated: DateTime(2024),
+);
+
 class _StubAuth extends Auth {
   @override
-  Future<UserEntity?> build() async => UserEntity(
-    id: 'user-me',
-    collectionId: 'users',
-    collectionName: 'users',
-    actorId: 'actor-me',
-    username: 'tester',
-    preferredUsername: 'tester',
-    email: 'tester@example.com',
-    iri: 'https://example.test/u/tester',
-    serverUrl: 'https://example.test',
-    created: DateTime(2024),
-    updated: DateTime(2024),
-  );
+  Future<UserEntity?> build() async => _user('user-me');
+
+  void switchTo(String id) => state = AsyncData(_user(id));
 }
 
 class _StubApi extends Api {
@@ -365,6 +369,13 @@ void main() {
     await settle(tester);
   }
 
+  Future<void> showAnywayFromNotice(WidgetTester tester) async {
+    await tester.ensureVisible(find.text('Show anyway'));
+    await tester.pump();
+    await tester.tap(find.text('Show anyway'));
+    await settle(tester);
+  }
+
   Finder inNotice(String text) => find.descendant(
     of: find.byType(BlockedNotice),
     matching: find.text(text),
@@ -519,9 +530,8 @@ void main() {
       expect(find.byType(BlockedNotice), findsOneWidget);
 
       server.unblockFor('user-me', 'actor-bob');
-      final refresh = container.read(blockedUsersProvider.notifier).refresh();
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
-      await refresh;
 
       expect(find.byType(BlockedNotice), findsNothing);
       expect(find.text('trail_of_bob'), findsOneWidget);
@@ -589,7 +599,7 @@ void main() {
       expect(router.state.uri.toString(), location);
       expect(toasts(container), isEmpty);
       expect(focusedText('You blocked this user'), findsOneWidget);
-      expect(trailRequests('trail_of_bob').length, 1);
+      expect(trailRequests('trail_of_bob').length, 2);
       await unmount(tester);
     });
 
@@ -602,7 +612,7 @@ void main() {
 
       expect(find.byType(BlockedNotice), findsOneWidget);
       expect(find.byType(TrailPanel), findsNothing);
-      expect(trailRequests('trail_of_bob').length, 1);
+      expect(trailRequests('trail_of_bob').length, 2);
       await unmount(tester);
     });
 
@@ -1161,12 +1171,12 @@ void main() {
     testWidgets('an unblock from another device ends the reveal', (
       tester,
     ) async {
-      final container = await pump(tester, settable: {'actor-bob'});
+      final container = await pump(tester);
       await showAnyway(tester);
       expect(find.byType(BlockedRevealBar), findsOneWidget);
 
       server.unblockFor('user-me', 'actor-bob');
-      settableBlocks(container).set({});
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.byType(BlockedRevealBar), findsNothing);
@@ -1188,6 +1198,194 @@ void main() {
         find.descendant(of: find.byType(LikeButton), matching: find.text('1')),
         findsOneWidget,
       );
+      await unmount(tester);
+    });
+  });
+
+  group('the refresh signal', () {
+    void reload(ProviderContainer c) =>
+        c.read(contentRefreshProvider.notifier).reload();
+
+    testWidgets('loads the trail again and keeps showing it meanwhile', (
+      tester,
+    ) async {
+      final container = await pump(tester, location: '/trail/trail_of_eve');
+      expect(find.text('trail_of_eve'), findsOneWidget);
+      final answer = server.hold('GET', '/trail/trail_of_eve');
+
+      reload(container);
+      await settle(tester);
+
+      expect(trailRequests('trail_of_eve').length, 2);
+      expect(find.text('trail_of_eve'), findsOneWidget);
+      expect(find.byType(LikeButton), findsOneWidget);
+      answer.complete();
+      await settle(tester);
+      expect(find.text('trail_of_eve'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a second signal while the trail loads asks for nothing more', (
+      tester,
+    ) async {
+      final container = await pump(tester, location: '/trail/trail_of_eve');
+      final answer = server.hold('GET', '/trail/trail_of_eve');
+
+      reload(container);
+      await settle(tester);
+      reload(container);
+      await settle(tester);
+
+      expect(trailRequests('trail_of_eve').length, 2);
+      answer.complete();
+      await settle(tester);
+      reload(container);
+      await settle(tester);
+      expect(trailRequests('trail_of_eve').length, 3);
+      await unmount(tester);
+    });
+
+    testWidgets('a trail on this device is not loaded again', (tester) async {
+      store.rows<TrailEntity>().add(downloaded('trail_of_eve'));
+      final container = await pump(tester, location: '/trail/trail_of_eve');
+
+      reload(container);
+      await settle(tester);
+
+      expect(trailRequests('trail_of_eve').length, 1);
+      expect(find.text('trail_of_eve'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a reload that fails keeps the trail on screen', (
+      tester,
+    ) async {
+      final container = await pump(tester, location: '/trail/trail_of_eve');
+      server.respondWith('GET', '/trail/trail_of_eve', 500);
+
+      reload(container);
+      await settle(tester);
+
+      expect(trailRequests('trail_of_eve').length, 2);
+      expect(find.text('trail_of_eve'), findsOneWidget);
+      expect(find.byType(LikeButton), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a block made on another device turns the trail into the '
+        'notice', (tester) async {
+      final container = await pump(tester);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+
+      server.blockFor('user-me', 'actor-bob');
+      reload(container);
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.text('trail_of_bob'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('an unblock on another device ends the notice of a block made '
+        'here', (tester) async {
+      final container = await pump(tester);
+      server.respondWith('GET', '/trail/trail_of_bob', 500);
+      await blockFromMenu(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+
+      server.clearOverrides();
+      server.unblockFor('user-me', 'actor-bob');
+      reload(container);
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('an answer that was worked out before a block made here '
+        'does not end its notice', (tester) async {
+      final container = await pump(tester);
+      final stale = server.holdAnswer('GET', '/trail/trail_of_bob');
+      reload(container);
+      await settle(tester);
+
+      await blockFromMenu(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      stale.complete();
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.text('trail_of_bob'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('a block made here stays while the answer still carries it', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      await blockFromMenu(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+
+      reload(container);
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('Unblock user in the notice deletes the block of the record', (
+      tester,
+    ) async {
+      server.blockFor('user-me', 'actor-bob');
+      await pump(tester, settable: {});
+      expect(find.byType(BlockedNotice), findsOneWidget);
+
+      await tester.tap(inNotice('Unblock user'));
+      await settle(tester);
+
+      final deleted = server.requestsOf('DELETE', '/block/');
+      expect(deleted.map((r) => r.path), ['/block/blk000000000001']);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('Unblock user on the reveal bar deletes the block of the '
+        'record', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+      await pump(tester, settable: {});
+      await showAnywayFromNotice(tester);
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BlockedRevealBar),
+          matching: find.text('Unblock user'),
+        ),
+      );
+      await settle(tester);
+
+      final deleted = server.requestsOf('DELETE', '/block/');
+      expect(deleted.map((r) => r.path), ['/block/blk000000000001']);
+      expect(find.byType(BlockedRevealBar), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('the reveal ends when the signed-in account changes', (
+      tester,
+    ) async {
+      server.blockFor('user-me', 'actor-bob');
+      final container = await pump(tester);
+      await showAnywayFromNotice(tester);
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+
+      (container.read(authProvider.notifier) as _StubAuth).switchTo(
+        'user-other',
+      );
+      await settle(tester);
+
+      expect(find.byType(BlockedRevealBar), findsNothing);
       await unmount(tester);
     });
   });
@@ -1502,7 +1700,10 @@ void main() {
     ) async {
       await pump(tester);
       await openTab(tester, 'Comments');
-      await openRowMenu(tester, 'Actions for the comment by @bob@other.example');
+      await openRowMenu(
+        tester,
+        'Actions for the comment by @bob@other.example',
+      );
       await confirm(tester);
       expect(find.byType(BlockedNotice), findsOneWidget);
 

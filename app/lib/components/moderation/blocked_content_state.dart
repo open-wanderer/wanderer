@@ -2,8 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wanderer/actions/block_user.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/models/viewer_block.dart';
+import 'package:wanderer/provider/auth_provider.dart';
 
 /// The states a screen goes through when its content may belong to a blocked
 /// user: the notice, loading the content on request, showing it, and the way
@@ -49,21 +49,15 @@ mixin BlockedContentState<W extends ConsumerStatefulWidget>
   @protected
   void clearRevealed() {}
 
+  /// The blocked user whose content is being loaded or shown, or null.
+  @protected
+  String? get revealTargetId => _revealActorId;
+
   @override
   void initState() {
     super.initState();
-    // The set also ends a reveal when the account changes, because its
-    // account id changes with it.
-    ref.listenManual(blockedUsersProvider, (previous, next) {
-      final actorId = _revealActorId;
-      if (actorId == null) return;
-      if (previous?.accountId != next.accountId) {
-        endReveal();
-        return;
-      }
-      if (blockSetChange(previous, next)?.removed.contains(actorId) == true) {
-        endReveal();
-      }
+    ref.listenManual(authProvider.select((a) => a.value?.id), (previous, next) {
+      if (previous != next && _revealActorId != null) endReveal();
     });
   }
 
@@ -149,18 +143,37 @@ mixin BlockedContentState<W extends ConsumerStatefulWidget>
     }
   }
 
-  /// Lifts the block on [actorId]. On success the reveal ends and focus goes
-  /// to the heading.
-  Future<void> unblock({required String actorId, required String acct}) async {
-    if (isUnblocking) return;
+  /// Ends the reveal when the record the screen reloaded has no block, so the
+  /// viewer was unblocked somewhere else. [current] is that record's block.
+  void endRevealIfUnblocked(ViewerBlock? current) {
+    if (current != null || _revealActorId == null) return;
+    endReveal();
+  }
+
+  /// Lifts the block on [actorId]; [blockId] is the block the screen's record
+  /// names. On success the reveal ends and focus goes to the heading. Returns
+  /// whether the block is gone.
+  Future<bool> unblock({
+    required String actorId,
+    required String acct,
+    String? blockId,
+  }) async {
+    if (isUnblocking) return false;
     setState(() => isUnblocking = true);
-    final done = await unblockUser(context, ref, actorId: actorId, acct: acct);
-    if (!mounted) return;
+    final done = await unblockUser(
+      context,
+      ref,
+      actorId: actorId,
+      acct: acct,
+      blockId: blockId,
+    );
+    if (!mounted) return done;
     setState(() => isUnblocking = false);
     if (done) {
       endReveal();
       focusHeading();
     }
+    return done;
   }
 
   void focusNotice() => _focusLater(noticeFocus);

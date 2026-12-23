@@ -15,6 +15,7 @@ import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/util/moderation/blocked_content.dart';
 
@@ -71,9 +72,12 @@ DioException _connection() => DioException.connectionError(
 );
 
 class _Host extends ConsumerStatefulWidget {
-  const _Host({required this.load});
+  const _Host({required this.load, this.blockId});
 
   final Future<String> Function() load;
+
+  /// The block the screen's record names, passed on by every unblock.
+  final String? blockId;
 
   @override
   ConsumerState<_Host> createState() => _HostState();
@@ -91,12 +95,14 @@ class _HostState extends ConsumerState<_Host> with BlockedContentState<_Host> {
 
   @override
   Widget build(BuildContext context) {
-    final view = showsBlockedNotice(
-      blocks: ref.watch(blockedUsersProvider),
-      authorId: _bob.id,
-      ownActorId: 'actor-user-me',
-      isRevealed: isRevealed,
-    );
+    final view = widget.blockId != null
+        ? (isRevealed ? BlockedView.content : BlockedView.notice)
+        : showsBlockedNotice(
+            blocks: ref.watch(blockedUsersProvider),
+            authorId: _bob.id,
+            ownActorId: 'actor-user-me',
+            isRevealed: isRevealed,
+          );
     return Scaffold(
       body: switch (view) {
         BlockedView.waiting => const Center(child: Text('waiting')),
@@ -109,7 +115,11 @@ class _HostState extends ConsumerState<_Host> with BlockedContentState<_Host> {
           isRevealing: isRevealing,
           hasRevealError: hasRevealError,
           isUnavailable: isUnavailable,
-          onUnblock: () => unblock(actorId: _bob.id, acct: _bob.handle),
+          onUnblock: () => unblock(
+            actorId: _bob.id,
+            acct: _bob.handle,
+            blockId: widget.blockId,
+          ),
           onShowAnyway: () => reveal(
             widget.load,
             actorId: _bob.id,
@@ -122,7 +132,11 @@ class _HostState extends ConsumerState<_Host> with BlockedContentState<_Host> {
               BlockedRevealBar(
                 isUnblocking: isUnblocking,
                 onHide: hideAgain,
-                onUnblock: () => unblock(actorId: _bob.id, acct: _bob.handle),
+                onUnblock: () => unblock(
+                  actorId: _bob.id,
+                  acct: _bob.handle,
+                  blockId: widget.blockId,
+                ),
               ),
             Focus(focusNode: headingFocus, child: const Text('Heading')),
             Text(loaded ?? 'ordinary content'),
@@ -148,6 +162,8 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(800, 1600),
     double textScale = 1.0,
+    String? blockId,
+    bool settable = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -166,6 +182,8 @@ void main() {
         overrides: [
           apiProvider.overrideWith(() => _StubApi(dio)),
           authProvider.overrideWith(_SwitchableAuth.new),
+          if (settable)
+            blockedUsersProvider.overrideWith(SettableBlockedUsers.new),
         ],
         child: MaterialApp(
           localizationsDelegates: const [
@@ -177,6 +195,7 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('en'),
           home: _Host(
+            blockId: blockId,
             load: () {
               loads++;
               return answer.future;
@@ -432,7 +451,9 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('an unblock found by a refresh ends the reveal', (tester) async {
+  testWidgets('a reloaded record without a block ends the reveal', (
+    tester,
+  ) async {
     final container = await pump(tester);
     await tapShowAnyway(tester);
     answer.complete('revealed content');
@@ -441,31 +462,130 @@ void main() {
 
     server.unblockFor('user-me', 'actor-bob');
     await refresh(tester, container);
+    hostState(tester).endRevealIfUnblocked(null);
+    await tester.pumpAndSettle();
 
     expect(find.byType(BlockedRevealBar), findsNothing);
     expect(find.text('ordinary content'), findsOneWidget);
     expect(hostState(tester).isRevealed, isFalse);
-
-    server.blockFor('user-me', 'actor-bob');
-    await refresh(tester, container);
-    expect(find.byType(BlockedNotice), findsOneWidget);
+    expect(hostState(tester).cleared, 1);
     await unmount(tester);
   });
 
-  testWidgets('an unblock found by a refresh ends a reveal that still loads', (
+  testWidgets('a reloaded record that still has the block keeps the reveal', (
     tester,
   ) async {
-    final container = await pump(tester);
+    await pump(tester);
+    await tapShowAnyway(tester);
+    answer.complete('revealed content');
+    await tester.pumpAndSettle();
+
+    hostState(tester).endRevealIfUnblocked(
+      ViewerBlock(id: 'blk000000000001', created: '2026-12-01 00:00:00.000Z'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BlockedRevealBar), findsOneWidget);
+    expect(hostState(tester).isRevealed, isTrue);
+    expect(hostState(tester).cleared, 0);
+    await unmount(tester);
+  });
+
+  testWidgets('a reloaded record without a block ends a reveal that still '
+      'loads', (tester) async {
+    await pump(tester);
     await tapShowAnyway(tester);
 
     server.unblockFor('user-me', 'actor-bob');
-    await refresh(tester, container);
-    expect(find.text('ordinary content'), findsOneWidget);
+    hostState(tester).endRevealIfUnblocked(null);
+    await tester.pumpAndSettle();
 
     answer.complete('late content');
     await tester.pumpAndSettle();
     expect(find.byType(BlockedRevealBar), findsNothing);
     expect(find.text('late content'), findsNothing);
+    expect(hostState(tester).isRevealing, isFalse);
+    await unmount(tester);
+  });
+
+  testWidgets('a record without a block changes nothing while nothing is '
+      'revealed', (tester) async {
+    await pump(tester);
+
+    hostState(tester).endRevealIfUnblocked(null);
+    await tester.pumpAndSettle();
+
+    expect(hostState(tester).cleared, 0);
+    expect(find.byType(BlockedNotice), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the block set losing the user does not end a reveal by itself', (
+    tester,
+  ) async {
+    final container = await pump(tester);
+    await tapShowAnyway(tester);
+    answer.complete('revealed content');
+    await tester.pumpAndSettle();
+
+    server.unblockFor('user-me', 'actor-bob');
+    await refresh(tester, container);
+
+    expect(hostState(tester).isRevealed, isTrue);
+    await unmount(tester);
+  });
+
+  testWidgets('the reveal ends when the signed-in account changes', (
+    tester,
+  ) async {
+    final container = await pump(tester);
+    await tapShowAnyway(tester);
+    answer.complete('revealed content');
+    await tester.pumpAndSettle();
+    expect(find.byType(BlockedRevealBar), findsOneWidget);
+
+    (container.read(authProvider.notifier) as _SwitchableAuth).switchTo(
+      'user-other',
+    );
+    await tester.pumpAndSettle();
+
+    expect(hostState(tester).isRevealed, isFalse);
+    expect(find.byType(BlockedRevealBar), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('Unblock user deletes the block the record names', (
+    tester,
+  ) async {
+    await pump(tester, blockId: 'blk000000000001', settable: true);
+    expect(find.byType(BlockedNotice), findsOneWidget);
+
+    await tester.tap(inNotice('Unblock user'));
+    await tester.pumpAndSettle();
+
+    expect(server.requestsOf('DELETE', '/block/'), hasLength(1));
+    expect(
+      server.requestsOf('DELETE', '/block/').single.path,
+      '/block/blk000000000001',
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('Unblock user on a block that is already gone counts as done', (
+    tester,
+  ) async {
+    await pump(tester, blockId: 'blk000000000001', settable: true);
+    server.respondWith('DELETE', '/block/', 404);
+
+    final done = hostState(tester).unblock(
+      actorId: 'actor-bob',
+      acct: _bob.handle,
+      blockId: 'blk000000000001',
+    );
+    await tester.pumpAndSettle();
+
+    expect(await done, isTrue);
+    expect(hostState(tester).isUnblocking, isFalse);
     await unmount(tester);
   });
 

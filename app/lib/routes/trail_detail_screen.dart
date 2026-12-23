@@ -17,8 +17,7 @@ import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/trail/local_trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_state_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -62,9 +61,10 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
   /// pushed once per frame until the route actually changed.
   bool _redirectScheduled = false;
 
-  /// The block made from this screen, with the trail it was made on, until the
-  /// record carries its own.
-  ({String trailId, ViewerBlock block})? _madeHere;
+  /// The block made from this screen, with the trail it was made on and the
+  /// refresh count at that moment, until the record carries its own or a later
+  /// reload shows there is none.
+  ({String trailId, ViewerBlock block, int signal})? _madeHere;
 
   /// The author blocked on this screen whose comments and summit logs stay out
   /// of the lists until their reload lands. Only this screen holds it.
@@ -74,29 +74,33 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    ref.listenManual(blockedUsersProvider, _onBlockSetChanged);
+    ref.listenManual(contentRefreshProvider, (_, _) => _reloadServerTrail());
   }
 
-  /// The trail on screen was loaded while its author was blocked, or before
-  /// the notice replaced it. Once the author is unblocked it is loaded again.
-  /// A block never loads it again: the like state it holds is not saved
-  /// anywhere else, and for a downloaded trail the new request could fail.
-  void _onBlockSetChanged(BlockedUsersState? previous, BlockedUsersState next) {
-    final removed = blockSetChange(previous, next)?.removed;
-    if (removed == null || removed.isEmpty) return;
-    final hidden = _hiddenAuthorId;
-    if (hidden != null && removed.contains(hidden)) {
-      setState(() => _hiddenAuthorId = null);
+  /// Loads the server's trail again on a refresh. A trail on this device or
+  /// not uploaded yet is left alone, and so is one that is loading. The trail
+  /// on screen stays until the answer replaces it.
+  Future<void> _reloadServerTrail() async {
+    if (widget.localId != null || _isDownloadedId(widget.id)) return;
+    final id = widget.id;
+    if (ref.read(trailProvider(id)).isLoading) return;
+    final signal = ref.read(contentRefreshProvider);
+    ref.invalidate(trailProvider(id));
+    final Trail trail;
+    try {
+      trail = await ref.read(trailProvider(id).future);
+    } catch (_) {
+      return;
     }
-    if (widget.localId != null) return;
-    final authorId = ref
-        .read(trailProvider(widget.id))
-        .value
-        ?.summaryAuthorActorId;
-    if (authorId == null || !removed.contains(authorId)) return;
-    if (_madeHere != null) setState(() => _madeHere = null);
-    if (_isDownloadedId(widget.id)) return;
-    ref.invalidate(trailProvider(widget.id));
+    if (!mounted) return;
+    final made = _madeHere;
+    if (trail.viewerBlock == null &&
+        made != null &&
+        made.trailId == trail.id &&
+        signal > made.signal) {
+      setState(() => _madeHere = null);
+    }
+    endRevealIfUnblocked(trail.viewerBlock ?? _madeHere?.block);
   }
 
   @override
@@ -219,9 +223,13 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     return _buildScreen(
       context,
       trailAsync.value,
+      // A reload that fails leaves the trail on screen.
       panel: AsyncLoader<Trail>(
-        asyncValue: trailAsync,
+        asyncValue: trailAsync.hasError && trailAsync.hasValue
+            ? AsyncData(trailAsync.requireValue)
+            : trailAsync,
         mockData: Trail.mock(),
+        keepValueWhileLoading: true,
         builder: (trail) => TrailPanel(
           trail: trail,
           scrollController: _scrollController,
@@ -241,7 +249,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
                   isUnblocking: isUnblocking,
                   onHide: hideAgain,
                   onUnblock: () =>
-                      unblock(actorId: revealedActorId!, acct: _acct(trail)),
+                      _unblock(revealedActorId!, _acct(trail), trail),
                 ),
         ),
       ),
@@ -260,6 +268,21 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
       return null;
     }
     return made.trailId == trail.id ? made.block : null;
+  }
+
+  /// Lifts the block on [authorId] with the id the record of [trail] names.
+  Future<void> _unblock(String authorId, String acct, Trail trail) async {
+    final made = _madeHere;
+    final blockId =
+        trail.viewerBlock?.id ??
+        (made != null && made.trailId == trail.id ? made.block.id : null);
+    final done = await unblock(actorId: authorId, acct: acct, blockId: blockId);
+    if (done && mounted) {
+      setState(() {
+        _madeHere = null;
+        _hiddenAuthorId = null;
+      });
+    }
   }
 
   bool _availableOffline(Trail trail) => ref
@@ -295,7 +318,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
             isRevealing: isRevealing,
             hasRevealError: hasRevealError,
             isUnavailable: isUnavailable,
-            onUnblock: () => unblock(actorId: authorId, acct: acct),
+            onUnblock: () => _unblock(authorId, acct, trail),
             // The answer only tells whether the viewer may still see the
             // trail, for example after a share ended with the block. The
             // panel keeps using the trail the provider already holds.
@@ -328,7 +351,13 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
       return;
     }
     if (block != null) {
-      setState(() => _madeHere = (trailId: widget.id, block: block));
+      setState(
+        () => _madeHere = (
+          trailId: widget.id,
+          block: block,
+          signal: ref.read(contentRefreshProvider),
+        ),
+      );
       focusNotice();
       return;
     }

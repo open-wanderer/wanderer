@@ -21,6 +21,7 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/report.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/block_set_change.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
@@ -61,6 +62,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     super.initState();
     _scrollController = ScrollController();
     _scrollController.addListener(_onScroll);
+    ref.listenManual(blockedUsersProvider, (previous, next) {
+      final actorId = revealTargetId;
+      if (actorId == null) return;
+      if (blockSetChange(previous, next)?.removed.contains(actorId) == true) {
+        endReveal();
+      }
+    });
   }
 
   @override

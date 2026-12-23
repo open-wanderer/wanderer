@@ -27,6 +27,7 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
+import 'package:wanderer/provider/moderation/block_set_change.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/list_provider.dart';
 import 'package:wanderer/util/format.dart';
@@ -65,6 +66,13 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    ref.listenManual(blockedUsersProvider, (previous, next) {
+      final actorId = revealTargetId;
+      if (actorId == null) return;
+      if (blockSetChange(previous, next)?.removed.contains(actorId) == true) {
+        endReveal();
+      }
+    });
   }
 
   @override
