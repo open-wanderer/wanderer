@@ -10,13 +10,10 @@ import 'package:wanderer/components/list/list_list_item.dart';
 import 'package:wanderer/components/list/list_quick_filter_bar.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/profile_lists_provider.dart';
-import 'package:wanderer/provider/profile/profile_provider.dart';
 import 'package:wanderer/util/format.dart';
-import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class ProfileListScreen extends ConsumerStatefulWidget {
   final String handle;
@@ -39,8 +36,8 @@ class _ProfileListScreenState extends ConsumerState<ProfileListScreen> {
   late final ScrollController _scrollController;
   String _query = '';
 
-  /// Set when the block set changed, until the list loads without an error or
-  /// the user asks for a reload. While it is set, a failed reload leaves the
+  /// Set when the refresh signal fired, until the list loads without an error
+  /// or the user asks for a reload. While it is set, a failed reload leaves the
   /// rows that are already there on screen.
   bool _keepRowsOnError = false;
 
@@ -78,18 +75,10 @@ class _ProfileListScreenState extends ConsumerState<ProfileListScreen> {
   @override
   Widget build(BuildContext context) {
     final listsAsync = ref.watch(_provider);
-    final blocks = ref.watch(blockedUsersProvider);
     final ownUsername = ref.watch(authProvider).value?.preferredUsername;
     final isOwn = ownUsername != null && widget.handle == '@$ownUsername';
-    // The owner's actor id on this server; the viewer's own profile is never
-    // blocked and needs no lookup.
-    final ownerActorId = isOwn
-        ? null
-        : ref.watch(profileProvider(widget.handle)).value?.id;
 
-    ref.listen(blockedUsersProvider, (previous, next) {
-      if (blockSetChange(previous, next) != null) _keepRowsOnError = true;
-    });
+    ref.listen(contentRefreshProvider, (_, _) => _keepRowsOnError = true);
     ref.listen(_provider, (_, next) {
       if (next.hasValue && !next.hasError && !next.isLoading) {
         _keepRowsOnError = false;
@@ -135,13 +124,7 @@ class _ProfileListScreenState extends ConsumerState<ProfileListScreen> {
               mockData: ProfileListsState.mock(),
               keepValueWhileLoading: true,
               builder: (state) {
-                final lists = profileItemsWithoutBlocked(
-                  state.lists,
-                  blocks,
-                  (list) => list.summaryAuthorActorId,
-                  ownerActorId: ownerActorId,
-                  revealedAuthorId: widget.revealedActorId,
-                );
+                final lists = state.lists;
                 return RefreshIndicator(
                   color: Theme.of(context).colorScheme.onSurface,
                   onRefresh: () async {

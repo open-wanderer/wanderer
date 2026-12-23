@@ -763,6 +763,8 @@ class ModerationTestServer implements HttpClientAdapter {
     });
   }
 
+  /// The trails or lists of a profile. A blocked profile answers empty unless
+  /// `show_blocked` names it, and the rows then carry the viewer's block.
   ResponseBody _profileHits(
     String who,
     TestActor actor,
@@ -771,13 +773,16 @@ class ModerationTestServer implements HttpClientAdapter {
     Object? data,
   ) {
     final hidden = _hidden(who, actor, query);
+    final stamp = _viewerBlock(who, actor.id);
     final rows = <Map<String, dynamic>>[
       if (!hidden && kind == 'lists')
         for (final l in lists)
-          if (l.author == actor.id) l.toSearchHit(),
+          if (l.author == actor.id)
+            {...l.toSearchHit(), 'viewer_block': ?stamp},
       if (!hidden && kind == 'trails')
         for (final t in trails)
-          if (t.author == actor.id) t.toSearchHit(),
+          if (t.author == actor.id)
+            {...t.toSearchHit(), 'viewer_block': ?stamp},
     ];
     final settings = data is Map ? data['options'] : null;
     final page = settings is Map ? (settings['page'] as int? ?? 1) : 1;

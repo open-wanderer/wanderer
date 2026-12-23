@@ -127,8 +127,8 @@ void main() {
     WidgetTester tester, {
     required String location,
     String? revealed,
-    Set<String> blocked = const {},
     Size size = const Size(800, 3000),
+    Set<String> deviceBlocked = const {},
     List<dynamic> overrides = const [],
   }) async {
     tester.view.physicalSize = size;
@@ -167,7 +167,7 @@ void main() {
           authProvider.overrideWith(_StubAuth.new),
           objectBoxProvider.overrideWithValue(_FakeStore()),
           blockedUsersProvider.overrideWith(
-            () => SettableBlockedUsers(blocked),
+            () => SettableBlockedUsers(deviceBlocked),
           ),
           trailFilterProvider('profile_trail_$_bobHandle')
               .overrideWith(() => _StubFilter()),
@@ -194,14 +194,10 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Scaffold)),
     );
-    container.listen(blockedUsersProvider, (_, _) {});
     container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
   }
-
-  SettableBlockedUsers blocks(ProviderContainer c) =>
-      c.read(blockedUsersProvider.notifier) as SettableBlockedUsers;
 
   Future<void> unmount(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
@@ -235,7 +231,6 @@ void main() {
         tester,
         location: _trailsPath,
         revealed: 'actor-bob',
-        blocked: {'actor-bob'},
         size: const Size(800, 700),
       );
 
@@ -257,7 +252,7 @@ void main() {
       tester,
     ) async {
       server.blockFor('user-me', 'actor-bob');
-      await pump(tester, location: _trailsPath, blocked: {'actor-bob'});
+      await pump(tester, location: _trailsPath);
 
       expect(server.requestsOf('POST', _trailsPath), isNotEmpty);
       expect(revealParams(), everyElement(isNull));
@@ -267,79 +262,61 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('rows the server still returns stay out while the user is '
-        'blocked', (tester) async {
+    testWidgets('the rows the server returns show whatever the block set of '
+        'the device holds', (tester) async {
       server.respondWith('POST', _trailsPath, 200, {
         'hits': [for (final t in server.trails) t.toSearchHit()],
         'totalPages': 1,
       });
-      await pump(tester, location: _trailsPath, blocked: {'actor-bob'});
+      await pump(tester, location: _trailsPath, deviceBlocked: {'actor-bob'});
 
-      expect(find.text('trail_1_of_bob'), findsNothing);
-      expect(find.text('No public trails yet'), findsOneWidget);
+      expect(find.text('trail_1_of_bob'), findsOneWidget);
+      expect(find.text('No public trails yet'), findsNothing);
       await unmount(tester);
     });
 
-    testWidgets('a block while the screen is open empties it without a '
-        'request', (tester) async {
+    testWidgets('a block empties the screen once the reload is answered', (
+      tester,
+    ) async {
       final container = await pump(tester, location: _trailsPath);
       expect(find.text('trail_1_of_bob'), findsOneWidget);
-      final requestsBefore = server.requests.length;
-      server.respondWith('POST', _trailsPath, 500, {'message': 'broken'});
+      final requestsBefore = server.requestsOf('POST', _trailsPath).length;
 
-      blocks(container).set({'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('trail_1_of_bob'), findsNothing);
       expect(find.text('No public trails yet'), findsOneWidget);
-      expect(server.requests.length, requestsBefore);
+      expect(
+        server.requestsOf('POST', _trailsPath).length,
+        greaterThan(requestsBefore),
+      );
       await unmount(tester);
     });
 
-    testWidgets('hidden rows load no further page of that profile', (
+    testWidgets('after a block the reload leaves no further page to load', (
       tester,
     ) async {
       server.profilePageSize = 2;
       final container = await pump(tester, location: _trailsPath);
-      final pagesBefore = server.requestsOf('POST', _trailsPath).length;
 
-      blocks(container).set({'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('No public trails yet'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(server.requestsOf('POST', _trailsPath).length, pagesBefore);
-      await unmount(tester);
-    });
-
-    testWidgets("a remote profile's rows carry the id of their own server and "
-        'still go with a block', (tester) async {
-      server.respondWith('POST', _trailsPath, 200, {
-        'hits': [const TestTrail('trail_r_of_bob', 'remote-bob').toSearchHit()],
-        'totalPages': 1,
-      });
-      final container = await pump(tester, location: _trailsPath);
-      expect(find.text('trail_r_of_bob'), findsOneWidget);
-
-      blocks(container).set({'actor-bob'});
-      await settle(tester);
-
-      expect(find.text('trail_r_of_bob'), findsNothing);
-      expect(find.text('No public trails yet'), findsOneWidget);
       await unmount(tester);
     });
 
     testWidgets('a reveal keeps the rows of a remote profile', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
       server.respondWith('POST', _trailsPath, 200, {
         'hits': [const TestTrail('trail_r_of_bob', 'remote-bob').toSearchHit()],
         'totalPages': 1,
       });
-      await pump(
-        tester,
-        location: _trailsPath,
-        revealed: 'actor-bob',
-        blocked: {'actor-bob'},
-      );
+      await pump(tester, location: _trailsPath, revealed: 'actor-bob');
 
       expect(find.text('trail_r_of_bob'), findsOneWidget);
       await unmount(tester);
@@ -347,15 +324,10 @@ void main() {
 
     testWidgets('an unblock brings the rows back', (tester) async {
       server.blockFor('user-me', 'actor-bob');
-      final container = await pump(
-        tester,
-        location: _trailsPath,
-        blocked: {'actor-bob'},
-      );
+      final container = await pump(tester, location: _trailsPath);
       expect(find.text('trail_1_of_bob'), findsNothing);
 
       server.unblockFor('user-me', 'actor-bob');
-      blocks(container).set({});
       container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
@@ -363,18 +335,13 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('a reload that fails after the set changed keeps the rows', (
+    testWidgets('a reload that fails after the signal keeps the rows', (
       tester,
     ) async {
-      final container = await pump(
-        tester,
-        location: _trailsPath,
-        blocked: {'actor-eve'},
-      );
+      final container = await pump(tester, location: _trailsPath);
       expect(find.text('trail_1_of_bob'), findsOneWidget);
       server.respondWith('POST', _trailsPath, 500, {'message': 'broken'});
 
-      blocks(container).set({});
       container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
@@ -382,7 +349,7 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('a reload that fails without a set change shows the error', (
+    testWidgets('a reload that fails without the signal shows the error', (
       tester,
     ) async {
       final container = await pump(tester, location: _trailsPath);
@@ -395,9 +362,7 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('an unsynced own trail stays whatever the block set holds', (
-      tester,
-    ) async {
+    testWidgets('an unsynced own trail shows', (tester) async {
       final unsynced = Trail.empty().copyWith(
         name: 'Unsynced Trail',
         id: '',
@@ -416,7 +381,6 @@ void main() {
       await pump(
         tester,
         location: '/profile/@tester/trails',
-        blocked: {'actor-bob', 'actor-me'},
         overrides: [
           profileTrailsProvider('@tester')
               .overrideWith(() => _StubOwnTrails(state)),
@@ -441,7 +405,6 @@ void main() {
         tester,
         location: _listsPath,
         revealed: 'actor-bob',
-        blocked: {'actor-bob'},
         size: const Size(800, 700),
       );
 
@@ -461,7 +424,7 @@ void main() {
       tester,
     ) async {
       server.blockFor('user-me', 'actor-bob');
-      await pump(tester, location: _listsPath, blocked: {'actor-bob'});
+      await pump(tester, location: _listsPath);
 
       expect(server.requestsOf('POST', _listsPath), isNotEmpty);
       expect(revealParams(), everyElement(isNull));
@@ -470,67 +433,69 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('a block while the screen is open empties it without a '
-        'request', (tester) async {
+    testWidgets('the rows the server returns show whatever the block set of '
+        'the device holds', (tester) async {
+      server.respondWith('POST', _listsPath, 200, {
+        'hits': [for (final l in server.lists) l.toSearchHit()],
+        'totalPages': 1,
+      });
+      await pump(tester, location: _listsPath, deviceBlocked: {'actor-bob'});
+
+      expect(find.text('list_1_of_bob'), findsOneWidget);
+      expect(find.text('No public lists yet'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('a block empties the screen once the reload is answered', (
+      tester,
+    ) async {
       final container = await pump(tester, location: _listsPath);
       expect(find.text('list_1_of_bob'), findsOneWidget);
-      final requestsBefore = server.requests.length;
-      server.respondWith('POST', _listsPath, 500, {'message': 'broken'});
 
-      blocks(container).set({'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('list_1_of_bob'), findsNothing);
       expect(find.text('No public lists yet'), findsOneWidget);
-      expect(server.requests.length, requestsBefore);
       await unmount(tester);
     });
 
-    testWidgets('hidden rows load no further page of that profile', (
+    testWidgets('after a block the reload leaves no further page to load', (
       tester,
     ) async {
       server.profilePageSize = 2;
       final container = await pump(tester, location: _listsPath);
-      final pagesBefore = server.requestsOf('POST', _listsPath).length;
 
-      blocks(container).set({'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('No public lists yet'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(server.requestsOf('POST', _listsPath).length, pagesBefore);
       await unmount(tester);
     });
 
-    testWidgets("a remote profile's rows carry the id of their own server and "
-        'still go with a block', (tester) async {
-      server.respondWith('POST', _listsPath, 200, {
-        'hits': [const TestList('list_r_of_bob', 'remote-bob').toSearchHit()],
-        'totalPages': 1,
-      });
+    testWidgets('an unblock brings the rows back', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
       final container = await pump(tester, location: _listsPath);
-      expect(find.text('list_r_of_bob'), findsOneWidget);
+      expect(find.text('list_1_of_bob'), findsNothing);
 
-      blocks(container).set({'actor-bob'});
+      server.unblockFor('user-me', 'actor-bob');
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
-      expect(find.text('list_r_of_bob'), findsNothing);
-      expect(find.text('No public lists yet'), findsOneWidget);
+      expect(find.text('list_1_of_bob'), findsOneWidget);
       await unmount(tester);
     });
 
-    testWidgets('a reload that fails after the set changed keeps the rows', (
+    testWidgets('a reload that fails after the signal keeps the rows', (
       tester,
     ) async {
-      final container = await pump(
-        tester,
-        location: _listsPath,
-        blocked: {'actor-eve'},
-      );
+      final container = await pump(tester, location: _listsPath);
       expect(find.text('list_1_of_bob'), findsOneWidget);
       server.respondWith('POST', _listsPath, 500, {'message': 'broken'});
 
-      blocks(container).set({});
       container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 

@@ -11,14 +11,10 @@ import 'package:wanderer/components/trail/trail_quick_filter_bar.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_summary.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
-import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
-import 'package:wanderer/provider/profile/profile_provider.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/util/format.dart';
-import 'package:wanderer/util/moderation/blocked_content.dart';
 import 'package:wanderer/util/trail/route_location.dart';
 
 class ProfileTrailScreen extends ConsumerStatefulWidget {
@@ -42,8 +38,8 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
   late final ScrollController _scrollController;
   String _query = '';
 
-  /// Set when the block set changed, until the list loads without an error or
-  /// the user asks for a reload. While it is set, a failed reload leaves the
+  /// Set when the refresh signal fired, until the list loads without an error
+  /// or the user asks for a reload. While it is set, a failed reload leaves the
   /// rows that are already there on screen.
   bool _keepRowsOnError = false;
 
@@ -98,25 +94,13 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
     }
   }
 
-  /// The profile owner's actor id on this server, or null for the viewer's
-  /// own profile, which needs no lookup and is never blocked.
-  String? _ownerActorId() {
-    final own = ref.watch(authProvider).value?.preferredUsername;
-    if (own != null && widget.handle == '@$own') return null;
-    return ref.watch(profileProvider(widget.handle)).value?.id;
-  }
-
   @override
   Widget build(BuildContext context) {
     final trailsAsync = ref.watch(_provider);
-    final blocks = ref.watch(blockedUsersProvider);
-    final ownerActorId = _ownerActorId();
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
-    ref.listen(blockedUsersProvider, (previous, next) {
-      if (blockSetChange(previous, next) != null) _keepRowsOnError = true;
-    });
+    ref.listen(contentRefreshProvider, (_, _) => _keepRowsOnError = true);
     ref.listen(_provider, (_, next) {
       if (next.hasValue && !next.hasError && !next.isLoading) {
         _keepRowsOnError = false;
@@ -167,15 +151,7 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
               // already-rendered list with the skeleton.
               keepValueWhileLoading: true,
               builder: (state) {
-                final trails = profileItemsWithoutBlocked(
-                  state.trails,
-                  blocks,
-                  // A recording on this device is the viewer's own.
-                  (trail) =>
-                      trail.localId != null ? null : trail.summaryAuthorActorId,
-                  ownerActorId: ownerActorId,
-                  revealedAuthorId: widget.revealedActorId,
-                );
+                final trails = state.trails;
 
                 // Standing condition, not a one-off event -- a persistent
                 // banner, not a toast.
