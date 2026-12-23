@@ -13,7 +13,6 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/list/list_search_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/profile/follow_provider.dart';
 import 'package:wanderer/provider/profile/profile_constants.dart';
 import 'package:wanderer/provider/profile/profile_counts_provider.dart';
@@ -123,7 +122,6 @@ void main() {
       overrides: [
         apiProvider.overrideWith(() => _StubApi(dio)),
         authProvider.overrideWith(_StubAuth.new),
-        blockedUsersProvider.overrideWith(SettableBlockedUsers.new),
         ownProfileProvider.overrideWith(_CountingOwnProfile.new),
         profileTrailsProvider(_alice.handle)
             .overrideWith(_CountingProfileTrails.new),
@@ -131,7 +129,6 @@ void main() {
     );
     addTearDown(container.dispose);
     await container.read(authProvider.future);
-    container.listen(blockedUsersProvider, (_, _) {});
     container.listen(contentRefetchProvider, (_, _) {});
     return container;
   }
@@ -226,6 +223,19 @@ void main() {
 
     expect(grew(before, loads()), {for (final key in before.keys) key: 1});
   });
+
+  test(
+    'a signal asks the server for no list of the viewer\'s blocks',
+    () async {
+      final container = await start();
+      await useAll(container);
+
+      reload(container);
+      await settle();
+
+      expect(count('GET', (p) => p == '/block'), 0);
+    },
+  );
 
   test('every signal loads again, also when nothing changed', () async {
     final container = await start();

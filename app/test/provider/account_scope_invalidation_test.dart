@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/profile/profile_provider.dart';
 import 'package:wanderer/provider/region/region_provider.dart';
@@ -62,8 +61,11 @@ void main() {
       expect(accountScopedProviders, contains(searchHistoryProvider));
     });
 
-    test('contains blockedUsersProvider -- it names whom the account blocked', () {
-      expect(accountScopedProviders, contains(blockedUsersProvider));
+    test('names no provider that holds a list of the viewer\'s blocks', () {
+      expect(
+        accountScopedProviders.map((p) => p.name),
+        isNot(contains('blockedUsersProvider')),
+      );
     });
 
     test('contains no duplicate entries', () {
