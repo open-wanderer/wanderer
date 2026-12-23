@@ -1,4 +1,4 @@
-import type { Block } from "#lib/models/block.ts";
+import type { ViewerBlock } from "#lib/models/block.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { unblockUser } from "#lib/util/block_util.ts";
 import { getContext, setContext, tick } from "svelte";
@@ -22,7 +22,7 @@ export function useProfileReveal(): SetProfileRevealed {
  * Unblocks from a blocked profile tab. A failure is reported here; success
  * moves focus to the profile name so the restored page is announced from its top.
  */
-export async function unblockFromProfileTab(block: Block, acct: string): Promise<void> {
+export async function unblockFromProfileTab(block: ViewerBlock, acct: string): Promise<void> {
     try {
         await unblockUser(block, acct);
     } catch {

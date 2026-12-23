@@ -2,7 +2,7 @@
     import { refreshAll } from "$app/navigation";
     import Button from "#lib/components/base/button.svelte";
     import Dropdown, { type DropdownItem } from "#lib/components/base/dropdown.svelte";
-    import type { Block } from "#lib/models/block.ts";
+    import type { ViewerBlock } from "#lib/models/block.ts";
     import type { Follow } from "#lib/models/follow.ts";
     import type { Profile } from "#lib/models/profile.ts";
     import { blockDialog, confirmBlock } from "#lib/stores/block_dialog_store.svelte.ts";
@@ -17,7 +17,7 @@
     interface Props {
         profile: Profile;
         follow: Follow | null;
-        block: Block | null;
+        block: ViewerBlock | null;
         // Only whether someone is signed in matters here.
         user?: object | null;
         isOwnProfile: boolean;

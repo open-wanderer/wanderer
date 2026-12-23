@@ -61,13 +61,39 @@ describe("layout loader", () => {
         expect(mocks.blocks_for).not.toHaveBeenCalled();
     });
 
-    it("still looks them up for an active profile", async () => {
+    it("still looks up the follow of an active profile", async () => {
         mocks.profile_show.mockResolvedValue({ profile: active, actor });
 
         await layoutLoad(event({ actor: "viewer000000001" }));
 
         expect(mocks.follows_a_b).toHaveBeenCalledOnce();
-        expect(mocks.blocks_for).toHaveBeenCalledOnce();
+    });
+
+    it("returns the block the profile's actor carries without asking for the viewer's blocks", async () => {
+        const viewer_block = { id: "block000000001", created: "2026-12-01 10:00:00.000Z" };
+        mocks.profile_show.mockResolvedValue({ profile: active, actor: { ...actor, viewer_block } });
+
+        const data = await layoutLoad(event({ actor: "viewer000000001" }));
+
+        expect(data).toMatchObject({ block: viewer_block, isOwnProfile: false });
+        expect(mocks.blocks_for).not.toHaveBeenCalled();
+    });
+
+    it("returns no block for an actor without one", async () => {
+        mocks.profile_show.mockResolvedValue({ profile: active, actor });
+
+        const data = await layoutLoad(event({ actor: "viewer000000001" }));
+
+        expect(data).toMatchObject({ block: null });
+        expect(mocks.blocks_for).not.toHaveBeenCalled();
+    });
+
+    it("returns no block for a signed-out visitor and for the own profile", async () => {
+        const viewer_block = { id: "block000000001", created: "2026-12-01 10:00:00.000Z" };
+        mocks.profile_show.mockResolvedValue({ profile: active, actor: { ...actor, viewer_block } });
+
+        expect(await layoutLoad(event(null))).toMatchObject({ block: null });
+        expect(await layoutLoad(event({ actor: active.id }))).toMatchObject({ block: null, isOwnProfile: true });
     });
 });
 

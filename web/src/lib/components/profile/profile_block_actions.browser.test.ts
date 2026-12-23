@@ -2,7 +2,7 @@ import { flushSync, mount, tick, unmount } from "svelte";
 import { addMessages, init } from "svelte-i18n";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "#lib/i18n/locales/en.json";
-import type { Block } from "#lib/models/block.ts";
+import type { Block, ViewerBlock } from "#lib/models/block.ts";
 import type { Follow } from "#lib/models/follow.ts";
 import type { Profile } from "#lib/models/profile.ts";
 import { blockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
@@ -51,7 +51,7 @@ const profile: Profile = {
     createdAt: "2026-01-01T00:00:00Z",
 };
 
-const existingBlock = { id: "bbbbbbbbbbbbbbb", blocker: "ccccccccccccccc", blocked: profile.id } as Block;
+const existingBlock: ViewerBlock = { id: "bbbbbbbbbbbbbbb", created: "2026-12-01 10:00:00.000Z" };
 
 beforeAll(() => {
     addMessages("en", messages);
@@ -91,7 +91,7 @@ afterEach(async () => {
 
 type Props = {
     follow?: Follow | null;
-    block?: Block | null;
+    block?: ViewerBlock | null;
     user?: { actor?: string } | null;
     isOwnProfile?: boolean;
     reportable?: boolean;

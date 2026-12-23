@@ -2,7 +2,7 @@ import { flushSync, mount, tick, unmount } from "svelte";
 import { addMessages, init } from "svelte-i18n";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "#lib/i18n/locales/en.json";
-import type { Block } from "#lib/models/block.ts";
+import type { Block, ViewerBlock } from "#lib/models/block.ts";
 import type { FeedItem } from "#lib/models/feed.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
@@ -113,7 +113,7 @@ function pageData(overrides: Record<string, unknown> = {}, isLocal = true) {
         },
         actor: { id: ACTOR, is_local: isLocal },
         isOwnProfile: false,
-        block: null as Block | null,
+        block: null as ViewerBlock | null,
         lists: [],
         // The other server's answer holds that server's author id and trail id.
         feed: feedOf([feedRow("f1", "remoteitem00001", isLocal ? ACTOR : REMOTE_AUTHOR, host)]),
@@ -121,7 +121,8 @@ function pageData(overrides: Record<string, unknown> = {}, isLocal = true) {
     };
 }
 
-const row = { id: "kkkkkkkkkkkkkkk", blocker: VIEWER, blocked: ACTOR } as Block;
+const row = { id: "kkkkkkkkkkkkkkk", blocker: VIEWER, blocked: ACTOR, created: "2026-12-01 10:00:00.000Z" } as Block;
+const viewerBlock: ViewerBlock = { id: row.id!, created: row.created! };
 const copy = {
     id: "localcopy00001",
     name: "Trail remoteitem00001",
@@ -158,7 +159,6 @@ beforeEach(() => {
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
     currentUser.set({ id: "uuuuuuuuuuuuuuu", actor: VIEWER } as never);
     vi.mocked(blocks_create).mockResolvedValue(row);
-    vi.mocked(blocks_for).mockResolvedValue(row);
     vi.mocked(blocks_delete).mockResolvedValue(undefined as never);
     vi.mocked(trails_show).mockResolvedValue(copy);
     vi.mocked(showBlockedNotice).mockResolvedValue(undefined);
@@ -309,7 +309,7 @@ describe("a revealed profile", () => {
     });
 
     it("offers Report trail and Unblock user and runs the profile's own unblock", async () => {
-        const data = pageData({ block: row });
+        const data = pageData({ block: viewerBlock });
         const target = mountPage(data);
         await reveal(target);
 
@@ -320,12 +320,13 @@ describe("a revealed profile", () => {
         choose(target, "Unblock user");
         await settle();
 
-        expect(unblockFromProfileTab).toHaveBeenCalledExactlyOnceWith(row, "@eve@wanderer.test");
+        expect(unblockFromProfileTab).toHaveBeenCalledExactlyOnceWith(viewerBlock, "@eve@wanderer.test");
         expect(blocks_delete).not.toHaveBeenCalled();
+        expect(blocks_for).not.toHaveBeenCalled();
     });
 
     it("still reports, and the report offers no block", async () => {
-        const target = mountPage(pageData({ block: row }));
+        const target = mountPage(pageData({ block: viewerBlock }));
         await reveal(target);
         await openMenu(target);
         choose(target, "Report trail");
