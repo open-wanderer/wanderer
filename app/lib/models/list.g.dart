@@ -42,6 +42,9 @@ _WandererList _$WandererListFromJson(Map<String, dynamic> json) =>
           ? null
           : DateTime.parse(json['updated'] as String),
       author: json['author'] as String? ?? '000000000000000',
+      viewerBlock: json['viewer_block'] == null
+          ? null
+          : ViewerBlock.fromJson(json['viewer_block'] as Map<String, dynamic>),
     );
 
 Map<String, dynamic> _$WandererListToJson(_WandererList instance) =>

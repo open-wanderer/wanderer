@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/models/list.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/viewer_block.dart';
 
@@ -81,6 +82,27 @@ void main() {
 
       expect(actor.toJson().containsKey('viewer_block'), isFalse);
       expect(actor.toJson().containsKey('viewerBlock'), isFalse);
+    });
+  });
+
+  group('WandererList.viewerBlock', () {
+    const listJson = {'id': 'list-1', 'name': 'A list'};
+
+    test('is read from viewer_block', () {
+      final list = WandererList.fromJson({...listJson, 'viewer_block': block});
+
+      expect(list.viewerBlock?.id, 'blk000000000001');
+    });
+
+    test('is null when the answer has no viewer_block', () {
+      expect(WandererList.fromJson(listJson).viewerBlock, isNull);
+    });
+
+    test('is not written back to JSON', () {
+      final list = WandererList.fromJson({...listJson, 'viewer_block': block});
+
+      expect(list.toJson().containsKey('viewer_block'), isFalse);
+      expect(list.toJson().containsKey('viewerBlock'), isFalse);
     });
   });
 }

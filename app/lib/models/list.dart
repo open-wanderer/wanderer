@@ -2,6 +2,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:wanderer/models/list_summary.dart';
 import 'package:wanderer/models/record.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/viewer_block.dart';
 
 import 'actor.dart';
 
@@ -40,6 +41,11 @@ abstract class WandererList
     DateTime? created,
     DateTime? updated,
     @Default('000000000000000') String author,
+
+    /// The block of the signed-in user that covers [author], as the server
+    /// answered.
+    @JsonKey(name: 'viewer_block', includeToJson: false)
+    ViewerBlock? viewerBlock,
   }) = _WandererList;
 
   const WandererList._();

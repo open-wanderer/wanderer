@@ -689,9 +689,9 @@ class ModerationTestServer implements HttpClientAdapter {
   }
 
   /// A list with its author and trails. The server still answers for a list
-  /// of a blocked author, but leaves the trails of blocked authors out of the
-  /// expanded trails unless `show_blocked` names the author. The raw trail ids
-  /// stay.
+  /// of a blocked author and adds the viewer's block to it, but leaves the
+  /// trails of blocked authors out of the expanded trails unless
+  /// `show_blocked` names the author. The raw trail ids stay.
   ResponseBody _listDetail(String who, String id, Map<String, dynamic> query) {
     final list = lists.where((l) => l.id == id).firstOrNull;
     if (list == null) return _json({}, 404);

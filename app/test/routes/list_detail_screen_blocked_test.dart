@@ -211,9 +211,6 @@ void main() {
     return container;
   }
 
-  SettableBlockedUsers blocks(ProviderContainer c) =>
-      c.read(blockedUsersProvider.notifier) as SettableBlockedUsers;
-
   Future<void> unmount(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
@@ -326,30 +323,31 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('keeps the skeleton while the block set loads', (tester) async {
-      final hold = server.hold('GET', '/block');
+    testWidgets('shows the notice without waiting for the block list', (
+      tester,
+    ) async {
+      final blockList = server.hold('GET', '/block');
       await pump(tester);
 
-      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.text('Mock List Name'), findsNothing);
       expect(find.text('list_of_bob'), findsNothing);
-      expect(rowOf('trail_of_bob'), findsNothing);
-      expect(find.text('Mock List Name'), findsOneWidget);
-      expect(menuButton, findsNothing);
+      expect(menuButton, findsOneWidget);
 
-      hold.complete();
+      blockList.complete();
       await settle(tester);
       expect(find.byType(BlockedNotice), findsOneWidget);
       await unmount(tester);
     });
 
-    testWidgets('shows the list when the block set could not be loaded', (
+    testWidgets('shows the notice when the block list could not be loaded', (
       tester,
     ) async {
       server.respondWith('GET', '/block', 500, {'message': 'broken'});
       await pump(tester);
 
-      expect(find.byType(BlockedNotice), findsNothing);
-      expect(find.text('list_of_bob'), findsOneWidget);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.text('list_of_bob'), findsNothing);
       await unmount(tester);
     });
 
@@ -467,7 +465,7 @@ void main() {
 
     testWidgets('after Hide content again an unblock shows the list as the '
         'server has it now', (tester) async {
-      final container = await pump(tester, settable: {'actor-bob'});
+      final container = await pump(tester);
       await showAnyway(tester);
       await tester.tap(find.text('Hide content again'));
       await settle(tester);
@@ -479,7 +477,6 @@ void main() {
       );
       server.trails.add(const TestTrail('trail_of_new', 'actor-eve'));
       server.unblockFor('user-me', 'actor-bob');
-      blocks(container).set({});
       container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
@@ -510,12 +507,12 @@ void main() {
     testWidgets('an unblock from another device ends the reveal', (
       tester,
     ) async {
-      final container = await pump(tester, settable: {'actor-bob'});
+      final container = await pump(tester);
       await showAnyway(tester);
       expect(find.byType(BlockedRevealBar), findsOneWidget);
 
       server.unblockFor('user-me', 'actor-bob');
-      blocks(container).set({});
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.byType(BlockedRevealBar), findsNothing);
@@ -565,6 +562,206 @@ void main() {
     });
   });
 
+  group('the list decides from its own record', () {
+    testWidgets('a list without viewer_block shows the list whatever the '
+        'block set holds', (tester) async {
+      await pump(tester, settable: {'actor-bob'});
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('list_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a list with viewer_block shows the notice whatever the '
+        'block set holds', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+
+      await pump(tester, settable: {});
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.text('list_of_bob'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('the trails of the answer are shown whatever the block set '
+        'holds', (tester) async {
+      await pump(tester, settable: {'actor-eve', 'actor-bob'});
+
+      expect(rowOf('trail_of_bob'), findsOneWidget);
+      expect(rowOf('trail_of_eve'), findsOneWidget);
+      expect(find.text('2 Trails'), findsOneWidget);
+      expect(markerCount(tester), 2);
+      await unmount(tester);
+    });
+
+    testWidgets('the full-screen map shows the trails of the answer', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        location: '/list/list_of_bob/map',
+        settable: {'actor-eve', 'actor-bob'},
+      );
+
+      expect(markerCount(tester), 2);
+      await unmount(tester);
+    });
+
+    testWidgets('the menu offers Unblock user from the list and lifts the '
+        'block it names', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+      await pump(tester, settable: {});
+
+      await openMenu(tester);
+      expect(menuItem('Unblock user'), findsOneWidget);
+      expect(menuItem('Block user'), findsNothing);
+      await tester.tap(menuItem('Unblock user'));
+      await settle(tester);
+
+      expect(server.requestsOf('DELETE', '/block/').map((r) => r.path), [
+        '/block/blk000000000001',
+      ]);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(rowOf('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('the menu offers Block user on a list without viewer_block', (
+      tester,
+    ) async {
+      await pump(tester, settable: {});
+
+      await openMenu(tester);
+      expect(menuItem('Block user'), findsOneWidget);
+      expect(menuItem('Unblock user'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('a block made from the menu switches the screen before the '
+        'list is read again', (tester) async {
+      await pump(tester, settable: {});
+      final reload = server.hold('GET', '/list/list_of_bob');
+
+      await blockFromMenu(tester);
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(TrailListItem), findsNothing);
+      await openMenu(tester);
+      expect(menuItem('Unblock user'), findsOneWidget);
+      await tester.tapAt(const Offset(2, 2));
+      await settle(tester);
+
+      reload.complete();
+      await settle(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('Unblock user in that menu lifts the block the action made', (
+      tester,
+    ) async {
+      await pump(tester, settable: {});
+      final reload = server.hold('GET', '/list/list_of_bob');
+      await blockFromMenu(tester);
+
+      await openMenu(tester);
+      await tester.tap(menuItem('Unblock user'));
+      await settle(tester);
+
+      expect(server.requestsOf('DELETE', '/block/').map((r) => r.path), [
+        '/block/blk000000000001',
+      ]);
+      reload.complete();
+      await settle(tester);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(rowOf('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('an unblock switches the screen before the list is read '
+        'again', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+      await pump(tester);
+      final reload = server.hold('GET', '/list/list_of_bob');
+
+      await tester.tap(inNotice('Unblock user'));
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('Mock List Name'), findsOneWidget);
+      reload.complete();
+      await settle(tester);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('Mock List Name'), findsNothing);
+      expect(rowOf('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a block made here ends when a later load shows none', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      await blockFromMenu(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+
+      server.unblockFor('user-me', 'actor-bob');
+      container.read(contentRefreshProvider.notifier).reload();
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(rowOf('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a load that fails keeps the notice on screen', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+      final container = await pump(tester);
+      server.respondWith('GET', '/list/list_of_bob', 500, {'message': 'x'});
+
+      container.read(contentRefreshProvider.notifier).reload();
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(WandererError), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('a load that fails keeps the list on screen', (tester) async {
+      final container = await pump(tester);
+      server.respondWith('GET', '/list/list_of_bob', 500, {'message': 'x'});
+
+      container.read(contentRefreshProvider.notifier).reload();
+      await settle(tester);
+
+      expect(find.byType(WandererError), findsNothing);
+      expect(rowOf('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a revealed list offers Unblock user with the block of the '
+        'record', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+      await pump(tester, settable: {});
+      await showAnyway(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BlockedRevealBar),
+          matching: find.text('Unblock user'),
+        ),
+      );
+      await settle(tester);
+
+      expect(server.requestsOf('DELETE', '/block/').map((r) => r.path), [
+        '/block/blk000000000001',
+      ]);
+      expect(find.byType(BlockedRevealBar), findsNothing);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(rowOf('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+  });
+
   group('the full-screen map', () {
     testWidgets('without the reveal shows none of the blocked user\'s trails', (
       tester,
@@ -588,14 +785,11 @@ void main() {
     testWidgets('keeps out the trails of a user blocked while it is open', (
       tester,
     ) async {
-      final container = await pump(
-        tester,
-        location: '/list/list_of_bob/map',
-        settable: {},
-      );
+      final container = await pump(tester, location: '/list/list_of_bob/map');
       expect(markerCount(tester), 2);
 
-      blocks(container).set({'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(markerCount(tester), 1);
@@ -655,16 +849,13 @@ void main() {
     testWidgets('drops the trails and the totals when the block happens while '
         'it is open', (tester) async {
       server.unblockFor('user-me', 'actor-bob');
-      final container = await pump(
-        tester,
-        location: '/list/list_of_me',
-        settable: {},
-      );
+      final container = await pump(tester, location: '/list/list_of_me');
       expect(find.text('2 Trails'), findsOneWidget);
       expect(find.text('2.00 km'), findsOneWidget);
       expect(markerCount(tester), 2);
 
-      blocks(container).set({'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(rowOf('trail_of_bob'), findsNothing);

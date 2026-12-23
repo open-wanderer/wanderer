@@ -321,7 +321,9 @@ $ActorCopyWith<$Res>? get author {
 /// @nodoc
 mixin _$WandererList {
 
- String get id; String get collectionId; String get name; bool get public; String? get description; String? get avatar; List<String> get trails; String? get iri; ListExpand? get expand; DateTime? get created; DateTime? get updated; String get author;
+ String get id; String get collectionId; String get name; bool get public; String? get description; String? get avatar; List<String> get trails; String? get iri; ListExpand? get expand; DateTime? get created; DateTime? get updated; String get author;/// The block of the signed-in user that covers [author], as the server
+/// answered.
+@JsonKey(name: 'viewer_block', includeToJson: false) ViewerBlock? get viewerBlock;
 /// Create a copy of WandererList
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -335,20 +337,20 @@ $WandererListCopyWith<WandererList> get copyWith => _$WandererListCopyWithImpl<W
 @override
 bool operator ==(Object other) {
   final _this = this as WandererList;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is WandererList&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.collectionId, _this.collectionId) || other.collectionId == _this.collectionId)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.public, _this.public) || other.public == _this.public)&&(identical(other.description, _this.description) || other.description == _this.description)&&(identical(other.avatar, _this.avatar) || other.avatar == _this.avatar)&&const DeepCollectionEquality().equals(other.trails, _this.trails)&&(identical(other.iri, _this.iri) || other.iri == _this.iri)&&(identical(other.expand, _this.expand) || other.expand == _this.expand)&&(identical(other.created, _this.created) || other.created == _this.created)&&(identical(other.updated, _this.updated) || other.updated == _this.updated)&&(identical(other.author, _this.author) || other.author == _this.author));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is WandererList&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.collectionId, _this.collectionId) || other.collectionId == _this.collectionId)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.public, _this.public) || other.public == _this.public)&&(identical(other.description, _this.description) || other.description == _this.description)&&(identical(other.avatar, _this.avatar) || other.avatar == _this.avatar)&&const DeepCollectionEquality().equals(other.trails, _this.trails)&&(identical(other.iri, _this.iri) || other.iri == _this.iri)&&(identical(other.expand, _this.expand) || other.expand == _this.expand)&&(identical(other.created, _this.created) || other.created == _this.created)&&(identical(other.updated, _this.updated) || other.updated == _this.updated)&&(identical(other.author, _this.author) || other.author == _this.author)&&(identical(other.viewerBlock, _this.viewerBlock) || other.viewerBlock == _this.viewerBlock));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as WandererList;
-  return Object.hash(runtimeType,_this.id,_this.collectionId,_this.name,_this.public,_this.description,_this.avatar,const DeepCollectionEquality().hash(_this.trails),_this.iri,_this.expand,_this.created,_this.updated,_this.author);
+  return Object.hash(runtimeType,_this.id,_this.collectionId,_this.name,_this.public,_this.description,_this.avatar,const DeepCollectionEquality().hash(_this.trails),_this.iri,_this.expand,_this.created,_this.updated,_this.author,_this.viewerBlock);
 }
 
 @override
 String toString() {
   final _this = this as WandererList;
-  return 'WandererList(id: ${_this.id}, collectionId: ${_this.collectionId}, name: ${_this.name}, public: ${_this.public}, description: ${_this.description}, avatar: ${_this.avatar}, trails: ${_this.trails}, iri: ${_this.iri}, expand: ${_this.expand}, created: ${_this.created}, updated: ${_this.updated}, author: ${_this.author})';
+  return 'WandererList(id: ${_this.id}, collectionId: ${_this.collectionId}, name: ${_this.name}, public: ${_this.public}, description: ${_this.description}, avatar: ${_this.avatar}, trails: ${_this.trails}, iri: ${_this.iri}, expand: ${_this.expand}, created: ${_this.created}, updated: ${_this.updated}, author: ${_this.author}, viewerBlock: ${_this.viewerBlock})';
 }
 
 
@@ -359,11 +361,11 @@ abstract mixin class $WandererListCopyWith<$Res>  {
   factory $WandererListCopyWith(WandererList value, $Res Function(WandererList) _then) = _$WandererListCopyWithImpl;
 @useResult
 $Res call({
- String id, String collectionId, String name, bool public, String? description, String? avatar, List<String> trails, String? iri, ListExpand? expand, DateTime? created, DateTime? updated, String author
+ String id, String collectionId, String name, bool public, String? description, String? avatar, List<String> trails, String? iri, ListExpand? expand, DateTime? created, DateTime? updated, String author,@JsonKey(name: 'viewer_block', includeToJson: false) ViewerBlock? viewerBlock
 });
 
 
-$ListExpandCopyWith<$Res>? get expand;
+$ListExpandCopyWith<$Res>? get expand;$ViewerBlockCopyWith<$Res>? get viewerBlock;
 
 }
 /// @nodoc
@@ -376,7 +378,7 @@ class _$WandererListCopyWithImpl<$Res>
 
 /// Create a copy of WandererList
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? collectionId = null,Object? name = null,Object? public = null,Object? description = freezed,Object? avatar = freezed,Object? trails = null,Object? iri = freezed,Object? expand = freezed,Object? created = freezed,Object? updated = freezed,Object? author = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? collectionId = null,Object? name = null,Object? public = null,Object? description = freezed,Object? avatar = freezed,Object? trails = null,Object? iri = freezed,Object? expand = freezed,Object? created = freezed,Object? updated = freezed,Object? author = null,Object? viewerBlock = freezed,}) {
   return _then(WandererList(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,collectionId: null == collectionId ? _self.collectionId : collectionId // ignore: cast_nullable_to_non_nullable
@@ -390,7 +392,8 @@ as String?,expand: freezed == expand ? _self.expand : expand // ignore: cast_nul
 as ListExpand?,created: freezed == created ? _self.created : created // ignore: cast_nullable_to_non_nullable
 as DateTime?,updated: freezed == updated ? _self.updated : updated // ignore: cast_nullable_to_non_nullable
 as DateTime?,author: null == author ? _self.author : author // ignore: cast_nullable_to_non_nullable
-as String,
+as String,viewerBlock: freezed == viewerBlock ? _self.viewerBlock : viewerBlock // ignore: cast_nullable_to_non_nullable
+as ViewerBlock?,
   ));
 }
 /// Create a copy of WandererList
@@ -404,6 +407,18 @@ $ListExpandCopyWith<$Res>? get expand {
 
   return $ListExpandCopyWith<$Res>(_self.expand!, (value) {
     return _then(_self.copyWith(expand: value));
+  });
+}/// Create a copy of WandererList
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$ViewerBlockCopyWith<$Res>? get viewerBlock {
+    if (_self.viewerBlock == null) {
+    return null;
+  }
+
+  return $ViewerBlockCopyWith<$Res>(_self.viewerBlock!, (value) {
+    return _then(_self.copyWith(viewerBlock: value));
   });
 }
 }
@@ -487,10 +502,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String collectionId,  String name,  bool public,  String? description,  String? avatar,  List<String> trails,  String? iri,  ListExpand? expand,  DateTime? created,  DateTime? updated,  String author)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String collectionId,  String name,  bool public,  String? description,  String? avatar,  List<String> trails,  String? iri,  ListExpand? expand,  DateTime? created,  DateTime? updated,  String author, @JsonKey(name: 'viewer_block', includeToJson: false)  ViewerBlock? viewerBlock)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _WandererList() when $default != null:
-return $default(_that.id,_that.collectionId,_that.name,_that.public,_that.description,_that.avatar,_that.trails,_that.iri,_that.expand,_that.created,_that.updated,_that.author);case _:
+return $default(_that.id,_that.collectionId,_that.name,_that.public,_that.description,_that.avatar,_that.trails,_that.iri,_that.expand,_that.created,_that.updated,_that.author,_that.viewerBlock);case _:
   return orElse();
 
 }
@@ -508,10 +523,10 @@ return $default(_that.id,_that.collectionId,_that.name,_that.public,_that.descri
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String collectionId,  String name,  bool public,  String? description,  String? avatar,  List<String> trails,  String? iri,  ListExpand? expand,  DateTime? created,  DateTime? updated,  String author)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String collectionId,  String name,  bool public,  String? description,  String? avatar,  List<String> trails,  String? iri,  ListExpand? expand,  DateTime? created,  DateTime? updated,  String author, @JsonKey(name: 'viewer_block', includeToJson: false)  ViewerBlock? viewerBlock)  $default,) {final _that = this;
 switch (_that) {
 case _WandererList():
-return $default(_that.id,_that.collectionId,_that.name,_that.public,_that.description,_that.avatar,_that.trails,_that.iri,_that.expand,_that.created,_that.updated,_that.author);case _:
+return $default(_that.id,_that.collectionId,_that.name,_that.public,_that.description,_that.avatar,_that.trails,_that.iri,_that.expand,_that.created,_that.updated,_that.author,_that.viewerBlock);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -528,10 +543,10 @@ return $default(_that.id,_that.collectionId,_that.name,_that.public,_that.descri
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String collectionId,  String name,  bool public,  String? description,  String? avatar,  List<String> trails,  String? iri,  ListExpand? expand,  DateTime? created,  DateTime? updated,  String author)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String collectionId,  String name,  bool public,  String? description,  String? avatar,  List<String> trails,  String? iri,  ListExpand? expand,  DateTime? created,  DateTime? updated,  String author, @JsonKey(name: 'viewer_block', includeToJson: false)  ViewerBlock? viewerBlock)?  $default,) {final _that = this;
 switch (_that) {
 case _WandererList() when $default != null:
-return $default(_that.id,_that.collectionId,_that.name,_that.public,_that.description,_that.avatar,_that.trails,_that.iri,_that.expand,_that.created,_that.updated,_that.author);case _:
+return $default(_that.id,_that.collectionId,_that.name,_that.public,_that.description,_that.avatar,_that.trails,_that.iri,_that.expand,_that.created,_that.updated,_that.author,_that.viewerBlock);case _:
   return null;
 
 }
@@ -543,7 +558,7 @@ return $default(_that.id,_that.collectionId,_that.name,_that.public,_that.descri
 @JsonSerializable()
 
 class _WandererList extends WandererList {
-  const _WandererList({required this.id, this.collectionId = 'lists', required this.name, this.public = false, this.description, this.avatar,  List<String> trails = const [], this.iri, this.expand, this.created, this.updated, this.author = '000000000000000'}): _trails = trails,super._();
+  const _WandererList({required this.id, this.collectionId = 'lists', required this.name, this.public = false, this.description, this.avatar,  List<String> trails = const [], this.iri, this.expand, this.created, this.updated, this.author = '000000000000000', @JsonKey(name: 'viewer_block', includeToJson: false) this.viewerBlock}): _trails = trails,super._();
   factory _WandererList.fromJson(Map<String, dynamic> json) => _$WandererListFromJson(json);
 
 @override final  String id;
@@ -564,6 +579,9 @@ class _WandererList extends WandererList {
 @override final  DateTime? created;
 @override final  DateTime? updated;
 @override@JsonKey() final  String author;
+/// The block of the signed-in user that covers [author], as the server
+/// answered.
+@override@JsonKey(name: 'viewer_block', includeToJson: false) final  ViewerBlock? viewerBlock;
 
 /// Create a copy of WandererList
 /// with the given fields replaced by the non-null parameter values.
@@ -578,18 +596,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _WandererList&&(identical(other.id, id) || other.id == id)&&(identical(other.collectionId, collectionId) || other.collectionId == collectionId)&&(identical(other.name, name) || other.name == name)&&(identical(other.public, public) || other.public == public)&&(identical(other.description, description) || other.description == description)&&(identical(other.avatar, avatar) || other.avatar == avatar)&&const DeepCollectionEquality().equals(other.trails, _trails)&&(identical(other.iri, iri) || other.iri == iri)&&(identical(other.expand, expand) || other.expand == expand)&&(identical(other.created, created) || other.created == created)&&(identical(other.updated, updated) || other.updated == updated)&&(identical(other.author, author) || other.author == author));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _WandererList&&(identical(other.id, id) || other.id == id)&&(identical(other.collectionId, collectionId) || other.collectionId == collectionId)&&(identical(other.name, name) || other.name == name)&&(identical(other.public, public) || other.public == public)&&(identical(other.description, description) || other.description == description)&&(identical(other.avatar, avatar) || other.avatar == avatar)&&const DeepCollectionEquality().equals(other.trails, _trails)&&(identical(other.iri, iri) || other.iri == iri)&&(identical(other.expand, expand) || other.expand == expand)&&(identical(other.created, created) || other.created == created)&&(identical(other.updated, updated) || other.updated == updated)&&(identical(other.author, author) || other.author == author)&&(identical(other.viewerBlock, viewerBlock) || other.viewerBlock == viewerBlock));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,collectionId,name,public,description,avatar,const DeepCollectionEquality().hash(_trails),iri,expand,created,updated,author);
+    return Object.hash(runtimeType,id,collectionId,name,public,description,avatar,const DeepCollectionEquality().hash(_trails),iri,expand,created,updated,author,viewerBlock);
 }
 
 @override
 String toString() {
-    return 'WandererList(id: $id, collectionId: $collectionId, name: $name, public: $public, description: $description, avatar: $avatar, trails: $trails, iri: $iri, expand: $expand, created: $created, updated: $updated, author: $author)';
+    return 'WandererList(id: $id, collectionId: $collectionId, name: $name, public: $public, description: $description, avatar: $avatar, trails: $trails, iri: $iri, expand: $expand, created: $created, updated: $updated, author: $author, viewerBlock: $viewerBlock)';
 }
 
 
@@ -600,11 +618,11 @@ abstract mixin class _$WandererListCopyWith<$Res> implements $WandererListCopyWi
   factory _$WandererListCopyWith(_WandererList value, $Res Function(_WandererList) _then) = __$WandererListCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String collectionId, String name, bool public, String? description, String? avatar, List<String> trails, String? iri, ListExpand? expand, DateTime? created, DateTime? updated, String author
+ String id, String collectionId, String name, bool public, String? description, String? avatar, List<String> trails, String? iri, ListExpand? expand, DateTime? created, DateTime? updated, String author,@JsonKey(name: 'viewer_block', includeToJson: false) ViewerBlock? viewerBlock
 });
 
 
-@override $ListExpandCopyWith<$Res>? get expand;
+@override $ListExpandCopyWith<$Res>? get expand;@override $ViewerBlockCopyWith<$Res>? get viewerBlock;
 
 }
 /// @nodoc
@@ -617,7 +635,7 @@ class __$WandererListCopyWithImpl<$Res>
 
 /// Create a copy of WandererList
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? collectionId = null,Object? name = null,Object? public = null,Object? description = freezed,Object? avatar = freezed,Object? trails = null,Object? iri = freezed,Object? expand = freezed,Object? created = freezed,Object? updated = freezed,Object? author = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? collectionId = null,Object? name = null,Object? public = null,Object? description = freezed,Object? avatar = freezed,Object? trails = null,Object? iri = freezed,Object? expand = freezed,Object? created = freezed,Object? updated = freezed,Object? author = null,Object? viewerBlock = freezed,}) {
   return _then(_WandererList(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,collectionId: null == collectionId ? _self.collectionId : collectionId // ignore: cast_nullable_to_non_nullable
@@ -631,7 +649,8 @@ as String?,expand: freezed == expand ? _self.expand : expand // ignore: cast_nul
 as ListExpand?,created: freezed == created ? _self.created : created // ignore: cast_nullable_to_non_nullable
 as DateTime?,updated: freezed == updated ? _self.updated : updated // ignore: cast_nullable_to_non_nullable
 as DateTime?,author: null == author ? _self.author : author // ignore: cast_nullable_to_non_nullable
-as String,
+as String,viewerBlock: freezed == viewerBlock ? _self.viewerBlock : viewerBlock // ignore: cast_nullable_to_non_nullable
+as ViewerBlock?,
   ));
 }
 
@@ -646,6 +665,18 @@ $ListExpandCopyWith<$Res>? get expand {
 
   return $ListExpandCopyWith<$Res>(_self.expand!, (value) {
     return _then(_self.copyWith(expand: value));
+  });
+}/// Create a copy of WandererList
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$ViewerBlockCopyWith<$Res>? get viewerBlock {
+    if (_self.viewerBlock == null) {
+    return null;
+  }
+
+  return $ViewerBlockCopyWith<$Res>(_self.viewerBlock!, (value) {
+    return _then(_self.copyWith(viewerBlock: value));
   });
 }
 }

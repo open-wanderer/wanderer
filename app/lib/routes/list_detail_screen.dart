@@ -24,11 +24,10 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/list.dart';
 import 'package:wanderer/models/report.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/list_provider.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/image_cache.dart';
@@ -59,6 +58,18 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
   /// to see. It stands in for the provider's list until the reveal ends.
   WandererList? _revealedList;
 
+  /// The block made from this screen's menu, until a later load shows there
+  /// is none.
+  ({String authorId, ViewerBlock block})? _madeHere;
+
+  /// The block lifted from this screen. The record still names it until the
+  /// next load, and the screen no longer shows it as blocked.
+  String? _liftedBlockId;
+
+  /// Whether focus goes to the notice once a load shows the block, after a
+  /// block that came with no block to show at once.
+  bool _focusNoticeOnAnswer = false;
+
   @override
   void clearRevealed() => _revealedList = null;
 
@@ -66,13 +77,6 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    ref.listenManual(blockedUsersProvider, (previous, next) {
-      final actorId = revealTargetId;
-      if (actorId == null) return;
-      if (blockSetChange(previous, next)?.removed.contains(actorId) == true) {
-        endReveal();
-      }
-    });
   }
 
   @override
@@ -95,12 +99,80 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
     }
   }
 
+  void _onList(
+    AsyncValue<WandererList>? previous,
+    AsyncValue<WandererList> next,
+  ) {
+    // A load that replaces the list holds the old one as data meanwhile.
+    if (next is! AsyncData<WandererList> || next.isLoading) return;
+    final list = next.value;
+    final made = _madeHere;
+    if (made != null &&
+        made.authorId == list.summaryAuthorActorId &&
+        list.viewerBlock == null) {
+      setState(() => _madeHere = null);
+    }
+    endRevealIfUnblocked(list.viewerBlock ?? _madeHere?.block);
+    if (_focusNoticeOnAnswer && list.viewerBlock != null) {
+      _focusNoticeOnAnswer = false;
+      focusNotice();
+    }
+  }
+
+  /// The block that covers the author of [list] as far as this screen knows:
+  /// the one the record names or the one made from this screen, less one that
+  /// was lifted from it.
+  ViewerBlock? _blockOf(WandererList list) {
+    final made = _madeHere;
+    final block =
+        list.viewerBlock ??
+        (made != null && made.authorId == list.summaryAuthorActorId
+            ? made.block
+            : null);
+    return block != null && block.id == _liftedBlockId ? null : block;
+  }
+
+  void _onBlocked(WandererList list, ViewerBlock? block) {
+    final authorId = list.summaryAuthorActorId;
+    if (block == null || authorId == null) {
+      _focusNoticeOnAnswer = true;
+      return;
+    }
+    setState(() {
+      _madeHere = (authorId: authorId, block: block);
+      _liftedBlockId = null;
+    });
+    focusNotice();
+  }
+
+  void _onUnblocked(ViewerBlock? lifted) {
+    setState(() {
+      _madeHere = null;
+      _liftedBlockId = lifted?.id;
+    });
+    focusHeading();
+  }
+
+  Future<void> _unblock(
+    WandererList list,
+    String acct,
+    ViewerBlock? block,
+  ) async {
+    final done = await unblock(
+      actorId: list.summaryAuthorActorId!,
+      acct: acct,
+      blockId: block?.id,
+    );
+    if (done && mounted) _onUnblocked(block);
+  }
+
   @override
   Widget build(BuildContext context) {
     final listAsync = ref.watch(listProvider(widget.id));
+    ref.listen(listProvider(widget.id), _onList);
     final theme = Theme.of(context);
 
-    if (listAsync.hasError) {
+    if (listAsync.hasError && !listAsync.hasValue) {
       if (isSuspendedContent(listAsync.error!)) {
         return UnavailableContentScreen(
           title: AppLocalizations.of(context)!.content_not_available,
@@ -111,16 +183,17 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
       );
     }
 
-    final blocks = ref.watch(blockedUsersProvider);
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
     final shown = _revealedList ?? listAsync.value;
+    final block = shown == null ? null : _blockOf(shown);
     final view = shown == null
         ? BlockedView.content
-        : showsBlockedNotice(
-            blocks: blocks,
+        : blockedViewOf(
+            viewerBlock: block,
             authorId: shown.summaryAuthorActorId,
             ownActorId: ownActorId,
             isRevealed: isRevealed,
+            isDownloaded: false,
           );
     final author = shown?.expand?.author;
 
@@ -140,13 +213,14 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
           ),
         ),
         actions: [
-          if (author != null && view != BlockedView.waiting)
+          if (author != null)
             ContentActionsMenu(
               author: author,
               reportTarget: shown == null ? null : ReportTarget.list(shown),
               overContent: true,
-              onBlocked: (_) => focusNotice(),
-              onUnblocked: focusHeading,
+              viewerBlock: block,
+              onBlocked: (made) => _onBlocked(shown!, made),
+              onUnblocked: () => _onUnblocked(block),
             ),
         ],
         backgroundColor: theme.colorScheme.surface.withValues(
@@ -159,17 +233,21 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
       body: SingleChildScrollView(
         controller: _scrollController,
         child: switch (view) {
-          BlockedView.notice => _notice(shown!),
-          BlockedView.waiting => AsyncLoader<WandererList>(
-            asyncValue: const AsyncLoading<WandererList>(),
-            mockData: WandererList.mock(),
-            builder: (list) => _ListHeader(list: list),
-          ),
-          BlockedView.content => AsyncLoader<WandererList>(
+          BlockedView.notice => _notice(shown!, block),
+          _ => AsyncLoader<WandererList>(
+            // A reload that fails leaves the list on screen. After an unblock
+            // the list held was answered without the trails of the author, so
+            // the skeleton stands in until the reload lands.
             asyncValue: _revealedList != null
-                ? AsyncData(_content(_revealedList!, blocks))
-                : listAsync.whenData((list) => _content(list, blocks)),
+                ? AsyncData(_revealedList!)
+                : listAsync.hasError && listAsync.hasValue
+                ? AsyncData(listAsync.requireValue)
+                : _liftedBlockId != null &&
+                      listAsync.value?.viewerBlock?.id == _liftedBlockId
+                ? const AsyncLoading<WandererList>()
+                : listAsync,
             mockData: WandererList.mock(),
+            keepValueWhileLoading: true,
             builder: (list) => _ListHeader(
               list: list,
               headingFocus: headingFocus,
@@ -178,10 +256,7 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
                   : BlockedRevealBar(
                       isUnblocking: isUnblocking,
                       onHide: hideAgain,
-                      onUnblock: () => unblock(
-                        actorId: shown.summaryAuthorActorId!,
-                        acct: _acct(shown),
-                      ),
+                      onUnblock: () => _unblock(shown, _acct(shown), block),
                     ),
               onOpenMap: () => context.push(
                 '/list/${list.id}/map',
@@ -194,9 +269,6 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
     );
   }
 
-  WandererList _content(WandererList list, BlockedUsersState blocks) =>
-      listWithoutBlocked(list, blocks, revealedAuthorId: revealedActorId);
-
   String _acct(WandererList list) {
     final author = list.expand?.author;
     return author == null
@@ -204,7 +276,7 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
         : actorHandle(author.preferredUsername, author.domain);
   }
 
-  Widget _notice(WandererList list) {
+  Widget _notice(WandererList list, ViewerBlock? block) {
     final authorId = list.summaryAuthorActorId!;
     final acct = _acct(list);
     return Column(
@@ -220,7 +292,7 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
           isRevealing: isRevealing,
           hasRevealError: hasRevealError,
           isUnavailable: isUnavailable,
-          onUnblock: () => unblock(actorId: authorId, acct: acct),
+          onUnblock: () => _unblock(list, acct, block),
           onShowAnyway: () => reveal(
             () => fetchList(
               ref.read(apiProvider),
@@ -471,17 +543,16 @@ class _ListHeader extends ConsumerWidget {
                                 padding: const EdgeInsets.all(8.0),
                                 child: IconButton(
                                   style: IconButton.styleFrom(
-                                    backgroundColor: Theme.of(
-                                      context,
-                                    ).canvasColor,
+                                    backgroundColor: Theme.of(context)
+                                        .canvasColor,
                                   ),
                                   icon: FaIcon(
                                     FontAwesomeIcons
                                         .upRightAndDownLeftFromCenter,
                                     size: 18,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurface,
                                   ),
                                   onPressed: onOpenMap,
                                 ),

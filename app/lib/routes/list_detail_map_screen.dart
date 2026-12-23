@@ -14,14 +14,12 @@ import 'package:wanderer/components/trail/trail_list_item.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/list.dart';
 import 'package:wanderer/models/trail.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/trail/list_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/components/category/category_icon.dart';
 import 'package:wanderer/util/geo/polyline.dart';
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
-import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class ListDetailMapScreen extends ConsumerStatefulWidget {
   final String id;
@@ -79,20 +77,18 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
     final listAsync = revealed != null
         ? AsyncData(revealed)
         : ref.watch(listProvider(widget.id));
-    final blocks = ref.watch(blockedUsersProvider);
 
+    // A load that replaces the list on screen keeps it there, also when that
+    // load fails.
     return listAsync.when(
+      skipLoadingOnReload: true,
+      skipError: true,
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (err, stack) => Scaffold(
         body: WandererError(err: err, stack: stack),
       ),
-      data: (loaded) {
-        final list = listWithoutBlocked(
-          loaded,
-          blocks,
-          revealedAuthorId: revealed?.summaryAuthorActorId,
-        );
+      data: (list) {
         final trails = list.expand?.trails ?? [];
         final allCategories = ref.watch(categoryProvider).value ?? [];
         final allSubcategories = ref.watch(subcategoryProvider);
