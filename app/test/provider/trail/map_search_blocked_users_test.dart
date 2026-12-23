@@ -9,7 +9,6 @@ import 'package:maplibre/maplibre.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/trail/map_cluster_search_provider.dart';
 import 'package:wanderer/provider/trail/map_trail_search_provider.dart';
@@ -158,18 +157,13 @@ void main() {
   });
 
   /// A container whose providers are all listened to, as the map screens do.
-  Future<ProviderContainer> start({
-    Set<String> deviceBlocked = const {},
-  }) async {
+  Future<ProviderContainer> start() async {
     final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
       ..httpClientAdapter = server;
     final container = ProviderContainer(
       overrides: [
         apiProvider.overrideWith(() => _StubApi(dio)),
         authProvider.overrideWith(_StubAuth.new),
-        blockedUsersProvider.overrideWith(
-          () => SettableBlockedUsers(deviceBlocked),
-        ),
       ],
     );
     addTearDown(container.dispose);
@@ -222,15 +216,6 @@ void main() {
 
   for (final probe in [_trailProbe, _clusterProbe]) {
     group(probe.name, () {
-      test('the answer of the server shows whatever the block set of the '
-          'device holds', () async {
-        final container = await start(deviceBlocked: {'actor-bob'});
-
-        await searchAndWait(container, probe);
-
-        expect(probe.ids(container), ['trail_of_bob', 'trail_of_eve']);
-      });
-
       test('a content refresh asks for the last bounds once, without the '
           'debounce', () async {
         final container = await start();

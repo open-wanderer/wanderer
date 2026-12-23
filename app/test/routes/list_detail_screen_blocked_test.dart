@@ -1,5 +1,5 @@
-// The list detail screen and its full-screen map with the real providers, the
-// real block set and a fake server. Only the signed-in user and the map style
+// The list detail screen and its full-screen map with the real providers and a
+// fake server. Only the signed-in user and the map style
 // are replaced.
 
 import 'dart:async';
@@ -25,7 +25,6 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
@@ -133,7 +132,6 @@ void main() {
   Future<ProviderContainer> pump(
     WidgetTester tester, {
     String location = '/list/list_of_bob',
-    Set<String>? settable,
     Size size = const Size(800, 3000),
     double textScale = 1.0,
   }) async {
@@ -183,10 +181,6 @@ void main() {
           mapStyleJsonProvider.overrideWith(
             (ref) => Completer<String>().future,
           ),
-          if (settable != null)
-            blockedUsersProvider.overrideWith(
-              () => SettableBlockedUsers(settable),
-            ),
         ],
         child: MaterialApp.router(
           routerConfig: router,
@@ -205,7 +199,6 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Scaffold).first),
     );
-    container.listen(blockedUsersProvider, (_, _) {});
     container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
@@ -320,34 +313,6 @@ void main() {
       await pump(tester);
 
       expect(listRequests().map((r) => r.query['show_blocked']), [null]);
-      await unmount(tester);
-    });
-
-    testWidgets('shows the notice without waiting for the block list', (
-      tester,
-    ) async {
-      final blockList = server.hold('GET', '/block');
-      await pump(tester);
-
-      expect(find.byType(BlockedNotice), findsOneWidget);
-      expect(find.text('Mock List Name'), findsNothing);
-      expect(find.text('list_of_bob'), findsNothing);
-      expect(menuButton, findsOneWidget);
-
-      blockList.complete();
-      await settle(tester);
-      expect(find.byType(BlockedNotice), findsOneWidget);
-      await unmount(tester);
-    });
-
-    testWidgets('shows the notice when the block list could not be loaded', (
-      tester,
-    ) async {
-      server.respondWith('GET', '/block', 500, {'message': 'broken'});
-      await pump(tester);
-
-      expect(find.byType(BlockedNotice), findsOneWidget);
-      expect(find.text('list_of_bob'), findsNothing);
       await unmount(tester);
     });
 
@@ -563,29 +528,26 @@ void main() {
   });
 
   group('the list decides from its own record', () {
-    testWidgets('a list without viewer_block shows the list whatever the '
-        'block set holds', (tester) async {
-      await pump(tester, settable: {'actor-bob'});
+    testWidgets('a list without viewer_block shows the list', (tester) async {
+      await pump(tester);
 
       expect(find.byType(BlockedNotice), findsNothing);
       expect(find.text('list_of_bob'), findsOneWidget);
       await unmount(tester);
     });
 
-    testWidgets('a list with viewer_block shows the notice whatever the '
-        'block set holds', (tester) async {
+    testWidgets('a list with viewer_block shows the notice', (tester) async {
       server.blockFor('user-me', 'actor-bob');
 
-      await pump(tester, settable: {});
+      await pump(tester);
 
       expect(find.byType(BlockedNotice), findsOneWidget);
       expect(find.text('list_of_bob'), findsNothing);
       await unmount(tester);
     });
 
-    testWidgets('the trails of the answer are shown whatever the block set '
-        'holds', (tester) async {
-      await pump(tester, settable: {'actor-eve', 'actor-bob'});
+    testWidgets('the trails of the answer are all shown', (tester) async {
+      await pump(tester);
 
       expect(rowOf('trail_of_bob'), findsOneWidget);
       expect(rowOf('trail_of_eve'), findsOneWidget);
@@ -597,11 +559,7 @@ void main() {
     testWidgets('the full-screen map shows the trails of the answer', (
       tester,
     ) async {
-      await pump(
-        tester,
-        location: '/list/list_of_bob/map',
-        settable: {'actor-eve', 'actor-bob'},
-      );
+      await pump(tester, location: '/list/list_of_bob/map');
 
       expect(markerCount(tester), 2);
       await unmount(tester);
@@ -610,7 +568,7 @@ void main() {
     testWidgets('the menu offers Unblock user from the list and lifts the '
         'block it names', (tester) async {
       server.blockFor('user-me', 'actor-bob');
-      await pump(tester, settable: {});
+      await pump(tester);
 
       await openMenu(tester);
       expect(menuItem('Unblock user'), findsOneWidget);
@@ -629,7 +587,7 @@ void main() {
     testWidgets('the menu offers Block user on a list without viewer_block', (
       tester,
     ) async {
-      await pump(tester, settable: {});
+      await pump(tester);
 
       await openMenu(tester);
       expect(menuItem('Block user'), findsOneWidget);
@@ -639,7 +597,7 @@ void main() {
 
     testWidgets('a block made from the menu switches the screen before the '
         'list is read again', (tester) async {
-      await pump(tester, settable: {});
+      await pump(tester);
       final reload = server.hold('GET', '/list/list_of_bob');
 
       await blockFromMenu(tester);
@@ -660,7 +618,7 @@ void main() {
     testWidgets('Unblock user in that menu lifts the block the action made', (
       tester,
     ) async {
-      await pump(tester, settable: {});
+      await pump(tester);
       final reload = server.hold('GET', '/list/list_of_bob');
       await blockFromMenu(tester);
 
@@ -741,7 +699,7 @@ void main() {
     testWidgets('a revealed list offers Unblock user with the block of the '
         'record', (tester) async {
       server.blockFor('user-me', 'actor-bob');
-      await pump(tester, settable: {});
+      await pump(tester);
       await showAnyway(tester);
 
       await tester.tap(

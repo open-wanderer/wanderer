@@ -1,5 +1,5 @@
-// The trails and lists screens of a profile with the real paged providers, the
-// real block set listeners and a fake server. Only the signed-in user, the
+// The trails and lists screens of a profile with the real paged providers and a
+// fake server. Only the signed-in user, the
 // store and the quick filter are replaced.
 
 import 'package:dio/dio.dart';
@@ -17,7 +17,6 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/profile/profile_constants.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
@@ -128,7 +127,6 @@ void main() {
     required String location,
     String? revealed,
     Size size = const Size(800, 3000),
-    Set<String> deviceBlocked = const {},
     List<dynamic> overrides = const [],
   }) async {
     tester.view.physicalSize = size;
@@ -166,9 +164,6 @@ void main() {
           apiProvider.overrideWith(() => _StubApi(dio)),
           authProvider.overrideWith(_StubAuth.new),
           objectBoxProvider.overrideWithValue(_FakeStore()),
-          blockedUsersProvider.overrideWith(
-            () => SettableBlockedUsers(deviceBlocked),
-          ),
           trailFilterProvider('profile_trail_$_bobHandle')
               .overrideWith(() => _StubFilter()),
           trailFilterProvider('profile_trail_@tester')
@@ -262,13 +257,12 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('the rows the server returns show whatever the block set of '
-        'the device holds', (tester) async {
+    testWidgets('the rows the server returns are all shown', (tester) async {
       server.respondWith('POST', _trailsPath, 200, {
         'hits': [for (final t in server.trails) t.toSearchHit()],
         'totalPages': 1,
       });
-      await pump(tester, location: _trailsPath, deviceBlocked: {'actor-bob'});
+      await pump(tester, location: _trailsPath);
 
       expect(find.text('trail_1_of_bob'), findsOneWidget);
       expect(find.text('No public trails yet'), findsNothing);
@@ -433,13 +427,12 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('the rows the server returns show whatever the block set of '
-        'the device holds', (tester) async {
+    testWidgets('the rows the server returns are all shown', (tester) async {
       server.respondWith('POST', _listsPath, 200, {
         'hits': [for (final l in server.lists) l.toSearchHit()],
         'totalPages': 1,
       });
-      await pump(tester, location: _listsPath, deviceBlocked: {'actor-bob'});
+      await pump(tester, location: _listsPath);
 
       expect(find.text('list_1_of_bob'), findsOneWidget);
       expect(find.text('No public lists yet'), findsNothing);

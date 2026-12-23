@@ -17,7 +17,6 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/list/list_search_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/router_provider.dart' as app_router;
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/routes/library_screen.dart';
@@ -109,7 +108,6 @@ void main() {
   Future<ProviderContainer> pump(
     WidgetTester tester,
     Widget screen, {
-    Set<String> blocked = const {},
     List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = const Size(800, 1600);
@@ -125,9 +123,6 @@ void main() {
         overrides: [
           apiProvider.overrideWith(() => _StubApi(dio)),
           authProvider.overrideWith(_StubAuth.new),
-          blockedUsersProvider.overrideWith(
-            () => SettableBlockedUsers(blocked),
-          ),
           unitProvider.overrideWithValue('metric'),
           ...overrides,
         ],
@@ -187,9 +182,8 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('the lists the server returns show whatever the block set of '
-        'the device holds', (tester) async {
-      await pump(tester, const ListScreen(), blocked: {'actor-bob'});
+    testWidgets('the lists the server returns are all shown', (tester) async {
+      await pump(tester, const ListScreen());
 
       expect(find.text('l-bob'), findsOneWidget);
       expect(find.text('l-eve'), findsOneWidget);
@@ -304,9 +298,8 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('the users the server returns show whatever the block set of '
-        'the device holds', (tester) async {
-      await pump(tester, screen, blocked: {'actor-bob'});
+    testWidgets('the users the server returns are all shown', (tester) async {
+      await pump(tester, screen);
 
       expect(find.text('bob'), findsOneWidget);
       expect(find.text('carol'), findsOneWidget);
@@ -405,7 +398,6 @@ void main() {
     await pump(
       tester,
       const LibraryScreen(),
-      blocked: {'actor-bob'},
       overrides: [
         trailLibraryProvider.overrideWith(() => _StubLibrary([trail])),
         app_router.routerProvider.overrideWith(() => _StubRouter(router)),

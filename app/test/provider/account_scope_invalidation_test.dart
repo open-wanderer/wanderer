@@ -63,8 +63,10 @@ void main() {
 
     test('names no provider that holds a list of the viewer\'s blocks', () {
       expect(
-        accountScopedProviders.map((p) => p.name),
-        isNot(contains('blockedUsersProvider')),
+        accountScopedProviders.where(
+          (p) => p.name?.toLowerCase().contains('block') ?? false,
+        ),
+        isEmpty,
       );
     });
 

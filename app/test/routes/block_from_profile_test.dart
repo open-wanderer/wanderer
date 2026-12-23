@@ -1,4 +1,4 @@
-// Mounts the real profile screen with the real block set and map search. Only
+// Mounts the real profile screen with the real map search. Only
 // the HTTP adapter, the signed-in user and the store-bound providers are
 // replaced.
 
@@ -19,7 +19,6 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/profile/profile_feed_provider.dart';
 import 'package:wanderer/provider/profile/profile_lists_provider.dart';
@@ -99,7 +98,6 @@ void main() {
     double textScale = 1.0,
     bool ignoreOverflow = true,
     Duration? Function(int, Object)? retry,
-    Set<String>? settable,
   }) async {
     // The follow button's fixed 100 px slot overflows under the test
     // environment's wide fallback font; that is not what these tests are about.
@@ -154,10 +152,6 @@ void main() {
           authProvider.overrideWith(_StubAuth.new),
           unitProvider.overrideWithValue('metric'),
           trailSyncProvider.overrideWith(() => _StubTrailSync()),
-          if (settable != null)
-            blockedUsersProvider.overrideWith(
-              () => SettableBlockedUsers(settable),
-            ),
         ],
         child: MaterialApp.router(
           routerConfig: router,
@@ -235,7 +229,7 @@ void main() {
   testWidgets('declining the dialog sends nothing and keeps the profile', (
     tester,
   ) async {
-    final container = await pumpProfile(tester);
+    await pumpProfile(tester);
 
     await openMenu(tester);
     await tester.tap(menuItem('Block user'));
@@ -249,7 +243,7 @@ void main() {
     expect(server.requestsOf('PUT', '/block'), isEmpty);
     expect(find.text('Followers'), findsOneWidget);
     expect(find.byType(BlockedNotice), findsNothing);
-    expect(container.read(blockedUsersProvider).actorIds, isEmpty);
+    expect(server.blockedBy('user-me'), isEmpty);
     await unmount(tester);
   });
 
@@ -433,7 +427,7 @@ void main() {
     expect(toastTexts(container), [
       'The user could not be blocked. Please try again.',
     ]);
-    expect(container.read(blockedUsersProvider).actorIds, isEmpty);
+    expect(server.blockedBy('user-me'), isEmpty);
     await unmount(tester);
   });
 
@@ -588,36 +582,20 @@ void main() {
   group('the profile decides from the actor', () {
     final profilePath = '/profile/$_bobHandle';
 
-    testWidgets('the blocked state needs no answer of the block list', (
+    testWidgets('an actor without viewer_block shows the profile', (
       tester,
     ) async {
-      server.blockFor('user-me', 'actor-bob');
-      final blockList = server.hold('GET', '/block');
-
       await pumpProfile(tester);
-
-      expect(find.byType(BlockedNotice), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('Followers'), findsNothing);
-      blockList.complete();
-      await tester.pumpAndSettle();
-      await unmount(tester);
-    });
-
-    testWidgets('an actor without viewer_block shows the profile whatever '
-        'the block set holds', (tester) async {
-      await pumpProfile(tester, settable: {'actor-bob'});
 
       expect(find.byType(BlockedNotice), findsNothing);
       expect(find.text('Followers'), findsOneWidget);
       await unmount(tester);
     });
 
-    testWidgets('an actor with viewer_block shows the notice whatever the '
-        'block set holds', (tester) async {
+    testWidgets('an actor with viewer_block shows the notice', (tester) async {
       server.blockFor('user-me', 'actor-bob');
 
-      await pumpProfile(tester, settable: {});
+      await pumpProfile(tester);
 
       expect(find.byType(BlockedNotice), findsOneWidget);
       expect(find.text('Followers'), findsNothing);
@@ -627,7 +605,7 @@ void main() {
     testWidgets('the menu offers Unblock user from the actor and lifts the '
         'block it names', (tester) async {
       server.blockFor('user-me', 'actor-bob');
-      await pumpProfile(tester, settable: {});
+      await pumpProfile(tester);
 
       await openMenu(tester);
       expect(menuItem('Unblock user'), findsOneWidget);
@@ -645,7 +623,7 @@ void main() {
     testWidgets('the menu offers Block user on an actor without viewer_block', (
       tester,
     ) async {
-      await pumpProfile(tester, settable: {});
+      await pumpProfile(tester);
 
       await openMenu(tester);
       expect(menuItem('Block user'), findsOneWidget);
@@ -655,7 +633,7 @@ void main() {
 
     testWidgets('a block made from the menu switches the screen before the '
         'profile is read again', (tester) async {
-      await pumpProfile(tester, settable: {});
+      await pumpProfile(tester);
       final reload = server.hold('GET', profilePath);
 
       await blockFromMenu(tester, quiet: false);
@@ -677,7 +655,7 @@ void main() {
     testWidgets('Unblock user in that menu lifts the block the action made', (
       tester,
     ) async {
-      await pumpProfile(tester, settable: {});
+      await pumpProfile(tester);
       final reload = server.hold('GET', profilePath);
       await blockFromMenu(tester, quiet: false);
 
@@ -720,7 +698,7 @@ void main() {
     testWidgets('a block made here ends when a later load shows none', (
       tester,
     ) async {
-      final container = await pumpProfile(tester, settable: {});
+      final container = await pumpProfile(tester);
       await blockFromMenu(tester);
       expect(find.byType(BlockedNotice), findsOneWidget);
 

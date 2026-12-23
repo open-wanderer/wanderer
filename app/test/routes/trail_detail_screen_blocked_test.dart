@@ -1,4 +1,4 @@
-// The trail detail screen with the real providers, the real block set and the
+// The trail detail screen with the real providers and the
 // real library provider over an in-memory store. Only the signed-in user and
 // the server are replaced.
 
@@ -28,7 +28,6 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
@@ -261,7 +260,6 @@ void main() {
   Future<ProviderContainer> pump(
     WidgetTester tester, {
     String location = '/trail/trail_of_bob',
-    Set<String>? settable,
     Size size = const Size(800, 3000),
     double textScale = 1.0,
     List<Override> overrides = const [],
@@ -308,10 +306,6 @@ void main() {
           objectBoxProvider.overrideWithValue(store),
           unitProvider.overrideWithValue('metric'),
           trailSyncProvider.overrideWith(() => _StubTrailSync()),
-          if (settable != null)
-            blockedUsersProvider.overrideWith(
-              () => SettableBlockedUsers(settable),
-            ),
         ],
         child: MaterialApp.router(
           routerConfig: router,
@@ -330,14 +324,10 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Scaffold).first),
     );
-    container.listen(blockedUsersProvider, (_, _) {});
     container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
   }
-
-  SettableBlockedUsers settableBlocks(ProviderContainer c) =>
-      c.read(blockedUsersProvider.notifier) as SettableBlockedUsers;
 
   Future<void> unmount(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
@@ -453,39 +443,8 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('shows the notice without waiting for the block set', (
-      tester,
-    ) async {
-      final hold = server.hold('GET', '/block');
+    testWidgets('is decided from the trail', (tester) async {
       await pump(tester);
-
-      expect(find.byType(BlockedNotice), findsOneWidget);
-      expect(find.byType(LikeButton), findsNothing);
-      expect(bottomBar, findsNothing);
-      expect(find.text('trail_of_bob'), findsNothing);
-
-      hold.complete();
-      await settle(tester);
-      expect(find.byType(BlockedNotice), findsOneWidget);
-      await unmount(tester);
-    });
-
-    testWidgets('shows the notice when the block set could not be loaded', (
-      tester,
-    ) async {
-      server.respondWith('GET', '/block', 500, {'message': 'broken'});
-      await pump(tester);
-
-      expect(find.byType(BlockedNotice), findsOneWidget);
-      expect(find.text('trail_of_bob'), findsNothing);
-      expect(find.byType(LikeButton), findsNothing);
-      await unmount(tester);
-    });
-
-    testWidgets('is decided from the trail, not from the block set', (
-      tester,
-    ) async {
-      await pump(tester, settable: {});
 
       expect(find.byType(BlockedNotice), findsOneWidget);
       expect(find.text('trail_of_bob'), findsNothing);
@@ -566,10 +525,10 @@ void main() {
   });
 
   group('a trail without a block of the viewer', () {
-    testWidgets('shows the trail although the block set names its author', (
+    testWidgets('shows the trail whose record carries no block', (
       tester,
     ) async {
-      await pump(tester, settable: {'actor-bob'});
+      await pump(tester);
 
       expect(find.byType(BlockedNotice), findsNothing);
       expect(find.text('trail_of_bob'), findsOneWidget);
@@ -793,26 +752,10 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('shows while the block set loads', (tester) async {
-      final hold = server.hold('GET', '/block');
-      await pump(tester);
-
-      expect(find.byType(BlockedNotice), findsNothing);
-      expect(find.text('trail_of_bob'), findsOneWidget);
-      expect(find.byType(LikeButton), findsOneWidget);
-
-      hold.complete();
-      await settle(tester);
-      expect(find.byType(BlockedNotice), findsNothing);
-      expect(find.text('trail_of_bob'), findsOneWidget);
-      await unmount(tester);
-    });
-
     testWidgets('shows from the stored copy while offline', (tester) async {
       final stored = downloaded('trail_of_bob').toModel();
       final container = await pump(
         tester,
-        settable: {'actor-bob'},
         overrides: [
           trailProvider('trail_of_bob')
               .overrideWith(() => _StoredTrail(stored)),
@@ -852,26 +795,6 @@ void main() {
       expect(entity.currentManeuverIndex, 3);
       expect(store.writes, isEmpty);
       expect(find.text('trail_of_bob'), findsOneWidget);
-      await unmount(tester);
-    });
-
-    testWidgets('stays when the set loads late and when it changes', (
-      tester,
-    ) async {
-      final container = await pump(tester, settable: {});
-      expect(find.text('trail_of_bob'), findsOneWidget);
-
-      settableBlocks(container).set({'actor-bob'});
-      await settle(tester);
-      expect(find.byType(BlockedNotice), findsNothing);
-      expect(find.text('trail_of_bob'), findsOneWidget);
-      expect(trailRequests('trail_of_bob').length, 1);
-
-      settableBlocks(container).set({});
-      await settle(tester);
-      expect(find.text('trail_of_bob'), findsOneWidget);
-      expect(trailRequests('trail_of_bob').length, 1);
-      expect(store.writes, isEmpty);
       await unmount(tester);
     });
   });
@@ -920,10 +843,6 @@ void main() {
           ),
         ),
       );
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(Scaffold).first),
-      );
-      container.listen(blockedUsersProvider, (_, _) {});
       await settle(tester);
 
       expect(find.byType(BlockedNotice), findsNothing);
@@ -1340,7 +1259,7 @@ void main() {
       tester,
     ) async {
       server.blockFor('user-me', 'actor-bob');
-      await pump(tester, settable: {});
+      await pump(tester);
       expect(find.byType(BlockedNotice), findsOneWidget);
 
       await tester.tap(inNotice('Unblock user'));
@@ -1356,7 +1275,7 @@ void main() {
     testWidgets('Unblock user on the reveal bar deletes the block of the '
         'record', (tester) async {
       server.blockFor('user-me', 'actor-bob');
-      await pump(tester, settable: {});
+      await pump(tester);
       await showAnywayFromNotice(tester);
       expect(find.byType(BlockedRevealBar), findsOneWidget);
 

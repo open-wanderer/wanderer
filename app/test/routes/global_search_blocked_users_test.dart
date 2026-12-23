@@ -15,7 +15,6 @@ import 'package:wanderer/models/search_history_item.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/search/search_history_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
@@ -112,7 +111,6 @@ void main() {
   Future<ProviderContainer> pumpSearch(
     WidgetTester tester, {
     List<SearchHistoryItem> history = const [],
-    Set<String> deviceBlocked = const {},
   }) async {
     tester.view.physicalSize = const Size(1080, 3000);
     tester.view.devicePixelRatio = 1.0;
@@ -127,9 +125,6 @@ void main() {
         overrides: [
           apiProvider.overrideWith(() => _StubApi(dio)),
           authProvider.overrideWith(_StubAuth.new),
-          blockedUsersProvider.overrideWith(
-            () => SettableBlockedUsers(deviceBlocked),
-          ),
           unitProvider.overrideWithValue('metric'),
           categoryProvider.overrideWith(_EmptyCategories.new),
           subcategoryProvider.overrideWithValue(const []),
@@ -198,9 +193,8 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the results the server returns show whatever the block set of '
-      'the device holds', (tester) async {
-    await pumpSearch(tester, deviceBlocked: {'actor-bob'});
+  testWidgets('the results the server returns are all shown', (tester) async {
+    await pumpSearch(tester);
     await search(tester, 'ridge');
 
     expect(find.text('trail_of_bob'), findsOneWidget);
@@ -297,7 +291,6 @@ void main() {
     final container = await pumpSearch(
       tester,
       history: [trailOfBob, place, trailOfEve, listOfBob, actorBob],
-      deviceBlocked: {'actor-bob'},
     );
 
     expect(find.text('trail_of_bob'), findsOneWidget);

@@ -1,5 +1,5 @@
-// The comment and summit log lists with the real providers, the real block set
-// and the fake server. Only the signed-in user and the server are replaced.
+// The comment and summit log lists with the real providers and the fake
+// server. Only the signed-in user and the server are replaced.
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -19,7 +19,6 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
@@ -155,7 +154,6 @@ void main() {
     Size size = const Size(800, 3000),
     double textScale = 1.0,
     String? revealedAuthorId,
-    Set<String>? settable,
     Widget? extra,
   }) async {
     tester.view.physicalSize = size;
@@ -180,10 +178,6 @@ void main() {
           authProvider.overrideWith(_StubAuth.new),
           unitProvider.overrideWithValue('metric'),
           terrainElevationAvailableProvider.overrideWithValue(true),
-          if (settable != null)
-            blockedUsersProvider.overrideWith(
-              () => SettableBlockedUsers(settable),
-            ),
         ],
         child: MaterialApp(
           localizationsDelegates: const [
@@ -209,7 +203,6 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Scaffold)),
     );
-    container.listen(blockedUsersProvider, (_, _) {});
     container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
@@ -506,9 +499,8 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('shows what the server answered, whatever the block set '
-        'holds', (tester) async {
-      await pump(tester, settable: {'actor-bob'});
+    testWidgets('shows what the server answered', (tester) async {
+      await pump(tester);
 
       expect(find.text('Comment by bob'), findsOneWidget);
       expect(find.text('Log by bob'), findsOneWidget);
@@ -576,7 +568,7 @@ void main() {
     testWidgets('offers Unblock on the comment of the blocked author', (
       tester,
     ) async {
-      await pump(tester, revealedAuthorId: 'actor-bob', settable: {});
+      await pump(tester, revealedAuthorId: 'actor-bob');
 
       expect(find.text('Comment by bob'), findsOneWidget);
       await openMenu(tester, comment('@bob@other.example'));
@@ -588,7 +580,7 @@ void main() {
 
     testWidgets('offers Block on the comments of the others, the trail author '
         'among them', (tester) async {
-      await pump(tester, revealedAuthorId: 'actor-bob', settable: {});
+      await pump(tester, revealedAuthorId: 'actor-bob');
 
       await openMenu(tester, comment('@ann'));
       expect(blockItem, findsOneWidget);
@@ -601,13 +593,8 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('offers Block on a comment whose record carries no block, '
-        'whatever the block set holds', (tester) async {
-      await pump(
-        tester,
-        revealedAuthorId: 'actor-bob',
-        settable: {'actor-ann'},
-      );
+    testWidgets('offers Block on a comment whose record carries no block', (tester) async {
+      await pump(tester, revealedAuthorId: 'actor-bob');
 
       await openMenu(tester, comment('@ann'));
 
@@ -617,7 +604,7 @@ void main() {
     });
 
     testWidgets('unblocks by the id the comment carries', (tester) async {
-      await pump(tester, revealedAuthorId: 'actor-bob', settable: {});
+      await pump(tester, revealedAuthorId: 'actor-bob');
 
       await openMenu(tester, comment('@bob@other.example'));
       await tester.tap(unblockItem);
@@ -632,7 +619,7 @@ void main() {
 
     testWidgets('lists the comment again without its block after the unblock '
         'reloaded the list', (tester) async {
-      await pump(tester, revealedAuthorId: 'actor-bob', settable: {});
+      await pump(tester, revealedAuthorId: 'actor-bob');
 
       await openMenu(tester, comment('@bob@other.example'));
       await tester.tap(unblockItem);
@@ -667,7 +654,6 @@ void main() {
       server.blockFor('user-me', 'actor-bob');
       await pump(
         tester,
-        settable: {},
         extra: SummitLogCard(
           summitLog: logBy(
             _bob,
@@ -694,11 +680,7 @@ void main() {
     });
 
     testWidgets('offers Block when the record names no block', (tester) async {
-      await pump(
-        tester,
-        settable: {},
-        extra: SummitLogCard(summitLog: logBy(_bob)),
-      );
+      await pump(tester, extra: SummitLogCard(summitLog: logBy(_bob)));
 
       await tester.tap(revealedLog);
       await tester.pumpAndSettle();

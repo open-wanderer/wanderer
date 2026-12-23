@@ -23,7 +23,6 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/profile/profile_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -150,7 +149,6 @@ void main() {
     String location, {
     Size size = const Size(800, 3000),
     double textScale = 1.0,
-    Set<String> blocked = const {},
     Trail? deviceCopy,
     List<Override> overrides = const [],
   }) async {
@@ -203,9 +201,6 @@ void main() {
           mapStyleJsonProvider.overrideWith(
             (ref) => Completer<String>().future,
           ),
-          blockedUsersProvider.overrideWith(
-            () => SettableBlockedUsers(blocked),
-          ),
           ...overrides,
         ],
         child: MaterialApp.router(
@@ -225,7 +220,6 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Scaffold).first),
     );
-    container.listen(blockedUsersProvider, (_, _) {});
     router.push(location);
     await settle(tester);
     return container;
@@ -309,7 +303,7 @@ void main() {
     testWidgets('shows the suspended state, not the notice, when blocked', (
       tester,
     ) async {
-      await pump(tester, '/profile/$_susHandle', blocked: {'actor-sus'});
+      await pump(tester, '/profile/$_susHandle');
 
       expect(find.text(_suspendedTitle), findsOneWidget);
       expect(find.byType(BlockedNotice), findsNothing);

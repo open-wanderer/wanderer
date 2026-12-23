@@ -4,8 +4,6 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:wanderer/models/actor.dart';
-import 'package:wanderer/models/blocked_user.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/services/block_service.dart';
 
 /// A request the server received.
@@ -894,52 +892,4 @@ class ModerationTestServer implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
-}
-
-/// A [BlockedUsers] that starts from a fixed state and sends nothing, for
-/// tests that only need the set to hold a given answer.
-class StubBlockedUsers extends BlockedUsers {
-  StubBlockedUsers(this._initial);
-
-  final BlockedUsersState _initial;
-
-  @override
-  BlockedUsersState build() => _initial;
-
-  @override
-  Future<void> refresh() async {}
-}
-
-/// A [BlockedUsers] whose set the test changes by hand. It sends nothing.
-class SettableBlockedUsers extends BlockedUsers {
-  SettableBlockedUsers([this._initial = const {}]);
-
-  final Set<String> _initial;
-
-  @override
-  BlockedUsersState build() => _state(_initial, 'user-me', false);
-
-  @override
-  Future<void> refresh() async {}
-
-  void set(
-    Set<String> actorIds, {
-    String accountId = 'user-me',
-    bool isLoading = false,
-  }) {
-    state = _state(actorIds, accountId, isLoading);
-  }
-
-  static BlockedUsersState _state(
-    Set<String> actorIds,
-    String accountId,
-    bool isLoading,
-  ) => BlockedUsersState(
-    accountId: accountId,
-    isLoading: isLoading,
-    byActorId: {
-      for (final id in actorIds)
-        id: BlockedUser(blockId: 'block-$id', actorId: id),
-    },
-  );
 }

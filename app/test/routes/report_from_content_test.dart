@@ -1,5 +1,5 @@
 // Reports from the menus of the real list, profile, comment and summit log
-// screens with the real report screen, the real block set and the fake server.
+// screens with the real report screen and the fake server.
 // Only the signed-in user and the server are replaced.
 
 import 'dart:async';
