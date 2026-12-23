@@ -1743,6 +1743,60 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('takes the logs of the blocked author off before the reload '
+        'answers and lists them again when the answer has them', (
+      tester,
+    ) async {
+      await pump(tester);
+      await openTab(tester, 'Summit Book');
+      await openRowMenu(tester, 'Actions for the summit log by @eve');
+      final reload = server.hold('GET', '/summit-log');
+      await confirm(tester);
+
+      expect(find.text('Log by eve'), findsNothing);
+      expect(find.text('Log by bob'), findsOneWidget);
+      expect(find.text('Log by twin'), findsOneWidget);
+      expect(hiddenInLogs(tester), 'actor-eve');
+
+      server.unblockFor('user-me', 'actor-eve');
+      reload.complete();
+      await settle(tester);
+
+      expect(find.text('Log by eve'), findsOneWidget);
+      expect(hiddenInLogs(tester), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('keeps the logs of the blocked author out when the answer '
+        'leaves them out', (tester) async {
+      await pump(tester);
+      await openTab(tester, 'Summit Book');
+      await openRowMenu(tester, 'Actions for the summit log by @eve');
+      final reload = server.hold('GET', '/summit-log');
+      await confirm(tester);
+      reload.complete();
+      await settle(tester);
+
+      expect(find.text('Log by eve'), findsNothing);
+      expect(find.text('Log by bob'), findsOneWidget);
+      expect(hiddenInLogs(tester), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('the summit book shows none of the logs of an author blocked '
+        'from a comment', (tester) async {
+      await pump(tester);
+      await openTab(tester, 'Summit Book');
+      expect(find.text('Log by eve'), findsOneWidget);
+
+      await blockEveComment(tester);
+      await openTab(tester, 'Summit Book');
+
+      expect(find.text('Log by eve'), findsNothing);
+      expect(find.text('Log by bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
     testWidgets('is not handed down for the author whose content is shown', (
       tester,
     ) async {

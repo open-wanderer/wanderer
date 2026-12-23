@@ -197,6 +197,7 @@ class SummitLogCard extends ConsumerWidget {
                                           .format(parsedDate)
                                     : summitLog.date,
                               ),
+                              viewerBlock: summitLog.viewerBlock,
                               card: true,
                               toastOnBlocked: toastOnBlocked,
                               triggerFocusNode: menuFocusNode,

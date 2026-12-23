@@ -2,6 +2,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/record.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/viewer_block.dart';
 
 part 'summit_log.freezed.dart';
 part 'summit_log.g.dart';
@@ -30,6 +31,11 @@ abstract class SummitLog with _$SummitLog, RecordFunctions implements IRecord {
     required DateTime created,
     required DateTime updated,
     SummitLogExpand? expand,
+
+    /// The block of the signed-in user that covers [author], as the server
+    /// answered.
+    @JsonKey(name: 'viewer_block', includeToJson: false)
+    ViewerBlock? viewerBlock,
   }) = _SummitLog;
 
   const SummitLog._();

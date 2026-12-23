@@ -30,6 +30,9 @@ _SummitLog _$SummitLogFromJson(Map<String, dynamic> json) => _SummitLog(
   expand: json['expand'] == null
       ? null
       : SummitLogExpand.fromJson(json['expand'] as Map<String, dynamic>),
+  viewerBlock: json['viewer_block'] == null
+      ? null
+      : ViewerBlock.fromJson(json['viewer_block'] as Map<String, dynamic>),
 );
 
 Map<String, dynamic> _$SummitLogToJson(_SummitLog instance) =>

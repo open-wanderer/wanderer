@@ -10,10 +10,8 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/summit_log.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/summit_log_provider.dart';
 import 'package:wanderer/util/moderation/author_label.dart';
-import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class SummitLogList extends ConsumerStatefulWidget {
   final Trail trail;
@@ -141,7 +139,6 @@ class _SummitLogListState extends ConsumerState<SummitLogList> {
     final summitLogListAsync = ref.watch(
       summitLogListProvider(widget.trail.id),
     );
-    final blocks = ref.watch(blockedUsersProvider);
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
 
     return summitLogListAsync.when(
@@ -150,11 +147,7 @@ class _SummitLogListState extends ConsumerState<SummitLogList> {
         _built = loaded;
         final hidden = _hiddenFrom == null ? null : widget.hiddenAuthorId;
         final summitlogs = [
-          for (final sl in withoutBlockedAuthors(
-            loaded,
-            blocks,
-            (sl) => authorIdOf(sl.expand?.author, sl.author),
-          ))
+          for (final sl in loaded)
             if (hidden == null ||
                 authorIdOf(sl.expand?.author, sl.author) != hidden)
               sl,

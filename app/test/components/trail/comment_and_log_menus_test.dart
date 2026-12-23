@@ -14,6 +14,7 @@ import 'package:wanderer/components/trail/summit_log_elevation_menu.dart';
 import 'package:wanderer/components/trail/summit_log_list.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/summit_log.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
@@ -92,8 +93,10 @@ class _Host extends StatelessWidget {
     required this.availableOffline,
     required this.onTrailAuthorBlocked,
     this.revealedAuthorId,
+    this.extra,
   });
 
+  final Widget? extra;
   final String? revealedAuthorId;
   final Trail trail;
   final FocusNode tabBarFocus;
@@ -120,6 +123,7 @@ class _Host extends StatelessWidget {
             tabBarFocus: tabBarFocus,
             onTrailAuthorBlocked: onTrailAuthorBlocked,
           ),
+          ?extra,
         ],
       ),
     ),
@@ -152,6 +156,7 @@ void main() {
     double textScale = 1.0,
     String? revealedAuthorId,
     Set<String>? settable,
+    Widget? extra,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -195,6 +200,7 @@ void main() {
             availableOffline: availableOffline,
             onTrailAuthorBlocked: () => trailAuthorBlocked++,
             revealedAuthorId: revealedAuthorId,
+            extra: extra,
           ),
         ),
       ),
@@ -505,6 +511,7 @@ void main() {
       await pump(tester, settable: {'actor-bob'});
 
       expect(find.text('Comment by bob'), findsOneWidget);
+      expect(find.text('Log by bob'), findsOneWidget);
       await unmount(tester);
     });
 
@@ -619,6 +626,70 @@ void main() {
       expect(find.text('Comment by bob'), findsOneWidget);
       await openMenu(tester, comment('@bob@other.example'));
       expect(blockItem, findsOneWidget);
+      await unmount(tester);
+    });
+  });
+
+  group('the menu of a summit log with a block on its record', () {
+    SummitLog logBy(TestActor actor, {Map<String, dynamic>? viewerBlock}) =>
+        SummitLog.fromJson({
+          ...TestSummitLog(
+            's_${actor.preferredUsername}',
+            _trailId,
+            actor.id,
+            text: 'Revealed log',
+          ).toRecord(actor),
+          'viewer_block': ?viewerBlock,
+        });
+
+    final unblockItem = find.widgetWithText(ListTile, 'Unblock user');
+    final blockItem = find.widgetWithText(ListTile, 'Block user');
+    final revealedLog = trigger(log('@bob@other.example'));
+
+    testWidgets('offers Unblock and unblocks by the id of its block', (
+      tester,
+    ) async {
+      server.blockFor('user-me', 'actor-bob');
+      await pump(
+        tester,
+        settable: {},
+        extra: SummitLogCard(
+          summitLog: logBy(
+            _bob,
+            viewerBlock: {
+              'id': 'blk000000000001',
+              'created': '2026-12-01 00:00:01.000Z',
+            },
+          ),
+        ),
+      );
+
+      await tester.tap(revealedLog);
+      await tester.pumpAndSettle();
+      expect(unblockItem, findsOneWidget);
+      expect(blockItem, findsNothing);
+      await tester.tap(unblockItem);
+      await settle(tester);
+
+      expect(server.requestsOf('DELETE', '/block/').map((r) => r.path), [
+        '/block/blk000000000001',
+      ]);
+      expect(server.blockedBy('user-me'), isEmpty);
+      await unmount(tester);
+    });
+
+    testWidgets('offers Block when the record names no block', (tester) async {
+      await pump(
+        tester,
+        settable: {},
+        extra: SummitLogCard(summitLog: logBy(_bob)),
+      );
+
+      await tester.tap(revealedLog);
+      await tester.pumpAndSettle();
+
+      expect(blockItem, findsOneWidget);
+      expect(unblockItem, findsNothing);
       await unmount(tester);
     });
   });
