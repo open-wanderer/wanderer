@@ -15,7 +15,7 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_list_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/routes/settings_blocked_users_screen.dart';
@@ -88,6 +88,11 @@ const _dave = TestActor(
   preferredUsername: 'dave',
   username: 'Dave',
 );
+const _erin = TestActor(
+  id: 'actor-erin',
+  preferredUsername: 'erin',
+  username: 'Erin',
+);
 
 const _bobCreated = '2026-12-01 23:30:00.000Z';
 
@@ -132,7 +137,6 @@ void main() {
     double? reportedWidth,
     bool online = true,
     _Connection? connection,
-    bool realSet = true,
     List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = Size(width, height);
@@ -165,8 +169,6 @@ void main() {
           onlineStatusProvider.overrideWith(
             () => connection ?? _Connection(online),
           ),
-          if (!realSet)
-            blockedUsersProvider.overrideWith(() => SettableBlockedUsers()),
           ...overrides,
         ],
         child: MaterialApp.router(
@@ -192,7 +194,6 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Scaffold).first),
     );
-    container.listen(blockedUsersProvider, (_, _) {});
     await settle(tester);
     return container;
   }
@@ -426,30 +427,36 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('works when the block set could not be loaded', (tester) async {
+    testWidgets('raises the refresh signal and keeps the loaded rows', (
+      tester,
+    ) async {
       blockThree();
-      final container = await pump(tester, realSet: false);
-      expect(container.read(blockedUsersProvider).actorIds, isEmpty);
+      final container = await pump(tester);
+      final reads = server.requestsOf('GET', '/block').length;
+      final signal = container.read(contentRefreshProvider);
 
       await tester.tap(unblockButton('@bob@other.example'));
       await settle(tester);
 
+      expect(container.read(contentRefreshProvider), signal + 1);
+      expect(server.requestsOf('GET', '/block'), hasLength(reads));
       expect(find.text('Bob Remote'), findsNothing);
-      expect(server.requestsOf('DELETE', '/block/'), hasLength(1));
-      expect(server.blockedBy('user-me'), isNot(contains(_bob.id)));
-      expect(toastTexts(container), ['Unblocked @bob@other.example.']);
+      expect(find.text('Carol'), findsOneWidget);
       await unmount(tester);
     });
 
-    testWidgets('also removes the user from the block set', (tester) async {
+    testWidgets('load again when a block was made elsewhere', (tester) async {
       blockThree();
       final container = await pump(tester);
-      expect(container.read(blockedUsersProvider).contains(_bob.id), isTrue);
+      expect(find.text('Erin'), findsNothing);
 
-      await tester.tap(unblockButton('@bob@other.example'));
+      server
+        ..addActor(_erin)
+        ..blockFor('user-me', _erin.id, created: '2026-12-09 10:00:00.000Z');
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
-      expect(container.read(blockedUsersProvider).contains(_bob.id), isFalse);
+      expect(find.text('Erin'), findsOneWidget);
       await unmount(tester);
     });
   });

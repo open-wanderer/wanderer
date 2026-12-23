@@ -31,7 +31,6 @@ import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
@@ -118,35 +117,21 @@ class _FailingAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// Records the unblock requests the menu sends and sends nothing.
-class _RecordingBlockedUsers extends SettableBlockedUsers {
-  _RecordingBlockedUsers([super.initial]);
+/// The account the stub auth signs in.
+const _account = 'user-test-id';
 
-  final List<({String actorId, String? blockId})> unblocks = [];
+/// The id the fake server gives the first block it creates.
+const _firstBlockId = 'blk000000000001';
 
-  @override
-  Future<BlockOutcome> unblock(
-    String actorId, {
-    required String forAccount,
-    String? blockId,
-  }) async {
-    unblocks.add((actorId: actorId, blockId: blockId));
-    return BlockOutcome.done;
-  }
-}
-
-/// Answers a block with a created block and records the unblock requests.
-class _MakingBlockedUsers extends _RecordingBlockedUsers {
-  @override
-  Future<BlockResult> block(Actor actor, {required String forAccount}) async =>
-      (
-        outcome: BlockOutcome.done,
-        block: const ViewerBlock(
-          id: 'made00000000001',
-          created: '2026-12-02 00:00:01.000Z',
-        ),
-      );
-}
+ModerationTestServer _server() => ModerationTestServer(account: _account)
+  ..addActor(
+    const TestActor(
+      id: 'actor-bob',
+      preferredUsername: 'bob',
+      domain: 'other.example',
+      username: 'Bob',
+    ),
+  );
 
 class _Offline extends OnlineStatus {
   @override
@@ -167,8 +152,9 @@ Widget _harness(
   // not-yet-uploaded capture. Defaults to false (the common case: a plain
   // downloaded/server trail owns nothing local).
   bool ownLiveCapture = false,
-  // The set the menu's block action runs against.
-  BlockedUsers Function()? blockedUsers,
+  // The server the menu's block and unblock requests go to. Its account is
+  // the signed-in one.
+  ModerationTestServer? server,
   bool online = true,
   bool noticeMenu = false,
   ValueChanged<ViewerBlock?>? onBlocked,
@@ -217,9 +203,6 @@ Widget _harness(
   ];
   return ProviderScope(
     overrides: [
-      blockedUsersProvider.overrideWith(
-        blockedUsers ?? SettableBlockedUsers.new,
-      ),
       if (!online) onlineStatusProvider.overrideWith(_Offline.new),
       authProvider.overrideWith(_StubAuth.new),
       trailSyncProvider.overrideWith(() => _StubTrailSync(inFlight)),
@@ -227,6 +210,13 @@ Widget _harness(
         () => _StubDownloadingTrailIds(downloading),
       ),
       if (api != null) apiProvider.overrideWith(() => _StubApi(api)),
+      if (server != null)
+        apiProvider.overrideWith(
+          () => _StubApi(
+            Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
+              ..httpClientAdapter = server,
+          ),
+        ),
       // The elevation item has its own tests.
       terrainElevationAvailableProvider.overrideWithValue(false),
       // This override is MANDATORY on every harness mount, not merely
@@ -339,20 +329,17 @@ void main() {
     lon: 1,
   );
 
-  testWidgets(
-    'An unsynced trail hides Download and "Available offline", but '
-    'shows Show on map, Edit and Delete',
-    (tester) async {
-      await tester.pumpWidget(_harness(unsynced, ownLiveCapture: true));
-      await _openMenu(tester);
+  testWidgets('An unsynced trail hides Download and "Available offline", but '
+      'shows Show on map, Edit and Delete', (tester) async {
+    await tester.pumpWidget(_harness(unsynced, ownLiveCapture: true));
+    await _openMenu(tester);
 
-      expect(find.text('Download'), findsNothing);
-      expect(find.text('Available offline'), findsNothing);
-      expect(find.text('Show on map'), findsOneWidget);
-      expect(find.text('Edit'), findsOneWidget);
-      expect(find.text('Delete'), findsOneWidget);
-    },
-  );
+    expect(find.text('Download'), findsNothing);
+    expect(find.text('Available offline'), findsNothing);
+    expect(find.text('Show on map'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+  });
 
   testWidgets(
     'Control: a synced trail DOES show Download -- proves the previous '
@@ -411,20 +398,19 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Delete is disabled while the unsynced trail is mid-drain',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(unsynced, inFlight: {'local-1-0'}, ownLiveCapture: true),
-      );
-      await _openMenu(tester);
+  testWidgets('Delete is disabled while the unsynced trail is mid-drain', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _harness(unsynced, inFlight: {'local-1-0'}, ownLiveCapture: true),
+    );
+    await _openMenu(tester);
 
-      final deleteItem = tester.widget<PopupMenuItem<TrailAction>>(
-        find.widgetWithText(PopupMenuItem<TrailAction>, 'Delete'),
-      );
-      expect(deleteItem.enabled, isFalse);
-    },
-  );
+    final deleteItem = tester.widget<PopupMenuItem<TrailAction>>(
+      find.widgetWithText(PopupMenuItem<TrailAction>, 'Delete'),
+    );
+    expect(deleteItem.enabled, isFalse);
+  });
 
   testWidgets(
     'Show on map is enabled for an unsynced trail -- trailMapLocation '
@@ -440,33 +426,28 @@ void main() {
     },
   );
 
-  testWidgets(
-    'An unsynced trail with localId: null and a real server id shows '
-    'the reversible delete_trail_confirm copy -- the confirm dialog and the '
-    'now-server-routed executor agree',
-    (tester) async {
-      await tester.pumpWidget(_harness(unsyncedNoLocalHandle));
-      await _openMenu(tester);
+  testWidgets('An unsynced trail with localId: null and a real server id shows '
+      'the reversible delete_trail_confirm copy -- the confirm dialog and the '
+      'now-server-routed executor agree', (tester) async {
+    await tester.pumpWidget(_harness(unsyncedNoLocalHandle));
+    await _openMenu(tester);
 
-      await tester.tap(
-        find.widgetWithText(PopupMenuItem<TrailAction>, 'Delete'),
-      );
-      await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PopupMenuItem<TrailAction>, 'Delete'));
+    await tester.pumpAndSettle();
 
-      expect(
-        find.text(
-          'Do you really want to delete this trail? This action cannot be undone.',
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.text(
-          "Delete this trail? It hasn't been uploaded yet, so this can't be undone.",
-        ),
-        findsNothing,
-      );
-    },
-  );
+    expect(
+      find.text(
+        'Do you really want to delete this trail? This action cannot be undone.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        "Delete this trail? It hasn't been uploaded yet, so this can't be undone.",
+      ),
+      findsNothing,
+    );
+  });
 
   testWidgets(
     'A synced trail\'s menu is unchanged -- control case for the fix',
@@ -481,179 +462,151 @@ void main() {
     },
   );
 
-  testWidgets(
-    'A downloaded trail shows Update and Remove, not Download',
-    (tester) async {
-      await tester.pumpWidget(_harness(synced, availableOffline: true));
-      await _openMenu(tester);
+  testWidgets('A downloaded trail shows Update and Remove, not Download', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_harness(synced, availableOffline: true));
+    await _openMenu(tester);
 
-      expect(find.text('Update'), findsOneWidget);
-      expect(find.text('Remove'), findsOneWidget);
-      expect(find.text('Download'), findsNothing);
-    },
-  );
+    expect(find.text('Update'), findsOneWidget);
+    expect(find.text('Remove'), findsOneWidget);
+    expect(find.text('Download'), findsNothing);
+  });
 
-  testWidgets(
-    'The downloaded Update item carries the translated "Available '
-    'offline" status -- proving the status did not simply vanish with the '
-    'old inert item',
-    (tester) async {
-      await tester.pumpWidget(_harness(synced, availableOffline: true));
-      await _openMenu(tester);
+  testWidgets('The downloaded Update item carries the translated "Available '
+      'offline" status -- proving the status did not simply vanish with the '
+      'old inert item', (tester) async {
+    await tester.pumpWidget(_harness(synced, availableOffline: true));
+    await _openMenu(tester);
 
-      expect(find.text('Available offline'), findsOneWidget);
-    },
-  );
+    expect(find.text('Available offline'), findsOneWidget);
+  });
 
-  testWidgets(
-    'Control: a not-downloaded trail shows Download, not Update or '
-    'Remove',
-    (tester) async {
-      await tester.pumpWidget(_harness(synced, availableOffline: false));
-      await _openMenu(tester);
+  testWidgets('Control: a not-downloaded trail shows Download, not Update or '
+      'Remove', (tester) async {
+    await tester.pumpWidget(_harness(synced, availableOffline: false));
+    await _openMenu(tester);
 
-      expect(find.text('Download'), findsOneWidget);
-      expect(find.text('Update'), findsNothing);
-      expect(find.text('Remove'), findsNothing);
-    },
-  );
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.text('Update'), findsNothing);
+    expect(find.text('Remove'), findsNothing);
+  });
 
-  testWidgets(
-    'A trail the hiker authored AND downloaded shows BOTH Remove and '
-    'Delete -- independent axes; there is today no way to delete your own '
-    'trail from the server once it is in your library',
-    (tester) async {
-      await tester.pumpWidget(_harness(synced, availableOffline: true));
-      await _openMenu(tester);
+  testWidgets('A trail the hiker authored AND downloaded shows BOTH Remove and '
+      'Delete -- independent axes; there is today no way to delete your own '
+      'trail from the server once it is in your library', (tester) async {
+    await tester.pumpWidget(_harness(synced, availableOffline: true));
+    await _openMenu(tester);
 
-      expect(find.text('Remove'), findsOneWidget);
-      expect(find.text('Delete'), findsOneWidget);
-    },
-  );
+    expect(find.text('Remove'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+  });
 
-  testWidgets(
-    'A downloaded trail authored by someone else shows Remove but '
-    'not Delete -- destructive availability follows authorship, not '
-    'provenance, so a cached model can no longer arm a server delete',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(syncedOtherAuthor, availableOffline: true),
-      );
-      await _openMenu(tester);
+  testWidgets('A downloaded trail authored by someone else shows Remove but '
+      'not Delete -- destructive availability follows authorship, not '
+      'provenance, so a cached model can no longer arm a server delete', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _harness(syncedOtherAuthor, availableOffline: true),
+    );
+    await _openMenu(tester);
 
-      expect(find.text('Remove'), findsOneWidget);
-      expect(find.text('Delete'), findsNothing);
-    },
-  );
+    expect(find.text('Remove'), findsOneWidget);
+    expect(find.text('Delete'), findsNothing);
+  });
 
-  testWidgets(
-    'Tapping Remove on a downloaded trail shows the un-download '
-    'confirm copy, never the delete confirm copy -- the two flows must '
-    'never share copy',
-    (tester) async {
-      await tester.pumpWidget(_harness(synced, availableOffline: true));
-      await _openMenu(tester);
+  testWidgets('Tapping Remove on a downloaded trail shows the un-download '
+      'confirm copy, never the delete confirm copy -- the two flows must '
+      'never share copy', (tester) async {
+    await tester.pumpWidget(_harness(synced, availableOffline: true));
+    await _openMenu(tester);
 
-      await tester.tap(
-        find.widgetWithText(PopupMenuItem<TrailAction>, 'Remove'),
-      );
-      await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PopupMenuItem<TrailAction>, 'Remove'));
+    await tester.pumpAndSettle();
 
-      expect(
-        find.text(
-          "This removes the downloaded copy from this device. The trail "
-          "itself is not deleted — you'll need to download it again to use "
-          "it offline.",
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.text(
-          'Do you really want to delete this trail? This action cannot be undone.',
-        ),
-        findsNothing,
-      );
-    },
-  );
+    expect(
+      find.text(
+        "This removes the downloaded copy from this device. The trail "
+        "itself is not deleted — you'll need to download it again to use "
+        "it offline.",
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Do you really want to delete this trail? This action cannot be undone.',
+      ),
+      findsNothing,
+    );
+  });
 
-  testWidgets(
-    'Edit refuses with a toast when the server copy cannot be '
-    'fetched, and never navigates',
-    (tester) async {
-      final failingDio =
-          Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
-            ..httpClientAdapter = _FailingAdapter();
+  testWidgets('Edit refuses with a toast when the server copy cannot be '
+      'fetched, and never navigates', (tester) async {
+    final failingDio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
+      ..httpClientAdapter = _FailingAdapter();
 
-      await tester.pumpWidget(_harness(synced, api: failingDio));
-      await _openMenu(tester);
+    await tester.pumpWidget(_harness(synced, api: failingDio));
+    await _openMenu(tester);
 
-      // A push would throw against this harness's `GoRouter`-less
-      // `MaterialApp`, so a passing tap is itself evidence no navigation
-      // occurred -- but assert the toast explicitly rather than relying on
-      // absence of an exception.
-      await tester.tap(
-        find.widgetWithText(PopupMenuItem<TrailAction>, 'Edit'),
-      );
-      await tester.pumpAndSettle();
+    // A push would throw against this harness's `GoRouter`-less
+    // `MaterialApp`, so a passing tap is itself evidence no navigation
+    // occurred -- but assert the toast explicitly rather than relying on
+    // absence of an exception.
+    await tester.tap(find.widgetWithText(PopupMenuItem<TrailAction>, 'Edit'));
+    await tester.pumpAndSettle();
 
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(TrailDropdown)),
-      );
-      final toasts = container.read(toastProvider);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TrailDropdown)),
+    );
+    final toasts = container.read(toastProvider);
 
-      expect(toasts, hasLength(1));
-      expect(toasts.single.type, ToastType.warning);
-      expect(
-        toasts.single.text,
-        'Editing works on the server copy of this trail. Connect to the '
-        'internet to edit it.',
-      );
+    expect(toasts, hasLength(1));
+    expect(toasts.single.type, ToastType.warning);
+    expect(
+      toasts.single.text,
+      'Editing works on the server copy of this trail. Connect to the '
+      'internet to edit it.',
+    );
 
-      // Toast.add() schedules a 4s self-removal timer -- flush it before the
-      // widget tree is disposed, or the test binding's pending-timer
-      // invariant check fails the test.
-      await tester.pump(const Duration(seconds: 5));
-    },
-  );
+    // Toast.add() schedules a 4s self-removal timer -- flush it before the
+    // widget tree is disposed, or the test binding's pending-timer
+    // invariant check fails the test.
+    await tester.pump(const Duration(seconds: 5));
+  });
 
-  testWidgets(
-    'Account B, looking at the overlap row, is offered Remove '
-    'and Update but never Delete or Download -- this is the state Phase '
-    'was once claimed to be impossible',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(
-          unsyncedButDownloaded,
-          availableOffline: true,
-          ownLiveCapture: false,
-        ),
-      );
-      await _openMenu(tester);
+  testWidgets('Account B, looking at the overlap row, is offered Remove '
+      'and Update but never Delete or Download -- this is the state Phase '
+      'was once claimed to be impossible', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        unsyncedButDownloaded,
+        availableOffline: true,
+        ownLiveCapture: false,
+      ),
+    );
+    await _openMenu(tester);
 
-      expect(find.text('Delete'), findsNothing);
-      expect(find.text('Remove'), findsOneWidget);
-      expect(find.text('Update'), findsOneWidget);
-      expect(find.text('Download'), findsNothing);
-    },
-  );
+    expect(find.text('Delete'), findsNothing);
+    expect(find.text('Remove'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
+    expect(find.text('Download'), findsNothing);
+  });
 
-  testWidgets(
-    'Control: account A, the owner of the same overlap row\'s '
-    'local capture, is offered Delete but never Remove',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(
-          unsyncedButDownloaded,
-          availableOffline: true,
-          ownLiveCapture: true,
-        ),
-      );
-      await _openMenu(tester);
+  testWidgets('Control: account A, the owner of the same overlap row\'s '
+      'local capture, is offered Delete but never Remove', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        unsyncedButDownloaded,
+        availableOffline: true,
+        ownLiveCapture: true,
+      ),
+    );
+    await _openMenu(tester);
 
-      expect(find.text('Delete'), findsOneWidget);
-      expect(find.text('Remove'), findsNothing);
-    },
-  );
+    expect(find.text('Delete'), findsOneWidget);
+    expect(find.text('Remove'), findsNothing);
+  });
 
   group('blocking the author', () {
     final bob = Actor.fromJson(
@@ -739,28 +692,33 @@ void main() {
       expect(entries().last, TrailAction.unblock);
     });
 
-    testWidgets('does not ask the block set', (tester) async {
-      final blocks = _RecordingBlockedUsers({'actor-bob'});
-      await tester.pumpWidget(_harness(byBob, blockedUsers: () => blocks));
+    testWidgets('decides from the record, not from the blocks of the account', (
+      tester,
+    ) async {
+      final server = _server()..blockFor(_account, 'actor-bob');
+      await tester.pumpWidget(_harness(byBob, server: server));
       await _openMenu(tester);
 
       expect(find.text('Block user'), findsOneWidget);
       expect(find.text('Unblock user'), findsNothing);
+      expect(server.requests, isEmpty);
     });
 
     testWidgets('unblocks by the id of the block the trail carries', (
       tester,
     ) async {
-      final blocks = _RecordingBlockedUsers();
-      await tester.pumpWidget(_harness(blockedBob, blockedUsers: () => blocks));
+      final server = _server()..blockFor(_account, 'actor-bob');
+      await tester.pumpWidget(_harness(blockedBob, server: server));
       await _openMenu(tester);
 
       await tester.tap(find.text('Unblock user'));
       await tester.pumpAndSettle();
 
-      expect(blocks.unblocks, [
-        (actorId: 'actor-bob', blockId: 'blk000000000001'),
-      ]);
+      expect(
+        server.requestsOf('DELETE', '/block/').single.path,
+        '/block/$_firstBlockId',
+      );
+      expect(server.blockedBy(_account), isEmpty);
       await tester.pump(const Duration(seconds: 5));
     });
 
@@ -777,13 +735,10 @@ void main() {
     }
 
     testWidgets('hands the block it made to the screen', (tester) async {
+      final server = _server();
       final made = <ViewerBlock?>[];
       await tester.pumpWidget(
-        _harness(
-          byBob,
-          blockedUsers: _MakingBlockedUsers.new,
-          onBlocked: made.add,
-        ),
+        _harness(byBob, server: server, onBlocked: made.add),
       );
       await _openMenu(tester);
 
@@ -791,21 +746,17 @@ void main() {
 
       expect(made, [
         const ViewerBlock(
-          id: 'made00000000001',
-          created: '2026-12-02 00:00:01.000Z',
+          id: _firstBlockId,
+          created: '2026-12-01 00:00:02.000Z',
         ),
       ]);
+      expect(server.blockedBy(_account), {'actor-bob'});
     });
 
     testWidgets('offers Unblock user from the block it made and unblocks by '
         'its id', (tester) async {
-      late _MakingBlockedUsers blocks;
-      await tester.pumpWidget(
-        _harness(
-          byBob,
-          blockedUsers: () => blocks = _MakingBlockedUsers(),
-        ),
-      );
+      final server = _server();
+      await tester.pumpWidget(_harness(byBob, server: server));
       await _openMenu(tester);
       await blockFromMenu(tester);
 
@@ -816,16 +767,16 @@ void main() {
       await tester.tap(find.text('Unblock user'));
       await tester.pumpAndSettle();
 
-      expect(blocks.unblocks, [
-        (actorId: 'actor-bob', blockId: 'made00000000001'),
-      ]);
+      expect(
+        server.requestsOf('DELETE', '/block/').single.path,
+        '/block/$_firstBlockId',
+      );
+      expect(server.blockedBy(_account), isEmpty);
       await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('offers Block user again after the unblock', (tester) async {
-      await tester.pumpWidget(
-        _harness(byBob, blockedUsers: _MakingBlockedUsers.new),
-      );
+      await tester.pumpWidget(_harness(byBob, server: _server()));
       await _openMenu(tester);
       await blockFromMenu(tester);
       await _openMenu(tester);
@@ -842,27 +793,30 @@ void main() {
     testWidgets('prefers the block the trail carries over the one it made', (
       tester,
     ) async {
-      late _MakingBlockedUsers blocks;
-      await tester.pumpWidget(
-        _harness(
-          byBob,
-          blockedUsers: () => blocks = _MakingBlockedUsers(),
-        ),
-      );
+      final server = _server();
+      await tester.pumpWidget(_harness(byBob, server: server));
       await _openMenu(tester);
       await blockFromMenu(tester);
 
       await tester.pumpWidget(
         _harness(
-          blockedBob,
-          blockedUsers: () => blocks = _MakingBlockedUsers(),
+          byBob.copyWith(
+            viewerBlock: const ViewerBlock(
+              id: 'carried0000001',
+              created: '2026-12-01 00:00:09.000Z',
+            ),
+          ),
+          server: server,
         ),
       );
       await _openMenu(tester);
       await tester.tap(find.text('Unblock user'));
       await tester.pumpAndSettle();
 
-      expect(blocks.unblocks.single.blockId, 'blk000000000001');
+      expect(
+        server.requestsOf('DELETE', '/block/').single.path,
+        '/block/carried0000001',
+      );
       await tester.pump(const Duration(seconds: 5));
     });
 
@@ -907,14 +861,15 @@ void main() {
       expect(find.text('Block user'), findsNothing);
     });
 
-    testWidgets('shrinks the menu of the notice to Report trail and Unblock user', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_harness(blockedBob, noticeMenu: true));
-      await _openMenu(tester);
+    testWidgets(
+      'shrinks the menu of the notice to Report trail and Unblock user',
+      (tester) async {
+        await tester.pumpWidget(_harness(blockedBob, noticeMenu: true));
+        await _openMenu(tester);
 
-      expect(entries(), [TrailAction.report, TrailAction.unblock]);
-    });
+        expect(entries(), [TrailAction.report, TrailAction.unblock]);
+      },
+    );
 
     for (final blocked in [false, true]) {
       testWidgets(
@@ -1081,6 +1036,20 @@ void main() {
       expect(target.id, 'server-6');
       expect(target.title, 'Trail by Bob');
       expect(target.author.id, 'actor-bob');
+      expect(target.authorBlocked, isFalse);
+    });
+
+    testWidgets('tells the form that the trail carries a block', (
+      tester,
+    ) async {
+      Object? extra;
+      await tester.pumpWidget(_harness(blockedBob, onReport: (e) => extra = e));
+      await _openMenu(tester);
+
+      await tester.tap(find.text('Report trail'));
+      await tester.pumpAndSettle();
+
+      expect((extra as ReportTarget).authorBlocked, isTrue);
     });
 
     testWidgets('offline shows the offline toast and opens nothing', (

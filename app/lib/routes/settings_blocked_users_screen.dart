@@ -93,18 +93,20 @@ class _SettingsBlockedUsersScreenState
     final origin = before.indexOf(user.actorId);
     setState(() => _busy.add(user.actorId));
 
-    final done = await unblockUser(
-      context,
-      ref,
-      actorId: user.actorId,
-      acct: _handle(user),
-      blockId: user.blockId,
+    final notifier = ref.read(blockedUsersListProvider.notifier);
+    final done = await notifier.ownChange(
+      () => unblockUser(
+        context,
+        ref,
+        actorId: user.actorId,
+        acct: _handle(user),
+        blockId: user.blockId,
+      ),
     );
     if (!mounted) return;
     setState(() => _busy.remove(user.actorId));
     if (!done) return;
 
-    final notifier = ref.read(blockedUsersListProvider.notifier);
     notifier.remove({user.actorId});
     final after = [
       for (final remaining

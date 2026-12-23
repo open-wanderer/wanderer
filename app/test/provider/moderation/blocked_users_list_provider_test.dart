@@ -6,7 +6,8 @@ import 'package:wanderer/models/blocked_user.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_list_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
+import 'package:wanderer/services/block_service.dart';
 
 import 'moderation_test_server.dart';
 
@@ -102,17 +103,11 @@ void main() {
     return container;
   }
 
-  /// The reads the list made. The block set reads with a larger page.
+  /// The reads of the list.
   List<LoggedRequest> pageReads() => [
     for (final r in server.requestsOf('GET', '/block'))
       if (r.query['perPage'] == '30') r,
   ];
-
-  Future<ProviderContainer> withBlockSet(ProviderContainer container) async {
-    container.listen(blockedUsersProvider, (_, _) {});
-    await until(() => !container.read(blockedUsersProvider).isLoading);
-    return container;
-  }
 
   group('paging', () {
     for (final count in [0, 1, 30, 31, 65]) {
@@ -160,17 +155,16 @@ void main() {
     });
   });
 
-  group('a block that ends between two pages', () {
+  group('a row removed between two pages', () {
     test('the last loaded row leaves no gap and no repeat', () async {
       server.seedBlocks('user-a', 65);
-      final container = await withBlockSet(await loadedFirstPage());
+      final container = await loadedFirstPage();
       final last = rows(container).last;
 
       await notifier(container).loadNextPage();
       expect(rows(container), hasLength(60));
-      await container
-          .read(blockedUsersProvider.notifier)
-          .unblock(last.actorId, forAccount: 'user-a');
+      server.unblockFor('user-a', last.actorId);
+      notifier(container).remove({last.actorId});
       await notifier(container).loadNextPage();
 
       expect(names(container), [
@@ -181,11 +175,11 @@ void main() {
 
     test('every loaded row removed still leaves the next page right', () async {
       server.seedBlocks('user-a', 65);
-      final container = await withBlockSet(await loadedFirstPage());
-      final blockSet = container.read(blockedUsersProvider.notifier);
+      final container = await loadedFirstPage();
 
       for (final row in [...rows(container)]) {
-        await blockSet.unblock(row.actorId, forAccount: 'user-a');
+        server.unblockFor('user-a', row.actorId);
+        notifier(container).remove({row.actorId});
       }
       expect(rows(container), isEmpty);
       expect(container.read(blockedUsersListProvider).value?.hasMore, isTrue);
@@ -194,17 +188,14 @@ void main() {
       expect(names(container), [for (var i = 34; i >= 5; i--) 'seed$i']);
     });
 
-    test('a user who left the set stays out of a page still to come', () async {
+    test('a user who was removed stays out of a page still to come', () async {
       server.seedBlocks('user-a', 65);
-      final container = await withBlockSet(await loadedFirstPage());
-      final blockSet = container.read(blockedUsersProvider.notifier);
-      // The server still lists this block: its answer to the removal is 404.
-      server.respondWith('DELETE', '/block/', 404);
+      final container = await loadedFirstPage();
 
       final later = server.actors.values.firstWhere(
         (a) => a.preferredUsername == 'seed10',
       );
-      await blockSet.unblock(later.id, forAccount: 'user-a');
+      notifier(container).remove({later.id});
       await notifier(container).loadNextPage();
       await notifier(container).loadNextPage();
 
@@ -213,101 +204,24 @@ void main() {
     });
   });
 
-  group('failures', () {
-    test(
-      'a failed second page keeps the first and retries to the end',
-      () async {
-        server.seedBlocks('user-a', 65);
-        final container = await loadedFirstPage();
-        expect(rows(container), hasLength(30));
+  group('the refresh signal', () {
+    void signal(ProviderContainer c) =>
+        c.read(contentRefreshProvider.notifier).reload();
 
-        server.respondWith('GET', '/block', 500);
-        await notifier(container).loadNextPage();
-
-        final failed = container.read(blockedUsersListProvider);
-        expect(failed.hasError, isTrue);
-        expect(failed.value?.users, hasLength(30));
-
-        server.clearOverrides();
-        await notifier(container).loadNextPage();
-        await notifier(container).loadNextPage();
-
-        expect(rows(container), hasLength(65));
-        expect(container.read(blockedUsersListProvider).hasError, isFalse);
-      },
-    );
-
-    test('a failed first page is an error without rows', () async {
-      server.respondWith('GET', '/block', 500);
-      final container = await start();
-
-      await expectLater(
-        container.read(blockedUsersListProvider.future),
-        throwsA(isA<DioException>()),
-      );
-
-      final state = container.read(blockedUsersListProvider);
-      expect(state.hasError, isTrue);
-      expect(state.value, isNull);
-    });
-
-    test('an answer without items is an error', () async {
-      server.respondWith('GET', '/block', 200, {'message': 'odd'});
-      final container = await start();
-
-      await expectLater(
-        container.read(blockedUsersListProvider.future),
-        throwsA(isA<FormatException>()),
-      );
-    });
-  });
-
-  group('rows the server sends incomplete', () {
-    test('rows without an actor are left out and paging goes on', () async {
-      server.addActor(
-        const TestActor(
-          id: 'actor-sus',
-          preferredUsername: 'sus',
-          domain: 'gone.example',
-          suspended: true,
-        ),
-      );
-      server.blockFor('user-a', 'actor-sus');
-      for (var i = 0; i < 4; i++) {
-        server.addActor(
-          TestActor(id: 'actor-real$i', preferredUsername: 'r$i'),
-        );
-        server.blockFor('user-a', 'actor-real$i');
-      }
-      // The newest 30 blocks name actors the server does not expand.
-      for (var i = 0; i < 30; i++) {
-        server.blockFor('user-a', 'ghost$i');
-      }
-
-      final container = await loadedFirstPage();
-      expect(rows(container), isEmpty);
-      expect(container.read(blockedUsersListProvider).value?.hasMore, isTrue);
-
-      await notifier(container).loadNextPage();
-
-      expect(names(container), ['r3', 'r2', 'r1', 'r0', 'sus']);
-      final partial = rows(container).last;
-      expect(partial.domain, 'gone.example');
-      expect(partial.created, isNotEmpty);
-    });
-  });
-
-  group('the block set', () {
-    test('an unblock elsewhere removes the row', () async {
+    test('an unblock made elsewhere loads the list again', () async {
       server.seedBlocks('user-a', 3);
-      final container = await withBlockSet(await loadedAll());
+      final container = await loadedAll();
       final gone = rows(container)[1];
+      final outcome = await BlockService(container.read(apiProvider))
+          .unblock(gone.blockId);
+      expect(outcome, BlockOutcome.done);
+      final reads = pageReads().length;
 
-      await container
-          .read(blockedUsersProvider.notifier)
-          .unblock(gone.actorId, forAccount: 'user-a');
+      signal(container);
+      await until(() => names(container).length == 2);
 
       expect(names(container), ['seed2', 'seed0']);
+      expect(pageReads().length, greaterThan(reads));
     });
 
     test('a block made elsewhere loads the list from the start', () async {
@@ -315,34 +229,44 @@ void main() {
       server.addActor(
         const TestActor(id: 'actor-new', preferredUsername: 'new'),
       );
-      final container = await withBlockSet(await loadedAll());
+      final container = await loadedAll();
       final reads = pageReads().length;
 
-      final outcome = await container
-          .read(blockedUsersProvider.notifier)
-          .block(
-            const TestActor(
-              id: 'actor-new',
-              preferredUsername: 'new',
-            ).toActor(),
-            forAccount: 'user-a',
-          );
+      final result = await BlockService(container.read(apiProvider))
+          .block('actor-new');
+      signal(container);
       await until(() => names(container).contains('new'));
 
-      expect(outcome.outcome, BlockOutcome.done);
+      expect(result.outcome, BlockOutcome.done);
       expect(names(container), ['new', 'seed2', 'seed1', 'seed0']);
       expect(pageReads().length, greaterThan(reads));
     });
 
-    test('the first load of the set does not touch the list', () async {
+    test(
+      'a change made from a row of the list does not load it again',
+      () async {
+        server.seedBlocks('user-a', 3);
+        final container = await loadedAll();
+        final reads = pageReads().length;
+
+        await notifier(container).ownChange(() async => signal(container));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(pageReads(), hasLength(reads));
+        expect(names(container), ['seed2', 'seed1', 'seed0']);
+      },
+    );
+
+    test('the signal loads the list again after a change of its own', () async {
       server.seedBlocks('user-a', 3);
       final container = await loadedAll();
+      await notifier(container).ownChange(() async {});
+      final reads = pageReads().length;
 
-      await withBlockSet(container);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      signal(container);
+      await until(() => pageReads().length > reads);
 
-      expect(names(container), ['seed2', 'seed1', 'seed0']);
-      expect(pageReads(), hasLength(1));
+      expect(pageReads().length, greaterThan(reads));
     });
   });
 

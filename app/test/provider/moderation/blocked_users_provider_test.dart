@@ -6,6 +6,7 @@ import 'package:wanderer/provider/account_scope_invalidation.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/services/block_service.dart';
 
 import 'moderation_test_server.dart';
 

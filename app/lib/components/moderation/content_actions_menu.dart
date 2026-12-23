@@ -110,7 +110,7 @@ class _ContentActionsMenuState extends ConsumerState<ContentActionsMenu> {
     final inSet = ref.watch(
       blockedUsersProvider.select((s) => s.contains(author.id)),
     );
-    final blocked = widget.viewerBlock != null || _madeBlock != null || inSet;
+    final blocked = _blocked(inSet);
 
     final colors = Theme.of(context).colorScheme;
 
@@ -157,9 +157,14 @@ class _ContentActionsMenuState extends ConsumerState<ContentActionsMenu> {
     );
   }
 
+  bool _blocked(bool inSet) =>
+      widget.viewerBlock != null || _madeBlock != null || inSet;
+
   ReportTarget? get _target {
     final target = widget.reportTarget;
-    return target == null || target.isInstance ? null : target;
+    if (target == null || target.isInstance) return null;
+    final inSet = ref.read(blockedUsersProvider).contains(widget.author.id);
+    return target.withAuthorBlocked(_blocked(inSet));
   }
 
   List<PopupMenuEntry<_ContentAction>> _items(

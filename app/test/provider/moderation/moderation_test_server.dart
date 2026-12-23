@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/blocked_user.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/services/block_service.dart';
 
 /// A request the server received.
 class LoggedRequest {

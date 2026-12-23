@@ -222,7 +222,9 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
               contentPadding: EdgeInsets.zero,
             ),
           );
-    final reportTarget = canBlockAuthor ? ReportTarget.trail(trail) : null;
+    final reportTarget = canBlockAuthor
+        ? ReportTarget.trail(trail)?.withAuthorBlocked(authorBlocked)
+        : null;
     final PopupMenuItem<TrailAction>? reportItem = reportTarget == null
         ? null
         : PopupMenuItem<TrailAction>(

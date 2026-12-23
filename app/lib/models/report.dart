@@ -98,6 +98,7 @@ class ReportTarget {
     required this.title,
     required this.author,
     this.isInstance = false,
+    this.authorBlocked = false,
   });
 
   final ReportKind kind;
@@ -113,6 +114,21 @@ class ReportTarget {
   /// Whether [author] is a server's own actor rather than a person, which has
   /// no profile to report.
   final bool isInstance;
+
+  /// Whether the signed-in user already blocks [author], as the record the
+  /// report was opened from says. The sent stage offers to block only when not.
+  final bool authorBlocked;
+
+  /// This target with [authorBlocked] as the record of the menu that opens the
+  /// report names it.
+  ReportTarget withAuthorBlocked(bool blocked) => ReportTarget._(
+    kind: kind,
+    id: id,
+    title: title,
+    author: author,
+    isInstance: isInstance,
+    authorBlocked: blocked,
+  );
 
   static ReportTarget? trail(Trail trail) {
     final author = trail.expand?.author;

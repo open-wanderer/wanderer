@@ -19,9 +19,9 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/report.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
+import 'package:wanderer/services/block_service.dart';
 import 'package:wanderer/services/report_service.dart';
 import 'package:wanderer/theme/colors.dart';
 import 'package:wanderer/util/format.dart';
@@ -212,9 +212,11 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       _blocking = true;
       _blockProblem = null;
     });
-    final result = await ref
-        .read(blockedUsersProvider.notifier)
-        .block(widget.target.author, forAccount: accountId);
+    final result = await requestBlock(
+      ProviderScope.containerOf(context, listen: false),
+      widget.target.author.id,
+      accountId: accountId,
+    );
     if (!mounted) return;
     switch (result.outcome) {
       case BlockOutcome.done:
@@ -526,9 +528,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   }
 
   /// Whether the sent stage offers to block the author.
-  bool get _offersBlock => !ref.watch(
-    blockedUsersProvider.select((s) => s.contains(widget.target.author.id)),
-  );
+  bool get _offersBlock => !widget.target.authorBlocked;
 
   List<Widget> _sentChildren(BuildContext context, AppLocalizations l10n) {
     final style = Theme.of(context).textTheme.bodyLarge;

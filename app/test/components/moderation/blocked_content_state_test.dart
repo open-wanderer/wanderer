@@ -1,5 +1,4 @@
-// A small screen built on the mixin, with the real block set and a fake
-// server. Only what loads the content is the test's own.
+// A small screen built on the mixin and a fake server. Only what loads the content is the test's own.
 
 import 'dart:async';
 
@@ -16,8 +15,6 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/models/viewer_block.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
-import 'package:wanderer/util/moderation/blocked_content.dart';
 
 import '../../provider/moderation/moderation_test_server.dart';
 
@@ -51,6 +48,8 @@ class _StubApi extends Api {
   Dio build() => _dio;
 }
 
+const _blockId = 'blk000000000001';
+
 const _bob = TestActor(
   id: 'actor-bob',
   preferredUsername: 'bob',
@@ -72,12 +71,12 @@ DioException _connection() => DioException.connectionError(
 );
 
 class _Host extends ConsumerStatefulWidget {
-  const _Host({required this.load, this.blockId});
+  const _Host({required this.load, required this.blockId});
 
   final Future<String> Function() load;
 
   /// The block the screen's record names, passed on by every unblock.
-  final String? blockId;
+  final String blockId;
 
   @override
   ConsumerState<_Host> createState() => _HostState();
@@ -87,6 +86,24 @@ class _HostState extends ConsumerState<_Host> with BlockedContentState<_Host> {
   String? loaded;
   int cleared = 0;
 
+  /// Whether the screen's record carries the block.
+  bool blocked = true;
+
+  /// What the screen does with a reloaded record.
+  void recordReloaded(ViewerBlock? block) {
+    setState(() => blocked = block != null);
+    endRevealIfUnblocked(block);
+  }
+
+  Future<void> _unblock() async {
+    final done = await unblock(
+      actorId: _bob.id,
+      acct: _bob.handle,
+      blockId: widget.blockId,
+    );
+    if (done && mounted) setState(() => blocked = false);
+  }
+
   @override
   void clearRevealed() {
     cleared++;
@@ -95,18 +112,9 @@ class _HostState extends ConsumerState<_Host> with BlockedContentState<_Host> {
 
   @override
   Widget build(BuildContext context) {
-    final view = widget.blockId != null
-        ? (isRevealed ? BlockedView.content : BlockedView.notice)
-        : showsBlockedNotice(
-            blocks: ref.watch(blockedUsersProvider),
-            authorId: _bob.id,
-            ownActorId: 'actor-user-me',
-            isRevealed: isRevealed,
-          );
     return Scaffold(
-      body: switch (view) {
-        BlockedView.waiting => const Center(child: Text('waiting')),
-        BlockedView.notice => BlockedNotice(
+      body: switch (isRevealed || !blocked) {
+        false => BlockedNotice(
           kind: BlockedContentKind.list,
           acct: _bob.handle,
           isUnblocking: isUnblocking,
@@ -115,28 +123,20 @@ class _HostState extends ConsumerState<_Host> with BlockedContentState<_Host> {
           isRevealing: isRevealing,
           hasRevealError: hasRevealError,
           isUnavailable: isUnavailable,
-          onUnblock: () => unblock(
-            actorId: _bob.id,
-            acct: _bob.handle,
-            blockId: widget.blockId,
-          ),
+          onUnblock: _unblock,
           onShowAnyway: () => reveal(
             widget.load,
             actorId: _bob.id,
             onLoaded: (value) => loaded = value,
           ),
         ),
-        BlockedView.content => ListView(
+        true => ListView(
           children: [
             if (isRevealed)
               BlockedRevealBar(
                 isUnblocking: isUnblocking,
                 onHide: hideAgain,
-                onUnblock: () => unblock(
-                  actorId: _bob.id,
-                  acct: _bob.handle,
-                  blockId: widget.blockId,
-                ),
+                onUnblock: _unblock,
               ),
             Focus(focusNode: headingFocus, child: const Text('Heading')),
             Text(loaded ?? 'ordinary content'),
@@ -162,8 +162,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(800, 1600),
     double textScale = 1.0,
-    String? blockId,
-    bool settable = false,
+    String blockId = _blockId,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -182,8 +181,6 @@ void main() {
         overrides: [
           apiProvider.overrideWith(() => _StubApi(dio)),
           authProvider.overrideWith(_SwitchableAuth.new),
-          if (settable)
-            blockedUsersProvider.overrideWith(SettableBlockedUsers.new),
         ],
         child: MaterialApp(
           localizationsDelegates: const [
@@ -217,12 +214,6 @@ void main() {
     of: find.byType(BlockedNotice),
     matching: find.text(text),
   );
-
-  Future<void> refresh(WidgetTester tester, ProviderContainer container) async {
-    final done = container.read(blockedUsersProvider.notifier).refresh();
-    await tester.pumpAndSettle();
-    await done;
-  }
 
   Future<void> unmount(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
@@ -454,15 +445,13 @@ void main() {
   testWidgets('a reloaded record without a block ends the reveal', (
     tester,
   ) async {
-    final container = await pump(tester);
+    await pump(tester);
     await tapShowAnyway(tester);
     answer.complete('revealed content');
     await tester.pumpAndSettle();
     expect(find.byType(BlockedRevealBar), findsOneWidget);
 
-    server.unblockFor('user-me', 'actor-bob');
-    await refresh(tester, container);
-    hostState(tester).endRevealIfUnblocked(null);
+    hostState(tester).recordReloaded(null);
     await tester.pumpAndSettle();
 
     expect(find.byType(BlockedRevealBar), findsNothing);
@@ -520,21 +509,6 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the block set losing the user does not end a reveal by itself', (
-    tester,
-  ) async {
-    final container = await pump(tester);
-    await tapShowAnyway(tester);
-    answer.complete('revealed content');
-    await tester.pumpAndSettle();
-
-    server.unblockFor('user-me', 'actor-bob');
-    await refresh(tester, container);
-
-    expect(hostState(tester).isRevealed, isTrue);
-    await unmount(tester);
-  });
-
   testWidgets('the reveal ends when the signed-in account changes', (
     tester,
   ) async {
@@ -557,7 +531,7 @@ void main() {
   testWidgets('Unblock user deletes the block the record names', (
     tester,
   ) async {
-    await pump(tester, blockId: 'blk000000000001', settable: true);
+    await pump(tester);
     expect(find.byType(BlockedNotice), findsOneWidget);
 
     await tester.tap(inNotice('Unblock user'));
@@ -566,7 +540,7 @@ void main() {
     expect(server.requestsOf('DELETE', '/block/'), hasLength(1));
     expect(
       server.requestsOf('DELETE', '/block/').single.path,
-      '/block/blk000000000001',
+      '/block/$_blockId',
     );
     await unmount(tester);
   });
@@ -574,14 +548,11 @@ void main() {
   testWidgets('Unblock user on a block that is already gone counts as done', (
     tester,
   ) async {
-    await pump(tester, blockId: 'blk000000000001', settable: true);
+    await pump(tester);
     server.respondWith('DELETE', '/block/', 404);
 
-    final done = hostState(tester).unblock(
-      actorId: 'actor-bob',
-      acct: _bob.handle,
-      blockId: 'blk000000000001',
-    );
+    final done = hostState(tester)
+        .unblock(actorId: 'actor-bob', acct: _bob.handle, blockId: _blockId);
     await tester.pumpAndSettle();
 
     expect(await done, isTrue);

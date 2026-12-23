@@ -9,48 +9,13 @@ import 'package:wanderer/models/blocked_user.dart';
 import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/services/block_service.dart';
 
 part 'blocked_users_provider.g.dart';
-
-/// How many users one account can block, as the server enforces it.
-const int kMaxBlocks = 2000;
 
 const int _pageSize = 1000;
 const int _maxPages = 2;
 const int _maxExtraRounds = 2;
-
-final RegExp _recordId = RegExp(r'^[a-z0-9]{15}$');
-final RegExp _createdStamp = RegExp(
-  r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}Z$',
-);
-
-/// The filter for the page of `GET /block` after [last], or null when its
-/// values do not have the shape the server writes. They end up inside a filter
-/// expression, so nothing else is passed on.
-String? blockCursorFilter(Object? last) {
-  if (last is! Map) return null;
-  final id = last['id'];
-  final created = last['created'];
-  if (id is! String || !_recordId.hasMatch(id)) return null;
-  if (created is! String || !_createdStamp.hasMatch(created)) return null;
-  return '(created < "$created" || (created = "$created" && id < "$id"))';
-}
-
-enum BlockOutcome {
-  done,
-
-  /// The account already blocks as many users as the server allows.
-  limit,
-  failed,
-
-  /// The account changed while the request ran, or was not the one that
-  /// chose the action, so nothing was applied.
-  superseded,
-}
-
-/// What a block request came to. [block] is the block the server created, and
-/// only set when [outcome] is [BlockOutcome.done].
-typedef BlockResult = ({BlockOutcome outcome, ViewerBlock? block});
 
 class BlockedUsersState {
   /// The account this set belongs to. Null while nobody is signed in.

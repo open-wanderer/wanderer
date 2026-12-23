@@ -6,11 +6,45 @@ import 'package:wanderer/components/moderation/block_confirm_dialog.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/viewer_block.dart';
+import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
+import 'package:wanderer/services/block_service.dart';
 import 'package:wanderer/util/format.dart';
+
+String? _signedInAccount(ProviderContainer container) =>
+    container.read(authProvider).value?.id;
+
+/// Blocks [actorId] for [accountId]. Sends nothing when that is not the
+/// signed-in account, and answers superseded when the account changed while
+/// the request ran.
+Future<BlockResult> requestBlock(
+  ProviderContainer container,
+  String actorId, {
+  required String accountId,
+}) async {
+  const superseded = (outcome: BlockOutcome.superseded, block: null);
+  if (_signedInAccount(container) != accountId) return superseded;
+  final result = await BlockService(container.read(apiProvider)).block(actorId);
+  if (_signedInAccount(container) != accountId) return superseded;
+  return result;
+}
+
+/// Lifts the block [blockId] for [accountId] with the same guard as
+/// [requestBlock]. A block that is already gone counts as lifted.
+Future<BlockOutcome> requestUnblock(
+  ProviderContainer container,
+  String blockId, {
+  required String accountId,
+}) async {
+  if (_signedInAccount(container) != accountId) return BlockOutcome.superseded;
+  final outcome = await BlockService(
+    container.read(apiProvider),
+  ).unblock(blockId);
+  if (_signedInAccount(container) != accountId) return BlockOutcome.superseded;
+  return outcome;
+}
 
 /// Asks for confirmation and then blocks [actor] for the signed-in account.
 ///
@@ -31,7 +65,7 @@ Future<ViewerBlock?> confirmAndBlockUser(
   if (accountId == null) return null;
 
   final toasts = ref.read(toastProvider.notifier);
-  final blockedUsers = ref.read(blockedUsersProvider.notifier);
+  final container = ProviderScope.containerOf(context, listen: false);
   final refresh = ref.read(contentRefreshProvider.notifier);
   final acct = actorHandle(actor.preferredUsername, actor.domain);
 
@@ -40,7 +74,7 @@ Future<ViewerBlock?> confirmAndBlockUser(
     context,
     acct: acct,
     onConfirm: () async {
-      result = await blockedUsers.block(actor, forAccount: accountId);
+      result = await requestBlock(container, actor.id, accountId: accountId);
       return result!.outcome == BlockOutcome.done;
     },
   );
@@ -70,7 +104,7 @@ ToastMessage userBlockedToast(AppLocalizations l10n, String acct) =>
 
 /// Lifts the block on [actorId] for the signed-in account and shows the
 /// result as a toast. Returns true when the block is gone. [blockId] is the
-/// block record of a user the block set does not know.
+/// block record the screen's record names.
 Future<bool> unblockUser(
   BuildContext context,
   WidgetRef ref, {
@@ -85,9 +119,10 @@ Future<bool> unblockUser(
 
   final toasts = ref.read(toastProvider.notifier);
   final refresh = ref.read(contentRefreshProvider.notifier);
-  final outcome = await ref
-      .read(blockedUsersProvider.notifier)
-      .unblock(actorId, forAccount: accountId, blockId: blockId);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final outcome = blockId == null
+      ? BlockOutcome.failed
+      : await requestUnblock(container, blockId, accountId: accountId);
 
   switch (outcome) {
     case BlockOutcome.done:

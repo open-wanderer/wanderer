@@ -24,7 +24,6 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
@@ -296,7 +295,6 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Scaffold).first),
     );
-    container.listen(blockedUsersProvider, (_, _) {});
     container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
@@ -700,21 +698,6 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('drops the offer when a refresh finds the block', (
-      tester,
-    ) async {
-      final container = await reportedList(tester);
-      expect(find.text('Block user'), findsOneWidget);
-
-      server.blockFor('user-me', 'actor-bob');
-      unawaited(container.read(blockedUsersProvider.notifier).refresh());
-      await settle(tester);
-
-      expect(find.text('Report sent'), findsOneWidget);
-      expect(find.text('Block user'), findsNothing);
-      await unmount(tester);
-    });
-
     testWidgets('a failed block keeps the screen and focuses Block user', (
       tester,
     ) async {
@@ -856,16 +839,21 @@ void main() {
 
       expect(find.text('Report sent'), findsNothing);
       expect(find.byType(BlockedNotice), findsNothing);
-      expect(
-        container.read(blockedUsersProvider).contains('actor-bob'),
-        isFalse,
-      );
       expect(container.read(toastProvider), isEmpty);
       await unmount(tester);
     });
   });
 
   group('the targets', () {
+    test('a target offers the block unless the record carries one', () {
+      final target = ReportTarget.profile(_bob.toActor())!;
+
+      expect(target.authorBlocked, isFalse);
+      expect(target.withAuthorBlocked(true).authorBlocked, isTrue);
+      expect(target.withAuthorBlocked(true).id, target.id);
+      expect(target.withAuthorBlocked(true).title, target.title);
+    });
+
     test('a profile of a server itself is flagged', () {
       expect(ReportTarget.profile(_server.toActor())!.isInstance, isTrue);
       expect(ReportTarget.profile(_bob.toActor())!.isInstance, isFalse);

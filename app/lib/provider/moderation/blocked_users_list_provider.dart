@@ -4,9 +4,9 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/blocked_user.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
+import 'package:wanderer/services/block_service.dart';
 
 part 'blocked_users_list_provider.g.dart';
 
@@ -74,9 +74,8 @@ class BlockedUsersListState implements PagedState {
 
 /// The users the signed-in account blocked, newest block first, page by page.
 ///
-/// The screen has its own list instead of reading the block set: the set is
-/// complete or missing, while this list opens with the first page and works
-/// when the set could not be loaded. The set only tells it who left or joined.
+/// The list opens with the first page and loads again from the start when a
+/// block or unblock was made anywhere in the app.
 @Riverpod(retry: blockedUsersListRetry)
 class BlockedUsersList extends _$BlockedUsersList
     with PagedLoadMore<BlockedUsersListState> {
@@ -84,20 +83,19 @@ class BlockedUsersList extends _$BlockedUsersList
   /// before the removal can still contain them.
   final Set<String> _removed = {};
 
+  /// Whether a block or unblock made from a row of this list is running. Its
+  /// refresh signal does not load the list again, because the row is dropped
+  /// in place.
+  bool _ownChange = false;
+
   @override
   Future<BlockedUsersListState> build() async {
     resetPaging();
     _removed.clear();
 
     final accountId = ref.watch(authProvider.select((a) => a.value?.id));
-    ref.listen(blockedUsersProvider, (previous, next) {
-      final change = blockSetChange(previous, next);
-      if (change == null) return;
-      if (change.added.isNotEmpty) {
-        ref.invalidateSelf();
-      } else {
-        remove(change.removed);
-      }
+    ref.listen(contentRefreshProvider, (_, _) {
+      if (!_ownChange) ref.invalidateSelf();
     });
 
     if (accountId == null) return const BlockedUsersListState(users: []);
@@ -120,6 +118,17 @@ class BlockedUsersList extends _$BlockedUsersList
     BlockedUsersListState current,
     bool value,
   ) => current.copyWith(isLoadingMore: value);
+
+  /// Runs [change], which lifts the block of a row of this list. The refresh
+  /// signal it raises does not load the list again.
+  Future<T> ownChange<T>(Future<T> Function() change) async {
+    _ownChange = true;
+    try {
+      return await change();
+    } finally {
+      _ownChange = false;
+    }
+  }
 
   /// Drops the rows of [actorIds], also from pages that are still on their way.
   void remove(Set<String> actorIds) {
