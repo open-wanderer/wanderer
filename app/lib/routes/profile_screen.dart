@@ -194,10 +194,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   }
 
   Future<void> _unblock(Actor actor, String acct, ViewerBlock? block) async {
+    if (block == null) return;
     final done = await unblock(
       actorId: actor.id,
       acct: acct,
-      blockId: block?.id,
+      blockId: block.id,
     );
     if (done && mounted) _onUnblocked(block);
   }

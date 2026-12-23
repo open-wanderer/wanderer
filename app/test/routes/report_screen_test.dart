@@ -1256,5 +1256,34 @@ void main() {
         lessThan(tester.getTopLeft(find.text('Block user')).dy),
       );
     });
+
+    testWidgets(
+      'offers to block an author the record does not carry a block of',
+      (tester) async {
+        server.blockFor('user-me', _bob.id);
+        await pumpReport(tester, target: _trailBy(_bob));
+        await choose(tester, 'Spam');
+        await typeComment(tester, 'Ads.');
+
+        await send(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Report sent'), findsOneWidget);
+        expect(find.text('Block user'), findsOneWidget);
+      },
+    );
+
+    testWidgets('leaves the offer out when the target says the author is '
+        'blocked', (tester) async {
+      await pumpReport(tester, target: _trailBy(_bob).withAuthorBlocked(true));
+      await choose(tester, 'Spam');
+      await typeComment(tester, 'Ads.');
+
+      await send(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Report sent'), findsOneWidget);
+      expect(find.text('Block user'), findsNothing);
+    });
   });
 }

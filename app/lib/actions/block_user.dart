@@ -39,9 +39,8 @@ Future<BlockOutcome> requestUnblock(
   required String accountId,
 }) async {
   if (_signedInAccount(container) != accountId) return BlockOutcome.superseded;
-  final outcome = await BlockService(
-    container.read(apiProvider),
-  ).unblock(blockId);
+  final outcome = await BlockService(container.read(apiProvider))
+      .unblock(blockId);
   if (_signedInAccount(container) != accountId) return BlockOutcome.superseded;
   return outcome;
 }
@@ -110,7 +109,7 @@ Future<bool> unblockUser(
   WidgetRef ref, {
   required String actorId,
   required String acct,
-  String? blockId,
+  required String blockId,
 }) async {
   final l10n = AppLocalizations.of(context)!;
   if (!guardOnline(ref, l10n)) return false;
@@ -120,9 +119,11 @@ Future<bool> unblockUser(
   final toasts = ref.read(toastProvider.notifier);
   final refresh = ref.read(contentRefreshProvider.notifier);
   final container = ProviderScope.containerOf(context, listen: false);
-  final outcome = blockId == null
-      ? BlockOutcome.failed
-      : await requestUnblock(container, blockId, accountId: accountId);
+  final outcome = await requestUnblock(
+    container,
+    blockId,
+    accountId: accountId,
+  );
 
   switch (outcome) {
     case BlockOutcome.done:

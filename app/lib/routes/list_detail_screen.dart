@@ -158,10 +158,11 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
     String acct,
     ViewerBlock? block,
   ) async {
+    if (block == null) return;
     final done = await unblock(
       actorId: list.summaryAuthorActorId!,
       acct: acct,
-      blockId: block?.id,
+      blockId: block.id,
     );
     if (done && mounted) _onUnblocked(block);
   }

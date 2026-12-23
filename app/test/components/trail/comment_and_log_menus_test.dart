@@ -601,6 +601,21 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('offers Block on a comment whose record carries no block, '
+        'whatever the block set holds', (tester) async {
+      await pump(
+        tester,
+        revealedAuthorId: 'actor-bob',
+        settable: {'actor-ann'},
+      );
+
+      await openMenu(tester, comment('@ann'));
+
+      expect(blockItem, findsOneWidget);
+      expect(unblockItem, findsNothing);
+      await unmount(tester);
+    });
+
     testWidgets('unblocks by the id the comment carries', (tester) async {
       await pump(tester, revealedAuthorId: 'actor-bob', settable: {});
 

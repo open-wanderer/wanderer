@@ -388,10 +388,7 @@ void main() {
     expect(container.read(search).value!.map((t) => t.id), ['trail_of_eve']);
 
     expect(find.byType(BlockedNotice), findsOneWidget);
-    final blockId = container
-        .read(blockedUsersProvider)
-        .byActorId['actor-bob']!
-        .blockId;
+    const blockId = 'blk000000000001';
 
     await tester.tap(
       find.descendant(

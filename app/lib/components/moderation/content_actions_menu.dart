@@ -7,7 +7,6 @@ import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/report.dart';
 import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/routes/report_screen.dart';
 import 'package:wanderer/util/format.dart';
 
@@ -32,8 +31,8 @@ class ContentActionsMenu extends ConsumerStatefulWidget {
   final ReportTarget? reportTarget;
 
   /// The block of the signed-in user on [author], as the record of the content
-  /// names it. The menu offers Unblock from it and lifts that block. Callers
-  /// that leave it out are decided from the block set.
+  /// names it, or null when the record carries none. The menu offers Unblock
+  /// from it and lifts that block.
   final ViewerBlock? viewerBlock;
 
   /// Called after a block went through, with the block that was created. A
@@ -70,7 +69,7 @@ class ContentActionsMenu extends ConsumerStatefulWidget {
     super.key,
     required this.author,
     this.reportTarget,
-    this.viewerBlock,
+    required this.viewerBlock,
     this.onBlocked,
     this.onUnblocked,
     this.triggerLabel,
@@ -107,10 +106,7 @@ class _ContentActionsMenuState extends ConsumerState<ContentActionsMenu> {
     }
 
     final l10n = AppLocalizations.of(context)!;
-    final inSet = ref.watch(
-      blockedUsersProvider.select((s) => s.contains(author.id)),
-    );
-    final blocked = _blocked(inSet);
+    final blocked = _blocked;
 
     final colors = Theme.of(context).colorScheme;
 
@@ -157,14 +153,12 @@ class _ContentActionsMenuState extends ConsumerState<ContentActionsMenu> {
     );
   }
 
-  bool _blocked(bool inSet) =>
-      widget.viewerBlock != null || _madeBlock != null || inSet;
+  bool get _blocked => widget.viewerBlock != null || _madeBlock != null;
 
   ReportTarget? get _target {
     final target = widget.reportTarget;
     if (target == null || target.isInstance) return null;
-    final inSet = ref.read(blockedUsersProvider).contains(widget.author.id);
-    return target.withAuthorBlocked(_blocked(inSet));
+    return target.withAuthorBlocked(_blocked);
   }
 
   List<PopupMenuEntry<_ContentAction>> _items(
@@ -246,12 +240,14 @@ class _ContentActionsMenuState extends ConsumerState<ContentActionsMenu> {
         if (mounted) setState(() => _madeBlock = block);
         widget.onBlocked?.call(block);
       case _ContentAction.unblock:
+        final block = widget.viewerBlock ?? _madeBlock;
+        if (block == null) return;
         final done = await unblockUser(
           context,
           ref,
           actorId: author.id,
           acct: actorHandle(author.preferredUsername, author.domain),
-          blockId: (widget.viewerBlock ?? _madeBlock)?.id,
+          blockId: block.id,
         );
         if (!done) return;
         if (mounted) setState(() => _madeBlock = null);

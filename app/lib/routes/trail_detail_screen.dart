@@ -276,6 +276,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     final blockId =
         trail.viewerBlock?.id ??
         (made != null && made.trailId == trail.id ? made.block.id : null);
+    if (blockId == null) return;
     final done = await unblock(actorId: authorId, acct: acct, blockId: blockId);
     if (done && mounted) {
       setState(() {

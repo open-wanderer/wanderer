@@ -156,7 +156,7 @@ mixin BlockedContentState<W extends ConsumerStatefulWidget>
   Future<bool> unblock({
     required String actorId,
     required String acct,
-    String? blockId,
+    required String blockId,
   }) async {
     if (isUnblocking) return false;
     setState(() => isUnblocking = true);
