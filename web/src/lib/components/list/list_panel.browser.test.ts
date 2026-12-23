@@ -43,6 +43,7 @@ vi.mock("../share_info.svelte", () => ({ default: () => {} }));
 const VIEWER = "vvvvvvvvvvvvvvv";
 const AUTHOR = "bbbbbbbbbbbbbbb";
 const block = { id: "kkkkkkkkkkkkkkk", blocker: VIEWER, blocked: AUTHOR } as Block;
+const viewerBlock = { id: "kkkkkkkkkkkkkkk", created: "2026-12-01 10:00:00.000Z" };
 
 const trail = {
     id: "ttttttttttttttt",
@@ -93,7 +94,6 @@ beforeAll(() => {
 beforeEach(() => {
     currentUser.set({ id: "uuuuuuuuuuuuuuu", actor: VIEWER } as never);
     vi.mocked(blocks_create).mockResolvedValue(block);
-    vi.mocked(blocks_for).mockResolvedValue(block);
     vi.mocked(blocks_delete).mockResolvedValue(undefined as never);
 });
 
@@ -167,8 +167,8 @@ describe("the menu of somebody else's list", () => {
         expect(order).toEqual(["Edit", "-", "Report list", "Block user"]);
     });
 
-    it("holds Report list and Unblock user while the page shows the blocked author's list", async () => {
-        const target = mountPanel({ authorBlocked: true });
+    it("holds Report list and Unblock user for a list that carries the viewer's block", async () => {
+        const target = mountPanel({}, { ...list, viewer_block: viewerBlock } as List);
         await openMenu(target);
 
         expect(menuTexts(target)).toEqual(["Report list", "Unblock user"]);
@@ -243,6 +243,15 @@ describe("choosing an entry", () => {
         });
     });
 
+    it("tells the report dialog the author is blocked when the list carries a block", async () => {
+        const target = mountPanel({}, { ...list, viewer_block: viewerBlock } as List);
+        await openMenu(target);
+        choose(target, "Report list");
+        await settle();
+
+        expect(reportDialog.target).toMatchObject({ authorBlocked: true });
+    });
+
     it("asks in the shared dialog and hands the block row to onblocked", async () => {
         const onblocked = vi.fn();
         const target = mountPanel({ onblocked });
@@ -260,9 +269,10 @@ describe("choosing an entry", () => {
         expect(show_toast).not.toHaveBeenCalled();
     });
 
-    it("calls onunblock for Unblock user and unblocks the author itself without one", async () => {
+    it("calls onunblock for Unblock user and deletes the block the list carries without one", async () => {
+        const blockedList = { ...list, viewer_block: viewerBlock } as List;
         const onunblock = vi.fn();
-        const withStep = mountPanel({ authorBlocked: true, onunblock });
+        const withStep = mountPanel({ onunblock }, blockedList);
         await openMenu(withStep);
         choose(withStep, "Unblock user");
         await settle();
@@ -270,12 +280,12 @@ describe("choosing an entry", () => {
         expect(blocks_delete).not.toHaveBeenCalled();
         document.body.replaceChildren();
 
-        const alone = mountPanel({ authorBlocked: true });
+        const alone = mountPanel({}, blockedList);
         await openMenu(alone);
         choose(alone, "Unblock user");
         await settle();
-        expect(blocks_for).toHaveBeenCalledWith(AUTHOR);
-        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(block);
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
+        expect(blocks_for).not.toHaveBeenCalled();
     });
 
     it("passes share, edit and delete on to the page", async () => {

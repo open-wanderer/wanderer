@@ -8,7 +8,7 @@
     import { openReport } from "#lib/stores/report_dialog_store.svelte.ts";
     import { theme } from "#lib/stores/theme_store.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
-    import { unblockAuthor } from "#lib/util/block_util.ts";
+    import { unblockViewerBlock } from "#lib/util/block_util.ts";
     import { getFileURL } from "#lib/util/file_util.ts";
     import {
         formatDistance,
@@ -32,8 +32,6 @@
         onmouseenter?: (data: { trail: Trail; index: number }) => void;
         onmouseleave?: (data: { trail: Trail; index: number }) => void;
         onchange?: (item: DropdownItem) => void;
-        /** The viewer blocked the author and the page shows the list anyway. */
-        authorBlocked?: boolean;
         /** Runs after the author was blocked from this menu. */
         onblocked?: OnBlocked;
         onunblock?: () => void | Promise<void>;
@@ -46,7 +44,6 @@
         onmouseenter,
         onmouseleave,
         onchange,
-        authorBlocked = false,
         onblocked,
         onunblock,
     }: Props = $props();
@@ -86,6 +83,7 @@
             ),
     );
 
+    const authorBlocked = $derived(!!list.viewer_block);
     const reportSubject = $derived(listReportTarget(list));
     const allowReport = $derived(
         !!$currentUser && !!reportSubject && list.author !== $currentUser.actor,
@@ -136,7 +134,7 @@
             if (onunblock) {
                 await onunblock();
             } else {
-                await unblockAuthor(subject.authorId, subject.acct);
+                await unblockViewerBlock(list.viewer_block, subject.acct);
             }
         } else {
             onchange?.(item);

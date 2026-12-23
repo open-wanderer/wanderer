@@ -12,7 +12,7 @@
     import ListShareModal from "#lib/components/list/list_share_modal.svelte";
     import MapWithElevationMaplibre from "#lib/components/trail/map_with_elevation_maplibre.svelte";
     import TrailInfoPanel from "#lib/components/trail/trail_info_panel.svelte";
-    import type { Block } from "#lib/models/block.ts";
+    import type { Block, ViewerBlock } from "#lib/models/block.ts";
     import { List, type ListFilter } from "#lib/models/list.ts";
     import type { Trail } from "#lib/models/trail.ts";
     import {
@@ -66,7 +66,7 @@
     // A block made on this page stands in for the one the page data does not
     // have yet. Reloading would not show the notice: a list that was only
     // shared with the viewer is gone once its author is blocked.
-    let madeHere: { listId: string | undefined; block: Block } | undefined = $state();
+    let madeHere: { listId: string | undefined; block: ViewerBlock } | undefined = $state();
     const activeBlock = $derived(
         data.block ??
             (directLink && madeHere && madeHere.listId === pageList?.id
@@ -98,7 +98,7 @@
     // Trails by the blocked author inside a revealed list are fetched with the
     // reveal as well; trails by anyone else are fetched normally.
     function trailRevealed(trail: Trail) {
-        return !!revealedList && trail.author === revealedList.author;
+        return !!revealedList && !!trail.viewer_block;
     }
 
     async function revealList() {
@@ -107,7 +107,7 @@
             page.params.id!,
             page.params.handle,
             fetch,
-            { showBlocked: activeBlock!.blocked },
+            { showBlocked: pageList.author },
         );
         reveal = { key, list };
         selectedList = list;
@@ -295,7 +295,7 @@
         loadAllListsOnNextBack = true;
         lists = lists.filter((l) => l.author !== block.blocked);
         if (outcome === "notice") {
-            madeHere = { listId: list.id, block };
+            madeHere = { listId: list.id, block: { id: block.id!, created: block.created ?? "" } };
             await tick();
             focusBlockedNotice();
         } else if (outcome === "open-address") {
@@ -544,7 +544,6 @@
                         onmouseleave={(data) => unHighlightTrail(data.trail)}
                         onchange={(item) => handleDropdownClick(item)}
                         onclick={(data) => selectTrail(data.trail)}
-                        authorBlocked={!!revealedList}
                         onblocked={handleListBlocked}
                         onunblock={revealedList ? unblockAuthor : undefined}
                     ></ListPanel>

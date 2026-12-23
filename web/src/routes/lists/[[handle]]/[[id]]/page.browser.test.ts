@@ -94,7 +94,12 @@ function makeList(id: string, author: string, trails: Trail[] = [], isPublic = t
     } as unknown as List;
 }
 
-const row = (actor: string) => ({ id: `k${actor}`, blocker: VIEWER, blocked: actor }) as Block;
+const CREATED = "2026-12-01 10:00:00.000Z";
+const row = (actor: string) => ({ id: `k${actor}`, blocker: VIEWER, blocked: actor, created: CREATED }) as Block;
+// What the server adds to a record of an author the viewer blocked.
+const viewerBlock = (actor: string) => ({ id: `k${actor}`, created: CREATED });
+const withBlock = <T extends { author: string }>(record: T): T =>
+    server.blocked.has(record.author) ? { ...record, viewer_block: viewerBlock(record.author) } : record;
 
 // A stand-in for the server and the router: what exists, who is blocked, and what each address loads.
 const server = {
@@ -120,12 +125,12 @@ function loadRoute(path: string) {
         };
         return;
     }
-    const list = server.lists.get(match[2])!;
+    const list = withBlock(server.lists.get(match[2])!);
     page.params = { handle: match[1], id: match[2] };
     route.data = {
         lists: { items: [list], page: 1, totalPages: 1, totalHits: 1, hits: [] },
         filter: page.data.filter,
-        block: server.blocked.has(list.author) ? row(list.author) : null,
+        block: list.viewer_block ?? null,
     };
 }
 
@@ -143,16 +148,15 @@ function installServer() {
         return row(actor);
     });
     vi.mocked(blocks_delete).mockImplementation((async (block: Block) => {
-        server.blocked.delete(block.blocked);
+        server.blocked.delete(block.id!.slice(1));
     }) as never);
-    vi.mocked(blocks_for).mockImplementation(async (actor: string) => (server.blocked.has(actor) ? row(actor) : null));
     vi.mocked(lists_show).mockImplementation((async (id: string, _handle: string, _f: unknown, opts?: { showBlocked?: string }) => {
         const list = server.lists.get(id)!;
         if (server.sharedOnly.has(id) && server.blocked.has(list.author)) throw new APIError(404, "not found", []);
         const trails = (list.expand?.trails ?? []).filter(
             (t) => !server.blocked.has(t.author) || opts?.showBlocked === t.author,
         );
-        return { ...list, trails: trails.map((t) => t.id), expand: { ...list.expand, trails } };
+        return withBlock({ ...list, trails: trails.map((t) => t.id), expand: { ...list.expand, trails: trails.map(withBlock) } });
     }) as never);
     vi.mocked(lists_search_filter).mockImplementation((async () => ({
         items: visibleLists(),
@@ -164,7 +168,7 @@ function installServer() {
     vi.mocked(trails_show).mockImplementation((async (id: string) => {
         for (const list of server.lists.values()) {
             const found = list.expand?.trails?.find((t) => t.id === id);
-            if (found) return found;
+            if (found) return withBlock(found);
         }
     }) as never);
 }
@@ -221,6 +225,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+    expect(blocks_for).not.toHaveBeenCalled();
     closeReport();
     closeBlockDialog();
     blockDialog.pendingActorId = null;
@@ -349,11 +354,43 @@ describe("a list opened at its own address", () => {
         await choose(target, "Unblock user");
         await settle();
 
-        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(row(BOB));
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock(BOB));
         expect(blocks_for).not.toHaveBeenCalled();
         expect(noticeTitle(target)).toBeNull();
         expect(target.textContent).toContain("List l0000000000001b");
         expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it("shows the notice for a list that carries the viewer's block and reads no blocks", async () => {
+        seed();
+        server.blocked.add(BOB);
+        const target = await mountPage(`/lists/${BOB_HANDLE}/l0000000000001b`);
+
+        expect(noticeTitle(target)).not.toBeNull();
+        expect(target.textContent).not.toContain("List l0000000000001b");
+
+        buttonNamed(target, "Unblock user")!.click();
+        await settle();
+
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock(BOB));
+        expect(noticeTitle(target)).toBeNull();
+        expect(target.textContent).toContain("List l0000000000001b");
+    });
+
+    it("reveals a list that carries the viewer's block with the author's id and offers Unblock from its record", async () => {
+        seed();
+        server.blocked.add(BOB);
+        const target = await mountPage(`/lists/${BOB_HANDLE}/l0000000000001b`);
+
+        buttonNamed(target, "Show anyway")!.click();
+        await settle();
+
+        expect(lists_show).toHaveBeenCalledExactlyOnceWith("l0000000000001b", BOB_HANDLE, expect.anything(), {
+            showBlocked: BOB,
+        });
+        trigger(target).click();
+        await settle();
+        expect(menuTexts(target)).toEqual(["Report list", "Unblock user"]);
     });
 
     it("unblocks from the notice with the block that was made", async () => {
@@ -365,7 +402,7 @@ describe("a list opened at its own address", () => {
         buttonNamed(target, "Unblock user")!.click();
         await settle();
 
-        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(row(BOB));
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock(BOB));
         expect(noticeTitle(target)).toBeNull();
         expect(target.textContent).toContain("List l0000000000001b");
     });
@@ -850,10 +887,22 @@ describe("a trail inside a revealed list", () => {
         await panel.props!.onunblock();
         await settle();
 
-        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(row(BOB));
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock(BOB));
         expect(noticeTitle(target)).toBeNull();
         expect(target.textContent).toContain(`List ${MIXED}`);
         expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it("gives a trail that carries no block neither the reveal nor the unblock step", async () => {
+        seedMixed();
+        server.blocked.add(BOB);
+        const target = await mountPage(`/lists/${BOB_HANDLE}/${MIXED}`);
+        buttonNamed(target, "Show anyway")!.click();
+        await settle();
+        await openTrail(target, "t0000000000004c");
+
+        expect(panel.props!.onunblock).toBeUndefined();
+        expect(panel.props!.showBlocked).toBeUndefined();
     });
 
     it("gives the panel no unblock step for a list that is not revealed", async () => {
