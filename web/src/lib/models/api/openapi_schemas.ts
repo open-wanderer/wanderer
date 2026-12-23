@@ -360,6 +360,13 @@
  *         - public
  *         - completed
  *       properties:
+ *         viewer_block:
+ *           allOf:
+ *             - $ref: '#/components/schemas/ViewerBlock'
+ *           description: >-
+ *             Present only for the viewer who blocked the author of this record, and holds that
+ *             viewer's block. The key is left out, never null, for everyone else. It is also
+ *             present when the request reveals the blocked author with show_blocked.
  *         id:
  *           type: string
  *           description: Trail ID (15 chars)
@@ -592,6 +599,13 @@
  *         - author
  *         - trail
  *       properties:
+ *         viewer_block:
+ *           allOf:
+ *             - $ref: '#/components/schemas/ViewerBlock'
+ *           description: >-
+ *             Present only for the viewer who blocked the author of this record, and holds that
+ *             viewer's block. The key is left out, never null, for everyone else. It is also
+ *             present when the request reveals the blocked author with show_blocked.
  *         id:
  *           type: string
  *           description: Comment ID (15 chars)
@@ -639,6 +653,13 @@
  *         - date
  *         - author
  *       properties:
+ *         viewer_block:
+ *           allOf:
+ *             - $ref: '#/components/schemas/ViewerBlock'
+ *           description: >-
+ *             Present only for the viewer who blocked the author of this record, and holds that
+ *             viewer's block. The key is left out, never null, for everyone else. It is also
+ *             present when the request reveals the blocked author with show_blocked.
  *         id:
  *           type: string
  *           description: Summit log ID (15 chars)
@@ -877,6 +898,13 @@
  *         - author
  *         - public
  *       properties:
+ *         viewer_block:
+ *           allOf:
+ *             - $ref: '#/components/schemas/ViewerBlock'
+ *           description: >-
+ *             Present only for the viewer who blocked the author of this record, and holds that
+ *             viewer's block. The key is left out, never null, for everyone else. It is also
+ *             present when the request reveals the blocked author with show_blocked.
  *         id:
  *           type: string
  *           description: List ID (15 chars)
@@ -1151,6 +1179,20 @@
  *         blocked:
  *           type: string
  *           description: Actor ID of the blocked actor (15 chars)
+ *         created:
+ *           type: string
+ *           format: date-time
+ *
+ *     ViewerBlock:
+ *       type: object
+ *       description: The viewer's own block of the author of a record
+ *       required:
+ *         - id
+ *         - created
+ *       properties:
+ *         id:
+ *           type: string
+ *           description: Block ID (15 chars); delete the block with DELETE /api/v1/block/{id}
  *         created:
  *           type: string
  *           format: date-time
