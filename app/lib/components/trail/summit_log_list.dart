@@ -29,12 +29,26 @@ class SummitLogList extends ConsumerStatefulWidget {
   /// screen turns into the notice.
   final VoidCallback? onTrailAuthorBlocked;
 
+  /// The author blocked on this screen, whose logs stay out of the list until
+  /// a fresh answer replaces the one they were taken out of.
+  final String? hiddenAuthorId;
+
+  /// Called with the author of a log after a block from its menu went through.
+  final ValueChanged<String>? onRowAuthorBlocked;
+
+  /// Called once when the list shows a fresh answer in place of the one the
+  /// hidden author was taken out of.
+  final VoidCallback? onHiddenAuthorReloaded;
+
   const SummitLogList({
     super.key,
     required this.trail,
     this.availableOffline = false,
     this.tabBarFocus,
     this.onTrailAuthorBlocked,
+    this.hiddenAuthorId,
+    this.onRowAuthorBlocked,
+    this.onHiddenAuthorReloaded,
   });
 
   @override
@@ -45,6 +59,48 @@ class _SummitLogListState extends ConsumerState<SummitLogList> {
   final _nodes = ItemFocusNodes();
   List<String> _shown = const [];
   Set<String> _withMenu = const {};
+
+  /// The answer the list was built with last.
+  List<SummitLog>? _built;
+
+  /// The answer the hidden author was taken out of. While the provider holds
+  /// this very answer, which also holds during a reload and after a failed
+  /// one, that author's logs stay out.
+  List<SummitLog>? _hiddenFrom;
+
+  /// Whether the hidden author was set before any answer was built. The first
+  /// answer was asked for after the block, so it needs no filtering.
+  bool _awaitsAnswer = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _rememberAnswer();
+  }
+
+  @override
+  void didUpdateWidget(SummitLogList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.hiddenAuthorId != widget.hiddenAuthorId) _rememberAnswer();
+  }
+
+  void _rememberAnswer() {
+    final hasHidden = widget.hiddenAuthorId != null;
+    _hiddenFrom = hasHidden ? _built : null;
+    _awaitsAnswer = hasHidden && _built == null;
+  }
+
+  /// Ends the hiding once [answer] is not the one the author was taken out
+  /// of, and tells the screen after the frame.
+  void _endHidingFor(List<SummitLog> answer) {
+    if (_hiddenFrom == null && !_awaitsAnswer) return;
+    if (identical(answer, _hiddenFrom)) return;
+    _hiddenFrom = null;
+    _awaitsAnswer = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onHiddenAuthorReloaded?.call();
+    });
+  }
 
   @override
   void dispose() {
@@ -57,6 +113,7 @@ class _SummitLogListState extends ConsumerState<SummitLogList> {
       authorId == widget.trail.summaryAuthorActorId && !widget.availableOffline;
 
   void _onBlocked(List<String> before, int origin, String authorId) {
+    if (authorId.isNotEmpty) widget.onRowAuthorBlocked?.call(authorId);
     if (_blocksTrailAuthor(authorId)) {
       widget.onTrailAuthorBlocked?.call();
       return;
@@ -89,11 +146,19 @@ class _SummitLogListState extends ConsumerState<SummitLogList> {
 
     return summitLogListAsync.when(
       data: (loaded) {
-        final summitlogs = withoutBlockedAuthors(
-          loaded,
-          blocks,
-          (sl) => authorIdOf(sl.expand?.author, sl.author),
-        );
+        if (widget.hiddenAuthorId != null) _endHidingFor(loaded);
+        _built = loaded;
+        final hidden = _hiddenFrom == null ? null : widget.hiddenAuthorId;
+        final summitlogs = [
+          for (final sl in withoutBlockedAuthors(
+            loaded,
+            blocks,
+            (sl) => authorIdOf(sl.expand?.author, sl.author),
+          ))
+            if (hidden == null ||
+                authorIdOf(sl.expand?.author, sl.author) != hidden)
+              sl,
+        ];
         final ids = [for (final sl in summitlogs) sl.id];
         _shown = ids;
         _withMenu = {

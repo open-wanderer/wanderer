@@ -51,6 +51,9 @@ class TrailPanel extends ConsumerWidget {
     this.banner,
     this.revealedAuthorId,
     this.onAuthorBlocked,
+    this.hiddenAuthorId,
+    this.onRowAuthorBlocked,
+    this.onHiddenAuthorReloaded,
   });
 
   final Trail trail;
@@ -70,6 +73,18 @@ class TrailPanel extends ConsumerWidget {
   /// Called when the author of the trail was blocked from a comment or a
   /// summit log. The screen then shows the notice in place of the trail.
   final VoidCallback? onAuthorBlocked;
+
+  /// The author blocked on this screen, whose comments and summit logs stay
+  /// out of the lists until their reload lands.
+  final String? hiddenAuthorId;
+
+  /// Called with the author of a comment or summit log after a block from its
+  /// menu went through.
+  final ValueChanged<String>? onRowAuthorBlocked;
+
+  /// Called when a list shows a fresh answer in place of the one the hidden
+  /// author was taken out of.
+  final VoidCallback? onHiddenAuthorReloaded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -480,7 +495,7 @@ class TrailPanel extends ConsumerWidget {
 
               // dart format off
               _TabContent(
-                children: showsServerTabs ? [aboutTab, SummitLogList(trail: trail, availableOffline: availableOffline, tabBarFocus: tabBarFocus, onTrailAuthorBlocked: onAuthorBlocked), CommentList(trail: trail, revealedAuthorId: revealedAuthorId, availableOffline: availableOffline, tabBarFocus: tabBarFocus, onTrailAuthorBlocked: onAuthorBlocked)] : [aboutTab],
+                children: showsServerTabs ? [aboutTab, SummitLogList(trail: trail, availableOffline: availableOffline, tabBarFocus: tabBarFocus, onTrailAuthorBlocked: onAuthorBlocked, hiddenAuthorId: hiddenAuthorId, onRowAuthorBlocked: onRowAuthorBlocked, onHiddenAuthorReloaded: onHiddenAuthorReloaded), CommentList(trail: trail, revealedAuthorId: revealedAuthorId, availableOffline: availableOffline, tabBarFocus: tabBarFocus, onTrailAuthorBlocked: onAuthorBlocked, hiddenAuthorId: hiddenAuthorId, onRowAuthorBlocked: onRowAuthorBlocked, onHiddenAuthorReloaded: onHiddenAuthorReloaded)] : [aboutTab],
               ),
               // dart format on
             ],

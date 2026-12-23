@@ -6,6 +6,7 @@ import 'package:wanderer/components/moderation/content_actions_menu.dart';
 import 'package:wanderer/components/moderation/item_focus_nodes.dart';
 import 'package:wanderer/components/trail/comment_card.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/comment.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
@@ -30,6 +31,18 @@ class CommentList extends ConsumerStatefulWidget {
   /// the screen turns into the notice.
   final VoidCallback? onTrailAuthorBlocked;
 
+  /// The author blocked on this screen, whose comments stay out of the list
+  /// until a fresh answer replaces the one they were taken out of.
+  final String? hiddenAuthorId;
+
+  /// Called with the author of a comment after a block from its menu went
+  /// through.
+  final ValueChanged<String>? onRowAuthorBlocked;
+
+  /// Called once when the list shows a fresh answer in place of the one the
+  /// hidden author was taken out of.
+  final VoidCallback? onHiddenAuthorReloaded;
+
   const CommentList({
     super.key,
     required this.trail,
@@ -37,6 +50,9 @@ class CommentList extends ConsumerStatefulWidget {
     this.availableOffline = false,
     this.tabBarFocus,
     this.onTrailAuthorBlocked,
+    this.hiddenAuthorId,
+    this.onRowAuthorBlocked,
+    this.onHiddenAuthorReloaded,
   });
 
   @override
@@ -47,6 +63,48 @@ class _CommentListState extends ConsumerState<CommentList> {
   final _nodes = ItemFocusNodes();
   List<String> _shown = const [];
   Set<String> _withMenu = const {};
+
+  /// The answer the list was built with last.
+  List<Comment>? _built;
+
+  /// The answer the hidden author was taken out of. While the provider holds
+  /// this very answer, which also holds during a reload and after a failed
+  /// one, that author's comments stay out.
+  List<Comment>? _hiddenFrom;
+
+  /// Whether the hidden author was set before any answer was built. The first
+  /// answer was asked for after the block, so it needs no filtering.
+  bool _awaitsAnswer = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _rememberAnswer();
+  }
+
+  @override
+  void didUpdateWidget(CommentList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.hiddenAuthorId != widget.hiddenAuthorId) _rememberAnswer();
+  }
+
+  void _rememberAnswer() {
+    final hasHidden = widget.hiddenAuthorId != null;
+    _hiddenFrom = hasHidden ? _built : null;
+    _awaitsAnswer = hasHidden && _built == null;
+  }
+
+  /// Ends the hiding once [answer] is not the one the author was taken out
+  /// of, and tells the screen after the frame.
+  void _endHidingFor(List<Comment> answer) {
+    if (_hiddenFrom == null && !_awaitsAnswer) return;
+    if (identical(answer, _hiddenFrom)) return;
+    _hiddenFrom = null;
+    _awaitsAnswer = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onHiddenAuthorReloaded?.call();
+    });
+  }
 
   @override
   void dispose() {
@@ -61,6 +119,7 @@ class _CommentListState extends ConsumerState<CommentList> {
       authorId != widget.revealedAuthorId;
 
   void _onBlocked(List<String> before, int origin, String authorId) {
+    if (authorId.isNotEmpty) widget.onRowAuthorBlocked?.call(authorId);
     if (_blocksTrailAuthor(authorId)) {
       widget.onTrailAuthorBlocked?.call();
       return;
@@ -87,12 +146,20 @@ class _CommentListState extends ConsumerState<CommentList> {
 
     return commentListAsync.when(
       data: (loaded) {
-        final comments = withoutBlockedAuthors(
-          loaded,
-          blocks,
-          (c) => authorIdOf(c.expand?.author, c.author),
-          revealedAuthorId: widget.revealedAuthorId,
-        );
+        if (widget.hiddenAuthorId != null) _endHidingFor(loaded);
+        _built = loaded;
+        final hidden = _hiddenFrom == null ? null : widget.hiddenAuthorId;
+        final comments = [
+          for (final c in withoutBlockedAuthors(
+            loaded,
+            blocks,
+            (c) => authorIdOf(c.expand?.author, c.author),
+            revealedAuthorId: widget.revealedAuthorId,
+          ))
+            if (hidden == null ||
+                authorIdOf(c.expand?.author, c.author) != hidden)
+              c,
+        ];
         final ids = [for (final c in comments) c.id];
         _shown = ids;
         _withMenu = {

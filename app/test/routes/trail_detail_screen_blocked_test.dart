@@ -14,7 +14,9 @@ import 'package:go_router/go_router.dart';
 import 'package:objectbox/objectbox.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
 import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
+import 'package:wanderer/components/trail/comment_list.dart';
 import 'package:wanderer/components/trail/like_button.dart';
+import 'package:wanderer/components/trail/summit_log_list.dart';
 import 'package:wanderer/components/trail/trail_panel.dart';
 import 'package:wanderer/entities/active_navigation_entity.dart';
 import 'package:wanderer/entities/trail_entity.dart';
@@ -31,6 +33,8 @@ import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/local_trail_provider.dart';
+import 'package:wanderer/provider/trail/comment_provider.dart';
+import 'package:wanderer/provider/trail/summit_log_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
@@ -1283,6 +1287,209 @@ void main() {
       expect(find.text('Comment by eve'), findsNothing);
       expect(find.text('Comment by bob'), findsOneWidget);
       expect(toasts(container), hasLength(1));
+      await unmount(tester);
+    });
+  });
+
+  group('the author blocked on the screen', () {
+    Future<void> openTab(WidgetTester tester, String label) async {
+      await tester.tap(find.text(label));
+      await settle(tester);
+    }
+
+    Future<void> openRowMenu(WidgetTester tester, String label) async {
+      await tester.tap(
+        find
+            .byWidgetPredicate((w) => w is IconButton && w.tooltip == label)
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(menuItem('Block user'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> confirm(WidgetTester tester) async {
+      await tester.tap(inDialog(find.text('Block user')));
+      await settle(tester);
+    }
+
+    Future<void> blockEveComment(WidgetTester tester) async {
+      await openTab(tester, 'Comments');
+      await openRowMenu(tester, 'Actions for the comment by @eve');
+      await confirm(tester);
+    }
+
+    String? hiddenInComments(WidgetTester tester) =>
+        tester.widget<CommentList>(find.byType(CommentList)).hiddenAuthorId;
+
+    String? hiddenInLogs(WidgetTester tester) =>
+        tester.widget<SummitLogList>(find.byType(SummitLogList)).hiddenAuthorId;
+
+    testWidgets('a block from a comment hands that author to the comments', (
+      tester,
+    ) async {
+      await pump(tester);
+
+      await blockEveComment(tester);
+
+      expect(hiddenInComments(tester), 'actor-eve');
+      await unmount(tester);
+    });
+
+    testWidgets('a block from a summit log hands that author to the logs', (
+      tester,
+    ) async {
+      await pump(tester);
+      await openTab(tester, 'Summit Book');
+
+      await openRowMenu(tester, 'Actions for the summit log by @eve');
+      await confirm(tester);
+
+      expect(hiddenInLogs(tester), 'actor-eve');
+      await unmount(tester);
+    });
+
+    testWidgets('a dialog that is dismissed hands nothing', (tester) async {
+      await pump(tester);
+      await openTab(tester, 'Comments');
+      await openRowMenu(tester, 'Actions for the comment by @eve');
+
+      await tester.tap(inDialog(find.text("Don't block user")));
+      await settle(tester);
+
+      expect(hiddenInComments(tester), isNull);
+      expect(server.requestsOf('PUT', '/block'), isEmpty);
+      await unmount(tester);
+    });
+
+    testWidgets('a block that fails hands nothing', (tester) async {
+      await pump(tester);
+      server.respondWith('PUT', '/block', 500);
+
+      await blockEveComment(tester);
+
+      expect(hiddenInComments(tester), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('the author of a trail on this device is handed down while the '
+        'trail stays', (tester) async {
+      store.rows<TrailEntity>().add(downloaded('trail_of_bob'));
+      await pump(tester);
+      await openTab(tester, 'Comments');
+
+      await blockFromMenu(tester);
+
+      expect(hiddenInComments(tester), 'actor-bob');
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('an unblock of that author from the trail menu ends it', (
+      tester,
+    ) async {
+      store.rows<TrailEntity>().add(downloaded('trail_of_bob'));
+      await pump(tester);
+      await openTab(tester, 'Comments');
+      await blockFromMenu(tester);
+      expect(hiddenInComments(tester), 'actor-bob');
+
+      await openMenu(tester);
+      await tester.tap(menuItem('Unblock user'));
+      await settle(tester);
+
+      expect(hiddenInComments(tester), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('stays while the reload is held and ends when it has landed', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      await blockEveComment(tester);
+      final gate = server.hold('GET', '/trail/trail_of_bob/comment');
+
+      container.invalidate(commentProvider('trail_of_bob'));
+      await settle(tester);
+      expect(hiddenInComments(tester), 'actor-eve');
+
+      gate.complete();
+      await settle(tester);
+
+      expect(hiddenInComments(tester), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('stays when the reload fails and ends with the next answer', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      await blockEveComment(tester);
+      server.respondWith('GET', '/trail/trail_of_bob/comment', 500);
+
+      container.invalidate(commentProvider('trail_of_bob'));
+      await settle(tester);
+      expect(hiddenInComments(tester), 'actor-eve');
+
+      server.clearOverrides();
+      container.invalidate(commentProvider('trail_of_bob'));
+      await settle(tester);
+
+      expect(hiddenInComments(tester), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('ends when the summit logs have been loaded again', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      await openTab(tester, 'Summit Book');
+      await openRowMenu(tester, 'Actions for the summit log by @eve');
+      await confirm(tester);
+      expect(hiddenInLogs(tester), 'actor-eve');
+
+      container.invalidate(summitLogListProvider('trail_of_bob'));
+      await settle(tester);
+
+      expect(hiddenInLogs(tester), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('ends with the first answer of a list opened after the block', (
+      tester,
+    ) async {
+      await pump(tester);
+      await blockEveComment(tester);
+      expect(hiddenInComments(tester), 'actor-eve');
+
+      await openTab(tester, 'Summit Book');
+
+      expect(hiddenInLogs(tester), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('is not handed down for the author whose content is shown', (
+      tester,
+    ) async {
+      await pump(tester);
+      await openTab(tester, 'Comments');
+      await openRowMenu(tester, 'Actions for the comment by @bob@other.example');
+      await confirm(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Show anyway'));
+      await tester.pump();
+      await tester.tap(find.text('Show anyway'));
+      await settle(tester);
+
+      expect(
+        tester.widget<TrailPanel>(find.byType(TrailPanel)).hiddenAuthorId,
+        isNull,
+      );
+      await openTab(tester, 'Comments');
+      expect(hiddenInComments(tester), isNull);
+      expect(find.text('Comment by bob'), findsOneWidget);
       await unmount(tester);
     });
   });

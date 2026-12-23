@@ -66,6 +66,10 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
   /// record carries its own.
   ({String trailId, ViewerBlock block})? _madeHere;
 
+  /// The author blocked on this screen whose comments and summit logs stay out
+  /// of the lists until their reload lands. Only this screen holds it.
+  String? _hiddenAuthorId;
+
   @override
   void initState() {
     super.initState();
@@ -78,9 +82,13 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
   /// A block never loads it again: the like state it holds is not saved
   /// anywhere else, and for a downloaded trail the new request could fail.
   void _onBlockSetChanged(BlockedUsersState? previous, BlockedUsersState next) {
-    if (widget.localId != null) return;
     final removed = blockSetChange(previous, next)?.removed;
     if (removed == null || removed.isEmpty) return;
+    final hidden = _hiddenAuthorId;
+    if (hidden != null && removed.contains(hidden)) {
+      setState(() => _hiddenAuthorId = null);
+    }
+    if (widget.localId != null) return;
     final authorId = ref
         .read(trailProvider(widget.id))
         .value
@@ -221,6 +229,12 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
           headingFocus: headingFocus,
           revealedAuthorId: revealedActorId,
           onAuthorBlocked: () => _onAuthorBlocked(null),
+          hiddenAuthorId: _hiddenAuthorId == revealedActorId
+              ? null
+              : _hiddenAuthorId,
+          onRowAuthorBlocked: (authorId) =>
+              setState(() => _hiddenAuthorId = authorId),
+          onHiddenAuthorReloaded: () => setState(() => _hiddenAuthorId = null),
           banner: revealedActorId == null
               ? null
               : BlockedRevealBar(
@@ -304,7 +318,15 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
   /// screen into the notice at once. Without one, the trail is asked for again
   /// and the block in the answer turns it into the notice.
   Future<void> _onAuthorBlocked(ViewerBlock? block) async {
-    if (widget.localId != null || _isDownloadedId(widget.id)) return;
+    if (widget.localId != null) return;
+    if (_isDownloadedId(widget.id)) {
+      final authorId = ref
+          .read(trailProvider(widget.id))
+          .value
+          ?.summaryAuthorActorId;
+      if (authorId != null) setState(() => _hiddenAuthorId = authorId);
+      return;
+    }
     if (block != null) {
       setState(() => _madeHere = (trailId: widget.id, block: block));
       focusNotice();
@@ -320,7 +342,10 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
   }
 
   void _onAuthorUnblocked() {
-    if (_madeHere != null) setState(() => _madeHere = null);
+    setState(() {
+      _madeHere = null;
+      _hiddenAuthorId = null;
+    });
     focusHeading();
   }
 
