@@ -5,7 +5,7 @@ import { Block } from "#lib/models/block.ts";
 import { blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { APIError } from "#lib/util/api_util.ts";
-import { announceBlocked, finishBlock, showBlockError, unblockAuthor, unblockUser } from "./block_util";
+import { announceBlocked, finishBlock, showBlockError, unblockAuthor, unblockUser, unblockViewerBlock } from "./block_util";
 
 vi.mock("$app/navigation", () => ({ refreshAll: vi.fn(async () => {}) }));
 vi.mock("#lib/stores/toast_store.svelte.ts", () => ({ show_toast: vi.fn() }));
@@ -161,6 +161,34 @@ describe("unblockAuthor", () => {
         arrange();
 
         await expect(unblockAuthor("blocked00000001", "bob")).resolves.toBe(false);
+
+        expect(show_toast).toHaveBeenCalledExactlyOnceWith({ type: "error", icon: "close", text: "Could not unblock." });
+        expect(refreshAll).not.toHaveBeenCalled();
+    });
+});
+
+describe("unblockViewerBlock", () => {
+    const viewerBlock = { id: "block0000000001", created: "2026-12-01 10:00:00.000Z" };
+
+    it("deletes the block it is given without looking anything up", async () => {
+        await expect(unblockViewerBlock(viewerBlock, "bob")).resolves.toBe(true);
+
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
+        expect(blocks_for).not.toHaveBeenCalled();
+        expect(refreshAll).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([null, undefined])("returns false without a request for %s", async (missing) => {
+        await expect(unblockViewerBlock(missing, "bob")).resolves.toBe(false);
+
+        expect(blocks_delete).not.toHaveBeenCalled();
+        expect(show_toast).not.toHaveBeenCalled();
+    });
+
+    it("shows the unblock error toast and returns false when the delete fails", async () => {
+        vi.mocked(blocks_delete).mockRejectedValueOnce(new APIError(500, "boom"));
+
+        await expect(unblockViewerBlock(viewerBlock, "bob")).resolves.toBe(false);
 
         expect(show_toast).toHaveBeenCalledExactlyOnceWith({ type: "error", icon: "close", text: "Could not unblock." });
         expect(refreshAll).not.toHaveBeenCalled();

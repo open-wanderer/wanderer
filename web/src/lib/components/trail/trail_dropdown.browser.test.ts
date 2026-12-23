@@ -58,6 +58,8 @@ const trail = {
 } as unknown as Trail;
 const second = { ...trail, id: "uuuuuuuuuuuuuuu" } as Trail;
 const block = { id: "kkkkkkkkkkkkkkk", blocker: VIEWER, blocked: AUTHOR } as Block;
+const viewerBlock = { id: block.id!, created: "2026-12-01 10:00:00.000Z" };
+const blockedTrail = { ...trail, viewer_block: viewerBlock } as Trail;
 
 const mounted: ReturnType<typeof mount>[] = [];
 
@@ -155,6 +157,22 @@ describe("the entries for the author", () => {
         await openMenu(target);
 
         expect(menuTexts(target).slice(-2)).toEqual(["Report trail", "Unblock user"]);
+        expect(menuTexts(target)).not.toContain("Block user");
+    });
+
+    it("offers Unblock user for a trail whose record carries the viewer's block", async () => {
+        const target = mountMenu({ trails: new Set([blockedTrail]) });
+        await openMenu(target);
+
+        expect(menuTexts(target).slice(-2)).toEqual(["Report trail", "Unblock user"]);
+        expect(menuTexts(target)).not.toContain("Block user");
+    });
+
+    it("keeps Unblock user for a record with the block although the surface says the author is not blocked", async () => {
+        const target = mountMenu({ trails: new Set([blockedTrail]), authorBlocked: false });
+        await openMenu(target);
+
+        expect(menuTexts(target)).toContain("Unblock user");
         expect(menuTexts(target)).not.toContain("Block user");
     });
 
@@ -287,15 +305,26 @@ describe("Unblock user", () => {
         expect(blocks_delete).not.toHaveBeenCalled();
     });
 
-    it("removes the block itself when the page gave nothing", async () => {
-        const target = mountMenu({ authorBlocked: true });
+    it("removes the block named by the record when the page gave nothing", async () => {
+        const target = mountMenu({ trails: new Set([blockedTrail]) });
         await openMenu(target);
         choose(target, "Unblock user");
         await settle();
 
-        expect(blocks_for).toHaveBeenCalledExactlyOnceWith(AUTHOR);
-        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(block);
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
+        expect(blocks_for).not.toHaveBeenCalled();
         expect(show_toast).toHaveBeenCalledOnce();
+    });
+
+    it("prefers the page's own step over the record's block", async () => {
+        const onUnblock = vi.fn();
+        const target = mountMenu({ trails: new Set([blockedTrail]), onUnblock });
+        await openMenu(target);
+        choose(target, "Unblock user");
+        await settle();
+
+        expect(onUnblock).toHaveBeenCalledOnce();
+        expect(blocks_delete).not.toHaveBeenCalled();
     });
 });
 
@@ -315,6 +344,15 @@ describe("Report trail", () => {
             authorBlocked: true,
             onblocked: onBlocked,
         });
+    });
+
+    it("passes the block of the record as a blocked author", async () => {
+        const target = mountMenu({ trails: new Set([blockedTrail]) });
+        await openMenu(target);
+        choose(target, "Report trail");
+        await settle();
+
+        expect(reportDialog.target?.authorBlocked).toBe(true);
     });
 
     it("passes an unblocked author as not blocked", async () => {
@@ -381,13 +419,15 @@ describe("the author named by the surface", () => {
         expect(menuTexts(target).slice(-2)).toEqual(["Report trail", "Block user"]);
     });
 
-    it("removes the block of that author on Unblock user", async () => {
-        const target = mountMenu({ trails: new Set([remoteItem]), author: profileAuthor, authorBlocked: true });
+    it("removes the block the record carries on Unblock user", async () => {
+        const blockedItem = { ...remoteItem, viewer_block: viewerBlock } as Trail;
+        const target = mountMenu({ trails: new Set([blockedItem]), author: profileAuthor });
         await openMenu(target);
         choose(target, "Unblock user");
         await settle();
 
-        expect(blocks_for).toHaveBeenCalledExactlyOnceWith(LOCAL_ACTOR);
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
+        expect(blocks_for).not.toHaveBeenCalled();
     });
 });
 

@@ -8,7 +8,7 @@ import type { Comment } from "#lib/models/comment.ts";
 import type { SummitLog } from "#lib/models/summit_log.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
-import { blocks_create } from "#lib/stores/block_store.ts";
+import { blocks_create, blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
 import { comments, comments_index } from "#lib/stores/comment_store.ts";
 import { closeReport } from "#lib/stores/report_dialog_store.svelte.ts";
 import { summit_logs_index, summitLogs } from "#lib/stores/summit_log_store.ts";
@@ -488,5 +488,35 @@ describe("the trail menu without a page that takes the block", () => {
         expect(blocks_create).toHaveBeenCalledExactlyOnceWith(ZOE);
         expect(successToasts()).toHaveLength(1);
         expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it("offers Unblock user from the viewer_block of the trail record and deletes that block", async () => {
+        const viewerBlock = { id: "kkkkkkkkkkkkkkk", created: "2026-12-01 10:00:00.000Z" };
+        vi.mocked(blocks_delete).mockResolvedValue(undefined as never);
+        const target = await mountPanel({ activeTab: 2, initTrail: { ...trail, viewer_block: viewerBlock } });
+        const menu = target.querySelector<HTMLButtonElement>('button[aria-label="Open actions menu"]')!;
+
+        menu.click();
+        await settle();
+        const texts = [...target.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
+        expect(texts).toContain("Unblock user");
+        expect(texts).not.toContain("Block user");
+        [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Unblock user")!.click();
+        await settle();
+
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
+        expect(blocks_for).not.toHaveBeenCalled();
+    });
+
+    it("offers Block user for a trail record without viewer_block", async () => {
+        const target = await mountPanel({ activeTab: 2 });
+        const menu = target.querySelector<HTMLButtonElement>('button[aria-label="Open actions menu"]')!;
+
+        menu.click();
+        await settle();
+        const texts = [...target.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
+
+        expect(texts).toContain("Block user");
+        expect(texts).not.toContain("Unblock user");
     });
 });

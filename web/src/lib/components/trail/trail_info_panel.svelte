@@ -894,7 +894,6 @@
                         onMerge={handleTrailMerge}
                         onUpdate={handleTrailUpdate}
                         {mode}
-                        authorBlocked={!!showBlocked && showBlocked === trail.author}
                         onBlocked={handleBlocked}
                         onUnblock={onunblock}
                     ></TrailDropdown>

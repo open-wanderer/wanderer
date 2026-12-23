@@ -18,7 +18,7 @@
     import { openReport } from "#lib/stores/report_dialog_store.svelte.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
-    import { unblockAuthor } from "#lib/util/block_util.ts";
+    import { unblockViewerBlock } from "#lib/util/block_util.ts";
     import { trailReportTarget } from "#lib/util/report_util.ts";
     import { getFileURL, saveAs } from "#lib/util/file_util.ts";
     import { trail2gpx } from "#lib/util/gpx_util.ts";
@@ -78,7 +78,7 @@
         onShare?: () => void;
         onUpdate?: (updatedTrails?: Trail[]) => void;
         onMerge?: (result: MergeResult) => void;
-        /** The viewer has blocked the trail's author and sees the trail through "Show anyway". */
+        /** The surface knows the viewer blocked the trail's author; a trail record that carries the viewer's block says so itself. */
         authorBlocked?: boolean;
         /** What follows a block made from this menu or from the report dialog; without it a toast confirms. */
         onBlocked?: OnBlocked;
@@ -593,7 +593,7 @@
                           value: "report",
                           icon: "flag",
                       },
-                      authorBlocked
+                      isAuthorBlocked()
                           ? {
                                 text: $_("unblock-user"),
                                 value: "unblock",
@@ -618,6 +618,10 @@
                   ]
                 : []),
         ];
+    }
+
+    function isAuthorBlocked(): boolean {
+        return authorBlocked || !!trail()?.viewer_block;
     }
 
     function allowReport(): boolean {
@@ -669,7 +673,7 @@
         }
         openReport({
             ...subject,
-            authorBlocked,
+            authorBlocked: isAuthorBlocked(),
             onblocked: onBlocked,
             returnFocus: opener,
         });
@@ -773,7 +777,7 @@
             if (onUnblock) {
                 await onUnblock();
             } else if (subject) {
-                await unblockAuthor(subject.authorId, subject.acct);
+                await unblockViewerBlock(trail()!.viewer_block, subject.acct);
             }
         } else if (ddVal == "list") {
             lists = (

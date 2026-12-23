@@ -1,5 +1,5 @@
 import { refreshAll } from "$app/navigation";
-import { MAX_BLOCKS, type Block } from "#lib/models/block.ts";
+import { MAX_BLOCKS, type Block, type ViewerBlock } from "#lib/models/block.ts";
 import type { OnBlocked } from "#lib/stores/block_dialog_store.svelte.ts";
 import { blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
@@ -94,6 +94,22 @@ export async function unblockAuthor(actorId: string, acct: string): Promise<bool
     try {
         const block = await blocks_for(actorId);
         if (block) await unblockUser(block, acct);
+        return true;
+    } catch {
+        show_toast({ type: "error", icon: "close", text: get(_)("error-unblocking-user") });
+        return false;
+    }
+}
+
+/**
+ * Removes the block a record carries, so no lookup by author is needed.
+ * Returns false after showing the error toast when the request failed, and
+ * false without a request when the record has no block.
+ */
+export async function unblockViewerBlock(block: ViewerBlock | null | undefined, acct: string): Promise<boolean> {
+    if (!block) return false;
+    try {
+        await unblockUser(block, acct);
         return true;
     } catch {
         show_toast({ type: "error", icon: "close", text: get(_)("error-unblocking-user") });
