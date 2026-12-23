@@ -3,9 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ViewerBlock } from "#lib/models/block.ts";
 import type { Trail } from "#lib/models/trail.ts";
 
-const mocks = vi.hoisted(() => ({ trails_show: vi.fn(), blocks_for: vi.fn() }));
+const mocks = vi.hoisted(() => ({ trails_show: vi.fn() }));
 vi.mock("#lib/stores/trail_store.ts", () => ({ trails_show: mocks.trails_show }));
-vi.mock("#lib/stores/block_store.ts", () => ({ blocks_for: mocks.blocks_for }));
 
 import { APIError } from "#lib/util/api_util.ts";
 import { load as mapLoad } from "../../routes/map/trail/[handle]/[id]/+page.ts";
@@ -31,7 +30,6 @@ function event(url = "http://localhost/map/trail/@a@b/ttttttttttttttt") {
 beforeEach(() => {
     parent.mockReset();
     mocks.trails_show.mockReset().mockResolvedValue(trail);
-    mocks.blocks_for.mockReset().mockResolvedValue(null);
 });
 
 describe("loadTrailWithBlock", () => {
@@ -50,7 +48,6 @@ describe("loadTrailWithBlock", () => {
 
         await loadTrailWithBlock(event());
 
-        expect(mocks.blocks_for).not.toHaveBeenCalled();
         expect(parent).not.toHaveBeenCalled();
     });
 

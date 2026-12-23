@@ -120,7 +120,7 @@
         selectedTrail = null;
     }
 
-    async function unblockAuthor() {
+    async function unblockPageAuthor() {
         try {
             await unblockUser(activeBlock!, page.params.handle!);
         } catch {
@@ -505,7 +505,7 @@
         {blocked}
         acct={page.params.handle ?? ""}
         kind="list"
-        onunblock={unblockAuthor}
+        onunblock={unblockPageAuthor}
         onreveal={revealList}
         onhide={hideList}
     >
@@ -545,7 +545,7 @@
                         onchange={(item) => handleDropdownClick(item)}
                         onclick={(data) => selectTrail(data.trail)}
                         onblocked={handleListBlocked}
-                        onunblock={revealedList ? unblockAuthor : undefined}
+                        onunblock={revealedList ? unblockPageAuthor : undefined}
                     ></ListPanel>
                 {:else if selectedList && selectedTrail}
                     <TrailInfoPanel
@@ -554,7 +554,7 @@
                         mode="list"
                         onback={back}
                         onblocked={handleTrailBlocked}
-                        onunblock={trailRevealed(selectedTrail) ? unblockAuthor : undefined}
+                        onunblock={trailRevealed(selectedTrail) ? unblockPageAuthor : undefined}
                         {markers}
                         handle={handleFromRecordWithIRI(selectedTrail)}
                         ontrailupdate={(updated) => {

@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
     profile_show: vi.fn(),
     follows_a_b: vi.fn(),
-    blocks_for: vi.fn(),
     profile_lists_index: vi.fn(),
     profile_feed_index: vi.fn(),
     profile_trails_index: vi.fn(),
@@ -21,7 +20,6 @@ vi.mock("#lib/stores/profile_store.ts", () => ({
     profile_follows_index: mocks.profile_follows_index,
 }));
 vi.mock("#lib/stores/follow_store.ts", () => ({ follows_a_b: mocks.follows_a_b }));
-vi.mock("#lib/stores/block_store.ts", () => ({ blocks_for: mocks.blocks_for }));
 vi.mock("#lib/stores/category_store.ts", () => ({ categories_index: mocks.categories_index }));
 vi.mock("#lib/stores/category_preference_store.ts", () => ({ category_preferences_index: mocks.categories_index }));
 vi.mock("#lib/stores/subcategory_store.ts", () => ({ subcategories_index: mocks.categories_index }));
@@ -41,7 +39,6 @@ const actor = { id: "actor0000000001", is_local: true };
 beforeEach(() => {
     for (const mock of Object.values(mocks)) mock.mockReset();
     mocks.follows_a_b.mockResolvedValue(null);
-    mocks.blocks_for.mockResolvedValue(null);
 });
 
 describe("layout loader", () => {
@@ -58,7 +55,6 @@ describe("layout loader", () => {
 
         expect(data).toEqual({ profile: suspended, isOwnProfile: false, follow: null, block: null, actor });
         expect(mocks.follows_a_b).not.toHaveBeenCalled();
-        expect(mocks.blocks_for).not.toHaveBeenCalled();
     });
 
     it("still looks up the follow of an active profile", async () => {
@@ -76,7 +72,6 @@ describe("layout loader", () => {
         const data = await layoutLoad(event({ actor: "viewer000000001" }));
 
         expect(data).toMatchObject({ block: viewer_block, isOwnProfile: false });
-        expect(mocks.blocks_for).not.toHaveBeenCalled();
     });
 
     it("returns no block for an actor without one", async () => {
@@ -85,7 +80,6 @@ describe("layout loader", () => {
         const data = await layoutLoad(event({ actor: "viewer000000001" }));
 
         expect(data).toMatchObject({ block: null });
-        expect(mocks.blocks_for).not.toHaveBeenCalled();
     });
 
     it("returns no block for a signed-out visitor and for the own profile", async () => {

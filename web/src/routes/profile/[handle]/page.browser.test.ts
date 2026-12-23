@@ -6,7 +6,7 @@ import type { Block, ViewerBlock } from "#lib/models/block.ts";
 import type { FeedItem } from "#lib/models/feed.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
-import { blocks_create, blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
+import { blocks_create, blocks_delete } from "#lib/stores/block_store.ts";
 import { profile_feed_index, profile_lists_index } from "#lib/stores/profile_store.ts";
 import { closeReport, reportDialog } from "#lib/stores/report_dialog_store.svelte.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
@@ -41,7 +41,6 @@ vi.mock("#lib/stores/block_store.ts", async (importOriginal) => ({
     ...(await importOriginal<typeof import("#lib/stores/block_store.ts")>()),
     blocks_create: vi.fn(),
     blocks_delete: vi.fn(),
-    blocks_for: vi.fn(),
 }));
 vi.mock("#lib/stores/profile_store.ts", () => ({ profile_feed_index: vi.fn(), profile_lists_index: vi.fn() }));
 vi.mock("#lib/stores/trail_store.ts", async (importOriginal) => ({
@@ -324,7 +323,6 @@ describe("a revealed profile", () => {
 
         expect(unblockFromProfileTab).toHaveBeenCalledExactlyOnceWith(viewerBlock, "@eve@wanderer.test");
         expect(blocks_delete).not.toHaveBeenCalled();
-        expect(blocks_for).not.toHaveBeenCalled();
     });
 
     it("still reports, and the report offers no block", async () => {

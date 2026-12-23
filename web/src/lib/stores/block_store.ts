@@ -54,25 +54,6 @@ export async function blocks_index(
     return await r.json();
 }
 
-/** The viewer's block on an actor, or null when the actor is not blocked. */
-export async function blocks_for(actorId: string, f: Fetch = fetch): Promise<Block | null> {
-    if (!ACTOR_ID.test(actorId)) {
-        return null;
-    }
-
-    const r = await f("/api/v1/block?" + new URLSearchParams({
-        page: "1",
-        perPage: "1",
-        filter: `blocked = "${actorId}"`,
-    }), { method: "GET" });
-    if (!r.ok) {
-        throw await failure(r);
-    }
-
-    const response: ListResult<Block> = await r.json();
-    return response.items[0] ?? null;
-}
-
 export async function blocks_create(blocked: string, f: Fetch = fetch): Promise<Block> {
     const r = await f("/api/v1/block", {
         method: "PUT",

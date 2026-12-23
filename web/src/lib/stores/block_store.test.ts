@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { APIError } from "#lib/util/api_util.ts";
 import { Block } from "#lib/models/block.ts";
-import { BlockLimitError, blocks_create, blocks_delete, blocks_for, blocks_index } from "./block_store";
+import { BlockLimitError, blocks_create, blocks_delete, blocks_index } from "./block_store";
 
 const TARGET = "aaaaaaaaaaaaaaa";
 const created = "2026-12-01 10:00:00.000Z";
@@ -66,35 +66,6 @@ describe("blocks_index", () => {
         const request = fetchReturning(Response.json({ message: "nope", detail: { a: 1 } }, { status: 500 }));
 
         await expect(blocks_index(20, request)).rejects.toMatchObject({ status: 500, message: "nope", detail: { a: 1 } });
-    });
-});
-
-describe("blocks_for", () => {
-    it("returns the block on the actor", async () => {
-        const block = { id: "block0000000001", blocker: "me", blocked: TARGET };
-        const request = fetchReturning(Response.json({ items: [block] }));
-
-        expect(await blocks_for(TARGET, request)).toEqual(block);
-        expect(params(request).get("perPage")).toBe("1");
-        expect(params(request).get("filter")).toBe(`blocked = "${TARGET}"`);
-    });
-
-    it("returns null when the actor is not blocked", async () => {
-        expect(await blocks_for(TARGET, fetchReturning(Response.json({ items: [] })))).toBeNull();
-    });
-
-    it("returns null without a request for an id that cannot be an actor id", async () => {
-        const request = fetchReturning(Response.json({ items: [{ id: "x" }] }));
-
-        expect(await blocks_for(`${TARGET}" || id != "`, request)).toBeNull();
-        expect(await blocks_for("short", request)).toBeNull();
-        expect(request).not.toHaveBeenCalled();
-    });
-
-    it("throws an APIError for a failed response", async () => {
-        const request = fetchReturning(Response.json({ message: "nope" }, { status: 403 }));
-
-        await expect(blocks_for(TARGET, request)).rejects.toBeInstanceOf(APIError);
     });
 });
 

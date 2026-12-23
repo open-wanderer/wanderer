@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { focusUnblockedRecord, showBlockedNotice } from "./block_util";
 
 vi.mock("$app/navigation", () => ({ refreshAll: vi.fn() }));
-vi.mock("#lib/stores/block_store.ts", () => ({ blocks_delete: vi.fn(), blocks_for: vi.fn() }));
+vi.mock("#lib/stores/block_store.ts", () => ({ blocks_delete: vi.fn() }));
 
 afterEach(() => {
     document.body.replaceChildren();

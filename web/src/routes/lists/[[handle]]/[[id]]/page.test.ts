@@ -3,14 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
     lists_show: vi.fn(),
     lists_search_filter: vi.fn(),
-    blocks_for: vi.fn(),
 }));
 vi.mock("$app/env", () => ({ browser: false }));
 vi.mock("#lib/stores/list_store.ts", () => ({
     lists_show: mocks.lists_show,
     lists_search_filter: mocks.lists_search_filter,
 }));
-vi.mock("#lib/stores/block_store.ts", () => ({ blocks_for: mocks.blocks_for }));
 
 import { load } from "./+page.ts";
 
@@ -33,7 +31,6 @@ describe("list load", () => {
 
         expect(data.block).toEqual(viewer_block);
         expect(data.lists.items).toEqual([list]);
-        expect(mocks.blocks_for).not.toHaveBeenCalled();
         expect((e as { parent: ReturnType<typeof vi.fn> }).parent).not.toHaveBeenCalled();
     });
 

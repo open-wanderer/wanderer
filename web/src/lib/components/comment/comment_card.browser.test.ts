@@ -5,7 +5,7 @@ import messages from "#lib/i18n/locales/en.json";
 import type { Block, ViewerBlock } from "#lib/models/block.ts";
 import type { Comment } from "#lib/models/comment.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
-import { blocks_create, blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
+import { blocks_create, blocks_delete } from "#lib/stores/block_store.ts";
 import { closeReport, reportDialog } from "#lib/stores/report_dialog_store.svelte.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { currentUser } from "#lib/stores/user_store.ts";
@@ -29,7 +29,6 @@ vi.mock("#lib/stores/block_store.ts", async (importOriginal) => ({
     ...(await importOriginal<typeof import("#lib/stores/block_store.ts")>()),
     blocks_create: vi.fn(),
     blocks_delete: vi.fn(),
-    blocks_for: vi.fn(),
 }));
 vi.mock("../base/editor.svelte", () => ({ default: () => {} }));
 
@@ -92,7 +91,6 @@ beforeEach(() => {
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
     currentUser.set({ id: "uuuuuuuuuuuuuuu", actor: VIEWER } as never);
     vi.mocked(blocks_create).mockImplementation(async (actorId: string) => (actorId === EVE ? blockOfEve : blockOfBob));
-    vi.mocked(blocks_for).mockResolvedValue(blockOfBob);
     vi.mocked(blocks_delete).mockResolvedValue(undefined as never);
 });
 
@@ -281,8 +279,6 @@ describe("choosing an entry", () => {
         await openMenu(card);
         choose(card, "Unblock user");
         await settle();
-
-        expect(blocks_for).not.toHaveBeenCalled();
         expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(bobsBlock);
     });
 

@@ -1,7 +1,7 @@
 import { refreshAll } from "$app/navigation";
 import { MAX_BLOCKS, type Block, type ViewerBlock } from "#lib/models/block.ts";
 import type { OnBlocked } from "#lib/stores/block_dialog_store.svelte.ts";
-import { blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
+import { blocks_delete } from "#lib/stores/block_store.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { tick } from "svelte";
 import { _ } from "svelte-i18n";
@@ -83,21 +83,6 @@ export async function finishBlock(block: Block, acct: string, onblocked?: OnBloc
         await onblocked(block);
     } catch (error) {
         console.error(error);
-    }
-}
-
-/**
- * Removes the viewer's block on an actor, also when it was made in another
- * tab. Returns false after showing the error toast when a request failed.
- */
-export async function unblockAuthor(actorId: string, acct: string): Promise<boolean> {
-    try {
-        const block = await blocks_for(actorId);
-        if (block) await unblockUser(block, acct);
-        return true;
-    } catch {
-        show_toast({ type: "error", icon: "close", text: get(_)("error-unblocking-user") });
-        return false;
     }
 }
 

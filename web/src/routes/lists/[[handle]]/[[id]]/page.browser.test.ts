@@ -6,7 +6,7 @@ import type { Block } from "#lib/models/block.ts";
 import type { List } from "#lib/models/list.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
-import { blocks_create, blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
+import { blocks_create, blocks_delete } from "#lib/stores/block_store.ts";
 import { lists_search_filter, lists_show } from "#lib/stores/list_store.ts";
 import { closeReport } from "#lib/stores/report_dialog_store.svelte.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
@@ -41,7 +41,6 @@ vi.mock("#lib/stores/block_store.ts", async (importOriginal) => ({
     ...(await importOriginal<typeof import("#lib/stores/block_store.ts")>()),
     blocks_create: vi.fn(),
     blocks_delete: vi.fn(),
-    blocks_for: vi.fn(),
 }));
 vi.mock("#lib/stores/list_store.ts", async (importOriginal) => ({
     ...(await importOriginal<typeof import("#lib/stores/list_store.ts")>()),
@@ -225,7 +224,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-    expect(blocks_for).not.toHaveBeenCalled();
     closeReport();
     closeBlockDialog();
     blockDialog.pendingActorId = null;
@@ -355,7 +353,6 @@ describe("a list opened at its own address", () => {
         await settle();
 
         expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock(BOB));
-        expect(blocks_for).not.toHaveBeenCalled();
         expect(noticeTitle(target)).toBeNull();
         expect(target.textContent).toContain("List l0000000000001b");
         expect(document.activeElement).not.toBe(document.body);

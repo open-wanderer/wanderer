@@ -6,7 +6,7 @@ import type { Block } from "#lib/models/block.ts";
 import type { List } from "#lib/models/list.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
-import { blocks_create, blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
+import { blocks_create, blocks_delete } from "#lib/stores/block_store.ts";
 import { closeReport, reportDialog } from "#lib/stores/report_dialog_store.svelte.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { currentUser } from "#lib/stores/user_store.ts";
@@ -36,7 +36,6 @@ vi.mock("#lib/stores/block_store.ts", async (importOriginal) => ({
     ...(await importOriginal<typeof import("#lib/stores/block_store.ts")>()),
     blocks_create: vi.fn(),
     blocks_delete: vi.fn(),
-    blocks_for: vi.fn(),
 }));
 vi.mock("../share_info.svelte", () => ({ default: () => {} }));
 
@@ -285,7 +284,6 @@ describe("choosing an entry", () => {
         choose(alone, "Unblock user");
         await settle();
         expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
-        expect(blocks_for).not.toHaveBeenCalled();
     });
 
     it("passes share, edit and delete on to the page", async () => {

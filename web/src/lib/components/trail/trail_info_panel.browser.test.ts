@@ -8,7 +8,7 @@ import type { Comment } from "#lib/models/comment.ts";
 import type { SummitLog } from "#lib/models/summit_log.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
-import { blocks_create, blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
+import { blocks_create, blocks_delete } from "#lib/stores/block_store.ts";
 import { comments, comments_index } from "#lib/stores/comment_store.ts";
 import { closeReport } from "#lib/stores/report_dialog_store.svelte.ts";
 import { summit_logs_index, summitLogs } from "#lib/stores/summit_log_store.ts";
@@ -55,7 +55,6 @@ vi.mock("#lib/stores/block_store.ts", async (importOriginal) => ({
     ...(await importOriginal<typeof import("#lib/stores/block_store.ts")>()),
     blocks_create: vi.fn(),
     blocks_delete: vi.fn(),
-    blocks_for: vi.fn(),
 }));
 vi.mock("#lib/stores/comment_store.ts", async (importOriginal) => ({
     ...(await importOriginal<typeof import("#lib/stores/comment_store.ts")>()),
@@ -407,7 +406,6 @@ describe("comments after a block", () => {
         await settle();
 
         expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
-        expect(blocks_for).not.toHaveBeenCalled();
         expect(onunblock).not.toHaveBeenCalled();
 
         const other = comment$(target, "cm2");
@@ -520,7 +518,6 @@ describe("summit logs after a block", () => {
         }
 
         expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
-        expect(blocks_for).not.toHaveBeenCalled();
         expect(onunblock).toHaveBeenCalledOnce();
     });
 });
@@ -560,7 +557,6 @@ describe("the trail menu without a page that takes the block", () => {
         await settle();
 
         expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
-        expect(blocks_for).not.toHaveBeenCalled();
     });
 
     it("offers Block user for a trail record without viewer_block", async () => {

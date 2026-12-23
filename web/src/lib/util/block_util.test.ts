@@ -2,16 +2,15 @@ import { refreshAll } from "$app/navigation";
 import { addMessages, init } from "svelte-i18n";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Block } from "#lib/models/block.ts";
-import { blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
+import { blocks_delete } from "#lib/stores/block_store.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { APIError } from "#lib/util/api_util.ts";
-import { announceBlocked, finishBlock, showBlockError, unblockAuthor, unblockUser, unblockViewerBlock } from "./block_util";
+import { announceBlocked, finishBlock, showBlockError, unblockUser, unblockViewerBlock } from "./block_util";
 
 vi.mock("$app/navigation", () => ({ refreshAll: vi.fn(async () => {}) }));
 vi.mock("#lib/stores/toast_store.svelte.ts", () => ({ show_toast: vi.fn() }));
 vi.mock("#lib/stores/block_store.ts", () => ({
     blocks_delete: vi.fn(async () => {}),
-    blocks_for: vi.fn(async () => null),
 }));
 
 const block = Object.assign(new Block("blocker00000001", "blocked00000001"), { id: "block0000000001" });
@@ -131,50 +130,13 @@ describe("finishBlock", () => {
     });
 });
 
-describe("unblockAuthor", () => {
-    it("deletes the block it finds and refreshes", async () => {
-        vi.mocked(blocks_for).mockResolvedValueOnce(block);
-
-        await expect(unblockAuthor("blocked00000001", "bob")).resolves.toBe(true);
-
-        expect(blocks_for).toHaveBeenCalledWith("blocked00000001");
-        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(block);
-        expect(refreshAll).toHaveBeenCalledTimes(1);
-    });
-
-    it("returns true without a request when no block exists any more", async () => {
-        vi.mocked(blocks_for).mockResolvedValueOnce(null);
-
-        await expect(unblockAuthor("blocked00000001", "bob")).resolves.toBe(true);
-
-        expect(blocks_delete).not.toHaveBeenCalled();
-        expect(show_toast).not.toHaveBeenCalled();
-    });
-
-    it.each([
-        ["the lookup", () => vi.mocked(blocks_for).mockRejectedValueOnce(new APIError(500, "boom"))],
-        ["the delete", () => {
-            vi.mocked(blocks_for).mockResolvedValueOnce(block);
-            vi.mocked(blocks_delete).mockRejectedValueOnce(new APIError(500, "boom"));
-        }],
-    ])("shows the unblock error toast and returns false when %s fails", async (_name, arrange) => {
-        arrange();
-
-        await expect(unblockAuthor("blocked00000001", "bob")).resolves.toBe(false);
-
-        expect(show_toast).toHaveBeenCalledExactlyOnceWith({ type: "error", icon: "close", text: "Could not unblock." });
-        expect(refreshAll).not.toHaveBeenCalled();
-    });
-});
-
 describe("unblockViewerBlock", () => {
     const viewerBlock = { id: "block0000000001", created: "2026-12-01 10:00:00.000Z" };
 
-    it("deletes the block it is given without looking anything up", async () => {
+    it("deletes the block it is given", async () => {
         await expect(unblockViewerBlock(viewerBlock, "bob")).resolves.toBe(true);
 
         expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
-        expect(blocks_for).not.toHaveBeenCalled();
         expect(refreshAll).toHaveBeenCalledTimes(1);
     });
 
