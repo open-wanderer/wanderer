@@ -1,3 +1,4 @@
+import { emptySearchResponse, remoteProfileGate } from '#lib/server/block_filter.ts';
 import { withTrailPreferenceMeiliFilter } from '#lib/server/category_preference_filter.ts';
 import type { TrailSearchResult } from '#lib/models/trail.ts';
 import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
@@ -29,7 +30,7 @@ const MAX_REMOTE_SEARCH_BYTES = 8 * 1024 * 1024;
  *         schema:
  *           type: string
  *           pattern: '^[a-z0-9]{15}$'
- *         description: Actor id of a blocked author whose results are included. Other blocks stay in force. Applies to local profiles only and is never sent to another instance.
+ *         description: Actor id of a blocked author whose results are included. Other blocks stay in force. Is never sent to another instance. For a remote profile the viewer blocked, it is the only way to receive that profile's trails.
  *     requestBody:
  *       required: true
  *       content:
@@ -78,6 +79,10 @@ export async function POST(event: RequestEvent) {
             ]);
             r = await event.locals.ms.index("trails").search(data.q, { ...data.options, filter });
         } else {
+            const gate = remoteProfileGate(event, actor);
+            if (gate === "closed") {
+                return Response.json(emptySearchResponse(data.q, data.options));
+            }
             const origin = new URL(actor.iri).origin
             const remoteSearchParams = new URLSearchParams(event.url.searchParams);
             remoteSearchParams.delete("show_blocked");
@@ -94,6 +99,9 @@ export async function POST(event: RequestEvent) {
                 h.domain = actor.domain
                 if(h.iri == '') {
                     h.iri = `${origin}/api/v1/trails/${h.id}`
+                }
+                if (gate === "revealed") {
+                    h.viewer_block = actor.viewer_block;
                 }
             })
         }

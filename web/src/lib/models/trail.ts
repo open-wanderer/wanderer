@@ -1,5 +1,6 @@
 import cryptoRandomString from "crypto-random-string";
 import type { Actor } from "./activitypub/actor";
+import type { ViewerBlock } from "./block";
 import type { Category } from "./category";
 import type { Comment } from "./comment";
 import type { TrackCollection } from "#lib/util/track_util.ts";
@@ -76,6 +77,7 @@ class Trail {
 
     }
     description?: string;
+    viewer_block?: ViewerBlock | null;
     author: string;
 
     constructor(name: string,
@@ -379,6 +381,7 @@ interface TrailSearchResult {
         lat: number,
         lng: number
     };
+    viewer_block?: ViewerBlock | null;
 }
 
 export const defaultTrailSearchAttributes = [

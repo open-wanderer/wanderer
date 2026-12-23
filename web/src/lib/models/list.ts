@@ -2,6 +2,7 @@ import type { Trail } from "./trail";
 import type { ListShare } from "./list_share";
 import type { UserAnonymous } from "./user";
 import type { Actor } from "./activitypub/actor";
+import type { ViewerBlock } from "./block";
 
 export class List {
     id?: string;
@@ -24,6 +25,7 @@ export class List {
     created?: string;
     updated?: string;
     author: string;
+    viewer_block?: ViewerBlock | null;
 
     constructor(name: string, trails: Trail[], params?: { description?: string, public?: boolean, avatar?: string, author?: string }) {
         this.name = name;

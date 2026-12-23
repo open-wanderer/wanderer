@@ -1,4 +1,5 @@
 import type { ActorSearchResult } from "#lib/models/activitypub/actor.ts";
+import type { ViewerBlock } from "#lib/models/block.ts";
 import { defaultTrailSearchAttributes, type TrailSearchResult } from "#lib/models/trail.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import type { Hits, MultiSearchParams, MultiSearchResponse, MultiSearchResult, SearchParams, SearchResponse } from "meilisearch";
@@ -30,6 +31,7 @@ export type ListSearchResult = {
     trails: number
     shares?: string[];
     iri?: string;
+    viewer_block?: ViewerBlock | null;
 }
 
 type NominatimResponse = {

@@ -1,3 +1,4 @@
+import type { ViewerBlock } from "../block";
 import type { User } from "../user";
 
 export interface Actor {
@@ -20,6 +21,7 @@ export interface Actor {
     public_key: string;
     last_fetched: string;
     suspended?: boolean;
+    viewer_block?: ViewerBlock | null;
     user?: string
     expand?: {
         user?: User

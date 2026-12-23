@@ -1,3 +1,4 @@
+import type { Actor } from "#lib/models/activitypub/actor.ts";
 import { isIdOnlyDetailQuery, meiliFilterParts } from "#lib/server/category_preference_filter.ts";
 import { Collection } from "#lib/util/api_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
@@ -82,6 +83,47 @@ export function withBlockedFilter(
 export function revealedActorId(url: URL): string | undefined {
     const reveal = url.searchParams.get("show_blocked");
     return reveal && ACTOR_ID.test(reveal) ? reveal : undefined;
+}
+
+/**
+ * Whether a remote profile's collections may be forwarded to the viewer. The
+ * decision reads only the profile owner's local actor row: the ids inside the
+ * other instance's rows are its own and say nothing about the viewer's blocks.
+ */
+export function remoteProfileGate(
+    event: RequestEvent,
+    actor: Actor,
+): "closed" | "revealed" | "open" {
+    if (!actor.viewer_block) {
+        return "open";
+    }
+    return revealedActorId(event.url) === actor.id ? "revealed" : "closed";
+}
+
+/**
+ * The answer Meilisearch gives for a query that matches nothing, in the
+ * paginated or the offset shape depending on how the page was asked for.
+ */
+export function emptySearchResponse(
+    query: string | null | undefined,
+    options?: { page?: number; hitsPerPage?: number; limit?: number; offset?: number },
+) {
+    const base = { hits: [], query: query ?? "", processingTimeMs: 0 };
+    if (options?.page !== undefined || options?.hitsPerPage !== undefined) {
+        return {
+            ...base,
+            hitsPerPage: options.hitsPerPage ?? 20,
+            page: options.page ?? 1,
+            totalHits: 0,
+            totalPages: 0,
+        };
+    }
+    return {
+        ...base,
+        limit: options?.limit ?? 20,
+        offset: options?.offset ?? 0,
+        estimatedTotalHits: 0,
+    };
 }
 
 async function exclusions(event: RequestEvent) {
