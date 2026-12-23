@@ -5,8 +5,6 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
@@ -52,16 +50,6 @@ class MapClusterSearch extends _$MapClusterSearch {
 
     ref.listen(trailDeletionsProvider, (previous, next) {
       if (next != null) _removeTrail(next.id);
-    });
-
-    // The markers carry no author, so the last bounds are searched again to
-    // drop or bring back the pins of a user who was blocked or unblocked.
-    ref.listen(blockedUsersProvider, (previous, next) {
-      if (_lastBounds == null || blockSetChange(previous, next) == null) {
-        return;
-      }
-      _debounce?.cancel();
-      unawaited(_executeSearch(_lastBounds!, _lastZoom ?? 0));
     });
 
     // Invalidating this provider would empty the map until it moves, so the

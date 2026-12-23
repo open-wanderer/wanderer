@@ -27,8 +27,7 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/map_style_sources_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/profile/profile_provider.dart';
 import 'package:wanderer/provider/settings_provider.dart';
@@ -41,6 +40,7 @@ import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_polyline_provider.dart';
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
 import 'package:wanderer/util/map/sheet_metrics.dart';
+import 'package:wanderer/util/trail/map_selection_guard.dart';
 
 /// Zoom used when centering on a specific point (GPS fix or saved home
 /// location). Mirrors `map_screen.dart`'s constant of the same value.
@@ -103,6 +103,7 @@ class _ProfileTrailMapViewState extends ConsumerState<_ProfileTrailMapView>
   bool _initialFitDone = false;
 
   TrailSearchResult? _selectedTrail;
+  final _selectionGuard = MapSelectionGuard();
   List<ml.Geographic>? _selectedPolyline;
 
   final DraggableScrollableController _sheetController =
@@ -499,14 +500,13 @@ class _ProfileTrailMapViewState extends ConsumerState<_ProfileTrailMapView>
       });
     });
 
-    // The selection panel shows the trail's author, so it goes with a block.
-    // A downloaded trail goes as well; only its detail screen stays open.
-    ref.listen(blockedUsersProvider, (previous, next) {
-      final author = _selectedTrail?.author;
-      if (author == null) return;
-      if (blockSetChange(previous, next)?.added.contains(author) != true) {
-        return;
-      }
+    // The selection panel shows the trail's author, so it goes when the search
+    // that the refresh signal runs no longer finds the trail.
+    ref.listen(contentRefreshProvider, (_, _) {
+      if (_selectedTrail != null) _selectionGuard.arm();
+    });
+    ref.listen(mapTrailSearchProvider(authorId: widget.authorId, filterId: _filterId), (_, next) {
+      if (!_selectionGuard.dropsSelection(next, _selectedTrail?.id)) return;
       setState(() {
         _selectedTrail = null;
         _selectedPolyline = null;

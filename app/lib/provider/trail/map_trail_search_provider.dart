@@ -6,8 +6,6 @@ import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
@@ -51,21 +49,6 @@ class MapTrailSearch extends _$MapTrailSearch {
       if (next != null) _removeTrail(next.id);
     });
 
-    // A block takes effect at once: the blocked author's hits leave the list
-    // here, and the last bounds are searched again so that an unblock brings
-    // them back without the user moving the map.
-    ref.listen(blockedUsersProvider, (previous, next) {
-      final change = blockSetChange(previous, next);
-      if (change == null) return;
-
-      if (change.added.isNotEmpty) _removeAuthors(change.added);
-
-      if (_lastBounds != null) {
-        _debounce?.cancel();
-        unawaited(_executeSearch(_lastBounds!));
-      }
-    });
-
     // Invalidating this provider would empty the list until the map moves, so
     // the refresh searches the last bounds again instead.
     ref.listen(contentRefreshProvider, (previous, next) {
@@ -75,16 +58,6 @@ class MapTrailSearch extends _$MapTrailSearch {
     });
 
     return [];
-  }
-
-  void _removeAuthors(Set<String> authors) {
-    final current = state.value;
-    if (current == null) return;
-    final remaining = current
-        .where((t) => !authors.contains(t.author))
-        .toList();
-    if (remaining.length == current.length) return;
-    state = AsyncData(remaining);
   }
 
   void _removeTrail(String id) {
@@ -161,11 +134,7 @@ class MapTrailSearch extends _$MapTrailSearch {
       );
 
       final List<dynamic> hits = response.data['hits'] ?? [];
-      final blocks = ref.read(blockedUsersProvider);
-      return hits
-          .map((json) => TrailSearchResult.fromJson(json))
-          .where((trail) => !blocks.contains(trail.author))
-          .toList();
+      return hits.map((json) => TrailSearchResult.fromJson(json)).toList();
     });
     if (!ref.mounted || request != _request) return;
     state = result;

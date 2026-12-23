@@ -1,17 +1,14 @@
-// Both map providers against the fake moderation server, with a block set the
-// test can change at will. The server answers a search from its own state at
-// the moment the request arrives, so an answer can be held back and delivered
-// after a later one.
+// Both map providers against the fake moderation server. The server answers a
+// search from its own state at the moment the request arrives, so an answer can
+// be held back and delivered after a later one.
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:wanderer/entities/user_entity.dart';
-import 'package:wanderer/models/blocked_user.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/trail/map_cluster_search_provider.dart';
@@ -161,20 +158,23 @@ void main() {
   });
 
   /// A container whose providers are all listened to, as the map screens do.
-  Future<ProviderContainer> start() async {
+  Future<ProviderContainer> start({
+    Set<String> deviceBlocked = const {},
+  }) async {
     final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
       ..httpClientAdapter = server;
     final container = ProviderContainer(
       overrides: [
         apiProvider.overrideWith(() => _StubApi(dio)),
         authProvider.overrideWith(_StubAuth.new),
-        blockedUsersProvider.overrideWith(SettableBlockedUsers.new),
+        blockedUsersProvider.overrideWith(
+          () => SettableBlockedUsers(deviceBlocked),
+        ),
       ],
     );
     addTearDown(container.dispose);
     await container.read(authProvider.future);
     await container.read(trailFilterProvider('map').future);
-    container.listen(blockedUsersProvider, (_, _) {});
     container.listen(
       mapTrailSearchProvider(authorId: null, filterId: 'map'),
       (_, _) {},
@@ -192,8 +192,8 @@ void main() {
     return container;
   }
 
-  SettableBlockedUsers blocks(ProviderContainer c) =>
-      c.read(blockedUsersProvider.notifier) as SettableBlockedUsers;
+  void reload(ProviderContainer c) =>
+      c.read(contentRefreshProvider.notifier).reload();
 
   Future<void> until(bool Function() done, {int millis = 10000}) async {
     final deadline = DateTime.now().add(Duration(milliseconds: millis));
@@ -222,33 +222,24 @@ void main() {
 
   for (final probe in [_trailProbe, _clusterProbe]) {
     group(probe.name, () {
-      test(
-        'a block asks for the last bounds once, without the debounce',
-        () async {
-          final container = await start();
-          await searchAndWait(container, probe);
-          expect(probe.ids(container), ['trail_of_bob', 'trail_of_eve']);
-          final before = searches(probe);
+      test('the answer of the server shows whatever the block set of the '
+          'device holds', () async {
+        final container = await start(deviceBlocked: {'actor-bob'});
 
-          server.blockFor('user-me', 'actor-bob');
-          blocks(container).set({'actor-bob'});
-          await until(() => searches(probe) > before, millis: 300);
+        await searchAndWait(container, probe);
 
-          expect(searches(probe), before + 1);
-          await quiet();
-          expect(searches(probe), before + 1);
-          expect(probe.ids(container), ['trail_of_eve']);
-        },
-      );
+        expect(probe.ids(container), ['trail_of_bob', 'trail_of_eve']);
+      });
 
       test('a content refresh asks for the last bounds once, without the '
           'debounce', () async {
         final container = await start();
         await searchAndWait(container, probe);
+        expect(probe.ids(container), ['trail_of_bob', 'trail_of_eve']);
         final before = searches(probe);
 
         server.blockFor('user-me', 'actor-bob');
-        container.read(contentRefreshProvider.notifier).reload();
+        reload(container);
         await until(() => searches(probe) > before, millis: 300);
 
         expect(searches(probe), before + 1);
@@ -257,25 +248,17 @@ void main() {
         expect(probe.ids(container), ['trail_of_eve']);
       });
 
-      test('a content refresh sends nothing when no search ran before',
-          () async {
-        final container = await start();
+      test(
+        'a content refresh sends nothing when no search ran before',
+        () async {
+          final container = await start();
 
-        container.read(contentRefreshProvider.notifier).reload();
-        await quiet();
+          reload(container);
+          await quiet();
 
-        expect(searches(probe), 0);
-      });
-
-      test('a block sends nothing when no search ran before', () async {
-        final container = await start();
-
-        server.blockFor('user-me', 'actor-bob');
-        blocks(container).set({'actor-bob'});
-        await quiet();
-
-        expect(searches(probe), 0);
-      });
+          expect(searches(probe), 0);
+        },
+      );
 
       test('a search waiting for its debounce is sent once', () async {
         final container = await start();
@@ -283,7 +266,7 @@ void main() {
 
         probe.search(container, _bounds);
         server.blockFor('user-me', 'actor-bob');
-        blocks(container).set({'actor-bob'});
+        reload(container);
         await until(() => searches(probe) > before);
         await quiet();
 
@@ -304,7 +287,7 @@ void main() {
           server.trails.removeWhere((t) => t.id == 'trail_gone');
           server.blockFor('user-me', 'actor-bob');
           final newer = server.holdAnswer('POST', probe.path);
-          blocks(container).set({'actor-bob'});
+          reload(container);
           await until(() => searches(probe) > before + 1);
 
           newer.complete();
@@ -338,7 +321,7 @@ void main() {
         final before = searches(probe);
 
         server.respondWith('POST', probe.path, 500);
-        blocks(container).set({'actor-nobody'});
+        reload(container);
         await until(() => searches(probe) > before);
         await until(() => probe.hasError(container));
 
@@ -350,56 +333,18 @@ void main() {
       test('an unblock asks once and the trails are back', () async {
         final container = await start();
         server.blockFor('user-me', 'actor-bob');
-        blocks(container).set({'actor-bob'});
         await searchAndWait(container, probe);
         expect(probe.ids(container), ['trail_of_eve']);
         final before = searches(probe);
 
         server.unblockFor('user-me', 'actor-bob');
-        blocks(container).set({});
+        reload(container);
         await until(() => searches(probe) > before, millis: 300);
         await until(() => probe.ids(container).length == 2);
         await quiet();
 
         expect(searches(probe), before + 1);
         expect(probe.ids(container), ['trail_of_bob', 'trail_of_eve']);
-      });
-
-      test('the end of the first load sends nothing', () async {
-        final container = await start();
-        await searchAndWait(container, probe);
-        final before = searches(probe);
-
-        blocks(container).set({}, isLoading: true);
-        blocks(container).set({'actor-bob'});
-        await quiet();
-
-        expect(searches(probe), before);
-      });
-
-      test('a refresh without a difference sends nothing', () async {
-        final container = await start();
-        server.blockFor('user-me', 'actor-bob');
-        blocks(container).set({'actor-bob'});
-        await searchAndWait(container, probe);
-        await quiet();
-        final before = searches(probe);
-
-        blocks(container).set({'actor-bob'});
-        await quiet();
-
-        expect(searches(probe), before);
-      });
-
-      test('an account switch sends nothing', () async {
-        final container = await start();
-        await searchAndWait(container, probe);
-        final before = searches(probe);
-
-        blocks(container).set({'actor-bob'}, accountId: 'user-other');
-        await quiet();
-
-        expect(searches(probe), before);
       });
     });
   }
@@ -430,7 +375,7 @@ void main() {
       final both = server.requestsOf('POST', probe.path);
 
       server.blockFor('user-me', 'actor-bob');
-      blocks(container).set({'actor-bob'});
+      reload(container);
       await quiet();
 
       final again = server
@@ -449,42 +394,4 @@ void main() {
       );
     });
   }
-
-  group('blockSetChange', () {
-    BlockedUsersState state(
-      Set<String> ids, {
-      String? account = 'user-me',
-      bool loading = false,
-    }) => BlockedUsersState(
-      accountId: account,
-      isLoading: loading,
-      byActorId: {
-        for (final id in ids) id: BlockedUser(blockId: 'b$id', actorId: id),
-      },
-    );
-
-    test('reports who was added and who was removed', () {
-      final change = blockSetChange(state({'a', 'b'}), state({'b', 'c'}))!;
-
-      expect(change.added, {'c'});
-      expect(change.removed, {'a'});
-    });
-
-    test('is null without a previous state or a difference', () {
-      expect(blockSetChange(null, state({'a'})), isNull);
-      expect(blockSetChange(state({'a'}), state({'a'})), isNull);
-    });
-
-    test('is null for an account change and for the end of the first load', () {
-      expect(
-        blockSetChange(state({'a'}), state({'b'}, account: 'user-other')),
-        isNull,
-      );
-      expect(blockSetChange(state({}, loading: true), state({'a'})), isNull);
-      expect(
-        blockSetChange(state({}, loading: true), state({'a'}, loading: true)),
-        isNotNull,
-      );
-    });
-  });
 }
