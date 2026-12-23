@@ -2,7 +2,7 @@ import { flushSync, mount, tick, unmount } from "svelte";
 import { addMessages, init } from "svelte-i18n";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "#lib/i18n/locales/en.json";
-import type { Block } from "#lib/models/block.ts";
+import type { Block, ViewerBlock } from "#lib/models/block.ts";
 import type { Comment } from "#lib/models/comment.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
 import { blocks_create, blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
@@ -37,8 +37,15 @@ const VIEWER = "vvvvvvvvvvvvvvv";
 const BOB = "bbbbbbbbbbbbbbb";
 const EVE = "eeeeeeeeeeeeeee";
 
-function comment(id: string, author: string, name: string, text = `<p>Words by ${name}</p>`): Comment {
+function comment(
+    id: string,
+    author: string,
+    name: string,
+    viewerBlock?: ViewerBlock,
+    text = `<p>Words by ${name}</p>`,
+): Comment {
     return {
+        ...(viewerBlock ? { viewer_block: viewerBlock } : {}),
         id,
         author,
         trail: "ttttttttttttttt",
@@ -50,7 +57,9 @@ function comment(id: string, author: string, name: string, text = `<p>Words by $
     } as unknown as Comment;
 }
 
+const bobsBlock: ViewerBlock = { id: "kkkkkkkkkkkkkkk", created: "2026-12-02T10:00:00Z" };
 const bobsComment = comment("cccccccccccccc1", BOB, "bob");
+const blockedBobsComment = comment("cccccccccccccc4", BOB, "bob", bobsBlock);
 const evesComment = comment("cccccccccccccc2", EVE, "eve");
 const ownComment = comment("cccccccccccccc3", VIEWER, "me");
 const blockOfBob = { id: "kkkkkkkkkkkkkkk", blocker: VIEWER, blocked: BOB } as Block;
@@ -165,11 +174,11 @@ describe("the menu on a comment by somebody else", () => {
         expect(card.querySelector(".min-w-0.flex-1")).not.toBeNull();
     });
 
-    it("offers Unblock user instead of Block user for the revealed author", async () => {
-        const target = mountCards([{ comment: bobsComment, blockedAuthor: BOB }, { comment: evesComment, blockedAuthor: BOB }]);
+    it("offers Unblock user instead of Block user for a comment that carries the block", async () => {
+        const target = mountCards([{ comment: blockedBobsComment }, { comment: evesComment }]);
 
-        await openMenu(cardOf(target, bobsComment.id!));
-        expect(menuTexts(cardOf(target, bobsComment.id!))).toEqual(["Report comment", "Unblock user"]);
+        await openMenu(cardOf(target, blockedBobsComment.id!));
+        expect(menuTexts(cardOf(target, blockedBobsComment.id!))).toEqual(["Report comment", "Unblock user"]);
 
         await openMenu(cardOf(target, evesComment.id!));
         expect(menuTexts(cardOf(target, evesComment.id!))).toEqual(["Report comment", "Block user"]);
@@ -256,8 +265,8 @@ describe("choosing an entry", () => {
 
     it("asks the parent to unblock when it gave a step", async () => {
         const onunblock = vi.fn();
-        const target = mountCards([{ comment: bobsComment, blockedAuthor: BOB, onunblock }]);
-        const card = cardOf(target, bobsComment.id!);
+        const target = mountCards([{ comment: blockedBobsComment, onunblock }]);
+        const card = cardOf(target, blockedBobsComment.id!);
         await openMenu(card);
         choose(card, "Unblock user");
         await settle();
@@ -266,14 +275,31 @@ describe("choosing an entry", () => {
         expect(blocks_delete).not.toHaveBeenCalled();
     });
 
-    it("removes the block itself when the parent gave no step", async () => {
-        const target = mountCards([{ comment: bobsComment, blockedAuthor: BOB }]);
-        const card = cardOf(target, bobsComment.id!);
+    it("removes the block the comment carries when the parent gave no step", async () => {
+        const target = mountCards([{ comment: blockedBobsComment }]);
+        const card = cardOf(target, blockedBobsComment.id!);
         await openMenu(card);
         choose(card, "Unblock user");
         await settle();
 
-        expect(blocks_for).toHaveBeenCalledExactlyOnceWith(BOB);
-        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(blockOfBob);
+        expect(blocks_for).not.toHaveBeenCalled();
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(bobsBlock);
+    });
+
+    it("hands the report dialog the blocked state of a comment that carries a block", async () => {
+        const target = mountCards([{ comment: blockedBobsComment }]);
+        const card = cardOf(target, blockedBobsComment.id!);
+        await openMenu(card);
+        choose(card, "Report comment");
+        await settle();
+
+        expect(reportDialog.target).toMatchObject({ authorId: BOB, authorBlocked: true });
+    });
+
+    it("decides from the comment alone, not from another comment in the thread", async () => {
+        const target = mountCards([{ comment: evesComment }, { comment: blockedBobsComment }]);
+
+        await openMenu(cardOf(target, evesComment.id!));
+        expect(menuTexts(cardOf(target, evesComment.id!))).toEqual(["Report comment", "Block user"]);
     });
 });

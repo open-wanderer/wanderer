@@ -391,9 +391,40 @@ describe("comments after a block", () => {
         expect(show_toast).not.toHaveBeenCalled();
     });
 
-    it("offers Unblock user on a revealed page and hands it to the page", async () => {
+    it("unblocks the author of a blocked comment by the block the comment carries", async () => {
         const onunblock = vi.fn();
-        const target = await mountPanel({ activeTab: 2, showBlocked: BOB, onunblock });
+        const viewerBlock = { id: "kkkkkkkkkkkkkkk", created: "2026-12-01 10:00:00.000Z" };
+        vi.mocked(blocks_delete).mockResolvedValue(undefined as never);
+        server.comments = [{ ...comment("cm1", BOB), viewer_block: viewerBlock } as Comment, comment("cm2", CAT)];
+        const target = await mountPanel({ activeTab: 2, onunblock });
+
+        const row = comment$(target, "cm1");
+        trigger(row).click();
+        await settle();
+        const items = [...row.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        expect(items.map((item) => item.textContent?.trim())).toEqual(["Report comment", "Unblock user"]);
+        items.find((item) => item.textContent?.trim() === "Unblock user")!.click();
+        await settle();
+
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
+        expect(blocks_for).not.toHaveBeenCalled();
+        expect(onunblock).not.toHaveBeenCalled();
+
+        const other = comment$(target, "cm2");
+        trigger(other).click();
+        await settle();
+        expect([...other.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim())).toEqual([
+            "Report comment",
+            "Block user",
+        ]);
+    });
+
+    it("hands the unblock of a comment by the trail author to the page", async () => {
+        const onunblock = vi.fn();
+        server.comments = [
+            { ...comment("cm1", ZOE), viewer_block: { id: "kkkkkkkkkkkkkkk", created: "2026-12-01 10:00:00.000Z" } } as Comment,
+        ];
+        const target = await mountPanel({ activeTab: 2, showBlocked: ZOE, onunblock });
         const row = comment$(target, "cm1");
 
         trigger(row).click();
@@ -402,6 +433,7 @@ describe("comments after a block", () => {
         await settle();
 
         expect(onunblock).toHaveBeenCalledOnce();
+        expect(blocks_delete).not.toHaveBeenCalled();
     });
 });
 

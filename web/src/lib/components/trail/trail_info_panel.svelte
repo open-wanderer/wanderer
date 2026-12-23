@@ -1178,11 +1178,12 @@
                                             $currentUser?.actor
                                                 ? "edit"
                                                 : "show"}
-                                            blockedAuthor={showBlocked}
                                             ondelete={deleteComment}
                                             onedit={editComment}
                                             onblocked={handleBlocked}
-                                            {onunblock}
+                                            onunblock={comment.author === trail.author
+                                                ? onunblock
+                                                : undefined}
                                         ></CommentCard>
                                     </li>
                                 {/each}

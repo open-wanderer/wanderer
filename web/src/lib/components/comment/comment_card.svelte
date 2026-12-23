@@ -5,7 +5,7 @@
     import { confirmBlock } from "#lib/stores/block_dialog_store.svelte.ts";
     import { openReport } from "#lib/stores/report_dialog_store.svelte.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
-    import { unblockAuthor } from "#lib/util/block_util.ts";
+    import { unblockViewerBlock } from "#lib/util/block_util.ts";
     import { formatTimeSince } from "#lib/util/format_util.ts";
     import { commentReportTarget } from "#lib/util/report_util.ts";
     import { _ } from "svelte-i18n";
@@ -18,8 +18,6 @@
     interface Props {
         comment: Comment;
         mode?: "show" | "edit";
-        /** The actor the page revealed although the viewer blocked them. */
-        blockedAuthor?: string;
         ondelete?: (comment: Comment) => void;
         onedit?: (data: { comment: Comment; text: string }) => void;
         /** Runs after the author of this comment was blocked from its menu; `opener` is the comment's id. */
@@ -30,7 +28,6 @@
     let {
         comment,
         mode = "show",
-        blockedAuthor = undefined,
         ondelete,
         onedit,
         onblocked,
@@ -55,7 +52,7 @@
     let timeSince = $derived(formatTimeSince(new Date(comment.created ?? "")));
 
     const subject = $derived(commentReportTarget(comment));
-    const authorBlocked = $derived(!!blockedAuthor && blockedAuthor === subject?.authorId);
+    const authorBlocked = $derived(!!comment.viewer_block);
     const menuItems: DropdownItem[] = $derived(
         mode === "show" && $currentUser && subject && comment.author !== $currentUser.actor
             ? [
@@ -101,7 +98,7 @@
             if (onunblock) {
                 onunblock();
             } else {
-                unblockAuthor(subject.authorId, subject.acct);
+                unblockViewerBlock(comment.viewer_block, subject.acct);
             }
         }
     }
