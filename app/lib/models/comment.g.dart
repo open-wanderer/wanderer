@@ -25,6 +25,9 @@ _Comment _$CommentFromJson(Map<String, dynamic> json) => _Comment(
   expand: json['expand'] == null
       ? null
       : CommentExpand.fromJson(json['expand'] as Map<String, dynamic>),
+  viewerBlock: json['viewer_block'] == null
+      ? null
+      : ViewerBlock.fromJson(json['viewer_block'] as Map<String, dynamic>),
 );
 
 Map<String, dynamic> _$CommentToJson(_Comment instance) => <String, dynamic>{

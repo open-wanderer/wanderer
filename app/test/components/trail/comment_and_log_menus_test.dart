@@ -19,8 +19,8 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
-import 'package:wanderer/provider/trail/comment_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 
 import '../../provider/moderation/moderation_test_server.dart';
@@ -91,8 +91,10 @@ class _Host extends StatelessWidget {
     required this.tabBarFocus,
     required this.availableOffline,
     required this.onTrailAuthorBlocked,
+    this.revealedAuthorId,
   });
 
+  final String? revealedAuthorId;
   final Trail trail;
   final FocusNode tabBarFocus;
   final bool availableOffline;
@@ -107,6 +109,7 @@ class _Host extends StatelessWidget {
           Focus(focusNode: tabBarFocus, child: const Text('tab bar')),
           CommentList(
             trail: trail,
+            revealedAuthorId: revealedAuthorId,
             availableOffline: availableOffline,
             tabBarFocus: tabBarFocus,
             onTrailAuthorBlocked: onTrailAuthorBlocked,
@@ -147,6 +150,7 @@ void main() {
     bool availableOffline = false,
     Size size = const Size(800, 3000),
     double textScale = 1.0,
+    String? revealedAuthorId,
     Set<String>? settable,
   }) async {
     tester.view.physicalSize = size;
@@ -190,6 +194,7 @@ void main() {
             tabBarFocus: tabBarFocus,
             availableOffline: availableOffline,
             onTrailAuthorBlocked: () => trailAuthorBlocked++,
+            revealedAuthorId: revealedAuthorId,
           ),
         ),
       ),
@@ -199,6 +204,7 @@ void main() {
       tester.element(find.byType(Scaffold)),
     );
     container.listen(blockedUsersProvider, (_, _) {});
+    container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
   }
@@ -466,11 +472,10 @@ void main() {
     testWidgets('leaves an author of the same name and handle in place', (
       tester,
     ) async {
-      final container = await pump(tester, settable: {});
-      final blocks =
-          container.read(blockedUsersProvider.notifier) as SettableBlockedUsers;
+      final container = await pump(tester);
 
-      blocks.set({'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('Comment by bob'), findsNothing);
@@ -495,19 +500,11 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('does not show comments of a blocked user that arrive later', (
-      tester,
-    ) async {
-      final container = await pump(tester, settable: {});
-      final blocks =
-          container.read(blockedUsersProvider.notifier) as SettableBlockedUsers;
+    testWidgets('shows what the server answered, whatever the block set '
+        'holds', (tester) async {
+      await pump(tester, settable: {'actor-bob'});
 
-      blocks.set({'actor-bob'});
-      container.invalidate(commentProvider(_trailId));
-      await settle(tester);
-
-      expect(find.text('Comment by eve'), findsOneWidget);
-      expect(find.text('Comment by bob'), findsNothing);
+      expect(find.text('Comment by bob'), findsOneWidget);
       await unmount(tester);
     });
 
@@ -547,6 +544,81 @@ void main() {
       expect(trailAuthorBlocked, 0);
       expect(toasts(container), hasLength(1));
       expect(find.text('Comment by eve'), findsNothing);
+      await unmount(tester);
+    });
+  });
+
+  group('the menu of a revealed comment', () {
+    setUp(() {
+      server.comments.addAll(const [
+        TestComment('c_bob', _trailId, 'actor-bob', 'Comment by bob'),
+        TestComment('c_ann', _trailId, 'actor-ann', 'Comment by ann'),
+        TestComment('c_eve', _trailId, 'actor-eve', 'Comment by eve'),
+      ]);
+      server.blockFor('user-me', 'actor-bob');
+    });
+
+    Future<void> openMenu(WidgetTester tester, String label) async {
+      await tester.tap(trigger(label).first);
+      await tester.pumpAndSettle();
+    }
+
+    final unblockItem = find.widgetWithText(ListTile, 'Unblock user');
+    final blockItem = find.widgetWithText(ListTile, 'Block user');
+
+    testWidgets('offers Unblock on the comment of the blocked author', (
+      tester,
+    ) async {
+      await pump(tester, revealedAuthorId: 'actor-bob', settable: {});
+
+      expect(find.text('Comment by bob'), findsOneWidget);
+      await openMenu(tester, comment('@bob@other.example'));
+
+      expect(unblockItem, findsOneWidget);
+      expect(blockItem, findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('offers Block on the comments of the others, the trail author '
+        'among them', (tester) async {
+      await pump(tester, revealedAuthorId: 'actor-bob', settable: {});
+
+      await openMenu(tester, comment('@ann'));
+      expect(blockItem, findsOneWidget);
+      expect(unblockItem, findsNothing);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      await openMenu(tester, comment('@eve@third.example'));
+      expect(blockItem, findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('unblocks by the id the comment carries', (tester) async {
+      await pump(tester, revealedAuthorId: 'actor-bob', settable: {});
+
+      await openMenu(tester, comment('@bob@other.example'));
+      await tester.tap(unblockItem);
+      await settle(tester);
+
+      expect(server.requestsOf('DELETE', '/block/').map((r) => r.path), [
+        '/block/blk000000000001',
+      ]);
+      expect(server.blockedBy('user-me'), isEmpty);
+      await unmount(tester);
+    });
+
+    testWidgets('lists the comment again without its block after the unblock '
+        'reloaded the list', (tester) async {
+      await pump(tester, revealedAuthorId: 'actor-bob', settable: {});
+
+      await openMenu(tester, comment('@bob@other.example'));
+      await tester.tap(unblockItem);
+      await settle(tester);
+
+      expect(find.text('Comment by bob'), findsOneWidget);
+      await openMenu(tester, comment('@bob@other.example'));
+      expect(blockItem, findsOneWidget);
       await unmount(tester);
     });
   });

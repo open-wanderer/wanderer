@@ -9,10 +9,8 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/comment.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/trail/comment_provider.dart';
 import 'package:wanderer/util/moderation/author_label.dart';
-import 'package:wanderer/util/moderation/blocked_content.dart';
 
 class CommentList extends ConsumerStatefulWidget {
   final Trail trail;
@@ -141,7 +139,6 @@ class _CommentListState extends ConsumerState<CommentList> {
     final commentListAsync = ref.watch(
       commentProvider(widget.trail.id, showBlocked: widget.revealedAuthorId),
     );
-    final blocks = ref.watch(blockedUsersProvider);
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
 
     return commentListAsync.when(
@@ -150,12 +147,7 @@ class _CommentListState extends ConsumerState<CommentList> {
         _built = loaded;
         final hidden = _hiddenFrom == null ? null : widget.hiddenAuthorId;
         final comments = [
-          for (final c in withoutBlockedAuthors(
-            loaded,
-            blocks,
-            (c) => authorIdOf(c.expand?.author, c.author),
-            revealedAuthorId: widget.revealedAuthorId,
-          ))
+          for (final c in loaded)
             if (hidden == null ||
                 authorIdOf(c.expand?.author, c.author) != hidden)
               c,

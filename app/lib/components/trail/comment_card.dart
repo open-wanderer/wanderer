@@ -74,6 +74,7 @@ class CommentCard extends ConsumerWidget {
                     ContentActionsMenu(
                       author: author!,
                       reportTarget: ReportTarget.comment(comment),
+                      viewerBlock: comment.viewerBlock,
                       card: true,
                       toastOnBlocked: toastOnBlocked,
                       triggerFocusNode: menuFocusNode,

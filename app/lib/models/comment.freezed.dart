@@ -304,7 +304,9 @@ $ActorCopyWith<$Res> get author {
 /// @nodoc
 mixin _$Comment {
 
- String get id; String get text; String get author; String get trail; DateTime get created; DateTime get updated; String? get iri; CommentExpand? get expand;
+ String get id; String get text; String get author; String get trail; DateTime get created; DateTime get updated; String? get iri; CommentExpand? get expand;/// The block of the signed-in user that covers [author], as the server
+/// answered.
+@JsonKey(name: 'viewer_block', includeToJson: false) ViewerBlock? get viewerBlock;
 /// Create a copy of Comment
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -318,20 +320,20 @@ $CommentCopyWith<Comment> get copyWith => _$CommentCopyWithImpl<Comment>(this as
 @override
 bool operator ==(Object other) {
   final _this = this as Comment;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Comment&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.text, _this.text) || other.text == _this.text)&&(identical(other.author, _this.author) || other.author == _this.author)&&(identical(other.trail, _this.trail) || other.trail == _this.trail)&&(identical(other.created, _this.created) || other.created == _this.created)&&(identical(other.updated, _this.updated) || other.updated == _this.updated)&&(identical(other.iri, _this.iri) || other.iri == _this.iri)&&(identical(other.expand, _this.expand) || other.expand == _this.expand));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Comment&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.text, _this.text) || other.text == _this.text)&&(identical(other.author, _this.author) || other.author == _this.author)&&(identical(other.trail, _this.trail) || other.trail == _this.trail)&&(identical(other.created, _this.created) || other.created == _this.created)&&(identical(other.updated, _this.updated) || other.updated == _this.updated)&&(identical(other.iri, _this.iri) || other.iri == _this.iri)&&(identical(other.expand, _this.expand) || other.expand == _this.expand)&&(identical(other.viewerBlock, _this.viewerBlock) || other.viewerBlock == _this.viewerBlock));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as Comment;
-  return Object.hash(runtimeType,_this.id,_this.text,_this.author,_this.trail,_this.created,_this.updated,_this.iri,_this.expand);
+  return Object.hash(runtimeType,_this.id,_this.text,_this.author,_this.trail,_this.created,_this.updated,_this.iri,_this.expand,_this.viewerBlock);
 }
 
 @override
 String toString() {
   final _this = this as Comment;
-  return 'Comment(id: ${_this.id}, text: ${_this.text}, author: ${_this.author}, trail: ${_this.trail}, created: ${_this.created}, updated: ${_this.updated}, iri: ${_this.iri}, expand: ${_this.expand})';
+  return 'Comment(id: ${_this.id}, text: ${_this.text}, author: ${_this.author}, trail: ${_this.trail}, created: ${_this.created}, updated: ${_this.updated}, iri: ${_this.iri}, expand: ${_this.expand}, viewerBlock: ${_this.viewerBlock})';
 }
 
 
@@ -342,11 +344,11 @@ abstract mixin class $CommentCopyWith<$Res>  {
   factory $CommentCopyWith(Comment value, $Res Function(Comment) _then) = _$CommentCopyWithImpl;
 @useResult
 $Res call({
- String id, String text, String author, String trail, DateTime created, DateTime updated, String? iri, CommentExpand? expand
+ String id, String text, String author, String trail, DateTime created, DateTime updated, String? iri, CommentExpand? expand,@JsonKey(name: 'viewer_block', includeToJson: false) ViewerBlock? viewerBlock
 });
 
 
-$CommentExpandCopyWith<$Res>? get expand;
+$CommentExpandCopyWith<$Res>? get expand;$ViewerBlockCopyWith<$Res>? get viewerBlock;
 
 }
 /// @nodoc
@@ -359,7 +361,7 @@ class _$CommentCopyWithImpl<$Res>
 
 /// Create a copy of Comment
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? text = null,Object? author = null,Object? trail = null,Object? created = null,Object? updated = null,Object? iri = freezed,Object? expand = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? text = null,Object? author = null,Object? trail = null,Object? created = null,Object? updated = null,Object? iri = freezed,Object? expand = freezed,Object? viewerBlock = freezed,}) {
   return _then(Comment(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,text: null == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
@@ -369,7 +371,8 @@ as String,created: null == created ? _self.created : created // ignore: cast_nul
 as DateTime,updated: null == updated ? _self.updated : updated // ignore: cast_nullable_to_non_nullable
 as DateTime,iri: freezed == iri ? _self.iri : iri // ignore: cast_nullable_to_non_nullable
 as String?,expand: freezed == expand ? _self.expand : expand // ignore: cast_nullable_to_non_nullable
-as CommentExpand?,
+as CommentExpand?,viewerBlock: freezed == viewerBlock ? _self.viewerBlock : viewerBlock // ignore: cast_nullable_to_non_nullable
+as ViewerBlock?,
   ));
 }
 /// Create a copy of Comment
@@ -383,6 +386,18 @@ $CommentExpandCopyWith<$Res>? get expand {
 
   return $CommentExpandCopyWith<$Res>(_self.expand!, (value) {
     return _then(_self.copyWith(expand: value));
+  });
+}/// Create a copy of Comment
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$ViewerBlockCopyWith<$Res>? get viewerBlock {
+    if (_self.viewerBlock == null) {
+    return null;
+  }
+
+  return $ViewerBlockCopyWith<$Res>(_self.viewerBlock!, (value) {
+    return _then(_self.copyWith(viewerBlock: value));
   });
 }
 }
@@ -466,10 +481,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String text,  String author,  String trail,  DateTime created,  DateTime updated,  String? iri,  CommentExpand? expand)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String text,  String author,  String trail,  DateTime created,  DateTime updated,  String? iri,  CommentExpand? expand, @JsonKey(name: 'viewer_block', includeToJson: false)  ViewerBlock? viewerBlock)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Comment() when $default != null:
-return $default(_that.id,_that.text,_that.author,_that.trail,_that.created,_that.updated,_that.iri,_that.expand);case _:
+return $default(_that.id,_that.text,_that.author,_that.trail,_that.created,_that.updated,_that.iri,_that.expand,_that.viewerBlock);case _:
   return orElse();
 
 }
@@ -487,10 +502,10 @@ return $default(_that.id,_that.text,_that.author,_that.trail,_that.created,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String text,  String author,  String trail,  DateTime created,  DateTime updated,  String? iri,  CommentExpand? expand)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String text,  String author,  String trail,  DateTime created,  DateTime updated,  String? iri,  CommentExpand? expand, @JsonKey(name: 'viewer_block', includeToJson: false)  ViewerBlock? viewerBlock)  $default,) {final _that = this;
 switch (_that) {
 case _Comment():
-return $default(_that.id,_that.text,_that.author,_that.trail,_that.created,_that.updated,_that.iri,_that.expand);case _:
+return $default(_that.id,_that.text,_that.author,_that.trail,_that.created,_that.updated,_that.iri,_that.expand,_that.viewerBlock);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -507,10 +522,10 @@ return $default(_that.id,_that.text,_that.author,_that.trail,_that.created,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String text,  String author,  String trail,  DateTime created,  DateTime updated,  String? iri,  CommentExpand? expand)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String text,  String author,  String trail,  DateTime created,  DateTime updated,  String? iri,  CommentExpand? expand, @JsonKey(name: 'viewer_block', includeToJson: false)  ViewerBlock? viewerBlock)?  $default,) {final _that = this;
 switch (_that) {
 case _Comment() when $default != null:
-return $default(_that.id,_that.text,_that.author,_that.trail,_that.created,_that.updated,_that.iri,_that.expand);case _:
+return $default(_that.id,_that.text,_that.author,_that.trail,_that.created,_that.updated,_that.iri,_that.expand,_that.viewerBlock);case _:
   return null;
 
 }
@@ -522,7 +537,7 @@ return $default(_that.id,_that.text,_that.author,_that.trail,_that.created,_that
 @JsonSerializable()
 
 class _Comment implements Comment {
-  const _Comment({required this.id, required this.text, required this.author, required this.trail, required this.created, required this.updated, this.iri, this.expand});
+  const _Comment({required this.id, required this.text, required this.author, required this.trail, required this.created, required this.updated, this.iri, this.expand, @JsonKey(name: 'viewer_block', includeToJson: false) this.viewerBlock});
   factory _Comment.fromJson(Map<String, dynamic> json) => _$CommentFromJson(json);
 
 @override final  String id;
@@ -533,6 +548,9 @@ class _Comment implements Comment {
 @override final  DateTime updated;
 @override final  String? iri;
 @override final  CommentExpand? expand;
+/// The block of the signed-in user that covers [author], as the server
+/// answered.
+@override@JsonKey(name: 'viewer_block', includeToJson: false) final  ViewerBlock? viewerBlock;
 
 /// Create a copy of Comment
 /// with the given fields replaced by the non-null parameter values.
@@ -547,18 +565,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Comment&&(identical(other.id, id) || other.id == id)&&(identical(other.text, text) || other.text == text)&&(identical(other.author, author) || other.author == author)&&(identical(other.trail, trail) || other.trail == trail)&&(identical(other.created, created) || other.created == created)&&(identical(other.updated, updated) || other.updated == updated)&&(identical(other.iri, iri) || other.iri == iri)&&(identical(other.expand, expand) || other.expand == expand));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Comment&&(identical(other.id, id) || other.id == id)&&(identical(other.text, text) || other.text == text)&&(identical(other.author, author) || other.author == author)&&(identical(other.trail, trail) || other.trail == trail)&&(identical(other.created, created) || other.created == created)&&(identical(other.updated, updated) || other.updated == updated)&&(identical(other.iri, iri) || other.iri == iri)&&(identical(other.expand, expand) || other.expand == expand)&&(identical(other.viewerBlock, viewerBlock) || other.viewerBlock == viewerBlock));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,text,author,trail,created,updated,iri,expand);
+    return Object.hash(runtimeType,id,text,author,trail,created,updated,iri,expand,viewerBlock);
 }
 
 @override
 String toString() {
-    return 'Comment(id: $id, text: $text, author: $author, trail: $trail, created: $created, updated: $updated, iri: $iri, expand: $expand)';
+    return 'Comment(id: $id, text: $text, author: $author, trail: $trail, created: $created, updated: $updated, iri: $iri, expand: $expand, viewerBlock: $viewerBlock)';
 }
 
 
@@ -569,11 +587,11 @@ abstract mixin class _$CommentCopyWith<$Res> implements $CommentCopyWith<$Res> {
   factory _$CommentCopyWith(_Comment value, $Res Function(_Comment) _then) = __$CommentCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String text, String author, String trail, DateTime created, DateTime updated, String? iri, CommentExpand? expand
+ String id, String text, String author, String trail, DateTime created, DateTime updated, String? iri, CommentExpand? expand,@JsonKey(name: 'viewer_block', includeToJson: false) ViewerBlock? viewerBlock
 });
 
 
-@override $CommentExpandCopyWith<$Res>? get expand;
+@override $CommentExpandCopyWith<$Res>? get expand;@override $ViewerBlockCopyWith<$Res>? get viewerBlock;
 
 }
 /// @nodoc
@@ -586,7 +604,7 @@ class __$CommentCopyWithImpl<$Res>
 
 /// Create a copy of Comment
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? text = null,Object? author = null,Object? trail = null,Object? created = null,Object? updated = null,Object? iri = freezed,Object? expand = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? text = null,Object? author = null,Object? trail = null,Object? created = null,Object? updated = null,Object? iri = freezed,Object? expand = freezed,Object? viewerBlock = freezed,}) {
   return _then(_Comment(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,text: null == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
@@ -596,7 +614,8 @@ as String,created: null == created ? _self.created : created // ignore: cast_nul
 as DateTime,updated: null == updated ? _self.updated : updated // ignore: cast_nullable_to_non_nullable
 as DateTime,iri: freezed == iri ? _self.iri : iri // ignore: cast_nullable_to_non_nullable
 as String?,expand: freezed == expand ? _self.expand : expand // ignore: cast_nullable_to_non_nullable
-as CommentExpand?,
+as CommentExpand?,viewerBlock: freezed == viewerBlock ? _self.viewerBlock : viewerBlock // ignore: cast_nullable_to_non_nullable
+as ViewerBlock?,
   ));
 }
 
@@ -611,6 +630,18 @@ $CommentExpandCopyWith<$Res>? get expand {
 
   return $CommentExpandCopyWith<$Res>(_self.expand!, (value) {
     return _then(_self.copyWith(expand: value));
+  });
+}/// Create a copy of Comment
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$ViewerBlockCopyWith<$Res>? get viewerBlock {
+    if (_self.viewerBlock == null) {
+    return null;
+  }
+
+  return $ViewerBlockCopyWith<$Res>(_self.viewerBlock!, (value) {
+    return _then(_self.copyWith(viewerBlock: value));
   });
 }
 }

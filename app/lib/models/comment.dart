@@ -1,4 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:wanderer/models/viewer_block.dart';
+
 import 'actor.dart';
 
 part 'comment.freezed.dart';
@@ -23,6 +25,11 @@ abstract class Comment with _$Comment {
     required DateTime updated,
     String? iri,
     CommentExpand? expand,
+
+    /// The block of the signed-in user that covers [author], as the server
+    /// answered.
+    @JsonKey(name: 'viewer_block', includeToJson: false)
+    ViewerBlock? viewerBlock,
   }) = _Comment;
 
   factory Comment.fromJson(Map<String, dynamic> json) =>

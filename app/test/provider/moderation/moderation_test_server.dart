@@ -667,7 +667,10 @@ class ModerationTestServer implements HttpClientAdapter {
         for (final c in comments)
           if (c.trailId == trailId &&
               (!blocked.contains(c.author) || q['show_blocked'] == c.author))
-            c.toRecord(actors[c.author]),
+            {
+              ...c.toRecord(actors[c.author]),
+              'viewer_block': ?_viewerBlock(who, c.author),
+            },
       ]),
     );
   }
@@ -683,7 +686,10 @@ class ModerationTestServer implements HttpClientAdapter {
       _page([
         for (final l in summitLogs)
           if (l.trailId == trailId && !blocked.contains(l.author))
-            l.toRecord(actors[l.author]),
+            {
+              ...l.toRecord(actors[l.author]),
+              'viewer_block': ?_viewerBlock(who, l.author),
+            },
       ]),
     );
   }

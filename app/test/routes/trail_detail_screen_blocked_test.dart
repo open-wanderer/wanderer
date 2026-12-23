@@ -1031,13 +1031,15 @@ void main() {
     testWidgets('drops the comments of a user blocked while they are listed', (
       tester,
     ) async {
-      final container = await pump(tester, settable: {'actor-bob'});
+      server.blockFor('user-me', 'actor-bob');
+      final container = await pump(tester);
       await showAnyway(tester);
       await openTab(tester, 'Comments');
       expect(find.text('Comment by bob'), findsOneWidget);
       expect(find.text('Comment by eve'), findsOneWidget);
 
-      settableBlocks(container).set({'actor-bob', 'actor-eve'});
+      server.blockFor('user-me', 'actor-eve');
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('Comment by eve'), findsNothing);
@@ -1692,6 +1694,52 @@ void main() {
       expect(hiddenInLogs(tester), isNull);
       reload.complete();
       await settle(tester);
+      await unmount(tester);
+    });
+
+    testWidgets(
+      'takes the comments of the blocked author off before the reload '
+      'answers and lists them again when the answer has them',
+      (tester) async {
+        await pump(tester);
+        late Completer<void> reload;
+
+        await blockEveComment(
+          tester,
+          beforeConfirm: () =>
+              reload = server.hold('GET', '/trail/trail_of_bob/comment'),
+        );
+
+        expect(find.text('Comment by eve'), findsNothing);
+        expect(find.text('Comment by bob'), findsOneWidget);
+        expect(find.text('Comment by twin'), findsOneWidget);
+        expect(hiddenInComments(tester), 'actor-eve');
+
+        server.unblockFor('user-me', 'actor-eve');
+        reload.complete();
+        await settle(tester);
+
+        expect(find.text('Comment by eve'), findsOneWidget);
+        expect(hiddenInComments(tester), isNull);
+        await unmount(tester);
+      },
+    );
+
+    testWidgets('keeps the comments of the blocked author out when the answer '
+        'leaves them out', (tester) async {
+      await pump(tester);
+      late Completer<void> reload;
+
+      await blockEveComment(
+        tester,
+        beforeConfirm: () => reload = server.hold('GET', commentsPath),
+      );
+      reload.complete();
+      await settle(tester);
+
+      expect(find.text('Comment by eve'), findsNothing);
+      expect(find.text('Comment by bob'), findsOneWidget);
+      expect(hiddenInComments(tester), isNull);
       await unmount(tester);
     });
 

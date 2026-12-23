@@ -122,11 +122,18 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
-class _Host extends StatelessWidget {
+class _Host extends StatefulWidget {
   const _Host({required this.trail, required this.tabBarFocus});
 
   final Trail trail;
   final FocusNode tabBarFocus;
+
+  @override
+  State<_Host> createState() => _HostState();
+}
+
+class _HostState extends State<_Host> {
+  String? _hiddenAuthorId;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -134,18 +141,26 @@ class _Host extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Focus(focusNode: tabBarFocus, child: const Text('tab bar')),
+          Focus(focusNode: widget.tabBarFocus, child: const Text('tab bar')),
           CommentList(
-            trail: trail,
+            trail: widget.trail,
             availableOffline: false,
-            tabBarFocus: tabBarFocus,
+            tabBarFocus: widget.tabBarFocus,
             onTrailAuthorBlocked: () {},
+            hiddenAuthorId: _hiddenAuthorId,
+            onRowAuthorBlocked: (id) => setState(() => _hiddenAuthorId = id),
+            onHiddenAuthorReloaded: () =>
+                setState(() => _hiddenAuthorId = null),
           ),
           SummitLogList(
-            trail: trail,
+            trail: widget.trail,
             availableOffline: false,
-            tabBarFocus: tabBarFocus,
+            tabBarFocus: widget.tabBarFocus,
             onTrailAuthorBlocked: () {},
+            hiddenAuthorId: _hiddenAuthorId,
+            onRowAuthorBlocked: (id) => setState(() => _hiddenAuthorId = id),
+            onHiddenAuthorReloaded: () =>
+                setState(() => _hiddenAuthorId = null),
           ),
         ],
       ),
