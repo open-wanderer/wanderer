@@ -207,7 +207,9 @@ class SummitLogCard extends ConsumerWidget {
                                       author.domain,
                                     ),
                                   ),
-                              onBlocked: onAuthorBlocked,
+                              onBlocked: onAuthorBlocked == null
+                                  ? null
+                                  : (_) => onAuthorBlocked!(),
                             ),
                         ],
                       ),

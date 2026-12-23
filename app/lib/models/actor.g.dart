@@ -30,6 +30,9 @@ _Actor _$ActorFromJson(Map<String, dynamic> json) => _Actor(
   publicKey: json['public_key'] as String,
   lastFetched: json['last_fetched'] as String,
   user: json['user'] as String,
+  viewerBlock: json['viewer_block'] == null
+      ? null
+      : ViewerBlock.fromJson(json['viewer_block'] as Map<String, dynamic>),
 );
 
 Map<String, dynamic> _$ActorToJson(_Actor instance) => <String, dynamic>{

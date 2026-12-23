@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:wanderer/models/record.dart';
+import 'package:wanderer/models/viewer_block.dart';
 
 part 'actor.freezed.dart';
 part 'actor.g.dart';
@@ -32,6 +33,11 @@ abstract class Actor with _$Actor, RecordFunctions implements IRecord {
     @JsonKey(name: 'public_key') required String publicKey,
     @JsonKey(name: 'last_fetched') required String lastFetched,
     required String user,
+
+    /// The block of the signed-in user on this actor, as the server answered.
+    /// Read only: the own profile is written to the device from this model.
+    @JsonKey(name: 'viewer_block', includeToJson: false)
+    ViewerBlock? viewerBlock,
   }) = _Actor;
 
   /// Placeholder that sizes Skeletonizer's bones while real actors load

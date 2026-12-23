@@ -5,6 +5,7 @@ import 'package:wanderer/actions/block_user.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/report.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/routes/report_screen.dart';
@@ -22,7 +23,7 @@ bool hasContentActions(Actor? author, String? ownActorId) =>
 
 /// The "..." menu for content written by someone else. Renders nothing for
 /// the signed-in user's own content.
-class ContentActionsMenu extends ConsumerWidget {
+class ContentActionsMenu extends ConsumerStatefulWidget {
   /// The author of the content the menu belongs to.
   final Actor author;
 
@@ -30,8 +31,15 @@ class ContentActionsMenu extends ConsumerWidget {
   /// for the profile of a server itself.
   final ReportTarget? reportTarget;
 
-  /// Called after a block went through.
-  final VoidCallback? onBlocked;
+  /// The block of the signed-in user on [author], as the record of the content
+  /// names it. The menu offers Unblock from it and lifts that block. Callers
+  /// that leave it out are decided from the block set.
+  final ViewerBlock? viewerBlock;
+
+  /// Called after a block went through, with the block that was created. A
+  /// block made from the report form creates none the menu can hand over, so
+  /// it passes null.
+  final ValueChanged<ViewerBlock?>? onBlocked;
 
   /// Called after the author was unblocked.
   final VoidCallback? onUnblocked;
@@ -62,6 +70,7 @@ class ContentActionsMenu extends ConsumerWidget {
     super.key,
     required this.author,
     this.reportTarget,
+    this.viewerBlock,
     this.onBlocked,
     this.onUnblocked,
     this.triggerLabel,
@@ -73,27 +82,47 @@ class ContentActionsMenu extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ContentActionsMenu> createState() => _ContentActionsMenuState();
+}
+
+class _ContentActionsMenuState extends ConsumerState<ContentActionsMenu> {
+  /// The block made from this menu. The record does not carry it until it is
+  /// loaded again, so the menu keeps it until then.
+  ViewerBlock? _madeBlock;
+
+  @override
+  void didUpdateWidget(ContentActionsMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.author.id != widget.author.id || widget.viewerBlock != null) {
+      _madeBlock = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final author = widget.author;
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
     if (!hasContentActions(author, ownActorId)) {
       return const SizedBox.shrink();
     }
 
     final l10n = AppLocalizations.of(context)!;
-    final blocked = ref.watch(
+    final inSet = ref.watch(
       blockedUsersProvider.select((s) => s.contains(author.id)),
     );
+    final blocked = widget.viewerBlock != null || _madeBlock != null || inSet;
 
     final colors = Theme.of(context).colorScheme;
 
-    if (card) {
+    if (widget.card) {
       // The popup menu button takes no focus node for its trigger, so the
       // trigger is a plain button that opens the same menu at its own place.
       return Builder(
         builder: (triggerContext) => IconButton(
-          focusNode: triggerFocusNode,
+          focusNode: widget.triggerFocusNode,
           tooltip:
-              triggerLabel ?? MaterialLocalizations.of(context).showMenuTooltip,
+              widget.triggerLabel ??
+              MaterialLocalizations.of(context).showMenuTooltip,
           style: IconButton.styleFrom(
             fixedSize: const Size.square(48),
             minimumSize: const Size.square(48),
@@ -105,31 +134,31 @@ class ContentActionsMenu extends ConsumerWidget {
             size: 16,
             color: colors.onSurface.withValues(alpha: 0.6),
           ),
-          onPressed: () => _open(triggerContext, ref, blocked),
+          onPressed: () => _open(triggerContext, blocked),
         ),
       );
     }
 
     return PopupMenuButton<_ContentAction>(
-      tooltip: triggerLabel,
-      offset: overContent ? const Offset(0, 48) : Offset.zero,
-      style: overContent
+      tooltip: widget.triggerLabel,
+      offset: widget.overContent ? const Offset(0, 48) : Offset.zero,
+      style: widget.overContent
           ? IconButton.styleFrom(backgroundColor: colors.surface)
           : null,
       icon: FaIcon(
         FontAwesomeIcons.ellipsisVertical,
-        size: iconSize,
-        color: overContent
+        size: widget.iconSize,
+        color: widget.overContent
             ? colors.onSurface
             : colors.onSurface.withValues(alpha: 0.6),
       ),
-      onSelected: (action) => _onSelected(context, ref, action),
+      onSelected: (action) => _onSelected(context, action),
       itemBuilder: (context) => _items(l10n, blocked),
     );
   }
 
   ReportTarget? get _target {
-    final target = reportTarget;
+    final target = widget.reportTarget;
     return target == null || target.isInstance ? null : target;
   }
 
@@ -167,11 +196,7 @@ class ContentActionsMenu extends ConsumerWidget {
   ];
 
   /// Opens the menu over the trigger and runs the chosen action.
-  Future<void> _open(
-    BuildContext triggerContext,
-    WidgetRef ref,
-    bool blocked,
-  ) async {
+  Future<void> _open(BuildContext triggerContext, bool blocked) async {
     final box = triggerContext.findRenderObject() as RenderBox;
     final overlay =
         Navigator.of(triggerContext).overlay!.context.findRenderObject()
@@ -189,14 +214,11 @@ class ContentActionsMenu extends ConsumerWidget {
       items: _items(AppLocalizations.of(triggerContext)!, blocked),
     );
     if (action == null || !triggerContext.mounted) return;
-    await _onSelected(triggerContext, ref, action);
+    await _onSelected(triggerContext, action);
   }
 
-  Future<void> _onSelected(
-    BuildContext context,
-    WidgetRef ref,
-    _ContentAction action,
-  ) async {
+  Future<void> _onSelected(BuildContext context, _ContentAction action) async {
+    final author = widget.author;
     switch (action) {
       case _ContentAction.report:
         final target = _target;
@@ -205,25 +227,30 @@ class ContentActionsMenu extends ConsumerWidget {
           context,
           ref,
           target,
-          toastOnBlocked: toastOnBlocked,
+          toastOnBlocked: widget.toastOnBlocked,
         );
-        if (blockedFromReport) onBlocked?.call();
+        if (blockedFromReport) widget.onBlocked?.call(null);
       case _ContentAction.block:
         final block = await confirmAndBlockUser(
           context,
           ref,
           author,
-          toastOnDone: toastOnBlocked,
+          toastOnDone: widget.toastOnBlocked,
         );
-        if (block != null) onBlocked?.call();
+        if (block == null) return;
+        if (mounted) setState(() => _madeBlock = block);
+        widget.onBlocked?.call(block);
       case _ContentAction.unblock:
         final done = await unblockUser(
           context,
           ref,
           actorId: author.id,
           acct: actorHandle(author.preferredUsername, author.domain),
+          blockId: (widget.viewerBlock ?? _madeBlock)?.id,
         );
-        if (done) onUnblocked?.call();
+        if (!done) return;
+        if (mounted) setState(() => _madeBlock = null);
+        widget.onUnblocked?.call();
     }
   }
 }

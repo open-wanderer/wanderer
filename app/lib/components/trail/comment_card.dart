@@ -80,7 +80,9 @@ class CommentCard extends ConsumerWidget {
                       triggerLabel: l10n.comment_actions_label(
                         actorHandle(author.preferredUsername, author.domain),
                       ),
-                      onBlocked: onAuthorBlocked,
+                      onBlocked: onAuthorBlocked == null
+                          ? null
+                          : (_) => onAuthorBlocked!(),
                     ),
                 ],
               ),

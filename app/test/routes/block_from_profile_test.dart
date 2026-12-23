@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:maplibre/maplibre.dart';
+import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/moderation/block_confirm_dialog.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
 import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
@@ -98,6 +99,7 @@ void main() {
     double textScale = 1.0,
     bool ignoreOverflow = true,
     Duration? Function(int, Object)? retry,
+    Set<String>? settable,
   }) async {
     // The follow button's fixed 100 px slot overflows under the test
     // environment's wide fallback font; that is not what these tests are about.
@@ -152,6 +154,10 @@ void main() {
           authProvider.overrideWith(_StubAuth.new),
           unitProvider.overrideWithValue('metric'),
           trailSyncProvider.overrideWith(() => _StubTrailSync()),
+          if (settable != null)
+            blockedUsersProvider.overrideWith(
+              () => SettableBlockedUsers(settable),
+            ),
         ],
         child: MaterialApp.router(
           routerConfig: router,
@@ -176,9 +182,17 @@ void main() {
 
   final menuButton = find.byWidgetPredicate((w) => w is PopupMenuButton);
 
-  Future<void> openMenu(WidgetTester tester) async {
+  /// Pumps for a while instead of waiting for the frames to stop, which they
+  /// never do while a skeleton shimmers.
+  Future<void> idle(WidgetTester tester) async {
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<void> openMenu(WidgetTester tester, {bool quiet = true}) async {
     await tester.tap(menuButton);
-    await tester.pumpAndSettle();
+    quiet ? await tester.pumpAndSettle() : await idle(tester);
   }
 
   Finder menuItem(String label) => find.widgetWithText(ListTile, label);
@@ -186,12 +200,12 @@ void main() {
   Finder inDialog(Finder finder) =>
       find.descendant(of: find.byType(AlertDialog), matching: finder);
 
-  Future<void> blockFromMenu(WidgetTester tester) async {
-    await openMenu(tester);
+  Future<void> blockFromMenu(WidgetTester tester, {bool quiet = true}) async {
+    await openMenu(tester, quiet: quiet);
     await tester.tap(menuItem('Block user'));
-    await tester.pumpAndSettle();
+    quiet ? await tester.pumpAndSettle() : await idle(tester);
     await tester.tap(inDialog(find.text('Block user')));
-    await tester.pumpAndSettle();
+    quiet ? await tester.pumpAndSettle() : await idle(tester);
   }
 
   List<String> toastTexts(ProviderContainer container) => [
@@ -571,6 +585,177 @@ void main() {
     },
   );
 
+  group('the profile decides from the actor', () {
+    final profilePath = '/profile/$_bobHandle';
+
+    testWidgets('the blocked state needs no answer of the block list', (
+      tester,
+    ) async {
+      server.blockFor('user-me', 'actor-bob');
+      final blockList = server.hold('GET', '/block');
+
+      await pumpProfile(tester);
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Followers'), findsNothing);
+      blockList.complete();
+      await tester.pumpAndSettle();
+      await unmount(tester);
+    });
+
+    testWidgets('an actor without viewer_block shows the profile whatever '
+        'the block set holds', (tester) async {
+      await pumpProfile(tester, settable: {'actor-bob'});
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('Followers'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('an actor with viewer_block shows the notice whatever the '
+        'block set holds', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+
+      await pumpProfile(tester, settable: {});
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.text('Followers'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('the menu offers Unblock user from the actor and lifts the '
+        'block it names', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+      await pumpProfile(tester, settable: {});
+
+      await openMenu(tester);
+      expect(menuItem('Unblock user'), findsOneWidget);
+      expect(menuItem('Block user'), findsNothing);
+      await tester.tap(menuItem('Unblock user'));
+      await tester.pumpAndSettle();
+
+      final deletes = server.requestsOf('DELETE', '/block/');
+      expect(deletes.map((r) => r.path), ['/block/blk000000000001']);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('Followers'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('the menu offers Block user on an actor without viewer_block', (
+      tester,
+    ) async {
+      await pumpProfile(tester, settable: {});
+
+      await openMenu(tester);
+      expect(menuItem('Block user'), findsOneWidget);
+      expect(menuItem('Unblock user'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('a block made from the menu switches the screen before the '
+        'profile is read again', (tester) async {
+      await pumpProfile(tester, settable: {});
+      final reload = server.hold('GET', profilePath);
+
+      await blockFromMenu(tester, quiet: false);
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Followers'), findsNothing);
+      await openMenu(tester, quiet: false);
+      expect(menuItem('Unblock user'), findsOneWidget);
+      await tester.tapAt(const Offset(2, 2));
+      await idle(tester);
+
+      reload.complete();
+      await idle(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('Unblock user in that menu lifts the block the action made', (
+      tester,
+    ) async {
+      await pumpProfile(tester, settable: {});
+      final reload = server.hold('GET', profilePath);
+      await blockFromMenu(tester, quiet: false);
+
+      await openMenu(tester, quiet: false);
+      await tester.tap(menuItem('Unblock user'));
+      await idle(tester);
+
+      expect(server.requestsOf('DELETE', '/block/').map((r) => r.path), [
+        '/block/blk000000000001',
+      ]);
+      reload.complete();
+      await idle(tester);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('Followers'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('an unblock switches the screen before the profile is read '
+        'again', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+      await pumpProfile(tester);
+      final reload = server.hold('GET', profilePath);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BlockedNotice),
+          matching: find.text('Unblock user'),
+        ),
+      );
+      await idle(tester);
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('Followers'), findsOneWidget);
+      reload.complete();
+      await idle(tester);
+      expect(find.byType(BlockedNotice), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('a block made here ends when a later load shows none', (
+      tester,
+    ) async {
+      final container = await pumpProfile(tester, settable: {});
+      await blockFromMenu(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+
+      server.unblockFor('user-me', 'actor-bob');
+      container.read(contentRefreshProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('Followers'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a load that fails keeps the notice on screen', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+      final container = await pumpProfile(tester, retry: (_, _) => null);
+      server.respondWith('GET', profilePath, 500, {'message': 'broken'});
+
+      container.read(contentRefreshProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(WandererError), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('the own profile never shows the notice', (tester) async {
+      server.blockFor('user-me', 'actor-me');
+
+      await pumpProfile(tester, location: '/profile/@tester');
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      await unmount(tester);
+    });
+  });
+
   group('Show anyway on a profile', () {
     const bobFeedPath = '/profile/$_bobHandle/feed';
     const actorId = 'actor-bob';
@@ -880,20 +1065,16 @@ void main() {
       await showAnyway(tester);
 
       server.unblockFor('user-me', actorId);
-      final refreshed = container.read(blockedUsersProvider.notifier).refresh();
+      container.read(contentRefreshProvider.notifier).reload();
       await tester.pumpAndSettle();
-      await refreshed;
 
       expect(find.byType(BlockedRevealBar), findsNothing);
       expect(find.byType(BlockedNotice), findsNothing);
       expect(find.text('Follow'), findsOneWidget);
 
       server.blockFor('user-me', actorId);
-      final blockedAgain = container
-          .read(blockedUsersProvider.notifier)
-          .refresh();
+      container.read(contentRefreshProvider.notifier).reload();
       await tester.pumpAndSettle();
-      await blockedAgain;
       expect(find.byType(BlockedNotice), findsOneWidget);
       await unmount(tester);
     });

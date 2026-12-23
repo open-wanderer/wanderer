@@ -145,7 +145,7 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
               author: author,
               reportTarget: shown == null ? null : ReportTarget.list(shown),
               overContent: true,
-              onBlocked: focusNotice,
+              onBlocked: (_) => focusNotice(),
               onUnblocked: focusHeading,
             ),
         ],

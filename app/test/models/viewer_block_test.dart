@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/viewer_block.dart';
+
+import '../provider/moderation/moderation_test_server.dart';
 
 Map<String, dynamic> _trailJson() => {
   'id': 'trail-1',
@@ -51,6 +54,33 @@ void main() {
 
       expect(trail.toJson().containsKey('viewer_block'), isFalse);
       expect(trail.toJson().containsKey('viewerBlock'), isFalse);
+    });
+  });
+
+  const block = {
+    'id': 'blk000000000001',
+    'created': '2026-12-01 00:00:01.000Z',
+  };
+
+  group('Actor.viewerBlock', () {
+    Map<String, dynamic> actorJson() =>
+        const TestActor(id: 'actor-bob', preferredUsername: 'bob').toJson();
+
+    test('is read from viewer_block', () {
+      final actor = Actor.fromJson({...actorJson(), 'viewer_block': block});
+
+      expect(actor.viewerBlock?.id, 'blk000000000001');
+    });
+
+    test('is null when the answer has no viewer_block', () {
+      expect(Actor.fromJson(actorJson()).viewerBlock, isNull);
+    });
+
+    test('is not written back to JSON', () {
+      final actor = Actor.fromJson({...actorJson(), 'viewer_block': block});
+
+      expect(actor.toJson().containsKey('viewer_block'), isFalse);
+      expect(actor.toJson().containsKey('viewerBlock'), isFalse);
     });
   });
 }

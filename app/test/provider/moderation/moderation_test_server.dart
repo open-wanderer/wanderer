@@ -467,7 +467,10 @@ class ModerationTestServer implements HttpClientAdapter {
       if (parts.length == 1) {
         return _json({
           'profile': {'suspended': actor.suspended},
-          'actor': actor.toJson(),
+          'actor': {
+            ...actor.toJson(),
+            if (!actor.suspended) 'viewer_block': ?_viewerBlock(who, actor.id),
+          },
         });
       }
       if (parts[1] == 'follows') {
@@ -702,6 +705,7 @@ class ModerationTestServer implements HttpClientAdapter {
       'trails': list.trailIds,
       'created': '2024-01-01 00:00:00.000Z',
       'updated': '2024-01-01 00:00:00.000Z',
+      'viewer_block': ?_viewerBlock(who, list.author),
       'expand': {
         'author': ?actors[list.author]?.toJson(),
         'trails': [
@@ -709,7 +713,7 @@ class ModerationTestServer implements HttpClientAdapter {
             if (list.trailIds.contains(t.id) &&
                 (!blocked.contains(t.author) ||
                     query['show_blocked'] == t.author))
-              t.toRecord(),
+              {...t.toRecord(), 'viewer_block': ?_viewerBlock(who, t.author)},
         ],
       },
     });

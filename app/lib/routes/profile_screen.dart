@@ -20,9 +20,8 @@ import 'package:wanderer/components/profile/feed_item_card.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/report.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/follow_provider.dart';
@@ -50,6 +49,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   /// it itself.
   ProviderSubscription<AsyncValue<ProfileFeedState>>? _feedHold;
 
+  /// The block made from this screen's menu, until a later load shows there
+  /// is none.
+  ({String actorId, ViewerBlock block})? _madeHere;
+
+  /// The block lifted from this screen. The record still names it until the
+  /// next load, and the screen no longer shows it as blocked.
+  String? _liftedBlockId;
+
+  /// Whether focus goes to the notice once a load shows the block, after a
+  /// block that came with no block to show at once.
+  bool _focusNoticeOnAnswer = false;
+
   bool get isOwn => widget.handle == null;
 
   /// Resolves the handle to use for data providers.
@@ -62,13 +73,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     super.initState();
     _scrollController = ScrollController();
     _scrollController.addListener(_onScroll);
-    ref.listenManual(blockedUsersProvider, (previous, next) {
-      final actorId = revealTargetId;
-      if (actorId == null) return;
-      if (blockSetChange(previous, next)?.removed.contains(actorId) == true) {
-        endReveal();
-      }
-    });
   }
 
   @override
@@ -116,6 +120,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     final actorAsync = widget.handle != null
         ? ref.watch(profileProvider(widget.handle!))
         : ref.watch(ownProfileProvider);
+    if (widget.handle != null) {
+      ref.listen(profileProvider(widget.handle!), _onActor);
+    } else {
+      ref.listen(ownProfileProvider, _onActor);
+    }
 
     // Own-profile offline resilience lives in `ownProfileProvider`, which
     // falls back to the actor cached on UserEntity — so the data branch below
@@ -125,20 +134,72 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     // has not completed an auth refresh yet); offline, that still needs to
     // keep the settings gear reachable.
     //
-    // Another user's profile also waits for the block set, because what it
-    // shows depends on it.
-    final waitingForBlocks =
-        !isOwn && ref.watch(blockedUsersProvider.select((s) => s.isLoading));
-
+    // A load that replaces a profile already on screen keeps it there, also
+    // when that load fails.
     return Scaffold(
-      body: waitingForBlocks
-          ? const Center(child: CircularProgressIndicator())
-          : actorAsync.when(
-              data: (actor) => _buildProfile(actor),
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: isOwn ? _buildOwnProfileError : _buildRemoteProfileError,
-            ),
+      body: actorAsync.when(
+        skipLoadingOnReload: true,
+        skipError: true,
+        data: (actor) => _buildProfile(actor),
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: isOwn ? _buildOwnProfileError : _buildRemoteProfileError,
+      ),
     );
+  }
+
+  void _onActor(AsyncValue<Actor>? previous, AsyncValue<Actor> next) {
+    // A load that replaces the profile holds the old one as data meanwhile.
+    if (next is! AsyncData<Actor> || next.isLoading) return;
+    final actor = next.value;
+    final made = _madeHere;
+    if (made != null && made.actorId == actor.id && actor.viewerBlock == null) {
+      setState(() => _madeHere = null);
+    }
+    endRevealIfUnblocked(actor.viewerBlock ?? _madeHere?.block);
+    if (_focusNoticeOnAnswer && actor.viewerBlock != null) {
+      _focusNoticeOnAnswer = false;
+      focusNotice();
+    }
+  }
+
+  /// The block that covers [actor] as far as this screen knows: the one the
+  /// record names or the one made from this screen, less one that was lifted
+  /// from it.
+  ViewerBlock? _blockOf(Actor actor) {
+    final made = _madeHere;
+    final block =
+        actor.viewerBlock ??
+        (made != null && made.actorId == actor.id ? made.block : null);
+    return block != null && block.id == _liftedBlockId ? null : block;
+  }
+
+  void _onBlocked(Actor actor, ViewerBlock? block) {
+    if (block == null) {
+      _focusNoticeOnAnswer = true;
+      return;
+    }
+    setState(() {
+      _madeHere = (actorId: actor.id, block: block);
+      _liftedBlockId = null;
+    });
+    focusNotice();
+  }
+
+  void _onUnblocked(ViewerBlock? lifted) {
+    setState(() {
+      _madeHere = null;
+      _liftedBlockId = lifted?.id;
+    });
+    focusHeading();
+  }
+
+  Future<void> _unblock(Actor actor, String acct, ViewerBlock? block) async {
+    final done = await unblock(
+      actorId: actor.id,
+      acct: acct,
+      blockId: block?.id,
+    );
+    if (done && mounted) _onUnblocked(block);
   }
 
   /// Own-profile error fallback for the no-cached-actor case. Offline it shows
@@ -195,13 +256,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   Widget _buildProfile(Actor actor) {
     final h = _handle;
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
-    final view = showsBlockedNotice(
-      blocks: ref.watch(blockedUsersProvider),
+    final block = _blockOf(actor);
+    final view = blockedViewOf(
+      viewerBlock: block,
       authorId: actor.id,
       ownActorId: ownActorId,
       isRevealed: isRevealed,
+      isDownloaded: false,
     );
-    final blocked = view != BlockedView.content;
+    final blocked = view == BlockedView.notice;
     final showBlocked = revealedActorId;
     final acct = actorHandle(actor.preferredUsername, actor.domain);
 
@@ -282,7 +345,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                 nameFocusNode: headingFocus,
               ),
             ),
-            actions: _actionButtons(actor),
+            actions: _actionButtons(actor, block),
           ),
 
           if (blocked)
@@ -298,7 +361,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                   isRevealing: isRevealing,
                   hasRevealError: hasRevealError,
                   isUnavailable: isUnavailable,
-                  onUnblock: () => unblock(actorId: actor.id, acct: acct),
+                  onUnblock: () => _unblock(actor, acct, block),
                   onShowAnyway: h == null
                       ? null
                       : () => reveal(
@@ -315,7 +378,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                 child: BlockedRevealBar(
                   isUnblocking: isUnblocking,
                   onHide: hideAgain,
-                  onUnblock: () => unblock(actorId: actor.id, acct: acct),
+                  onUnblock: () => _unblock(actor, acct, block),
                 ),
               ),
 
@@ -372,7 +435,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     );
   }
 
-  List<Widget> _actionButtons(Actor actor) {
+  List<Widget> _actionButtons(Actor actor, ViewerBlock? block) {
     if (isOwn) {
       return [
         IconButton(
@@ -390,8 +453,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           author: actor,
           reportTarget: ReportTarget.profile(actor),
           iconSize: 16,
-          onBlocked: focusNotice,
-          onUnblocked: focusHeading,
+          viewerBlock: block,
+          onBlocked: (made) => _onBlocked(actor, made),
+          onUnblocked: () => _onUnblocked(block),
         ),
       ];
     }
