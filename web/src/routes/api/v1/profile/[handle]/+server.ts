@@ -9,7 +9,7 @@ import { error, type RequestEvent } from '@sveltejs/kit';
  * /api/v1/profile/{handle}:
  *   get:
  *     summary: Get user profile
- *     description: Retrieves a user's profile by handle, with optional federation support
+ *     description: Retrieves a user's profile by handle, with optional federation support. The returned actor carries viewer_block, the viewer's own block, when the viewer blocked it. The key is left out for everyone else.
  *     tags:
  *       - Profiles
  *     parameters:

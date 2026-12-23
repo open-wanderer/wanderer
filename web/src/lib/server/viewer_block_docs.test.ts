@@ -39,3 +39,13 @@ it("describes the field as visible to the blocker only and never null", () => {
     expect(description).toMatch(/blocked the author/i);
     expect(description).toMatch(/never null/i);
 });
+
+it("documents the closed answer of a blocked remote profile", () => {
+    for (const path of ["trails", "lists", "feed", "stats"]) {
+        const route = spec.paths?.[`/api/v1/profile/{handle}/${path}`];
+        const operation = JSON.stringify(route?.get ?? route?.post);
+        expect(operation).toMatch(/remote profile the viewer blocked/i);
+        expect(operation).toMatch(/show_blocked/);
+    }
+    expect(JSON.stringify(spec.paths?.["/api/v1/profile/{handle}"]?.get)).toMatch(/viewer_block/);
+});

@@ -26,7 +26,7 @@ const MAX_REMOTE_STATS_BYTES = 32 * 1024 * 1024;
  * /api/v1/profile/{handle}/stats:
  *   get:
  *     summary: Get user activity statistics
- *     description: Retrieves the profile owner's summit logs and completed trails for which that owner has no summit log. An owner's summit log supersedes the completed-trail fallback regardless of the requested date range; other users' logs have no effect. Supports federation.
+ *     description: Retrieves the profile owner's summit logs and completed trails for which that owner has no summit log. An owner's summit log supersedes the completed-trail fallback regardless of the requested date range; other users' logs have no effect. Supports federation. For a remote profile the viewer blocked, the answer is empty and the other instance is not asked, unless show_blocked names that profile's actor id.
  *     tags:
  *       - Profiles
  *     parameters:

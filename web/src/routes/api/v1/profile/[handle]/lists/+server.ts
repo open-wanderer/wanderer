@@ -16,7 +16,7 @@ const MAX_REMOTE_SEARCH_BYTES = 8 * 1024 * 1024;
  * /api/v1/profile/{handle}/lists:
  *   post:
  *     summary: Search user lists
- *     description: Searches a user's lists via Meilisearch, with federation support
+ *     description: Searches a user's lists via Meilisearch, with federation support. For a remote profile the viewer blocked, the answer is empty and the other instance is not asked, unless show_blocked names that profile's actor id.
  *     tags:
  *       - Profiles
  *     parameters:

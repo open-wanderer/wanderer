@@ -35,3 +35,20 @@ curl --location --request PUT 'http://localhost:3000/api/v1/trail/upload' \
 --form 'file=@my_trail.gpx' \
 --form 'difficulty=moderate'
 ```
+
+
+## Blocks
+When you block a user, the server marks their records for you. Trails, lists, summit logs, comments and user profiles of a user you blocked carry a `viewer_block` field with your own block:
+```json
+{
+    "id": "k3m9x2p0q7w1z5a",
+    "created": "2026-12-22 10:15:00.000Z"
+}
+```
+`id` is the id of the block. To unblock the user, send `DELETE /api/v1/block/{id}` with that id.
+
+Only the user who blocked sees the field. For everyone else the key is not in the response at all; it is never `null`. The blocked user, other users and anonymous requests get exactly the same records as before the block.
+
+A client does not need to keep its own list of blocked users to decide what to show. Check `viewer_block` on the record in front of you.
+
+Records of a blocked user are left out of your lists, searches and feeds. To receive them anyway, send the actor id of the blocked user as the `show_blocked` query parameter. The records you then get still carry `viewer_block`. For a profile on another instance that you blocked, the profile's trails, lists, feed and statistics are empty and the other instance is not asked, unless `show_blocked` names that profile's actor id.

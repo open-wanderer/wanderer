@@ -16,7 +16,7 @@ const MAX_REMOTE_FEED_BYTES = 8 * 1024 * 1024;
  * /api/v1/profile/{handle}/feed:
  *   get:
  *     summary: Get user activity feed
- *     description: Retrieves activity feed for a user, with federation support
+ *     description: Retrieves activity feed for a user, with federation support. For a remote profile the viewer blocked, the answer is empty and the other instance is not asked, unless show_blocked names that profile's actor id.
  *     tags:
  *       - Profiles
  *     parameters:
