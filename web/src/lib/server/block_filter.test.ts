@@ -8,6 +8,10 @@ const A = "aaaaaaaaaaaaaaa";
 const B = "bbbbbbbbbbbbbbb";
 const C = "ccccccccccccccc";
 
+function blockOn(actor: string) {
+    return { id: `block${actor.slice(0, 3)}`, created: "2026-12-01 10:00:00.000Z" };
+}
+
 function eventFor(options: {
     blocks?: string[] | Error;
     user?: { id: string } | null;
@@ -16,7 +20,7 @@ function eventFor(options: {
     const { blocks = [A, B], user = { id: "viewer" }, url = "http://localhost/api/v1/search/trails" } = options;
     const getFullList = vi.fn(async (_options: unknown) => {
         if (blocks instanceof Error) throw blocks;
-        return blocks.map((blocked) => ({ blocked }));
+        return blocks.map((blocked) => ({ ...blockOn(blocked), blocked }));
     });
     const collection = vi.fn((_name: string) => ({ getFullList }));
     const event = {
@@ -396,7 +400,7 @@ describe("blockedActorIds", () => {
 
         expect(getFullList).toHaveBeenCalledOnce();
         expect(collection).toHaveBeenCalledWith("blocks");
-        expect(getFullList).toHaveBeenCalledWith({ fields: "blocked", batch: 1000, requestKey: null });
+        expect(getFullList).toHaveBeenCalledWith({ fields: "id,blocked,created", batch: 1000, requestKey: null });
     });
 
     it("keeps one viewer's blocks away from another request", async () => {
@@ -430,5 +434,123 @@ describe("blockedActorIds", () => {
         await expect(wrapped.multiSearch({ queries: [{ indexUid: "actors", q: "a" }] })).rejects.toThrow("unexpected shape");
         expect(search).not.toHaveBeenCalled();
         expect(multiSearch).not.toHaveBeenCalled();
+    });
+});
+
+describe("wrapBlockAware stamping", () => {
+    const revealA = `http://localhost/api/v1/profile/x/trails?show_blocked=${A}`;
+
+    it("marks the hits of a revealed blocked author and leaves the others, the order and the totals alone", async () => {
+        const { client, search } = fakeClient();
+        const { event } = eventFor({ url: revealA });
+        const response = {
+            hits: [{ id: "1", author: C }, { id: "2", author: A, name: "n" }, { id: "3", author: C }, { id: "4", author: A }],
+            page: 2,
+            hitsPerPage: 4,
+            totalHits: 40,
+            totalPages: 10,
+            query: "q",
+        };
+        search.mockResolvedValueOnce(response as never);
+
+        const result = (await wrapBlockAware(client, event).index("trails").search("q", {})) as unknown as Omit<
+            typeof response,
+            "hits"
+        > & { hits: { id: string; author: string; name?: string; viewer_block?: unknown }[] };
+
+        expect(result.hits.map((hit) => hit.id)).toEqual(["1", "2", "3", "4"]);
+        expect(result.hits.map((hit) => hit.viewer_block)).toEqual([undefined, blockOn(A), undefined, blockOn(A)]);
+        expect(result.hits[1]).toMatchObject({ name: "n", author: A });
+        expect({ ...result, hits: undefined }).toEqual({ ...response, hits: undefined });
+    });
+
+    it("marks list hits too and never the actor index", async () => {
+        const { client, search } = fakeClient();
+        const { event } = eventFor({ url: revealA });
+        search.mockResolvedValueOnce({ hits: [{ id: "l", author: A }] } as never);
+        search.mockResolvedValueOnce({ hits: [{ id: A, author: A }] } as never);
+        const wrapped = wrapBlockAware(client, event);
+
+        const lists = (await wrapped.index("lists").search("", {})) as { hits: { viewer_block?: unknown }[] };
+        const actors = (await wrapped.index("actors").search("", {})) as { hits: { viewer_block?: unknown }[] };
+
+        expect(lists.hits[0].viewer_block).toEqual(blockOn(A));
+        expect(actors.hits[0]).not.toHaveProperty("viewer_block");
+    });
+
+    it("stamps each query of a multi search by its own index", async () => {
+        const { client, multiSearch } = fakeClient();
+        const { event } = eventFor({ url: revealA });
+        multiSearch.mockResolvedValueOnce({
+            results: [
+                { indexUid: "trails", hits: [{ id: "t", author: A }], estimatedTotalHits: 1 },
+                { indexUid: "actors", hits: [{ id: A, author: A }] },
+                { indexUid: "lists", hits: [{ id: "l", author: C }] },
+            ],
+        } as never);
+
+        const response = (await wrapBlockAware(client, event).multiSearch({
+            queries: [
+                { indexUid: "trails", q: "" },
+                { indexUid: "actors", q: "" },
+                { indexUid: "lists", q: "" },
+            ],
+        })) as { results: { hits: { viewer_block?: unknown }[]; estimatedTotalHits?: number }[] };
+
+        expect(response.results[0].hits[0].viewer_block).toEqual(blockOn(A));
+        expect(response.results[0].estimatedTotalHits).toBe(1);
+        expect(response.results[1].hits[0]).not.toHaveProperty("viewer_block");
+        expect(response.results[2].hits[0]).not.toHaveProperty("viewer_block");
+    });
+
+    it("stamps the hits of a federated multi search by the index each hit names", async () => {
+        const { client, multiSearch } = fakeClient();
+        const { event } = eventFor({ url: revealA });
+        multiSearch.mockResolvedValueOnce({
+            hits: [
+                { id: "t", author: A, _federation: { indexUid: "trails" } },
+                { id: A, author: A, _federation: { indexUid: "actors" } },
+            ],
+            estimatedTotalHits: 2,
+        } as never);
+
+        const response = (await wrapBlockAware(client, event).multiSearch({
+            queries: [{ indexUid: "trails", q: "" }, { indexUid: "actors", q: "" }],
+            federation: {},
+        } as never)) as { hits: { viewer_block?: unknown }[]; estimatedTotalHits: number };
+
+        expect(response.hits[0].viewer_block).toEqual(blockOn(A));
+        expect(response.hits[1]).not.toHaveProperty("viewer_block");
+        expect(response.estimatedTotalHits).toBe(2);
+    });
+
+    it("passes hits without an author through unchanged", async () => {
+        const { client, search } = fakeClient();
+        const { event } = eventFor({ url: revealA });
+        const response = { hits: [{ id: "cluster", count: 3 }] };
+        search.mockResolvedValueOnce(response as never);
+
+        expect(await wrapBlockAware(client, event).index("trails").search("", {})).toBe(response);
+    });
+
+    it("returns the real response object for a viewer without blocks and for a signed-out request", async () => {
+        const response = { hits: [{ id: "t", author: A }] };
+        for (const options of [{ blocks: [] }, { user: null }]) {
+            const { client, search } = fakeClient();
+            const { event } = eventFor({ ...options, url: revealA });
+            search.mockResolvedValueOnce(response as never);
+
+            expect(await wrapBlockAware(client, event).index("trails").search("", {})).toBe(response);
+        }
+    });
+
+    it("reads no blocks for a search of an index that is never stamped", async () => {
+        const { client } = fakeClient();
+        const { event, getFullList } = eventFor();
+
+        await wrapBlockAware(client, event).index("waypoints").search("", {});
+        await wrapBlockAware(client, event).multiSearch({ queries: [{ indexUid: "waypoints", q: "" }] });
+
+        expect(getFullList).not.toHaveBeenCalled();
     });
 });

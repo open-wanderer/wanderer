@@ -1,4 +1,5 @@
 import type { Actor } from "#lib/models/activitypub/actor.ts";
+import type { ViewerBlock } from "#lib/models/block.ts";
 import { isIdOnlyDetailQuery, meiliFilterParts } from "#lib/server/category_preference_filter.ts";
 import { Collection } from "#lib/util/api_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
@@ -17,7 +18,10 @@ const BLOCK_FIELD = new Map([
     ["actors", "id"],
 ]);
 
-const blockCache = new WeakMap<RequestEvent, Promise<string[]>>();
+// Indexes whose hits carry the viewer's block on their author.
+const STAMPED_INDEXES = new Set(["trails", "lists"]);
+
+const blockCache = new WeakMap<RequestEvent, Promise<Map<string, ViewerBlock>>>();
 
 // Ids end up inside a filter expression, so one that is not an actor id fails
 // the search instead of being dropped: a dropped id would leave that block
@@ -34,29 +38,39 @@ function quotedList(ids: string[]) {
 }
 
 /**
- * Actor ids the signed-in viewer blocks, read once per request. A failed
- * lookup stays cached as a rejection so every search of the request fails
- * instead of falling back to unfiltered results.
+ * The signed-in viewer's blocks by blocked actor id, read once per request. A
+ * failed lookup stays cached as a rejection so every search of the request
+ * fails instead of falling back to unfiltered results.
  */
-export function blockedActorIds(event: RequestEvent): Promise<string[]> {
+function viewerBlocks(event: RequestEvent): Promise<Map<string, ViewerBlock>> {
     if (!event.locals.user) {
-        return Promise.resolve([]);
+        return Promise.resolve(new Map());
     }
 
-    let ids = blockCache.get(event);
-    if (!ids) {
-        ids = event.locals.pb
+    let blocks = blockCache.get(event);
+    if (!blocks) {
+        blocks = event.locals.pb
             .collection(Collection.blocks)
-            .getFullList<{ blocked: string }>({
-                fields: "blocked",
+            .getFullList<{ id: string; blocked: string; created: string }>({
+                fields: "id,blocked,created",
                 batch: 1000,
                 requestKey: null,
             })
-            .then((rows) => assertActorIds(rows.map((row) => row.blocked)));
-        blockCache.set(event, ids);
+            .then((rows) => {
+                assertActorIds(rows.map((row) => row.blocked));
+                return new Map(rows.map((row) => [row.blocked, { id: row.id, created: row.created }]));
+            });
+        blockCache.set(event, blocks);
     }
 
-    return ids;
+    return blocks;
+}
+
+/**
+ * Actor ids the signed-in viewer blocks, read once per request.
+ */
+export async function blockedActorIds(event: RequestEvent): Promise<string[]> {
+    return [...(await viewerBlocks(event)).keys()];
 }
 
 export function withBlockedFilter(
@@ -146,6 +160,57 @@ async function scopedOptions<T extends { filter?: MeiliFilter }>(
     return filter === options?.filter ? options : ({ ...options, filter } as T);
 }
 
+// Hits keep their position and every other field of the response stays as it
+// came back; only hits whose author the viewer blocked gain the field.
+function stampHits<R>(
+    response: R,
+    blocks: Map<string, ViewerBlock>,
+    indexOf: (hit: Record<string, unknown>) => string | undefined,
+): R {
+    const hits = (response as { hits?: unknown } | undefined)?.hits;
+    if (!blocks.size || !Array.isArray(hits)) {
+        return response;
+    }
+
+    let changed = false;
+    const stamped = hits.map((hit: Record<string, unknown>) => {
+        const index = indexOf(hit);
+        const block =
+            index && STAMPED_INDEXES.has(index) && typeof hit?.author === "string"
+                ? blocks.get(hit.author)
+                : undefined;
+        if (!block) {
+            return hit;
+        }
+        changed = true;
+        return { ...hit, viewer_block: block };
+    });
+    return changed ? { ...response, hits: stamped } : response;
+}
+
+function stampMultiSearch(
+    response: unknown,
+    queries: { indexUid: string }[],
+    blocks: Map<string, ViewerBlock>,
+) {
+    const { results } = (response ?? {}) as { results?: unknown[] };
+    // A federated answer is one merged list whose hits name their own index.
+    const merged = stampHits(response, blocks, (hit) => {
+        const federation = hit?._federation as { indexUid?: string } | undefined;
+        return federation?.indexUid;
+    });
+    if (!Array.isArray(results) || !blocks.size) {
+        return merged;
+    }
+
+    const stamped = results.map((result, i) =>
+        stampHits(result, blocks, () => queries[i]?.indexUid),
+    );
+    return stamped.every((result, i) => result === results[i])
+        ? merged
+        : { ...(merged as object), results: stamped };
+}
+
 function bound<T extends object>(target: T, prop: string | symbol) {
     const value = Reflect.get(target, prop, target);
     return typeof value === "function" ? value.bind(target) : value;
@@ -177,13 +242,18 @@ export function wrapBlockAware(ms: Meilisearch, event: RequestEvent): Meilisearc
                         query: string | null | undefined,
                         options?: { filter?: MeiliFilter },
                         ...rest: unknown[]
-                    ) =>
-                        (target.search as (...args: unknown[]) => unknown).call(
+                    ) => {
+                        const response = await (target.search as (...args: unknown[]) => Promise<unknown>).call(
                             target,
                             query,
                             await scopedOptions(event, uid, options),
                             ...rest,
                         );
+                        if (!STAMPED_INDEXES.has(uid)) {
+                            return response;
+                        }
+                        return stampHits(response, await viewerBlocks(event), () => uid);
+                    };
                 }
                 if (BLOCK_FIELD.has(uid) && UNFILTERED_READS.has(prop)) {
                     return () => {
@@ -218,11 +288,15 @@ export function wrapBlockAware(ms: Meilisearch, event: RequestEvent): Meilisearc
                         params.queries.map((query) => scopedOptions(event, query.indexUid, query)),
                     );
                     const unchanged = queries.every((query, i) => query === params.queries[i]);
-                    return (target.multiSearch as (...args: unknown[]) => unknown).call(
+                    const response = await (target.multiSearch as (...args: unknown[]) => Promise<unknown>).call(
                         target,
                         unchanged ? params : { ...params, queries },
                         ...rest,
                     );
+                    if (!params.queries.some((query) => STAMPED_INDEXES.has(query.indexUid))) {
+                        return response;
+                    }
+                    return stampMultiSearch(response, params.queries, await viewerBlocks(event));
                 };
             }
             return bound(target, prop);
