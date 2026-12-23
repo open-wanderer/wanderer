@@ -1,9 +1,9 @@
 <script module lang="ts">
-    import type { Block } from "#lib/models/block.ts";
+    import type { Block, ViewerBlock } from "#lib/models/block.ts";
     import type { Trail } from "#lib/models/trail.ts";
 
     export interface TrailBlockGateHarnessApi {
-        set: (trail: Trail, block: Block | null) => void;
+        set: (trail: Trail, block: ViewerBlock | null) => void;
         // What the gate hands its children.
         onblocked?: (block: Block) => Promise<boolean>;
         onunblock?: () => Promise<void>;
@@ -14,10 +14,10 @@
     import { untrack } from "svelte";
     import TrailBlockGate from "./trail_block_gate.svelte";
 
-    const props: { api: TrailBlockGateHarnessApi; trail: Trail; block: Block | null } = $props();
+    const props: { api: TrailBlockGateHarnessApi; trail: Trail; block: ViewerBlock | null } = $props();
 
     let trail = $state(untrack(() => props.trail));
-    let block: Block | null = $state(untrack(() => props.block));
+    let block: ViewerBlock | null = $state(untrack(() => props.block));
     untrack(() => props).api.set = (nextTrail, nextBlock) => {
         trail = nextTrail;
         block = nextBlock;

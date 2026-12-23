@@ -1,6 +1,6 @@
 <script lang="ts">
     import BlockedGate from "#lib/components/blocked_gate.svelte";
-    import type { Block } from "#lib/models/block.ts";
+    import type { Block, ViewerBlock } from "#lib/models/block.ts";
     import type { Trail } from "#lib/models/trail.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { trails_show } from "#lib/stores/trail_store.ts";
@@ -10,8 +10,8 @@
 
     interface Props {
         trail: Trail;
-        // The viewer's block on the trail's author, if there is one.
-        block: Block | null | undefined;
+        // The viewer's block on the trail's author, as the trail record carries it.
+        block: ViewerBlock | null | undefined;
         handle: string;
         id: string;
         share?: string;
@@ -37,7 +37,7 @@
     // A block made on this page stands in for the one the page data does not have
     // yet. Reloading the page would not show the notice: a trail that was only
     // shared with the viewer is gone once its author is blocked.
-    let madeHere: { trailId: string | undefined; block: Block } | undefined = $state();
+    let madeHere: { trailId: string | undefined; block: ViewerBlock } | undefined = $state();
     const activeBlock = $derived(
         block ?? (madeHere?.trailId === trail.id ? madeHere?.block : undefined),
     );
@@ -82,7 +82,7 @@
 
     async function showMadeBlock(made: Block): Promise<boolean> {
         if (made.blocked !== trail.author) return false;
-        madeHere = { trailId: trail.id, block: made };
+        madeHere = { trailId: trail.id, block: { id: made.id!, created: made.created ?? "" } };
         await tick();
         document.querySelector<HTMLElement>("[data-blocked-notice] h2")?.focus();
         return true;

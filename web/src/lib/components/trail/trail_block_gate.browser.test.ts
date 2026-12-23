@@ -2,7 +2,7 @@ import { flushSync, mount, tick, unmount } from "svelte";
 import { addMessages, init } from "svelte-i18n";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import messages from "#lib/i18n/locales/en.json";
-import type { Block } from "#lib/models/block.ts";
+import type { Block, ViewerBlock } from "#lib/models/block.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { trails_show } from "#lib/stores/trail_store.ts";
@@ -22,7 +22,9 @@ const mounted: ReturnType<typeof mount>[] = [];
 const filtered = { id: "ttttttttttttttt", name: "filtered", author: AUTHOR } as Trail;
 const revealed = { id: "ttttttttttttttt", name: "revealed", author: AUTHOR } as Trail;
 const other = { id: "uuuuuuuuuuuuuuu", name: "other", author: AUTHOR } as Trail;
-const block = { id: "bbbbbbbbbbbbbbb", blocker: "ccccccccccccccc", blocked: AUTHOR } as Block;
+const block: ViewerBlock = { id: "bbbbbbbbbbbbbbb", created: "2026-12-01 10:00:00.000Z" };
+// What the block action answers with.
+const made = { ...block, blocker: "ccccccccccccccc", blocked: AUTHOR } as Block;
 
 beforeAll(() => {
     addMessages("en", messages);
@@ -35,7 +37,7 @@ afterEach(async () => {
     vi.clearAllMocks();
 });
 
-function mountGate(blockForTrail: Block | null) {
+function mountGate(blockForTrail: ViewerBlock | null) {
     const target = document.createElement("div");
     document.body.append(target);
     const api = {} as TrailBlockGateHarnessApi;
@@ -181,7 +183,7 @@ describe("TrailBlockGate", () => {
         it("shows the notice at once, without a request, and focuses its heading", async () => {
             const { target, api } = mountGate(null);
 
-            await expect(api.onblocked!(block)).resolves.toBe(true);
+            await expect(api.onblocked!(made)).resolves.toBe(true);
             await settle();
 
             expect(target.querySelector("[data-blocked-notice]")).not.toBeNull();
@@ -192,7 +194,7 @@ describe("TrailBlockGate", () => {
 
         it("ignores a block on somebody else", async () => {
             const { target, api } = mountGate(null);
-            const unrelated = { ...block, blocked: "zzzzzzzzzzzzzzz" } as Block;
+            const unrelated = { ...made, blocked: "zzzzzzzzzzzzzzz" } as Block;
 
             await expect(api.onblocked!(unrelated)).resolves.toBe(false);
             await settle();
@@ -203,7 +205,7 @@ describe("TrailBlockGate", () => {
 
         it("unblocks exactly that block and shows the trail again", async () => {
             const { target, api } = mountGate(null);
-            await api.onblocked!(block);
+            await api.onblocked!(made);
             await settle();
 
             button(target, "Unblock user").click();
@@ -218,7 +220,7 @@ describe("TrailBlockGate", () => {
         it("keeps the notice when the unblock fails", async () => {
             vi.mocked(unblockUser).mockRejectedValueOnce(new Error("boom"));
             const { target, api } = mountGate(null);
-            await api.onblocked!(block);
+            await api.onblocked!(made);
             await settle();
 
             button(target, "Unblock user").click();
@@ -232,7 +234,7 @@ describe("TrailBlockGate", () => {
         it("reveals the trail with the author's id", async () => {
             vi.mocked(trails_show).mockResolvedValue(revealed);
             const { target, api } = mountGate(null);
-            await api.onblocked!(block);
+            await api.onblocked!(made);
             await settle();
 
             button(target, "Show anyway").click();
@@ -253,7 +255,7 @@ describe("TrailBlockGate", () => {
         it("keeps the notice and shows the error when the reveal fails", async () => {
             vi.mocked(trails_show).mockRejectedValue(new Error("not found"));
             const { target, api } = mountGate(null);
-            await api.onblocked!(block);
+            await api.onblocked!(made);
             await settle();
 
             button(target, "Show anyway").click();
@@ -267,7 +269,7 @@ describe("TrailBlockGate", () => {
 
         it("is dropped by a change to another trail", async () => {
             const { target, api } = mountGate(null);
-            await api.onblocked!(block);
+            await api.onblocked!(made);
             await settle();
 
             api.set(other, null);

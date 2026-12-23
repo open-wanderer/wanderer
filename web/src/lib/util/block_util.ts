@@ -16,7 +16,7 @@ const LIMIT_TOAST_MS = 6000;
  * such as a list that drops the row, passes `refresh: false` to skip
  * reloading the page data.
  */
-export async function unblockUser(block: Block, acct: string, opts: { refresh?: boolean } = {}): Promise<void> {
+export async function unblockUser(block: Pick<Block, "id">, acct: string, opts: { refresh?: boolean } = {}): Promise<void> {
     await blocks_delete(block);
 
     show_toast({

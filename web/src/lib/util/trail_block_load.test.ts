@@ -1,6 +1,6 @@
 import { isHttpError, isRedirect } from "@sveltejs/kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Block } from "#lib/models/block.ts";
+import type { ViewerBlock } from "#lib/models/block.ts";
 import type { Trail } from "#lib/models/trail.ts";
 
 const mocks = vi.hoisted(() => ({ trails_show: vi.fn(), blocks_for: vi.fn() }));
@@ -14,41 +14,48 @@ import { load as viewLoad } from "../../routes/trail/view/[handle]/[id]/+page.ts
 import { loadTrailWithBlock } from "./trail_block_load.ts";
 
 const AUTHOR = "aaaaaaaaaaaaaaa";
-const VIEWER = "vvvvvvvvvvvvvvv";
+const block: ViewerBlock = { id: "bbbbbbbbbbbbbbb", created: "2026-12-01 10:00:00.000Z" };
 const trail = { id: "ttttttttttttttt", name: "t", author: AUTHOR } as Trail;
-const block = { id: "bbbbbbbbbbbbbbb", blocker: VIEWER, blocked: AUTHOR } as Block;
+const blockedTrail = { ...trail, viewer_block: block } as Trail;
+const parent = vi.fn();
 
-function event(user: { actor?: string } | null, url = "http://localhost/map/trail/@a@b/ttttttttttttttt") {
+function event(url = "http://localhost/map/trail/@a@b/ttttttttttttttt") {
     return {
         params: { handle: "@a@b", id: trail.id },
         url: new URL(url),
         fetch: vi.fn(),
-        parent: vi.fn(async () => ({ user })),
+        parent,
     } as never;
 }
 
 beforeEach(() => {
+    parent.mockReset();
     mocks.trails_show.mockReset().mockResolvedValue(trail);
     mocks.blocks_for.mockReset().mockResolvedValue(null);
 });
 
 describe("loadTrailWithBlock", () => {
-    it("looks up the viewer's block on the author of a trail by someone else", async () => {
-        mocks.blocks_for.mockResolvedValue(block);
-        const e = event({ actor: VIEWER });
+    it("takes the block from the trail record", async () => {
+        mocks.trails_show.mockResolvedValue(blockedTrail);
 
-        expect(await loadTrailWithBlock(e)).toEqual({ trail, block });
-        expect(mocks.blocks_for).toHaveBeenCalledExactlyOnceWith(AUTHOR, expect.any(Function));
+        expect(await loadTrailWithBlock(event())).toEqual({ trail: blockedTrail, block });
     });
 
-    it("looks up nothing for the author themselves or an anonymous viewer", async () => {
-        expect(await loadTrailWithBlock(event({ actor: AUTHOR }))).toEqual({ trail, block: null });
-        expect(await loadTrailWithBlock(event(null))).toEqual({ trail, block: null });
+    it("has no block for a trail without viewer_block", async () => {
+        expect(await loadTrailWithBlock(event())).toEqual({ trail, block: null });
+    });
+
+    it("reads neither the viewer's blocks nor the parent data", async () => {
+        mocks.trails_show.mockResolvedValue(blockedTrail);
+
+        await loadTrailWithBlock(event());
+
         expect(mocks.blocks_for).not.toHaveBeenCalled();
+        expect(parent).not.toHaveBeenCalled();
     });
 
     it("keeps the share token", async () => {
-        await loadTrailWithBlock(event({ actor: VIEWER }, "http://localhost/map/trail/@a@b/ttttttttttttttt?share=token"));
+        await loadTrailWithBlock(event("http://localhost/map/trail/@a@b/ttttttttttttttt?share=token"));
 
         expect(mocks.trails_show).toHaveBeenCalledExactlyOnceWith(trail.id, "@a@b", "token", "track", expect.any(Function));
     });
@@ -56,7 +63,7 @@ describe("loadTrailWithBlock", () => {
     it("turns an API failure into an error page of the same status", async () => {
         mocks.trails_show.mockRejectedValue(new APIError(404, "not found"));
 
-        const failure = await loadTrailWithBlock(event({ actor: VIEWER })).catch((e) => e);
+        const failure = await loadTrailWithBlock(event()).catch((e) => e);
 
         expect(isHttpError(failure, 404)).toBe(true);
     });
@@ -65,7 +72,7 @@ describe("loadTrailWithBlock", () => {
         const refusal = { status: 403, message: "This content is not available.", data: { content: { code: "suspended" } } };
         mocks.trails_show.mockRejectedValue(new APIError(403, refusal.message, refusal));
 
-        const failure = await loadTrailWithBlock(event({ actor: VIEWER })).catch((e) => e);
+        const failure = await loadTrailWithBlock(event()).catch((e) => e);
 
         expect(isHttpError(failure, 404)).toBe(true);
         expect(failure.body.message).toBe("Not found");
@@ -74,7 +81,7 @@ describe("loadTrailWithBlock", () => {
     it("keeps the status of any other 403", async () => {
         mocks.trails_show.mockRejectedValue(new APIError(403, "Forbidden"));
 
-        const failure = await loadTrailWithBlock(event({ actor: VIEWER })).catch((e) => e);
+        const failure = await loadTrailWithBlock(event()).catch((e) => e);
 
         expect(isHttpError(failure, 403)).toBe(true);
     });
@@ -85,20 +92,20 @@ describe("the trail routes", () => {
         ["canonical map route", mapLoad],
         ["trail view route", viewLoad],
     ] as const)("%s returns the block with the trail", async (_, load) => {
-        mocks.blocks_for.mockResolvedValue(block);
+        mocks.trails_show.mockResolvedValue(blockedTrail);
 
-        expect(await load(event({ actor: VIEWER }))).toEqual({ trail, block });
+        expect(await load(event())).toEqual({ trail: blockedTrail, block });
     });
 
     it("print route returns only the trail when the author is not blocked", async () => {
-        expect(await printLoad(event({ actor: VIEWER }))).toEqual({ trail });
+        expect(await printLoad(event())).toEqual({ trail });
     });
 
     it("print route sends a viewer who blocks the author to the trail page and keeps the query", async () => {
-        mocks.blocks_for.mockResolvedValue(block);
+        mocks.trails_show.mockResolvedValue(blockedTrail);
 
         const failure = await Promise.resolve(
-            printLoad(event({ actor: VIEWER }, "http://localhost/map/trail/@a@b/ttttttttttttttt/print?share=token")),
+            printLoad(event("http://localhost/map/trail/@a@b/ttttttttttttttt/print?share=token")),
         ).catch((e) => e);
 
         expect(isRedirect(failure)).toBe(true);
