@@ -3,7 +3,7 @@ import type { StatisticActivity } from '#lib/models/statistic_activity.ts';
 import type { Subcategory } from '#lib/models/subcategory.ts';
 import type { SummitLog } from '#lib/models/summit_log.ts';
 import type { Trail } from '#lib/models/trail.ts';
-import { revealedActorId } from '#lib/server/block_filter.ts';
+import { remoteProfileGate, revealedActorId } from '#lib/server/block_filter.ts';
 import {
     buildCompletedTrailFilter,
     buildSummitLogStatisticsFilter,
@@ -60,7 +60,7 @@ const MAX_REMOTE_STATS_BYTES = 32 * 1024 * 1024;
  *         schema:
  *           type: string
  *           pattern: '^[a-z0-9]{15}$'
- *         description: Actor id of a blocked author whose activities are included. Other blocks stay in force. Applies to local profiles only and is never sent to another instance.
+ *         description: Actor id of a blocked author whose activities are included. Other blocks stay in force. Is never sent to another instance. For a remote profile the viewer blocked, it is the only way to receive that profile's activities.
  *     responses:
  *       200:
  *         description: Activity statistics
@@ -138,6 +138,8 @@ export async function GET(event: RequestEvent) {
                 });
 
             activities = mergeStatisticActivities(summitLogs, completedTrails);
+        } else if (remoteProfileGate(event, actor) === "closed") {
+            activities = [];
         } else {
             const remoteSearchParams = new URLSearchParams(
                 event.url.searchParams,

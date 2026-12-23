@@ -1,5 +1,5 @@
 import { RecordListOptionsSchema } from '#lib/models/api/base_schema.ts';
-import { revealedActorId } from '#lib/server/block_filter.ts';
+import { remoteProfileGate, revealedActorId } from '#lib/server/block_filter.ts';
 import { type FeedItem } from '#lib/models/feed.ts';
 import type { Trail } from '#lib/models/trail.ts';
 import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
@@ -38,7 +38,7 @@ const MAX_REMOTE_FEED_BYTES = 8 * 1024 * 1024;
  *         schema:
  *           type: string
  *           pattern: '^[a-z0-9]{15}$'
- *         description: Actor id of a blocked author whose items are included. Other blocks stay in force. Applies to local profiles only and is never sent to another instance.
+ *         description: Actor id of a blocked author whose items are included. Other blocks stay in force. Is never sent to another instance. For a remote profile the viewer blocked, it is the only way to receive that profile's items.
  *     responses:
  *       200:
  *         description: FeedItem list
@@ -78,6 +78,17 @@ export async function GET(event: RequestEvent) {
                     ...(revealBlocked ? { query: { show_blocked: revealBlocked } } : {}),
                 })
         } else {
+            const gate = remoteProfileGate(event, actor);
+            if (gate === "closed") {
+                const emptyPage: ListResult<FeedItem> = {
+                    page: safeSearchParams.page ?? 1,
+                    perPage: safeSearchParams.perPage ?? 30,
+                    totalItems: 0,
+                    totalPages: 0,
+                    items: [],
+                };
+                return Response.json(emptyPage);
+            }
             const origin = new URL(actor.iri).origin
             const remoteSearchParams = new URLSearchParams(event.url.searchParams);
             remoteSearchParams.delete("show_blocked");
@@ -90,6 +101,9 @@ export async function GET(event: RequestEvent) {
             feed = response.json
 
             feed.items.forEach(f => {
+                if (gate === "revealed" && f.expand?.item) {
+                    f.expand.item.viewer_block = actor.viewer_block;
+                }
                 if (f.type == "trail") {
                     const trail = f.expand.item as Trail
                     trail.photos = trail.photos.map(p =>

@@ -1,3 +1,4 @@
+import { remoteProfileGate } from "#lib/server/block_filter.ts";
 import { withTrailPreferenceMeiliFilter } from "#lib/server/category_preference_filter.ts";
 import type { TrailBoundingBox } from "#lib/models/trail.ts";
 import type { Actor } from "#lib/models/activitypub/actor.ts";
@@ -80,6 +81,13 @@ async function boundingBoxForFederatedActor(actor: Actor): Promise<TrailBounding
  *         schema:
  *           type: string
  *         description: Optional profile handle to scope the bounding box to a single author's trails.
+ *       - in: query
+ *         name: show_blocked
+ *         required: false
+ *         schema:
+ *           type: string
+ *           pattern: '^[a-z0-9]{15}$'
+ *         description: Actor id of a blocked remote profile whose box is answered. Without it the world view is returned for a remote profile the viewer blocked. Is never sent to another instance.
  *     responses:
  *       200:
  *         description: Bounding box coordinates
@@ -124,6 +132,9 @@ export async function GET(event: RequestEvent) {
                 const { actor } = await getActorResponseForHandle(event, handle);
 
                 if (!actor.is_local) {
+                    if (remoteProfileGate(event, actor) === "closed") {
+                        return json(worldViewBoundingBox);
+                    }
                     return json(await boundingBoxForFederatedActor(actor));
                 }
 
