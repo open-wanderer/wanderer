@@ -86,6 +86,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
         .value
         ?.summaryAuthorActorId;
     if (authorId == null || !removed.contains(authorId)) return;
+    if (_madeHere != null) setState(() => _madeHere = null);
     if (_isDownloadedId(widget.id)) return;
     ref.invalidate(trailProvider(widget.id));
   }
@@ -178,11 +179,12 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     // other and adds the viewer's block to it, so the first answer decides. A
     // trail on this device is shown whatever the answer says.
     final loaded = trailAsync.value;
+    final blockMadeHere = _madeHereFor(loaded);
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
     final view = loaded == null
         ? BlockedView.content
         : blockedViewOf(
-            viewerBlock: _madeHere?.block ?? loaded.viewerBlock,
+            viewerBlock: loaded.viewerBlock ?? blockMadeHere,
             authorId: loaded.summaryAuthorActorId,
             ownActorId: ownActorId,
             isRevealed: isRevealed,
@@ -230,6 +232,20 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
         ),
       ),
     );
+  }
+
+  /// The block made from this screen for [trail], or null when none was made
+  /// for it or its record carries a block of its own.
+  ViewerBlock? _madeHereFor(Trail? trail) {
+    final made = _madeHere;
+    if (made == null || trail == null) return null;
+    if (trail.viewerBlock != null) {
+      // The record holds the block from now on; this is read while building,
+      // which has no screen to update.
+      _madeHere = null;
+      return null;
+    }
+    return made.trailId == trail.id ? made.block : null;
   }
 
   bool _availableOffline(Trail trail) => ref
@@ -303,6 +319,11 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     if (mounted) focusNotice();
   }
 
+  void _onAuthorUnblocked() {
+    if (_madeHere != null) setState(() => _madeHere = null);
+    focusHeading();
+  }
+
   /// The screen's chrome. [trail] is null while the first fetch is in flight —
   /// the app bar actions and the bottom action bar are withheld until then,
   /// since none of them has anything to act on. The body's reserved bottom
@@ -363,7 +384,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
                   availableOffline: availableOffline,
                   isBlockedNotice: isNotice,
                   onBlocked: _onAuthorBlocked,
-                  onUnblocked: focusHeading,
+                  onUnblocked: _onAuthorUnblocked,
                 ),
               ],
             ],

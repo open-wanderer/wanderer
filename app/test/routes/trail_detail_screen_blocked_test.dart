@@ -623,6 +623,96 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('the menu of the notice unblocks the block it made', (
+      tester,
+    ) async {
+      await pump(tester);
+      await blockFromMenu(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+
+      await openMenu(tester);
+      expect(menuItem('Unblock user'), findsOneWidget);
+      expect(menuItem('Block user'), findsNothing);
+      await tester.tap(menuItem('Unblock user'));
+      await settle(tester);
+
+      expect(server.blockedBy('user-me'), isEmpty);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      expect(focusedText('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('Unblock user in the notice ends the block it made', (
+      tester,
+    ) async {
+      await pump(tester);
+      await blockFromMenu(tester);
+
+      await tester.tap(inNotice('Unblock user'));
+      await settle(tester);
+
+      expect(server.blockedBy('user-me'), isEmpty);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('the block made on the screen gives way to the record', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      await blockFromMenu(tester);
+
+      container.invalidate(trailProvider('trail_of_bob'));
+      await settle(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+
+      server.unblockFor('user-me', 'actor-bob');
+      container.invalidate(trailProvider('trail_of_bob'));
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('the block made on the screen covers only that trail', (
+      tester,
+    ) async {
+      await pump(tester);
+      await blockFromMenu(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+
+      router.go('/trail/trail_of_eve');
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_eve'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a trail on this device offers Unblock user from the block it '
+        'made and keeps its content', (tester) async {
+      store.rows<TrailEntity>().add(downloaded('trail_of_bob'));
+      final container = await pump(tester);
+      await blockFromMenu(tester);
+
+      await openMenu(tester);
+      expect(menuItem('Unblock user'), findsOneWidget);
+      await tester.tap(menuItem('Unblock user'));
+      await settle(tester);
+
+      expect(server.blockedBy('user-me'), isEmpty);
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      expect(toasts(container), hasLength(2));
+      await openMenu(tester);
+      expect(menuItem('Block user'), findsOneWidget);
+      await closeMenu(tester);
+      await unmount(tester);
+    });
+
     testWidgets('is not offered on the own trail', (tester) async {
       await pump(tester, location: '/trail/trail_of_me');
 

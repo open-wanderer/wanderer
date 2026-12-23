@@ -78,6 +78,19 @@ class TrailDropdown extends ConsumerStatefulWidget {
 }
 
 class _TrailDropdownState extends ConsumerState<TrailDropdown> {
+  /// The block made from this menu. The trail record does not carry it until
+  /// it is loaded again, so the menu keeps it until then.
+  ViewerBlock? _madeBlock;
+
+  @override
+  void didUpdateWidget(TrailDropdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.trail.id != widget.trail.id ||
+        widget.trail.viewerBlock != null) {
+      _madeBlock = null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final trail = widget.trail;
@@ -186,7 +199,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
         ownActorId != null &&
         author.id != ownActorId &&
         trailHasServerId(trail.id);
-    final viewerBlock = trail.viewerBlock;
+    final viewerBlock = trail.viewerBlock ?? _madeBlock;
     final authorBlocked = canBlockAuthor && viewerBlock != null;
     final PopupMenuItem<TrailAction>? blockItem = !canBlockAuthor
         ? null
@@ -510,7 +523,9 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
       author,
       toastOnDone: widget.availableOffline,
     );
-    if (block != null && mounted) widget.onBlocked?.call(block);
+    if (block == null || !mounted) return;
+    setState(() => _madeBlock = block);
+    widget.onBlocked?.call(block);
   }
 
   /// Opens the report form. A block made from it is handled like one made
@@ -533,7 +548,9 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
       acct: actorHandle(author.preferredUsername, author.domain),
       blockId: blockId,
     );
-    if (done && mounted) widget.onUnblocked?.call();
+    if (!done || !mounted) return;
+    setState(() => _madeBlock = null);
+    widget.onUnblocked?.call();
   }
 
   /// Mirrors `settings_offline_regions_screen.dart`'s `_onDeleteRegion`

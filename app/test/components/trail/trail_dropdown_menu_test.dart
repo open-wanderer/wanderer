@@ -135,6 +135,19 @@ class _RecordingBlockedUsers extends SettableBlockedUsers {
   }
 }
 
+/// Answers a block with a created block and records the unblock requests.
+class _MakingBlockedUsers extends _RecordingBlockedUsers {
+  @override
+  Future<BlockResult> block(Actor actor, {required String forAccount}) async =>
+      (
+        outcome: BlockOutcome.done,
+        block: const ViewerBlock(
+          id: 'made00000000001',
+          created: '2026-12-02 00:00:01.000Z',
+        ),
+      );
+}
+
 class _Offline extends OnlineStatus {
   @override
   bool build() => false;
@@ -158,6 +171,8 @@ Widget _harness(
   BlockedUsers Function()? blockedUsers,
   bool online = true,
   bool noticeMenu = false,
+  ValueChanged<ViewerBlock?>? onBlocked,
+  VoidCallback? onUnblocked,
   // Receives what the report route was opened with. The menu then runs on a
   // router that has that route.
   void Function(Object? extra)? onReport,
@@ -169,6 +184,8 @@ Widget _harness(
           trail: trail,
           availableOffline: availableOffline,
           isBlockedNotice: noticeMenu,
+          onBlocked: onBlocked,
+          onUnblocked: onUnblocked,
         ),
       ],
     ),
@@ -744,6 +761,108 @@ void main() {
       expect(blocks.unblocks, [
         (actorId: 'actor-bob', blockId: 'blk000000000001'),
       ]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    Future<void> blockFromMenu(WidgetTester tester) async {
+      await tester.tap(find.text('Block user'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Block user'),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('hands the block it made to the screen', (tester) async {
+      final made = <ViewerBlock?>[];
+      await tester.pumpWidget(
+        _harness(
+          byBob,
+          blockedUsers: _MakingBlockedUsers.new,
+          onBlocked: made.add,
+        ),
+      );
+      await _openMenu(tester);
+
+      await blockFromMenu(tester);
+
+      expect(made, [
+        const ViewerBlock(
+          id: 'made00000000001',
+          created: '2026-12-02 00:00:01.000Z',
+        ),
+      ]);
+    });
+
+    testWidgets('offers Unblock user from the block it made and unblocks by '
+        'its id', (tester) async {
+      late _MakingBlockedUsers blocks;
+      await tester.pumpWidget(
+        _harness(
+          byBob,
+          blockedUsers: () => blocks = _MakingBlockedUsers(),
+        ),
+      );
+      await _openMenu(tester);
+      await blockFromMenu(tester);
+
+      await _openMenu(tester);
+      expect(find.text('Unblock user'), findsOneWidget);
+      expect(find.text('Block user'), findsNothing);
+
+      await tester.tap(find.text('Unblock user'));
+      await tester.pumpAndSettle();
+
+      expect(blocks.unblocks, [
+        (actorId: 'actor-bob', blockId: 'made00000000001'),
+      ]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('offers Block user again after the unblock', (tester) async {
+      await tester.pumpWidget(
+        _harness(byBob, blockedUsers: _MakingBlockedUsers.new),
+      );
+      await _openMenu(tester);
+      await blockFromMenu(tester);
+      await _openMenu(tester);
+      await tester.tap(find.text('Unblock user'));
+      await tester.pumpAndSettle();
+
+      await _openMenu(tester);
+
+      expect(find.text('Block user'), findsOneWidget);
+      expect(find.text('Unblock user'), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('prefers the block the trail carries over the one it made', (
+      tester,
+    ) async {
+      late _MakingBlockedUsers blocks;
+      await tester.pumpWidget(
+        _harness(
+          byBob,
+          blockedUsers: () => blocks = _MakingBlockedUsers(),
+        ),
+      );
+      await _openMenu(tester);
+      await blockFromMenu(tester);
+
+      await tester.pumpWidget(
+        _harness(
+          blockedBob,
+          blockedUsers: () => blocks = _MakingBlockedUsers(),
+        ),
+      );
+      await _openMenu(tester);
+      await tester.tap(find.text('Unblock user'));
+      await tester.pumpAndSettle();
+
+      expect(blocks.unblocks.single.blockId, 'blk000000000001');
       await tester.pump(const Duration(seconds: 5));
     });
 
