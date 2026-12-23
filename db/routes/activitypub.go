@@ -80,6 +80,14 @@ func ActivitypubActor(e *core.RequestEvent) error {
 		// profile is private or its server can't be reached.
 		return e.JSON(http.StatusOK, map[string]any{"actor": suspension.RedactedActor(actor), "error": nil})
 	}
+	// This route serialises the actor itself, so no enrich hook adds the field.
+	requestInfo, infoErr := e.RequestInfo()
+	if infoErr != nil {
+		return infoErr
+	}
+	if stampErr := util.StampViewerBlock(e.App, requestInfo, actor, actor.Id); stampErr != nil {
+		return e.InternalServerError("", stampErr)
+	}
 	if err != nil {
 		if errors.Is(err, federation.ErrProfilePrivate) {
 			// this is our own profile

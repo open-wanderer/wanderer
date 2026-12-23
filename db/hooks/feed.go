@@ -82,6 +82,10 @@ func ListFeedHandler() func(e *core.RecordsListRequestEvent) error {
 				}
 			}
 
+			if err := util.StampViewerBlock(e.App, requestInfo, item, item.GetString("author")); err != nil {
+				return e.InternalServerError("", err)
+			}
+
 			r.MergeExpand(map[string]any{"item": item})
 		}
 		return e.Next()

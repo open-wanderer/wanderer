@@ -306,6 +306,12 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 		return record.GetString("author")
 	}))
 	app.OnRecordEnrich("users_anonymous").BindFunc(suspension.EnrichAnonymousUser())
+	app.OnRecordEnrich("activitypub_actors").BindFunc(hooks.EnrichViewerBlock(func(record *core.Record) string {
+		if util.ActorHidden(record) {
+			return ""
+		}
+		return record.Id
+	}))
 
 	app.OnRecordsListRequest("plugin_instances").BindFunc(hooks.ListPluginInstanceHandler())
 	app.OnRecordViewRequest("plugin_instances").BindFunc(hooks.ViewPluginInstanceHandler())

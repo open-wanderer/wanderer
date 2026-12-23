@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"net/http"
 	"pocketbase/federation"
 	"pocketbase/util"
 
@@ -23,13 +24,20 @@ func BlocksBlobHandler() func(e *core.RecordEvent) error {
 }
 
 // EnrichViewerBlock handles OnRecordEnrich. It tells the signed-in viewer which
-// of their blocks covers the author of the record, in every response that
-// carries the record, also through an expand. Records of authors the viewer did
-// not block stay untouched. subject picks the author the block is looked up
-// for. A lookup that fails fails the response, so a viewer never gets an answer
-// that hides a block.
+// of their blocks covers the author of the record, in every read that carries
+// the record, also through an expand. Records of authors the viewer did not
+// block stay untouched. subject picks the author the block is looked up for. A
+// lookup that fails fails the read, so a viewer never gets an answer that hides
+// a block.
+//
+// Answers to writes are left alone: they carry the viewer's own records, which
+// the viewer cannot have blocked, and a lookup that fails after the save would
+// report a saved record as failed.
 func EnrichViewerBlock(subject func(*core.Record) string) func(e *core.RecordEnrichEvent) error {
 	return func(e *core.RecordEnrichEvent) error {
+		if e.RequestInfo != nil && e.RequestInfo.Method != http.MethodGet {
+			return e.Next()
+		}
 		if err := util.StampViewerBlock(e.App, e.RequestInfo, e.Record, subject(e.Record)); err != nil {
 			return err
 		}
