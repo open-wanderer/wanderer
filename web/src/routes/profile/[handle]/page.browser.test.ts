@@ -305,7 +305,9 @@ describe("a revealed profile", () => {
 
     beforeEach(() => {
         vi.mocked(profile_lists_index).mockResolvedValue({ items: [], page: 1, totalPages: 1, hits: [] } as never);
-        vi.mocked(profile_feed_index).mockResolvedValue(feedOf([feedRow("f1", "remoteitem00001", ACTOR, "wanderer.test")]) as never);
+        const revealed = feedRow("f1", "remoteitem00001", ACTOR, "wanderer.test");
+        revealed.expand.item.viewer_block = viewerBlock;
+        vi.mocked(profile_feed_index).mockResolvedValue(feedOf([revealed]) as never);
     });
 
     it("offers Report trail and Unblock user and runs the profile's own unblock", async () => {

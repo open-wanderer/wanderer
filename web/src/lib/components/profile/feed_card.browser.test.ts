@@ -5,7 +5,7 @@ import messages from "#lib/i18n/locales/en.json";
 import type { Block } from "#lib/models/block.ts";
 import type { FeedItem } from "#lib/models/feed.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
-import { blocks_create, blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
+import { blocks_create, blocks_delete } from "#lib/stores/block_store.ts";
 import { closeReport } from "#lib/stores/report_dialog_store.svelte.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { currentUser } from "#lib/stores/user_store.ts";
@@ -40,7 +40,6 @@ vi.mock("#lib/stores/block_store.ts", async (importOriginal) => ({
     ...(await importOriginal<typeof import("#lib/stores/block_store.ts")>()),
     blocks_create: vi.fn(),
     blocks_delete: vi.fn(),
-    blocks_for: vi.fn(),
 }));
 
 const AUTHOR = "bbbbbbbbbbbbbbb";
@@ -103,7 +102,6 @@ beforeEach(() => {
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
     currentUser.set({ id: "uuuuuuuuuuuuuuu", actor: VIEWER } as never);
     vi.mocked(blocks_create).mockResolvedValue(block);
-    vi.mocked(blocks_for).mockResolvedValue(block);
     vi.mocked(blocks_delete).mockResolvedValue(undefined as never);
 });
 
@@ -223,9 +221,12 @@ describe("the menu of somebody else's trail", () => {
         expect(vi.mocked(show_toast).mock.calls[0][0].text).toContain("@bob@wanderer.test");
     });
 
-    it("offers Unblock user while the author is blocked and runs onunblock", async () => {
+    it("offers Unblock user while the item carries the viewer's block and runs onunblock", async () => {
         const onunblock = vi.fn();
-        const target = mountCard({ authorBlocked: true, onunblock });
+        const target = mountCard({
+            feedItem: feedItem({ viewer_block: { id: "kkkkkkkkkkkkkkk", created: "2026-12-01 10:00:00.000Z" } }),
+            onunblock,
+        });
         await openMenu(target);
 
         expect(menuTexts(target).slice(-2)).toEqual(["Report trail", "Unblock user"]);
@@ -234,6 +235,17 @@ describe("the menu of somebody else's trail", () => {
 
         expect(onunblock).toHaveBeenCalledOnce();
         expect(blocks_delete).not.toHaveBeenCalled();
+    });
+
+    it("deletes the block of the item when no onunblock is given", async () => {
+        const target = mountCard({
+            feedItem: feedItem({ viewer_block: { id: "kkkkkkkkkkkkkkk", created: "2026-12-01 10:00:00.000Z" } }),
+        });
+        await openMenu(target);
+        choose(target, "Unblock user");
+        await settle();
+
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "kkkkkkkkkkkkkkk" }));
     });
 
     it("offers neither entry on the viewer's own trail", async () => {

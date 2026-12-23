@@ -5,7 +5,7 @@ import messages from "#lib/i18n/locales/en.json";
 import type { Block } from "#lib/models/block.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
-import { blocks_create, blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
+import { blocks_create, blocks_delete } from "#lib/stores/block_store.ts";
 import { closeReport, reportDialog } from "#lib/stores/report_dialog_store.svelte.ts";
 import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 import { currentUser } from "#lib/stores/user_store.ts";
@@ -41,7 +41,6 @@ vi.mock("#lib/stores/block_store.ts", async (importOriginal) => ({
     ...(await importOriginal<typeof import("#lib/stores/block_store.ts")>()),
     blocks_create: vi.fn(),
     blocks_delete: vi.fn(),
-    blocks_for: vi.fn(),
 }));
 
 const AUTHOR = "bbbbbbbbbbbbbbb";
@@ -88,7 +87,6 @@ beforeEach(() => {
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
     currentUser.set({ id: "uuuuuuuuuuuuuuu", actor: VIEWER } as never);
     vi.mocked(blocks_create).mockResolvedValue(block);
-    vi.mocked(blocks_for).mockResolvedValue(block);
     vi.mocked(blocks_delete).mockResolvedValue(undefined as never);
 });
 
@@ -152,27 +150,11 @@ describe("the entries for the author", () => {
         expect(all.at(-3)?.getAttribute("role")).toBe("separator");
     });
 
-    it("offers Report trail and Unblock user while the author is blocked", async () => {
-        const target = mountMenu({ authorBlocked: true });
-        await openMenu(target);
-
-        expect(menuTexts(target).slice(-2)).toEqual(["Report trail", "Unblock user"]);
-        expect(menuTexts(target)).not.toContain("Block user");
-    });
-
     it("offers Unblock user for a trail whose record carries the viewer's block", async () => {
         const target = mountMenu({ trails: new Set([blockedTrail]) });
         await openMenu(target);
 
         expect(menuTexts(target).slice(-2)).toEqual(["Report trail", "Unblock user"]);
-        expect(menuTexts(target)).not.toContain("Block user");
-    });
-
-    it("keeps Unblock user for a record with the block although the surface says the author is not blocked", async () => {
-        const target = mountMenu({ trails: new Set([blockedTrail]), authorBlocked: false });
-        await openMenu(target);
-
-        expect(menuTexts(target)).toContain("Unblock user");
         expect(menuTexts(target)).not.toContain("Block user");
     });
 
@@ -294,17 +276,6 @@ describe("Block user", () => {
 });
 
 describe("Unblock user", () => {
-    it("runs onUnblock when the page gave one", async () => {
-        const onUnblock = vi.fn();
-        const target = mountMenu({ authorBlocked: true, onUnblock });
-        await openMenu(target);
-        choose(target, "Unblock user");
-        await settle();
-
-        expect(onUnblock).toHaveBeenCalledOnce();
-        expect(blocks_delete).not.toHaveBeenCalled();
-    });
-
     it("removes the block named by the record when the page gave nothing", async () => {
         const target = mountMenu({ trails: new Set([blockedTrail]) });
         await openMenu(target);
@@ -312,7 +283,6 @@ describe("Unblock user", () => {
         await settle();
 
         expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
-        expect(blocks_for).not.toHaveBeenCalled();
         expect(show_toast).toHaveBeenCalledOnce();
     });
 
@@ -331,7 +301,7 @@ describe("Unblock user", () => {
 describe("Report trail", () => {
     it("passes the blocked state and the page's step on to the report dialog", async () => {
         const onBlocked = vi.fn();
-        const target = mountMenu({ authorBlocked: true, onBlocked });
+        const target = mountMenu({ trails: new Set([blockedTrail]), onBlocked });
         await openMenu(target);
         choose(target, "Report trail");
         await settle();
@@ -427,7 +397,6 @@ describe("the author named by the surface", () => {
         await settle();
 
         expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
-        expect(blocks_for).not.toHaveBeenCalled();
     });
 });
 

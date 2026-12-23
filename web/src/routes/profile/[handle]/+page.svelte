@@ -242,7 +242,6 @@
                 <FeedCard
                     feedItem={item}
                     author={menuAuthor}
-                    authorBlocked={isRevealed}
                     resolveTrail={data.actor.is_local
                         ? undefined
                         : () => trails_show(item.item, data.profile.acct)}

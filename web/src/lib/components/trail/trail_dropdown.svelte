@@ -78,8 +78,6 @@
         onShare?: () => void;
         onUpdate?: (updatedTrails?: Trail[]) => void;
         onMerge?: (result: MergeResult) => void;
-        /** The surface knows the viewer blocked the trail's author; a trail record that carries the viewer's block says so itself. */
-        authorBlocked?: boolean;
         /** What follows a block made from this menu or from the report dialog; without it a toast confirms. */
         onBlocked?: OnBlocked;
         /** What follows "Unblock user"; without it the block is removed and a toast confirms. */
@@ -99,7 +97,6 @@
         onShare,
         onUpdate,
         onMerge,
-        authorBlocked = false,
         onBlocked,
         onUnblock,
         author,
@@ -621,7 +618,7 @@
     }
 
     function isAuthorBlocked(): boolean {
-        return authorBlocked || !!trail()?.viewer_block;
+        return !!trail()?.viewer_block;
     }
 
     function allowReport(): boolean {

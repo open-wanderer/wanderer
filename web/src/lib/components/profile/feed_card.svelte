@@ -22,8 +22,6 @@
     import TrailDropdown from "../trail/trail_dropdown.svelte";
     interface Props {
         feedItem: FeedItem;
-        /** The viewer has blocked the author and sees the card through "Show anyway". */
-        authorBlocked?: boolean;
         /** What follows a block made from this card's menu, with the id of the feed row it came from. */
         onblocked?: (block: Block, itemId: string) => void | Promise<void>;
         /** What follows "Unblock user"; without it the block is removed and a toast confirms. */
@@ -36,7 +34,6 @@
 
     let {
         feedItem,
-        authorBlocked = false,
         onblocked,
         onunblock,
         author: menuAuthor,
@@ -254,7 +251,6 @@
             <TrailDropdown
                 trails={new Set<Trail>([feedItem.expand.item as Trail])}
                 mode="overview"
-                {authorBlocked}
                 onBlocked={onblocked
                     ? (block) => onblocked(block, feedItem.id)
                     : undefined}
