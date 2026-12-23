@@ -20,8 +20,8 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
-import 'package:wanderer/provider/moderation/block_refetch_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
@@ -162,7 +162,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   // Keeps the block set loaded for the whole session, so it is ready before
   // the first screen asks for it. Closed in [dispose].
   ProviderSubscription? _blockedUsersSub;
-  ProviderSubscription? _blockRefetchSub;
+  ProviderSubscription? _contentRefetchSub;
 
   StreamSubscription<List<SharedMediaFile>>? _shareSub;
 
@@ -207,7 +207,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     });
 
     _blockedUsersSub = ref.listenManual(blockedUsersProvider, (_, _) {});
-    _blockRefetchSub = ref.listenManual(blockRefetchProvider, (_, _) {});
+    _contentRefetchSub = ref.listenManual(contentRefetchProvider, (_, _) {});
 
     // One-shot resume check that waits for auth to settle so the GoRouter
     // redirect (which bounces unauthenticated users to /welcome) does not
@@ -272,6 +272,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
       unawaited(ref.read(blockedUsersProvider.notifier).refresh());
+      ref.read(contentRefreshProvider.notifier).reload();
     }
   }
 
@@ -281,7 +282,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     _authSub?.close();
     _onlineStatusSub?.close();
     _blockedUsersSub?.close();
-    _blockRefetchSub?.close();
+    _contentRefetchSub?.close();
     _shareSub?.cancel();
     _detachResumeRouteWaiter();
     super.dispose();

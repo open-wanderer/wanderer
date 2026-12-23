@@ -1,7 +1,5 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/provider/list/list_search_provider.dart';
-import 'package:wanderer/provider/moderation/block_set_change.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/profile/follow_provider.dart';
 import 'package:wanderer/provider/profile/profile_counts_provider.dart';
 import 'package:wanderer/provider/profile/profile_feed_provider.dart';
@@ -14,36 +12,33 @@ import 'package:wanderer/provider/trail/list_provider.dart';
 import 'package:wanderer/provider/trail/summit_log_provider.dart';
 import 'package:wanderer/provider/trail/trail_search_provider.dart';
 
-part 'block_refetch_provider.g.dart';
+part 'content_refresh_provider.g.dart';
 
-/// Decides what is loaded again when the block set changes. It holds no value;
-/// the app keeps it active for the whole session.
-///
-/// Only a real difference between two states of one account counts, so the
-/// first load of the set, a refresh that finds the same users and an account
-/// switch load nothing. A provider that nobody uses is not built by an
-/// invalidation, and invalidating a family reaches every member that is in
-/// use.
-///
-/// Lists that are paged by the server are loaded again on every change, so
-/// their pages and counts match the server. Everything else the server hides
-/// for a blocked user is hidden by the screen itself when the user is blocked,
-/// because a reload that fails would replace content that is right with an
-/// error page. It is loaded again when somebody is unblocked, because the app
-/// does not hold what the server held back.
+/// The signal that open screens load what they show again. A block or unblock
+/// made in the app and the return to the foreground raise it; the number only
+/// tells that it fired.
 @Riverpod(keepAlive: true)
-void blockRefetch(Ref ref) {
-  ref.listen(blockedUsersProvider, (previous, next) {
-    final change = blockSetChange(previous, next);
-    if (change == null) return;
+class ContentRefresh extends _$ContentRefresh {
+  @override
+  int build() => 0;
 
+  void reload() => state++;
+}
+
+/// Loads what open screens show again whenever [ContentRefresh] fires. It
+/// holds no value; the app keeps it active for the whole session.
+///
+/// Invalidating a family reaches every member that is in use, and a provider
+/// that nobody uses is not built by an invalidation. A provider that holds an
+/// answer keeps it while the new one is on its way and when it fails, so a
+/// screen shows what it had until the server's answer replaces it.
+@Riverpod(keepAlive: true)
+void contentRefetch(Ref ref) {
+  ref.listen(contentRefreshProvider, (previous, next) {
     ref.invalidate(listSearchProvider);
     ref.invalidate(trailSearchProvider);
     ref.invalidate(profileFollowsProvider);
     ref.invalidate(ownProfileProvider);
-
-    if (change.removed.isEmpty) return;
-
     ref.invalidate(commentProvider);
     ref.invalidate(summitLogListProvider);
     ref.invalidate(listProvider);

@@ -23,7 +23,7 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
-import 'package:wanderer/provider/moderation/block_refetch_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
@@ -282,7 +282,7 @@ void main() {
       tester.element(find.byType(Scaffold).first),
     );
     container.listen(blockedUsersProvider, (_, _) {});
-    container.listen(blockRefetchProvider, (_, _) {});
+    container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
   }

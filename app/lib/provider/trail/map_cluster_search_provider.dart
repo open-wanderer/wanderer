@@ -7,6 +7,7 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/block_set_change.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -59,6 +60,14 @@ class MapClusterSearch extends _$MapClusterSearch {
       if (_lastBounds == null || blockSetChange(previous, next) == null) {
         return;
       }
+      _debounce?.cancel();
+      unawaited(_executeSearch(_lastBounds!, _lastZoom ?? 0));
+    });
+
+    // Invalidating this provider would empty the map until it moves, so the
+    // refresh searches the last bounds again instead.
+    ref.listen(contentRefreshProvider, (previous, next) {
+      if (_lastBounds == null) return;
       _debounce?.cancel();
       unawaited(_executeSearch(_lastBounds!, _lastZoom ?? 0));
     });

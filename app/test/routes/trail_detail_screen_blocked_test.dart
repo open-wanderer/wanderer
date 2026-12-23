@@ -27,14 +27,13 @@ import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
-import 'package:wanderer/provider/moderation/block_refetch_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/local_trail_provider.dart';
 import 'package:wanderer/provider/trail/comment_provider.dart';
-import 'package:wanderer/provider/trail/summit_log_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
@@ -328,7 +327,7 @@ void main() {
       tester.element(find.byType(Scaffold).first),
     );
     container.listen(blockedUsersProvider, (_, _) {});
-    container.listen(blockRefetchProvider, (_, _) {});
+    container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
   }
@@ -1313,9 +1312,17 @@ void main() {
       await settle(tester);
     }
 
-    Future<void> blockEveComment(WidgetTester tester) async {
+    const commentsPath = '/trail/trail_of_bob/comment';
+
+    /// Blocks @eve from a comment. [beforeConfirm] runs once the dialog is
+    /// open, so a test can hold back or fail the reload the block starts.
+    Future<void> blockEveComment(
+      WidgetTester tester, {
+      void Function()? beforeConfirm,
+    }) async {
       await openTab(tester, 'Comments');
       await openRowMenu(tester, 'Actions for the comment by @eve');
+      beforeConfirm?.call();
       await confirm(tester);
     }
 
@@ -1329,10 +1336,16 @@ void main() {
       tester,
     ) async {
       await pump(tester);
+      late Completer<void> reload;
 
-      await blockEveComment(tester);
+      await blockEveComment(
+        tester,
+        beforeConfirm: () => reload = server.hold('GET', commentsPath),
+      );
 
       expect(hiddenInComments(tester), 'actor-eve');
+      reload.complete();
+      await settle(tester);
       await unmount(tester);
     });
 
@@ -1343,9 +1356,12 @@ void main() {
       await openTab(tester, 'Summit Book');
 
       await openRowMenu(tester, 'Actions for the summit log by @eve');
+      final reload = server.hold('GET', '/summit-log');
       await confirm(tester);
 
       expect(hiddenInLogs(tester), 'actor-eve');
+      reload.complete();
+      await settle(tester);
       await unmount(tester);
     });
 
@@ -1377,12 +1393,15 @@ void main() {
       store.rows<TrailEntity>().add(downloaded('trail_of_bob'));
       await pump(tester);
       await openTab(tester, 'Comments');
+      final reload = server.hold('GET', commentsPath);
 
       await blockFromMenu(tester);
 
       expect(hiddenInComments(tester), 'actor-bob');
       expect(find.byType(BlockedNotice), findsNothing);
       expect(find.text('trail_of_bob'), findsOneWidget);
+      reload.complete();
+      await settle(tester);
       await unmount(tester);
     });
 
@@ -1392,6 +1411,7 @@ void main() {
       store.rows<TrailEntity>().add(downloaded('trail_of_bob'));
       await pump(tester);
       await openTab(tester, 'Comments');
+      final reload = server.hold('GET', commentsPath);
       await blockFromMenu(tester);
       expect(hiddenInComments(tester), 'actor-bob');
 
@@ -1400,18 +1420,20 @@ void main() {
       await settle(tester);
 
       expect(hiddenInComments(tester), isNull);
+      reload.complete();
+      await settle(tester);
       await unmount(tester);
     });
 
     testWidgets('stays while the reload is held and ends when it has landed', (
       tester,
     ) async {
-      final container = await pump(tester);
-      await blockEveComment(tester);
-      final gate = server.hold('GET', '/trail/trail_of_bob/comment');
-
-      container.invalidate(commentProvider('trail_of_bob'));
-      await settle(tester);
+      await pump(tester);
+      late Completer<void> gate;
+      await blockEveComment(
+        tester,
+        beforeConfirm: () => gate = server.hold('GET', commentsPath),
+      );
       expect(hiddenInComments(tester), 'actor-eve');
 
       gate.complete();
@@ -1425,11 +1447,10 @@ void main() {
       tester,
     ) async {
       final container = await pump(tester);
-      await blockEveComment(tester);
-      server.respondWith('GET', '/trail/trail_of_bob/comment', 500);
-
-      container.invalidate(commentProvider('trail_of_bob'));
-      await settle(tester);
+      await blockEveComment(
+        tester,
+        beforeConfirm: () => server.respondWith('GET', commentsPath, 500),
+      );
       expect(hiddenInComments(tester), 'actor-eve');
 
       server.clearOverrides();
@@ -1443,13 +1464,14 @@ void main() {
     testWidgets('ends when the summit logs have been loaded again', (
       tester,
     ) async {
-      final container = await pump(tester);
+      await pump(tester);
       await openTab(tester, 'Summit Book');
       await openRowMenu(tester, 'Actions for the summit log by @eve');
+      final reload = server.hold('GET', '/summit-log');
       await confirm(tester);
       expect(hiddenInLogs(tester), 'actor-eve');
 
-      container.invalidate(summitLogListProvider('trail_of_bob'));
+      reload.complete();
       await settle(tester);
 
       expect(hiddenInLogs(tester), isNull);
@@ -1460,12 +1482,18 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await blockEveComment(tester);
+      late Completer<void> reload;
+      await blockEveComment(
+        tester,
+        beforeConfirm: () => reload = server.hold('GET', commentsPath),
+      );
       expect(hiddenInComments(tester), 'actor-eve');
 
       await openTab(tester, 'Summit Book');
 
       expect(hiddenInLogs(tester), isNull);
+      reload.complete();
+      await settle(tester);
       await unmount(tester);
     });
 

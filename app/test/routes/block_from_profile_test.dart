@@ -17,7 +17,7 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
-import 'package:wanderer/provider/moderation/block_refetch_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/profile/profile_feed_provider.dart';
@@ -170,7 +170,7 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Scaffold)),
     );
-    container.listen(blockRefetchProvider, (_, _) {});
+    container.listen(contentRefetchProvider, (_, _) {});
     return container;
   }
 

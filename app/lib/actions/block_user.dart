@@ -8,6 +8,7 @@ import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/util/format.dart';
 
@@ -31,6 +32,7 @@ Future<ViewerBlock?> confirmAndBlockUser(
 
   final toasts = ref.read(toastProvider.notifier);
   final blockedUsers = ref.read(blockedUsersProvider.notifier);
+  final refresh = ref.read(contentRefreshProvider.notifier);
   final acct = actorHandle(actor.preferredUsername, actor.domain);
 
   BlockResult? result;
@@ -42,6 +44,8 @@ Future<ViewerBlock?> confirmAndBlockUser(
       return result!.outcome == BlockOutcome.done;
     },
   );
+
+  if (result?.outcome == BlockOutcome.done) refresh.reload();
 
   switch (result?.outcome) {
     case BlockOutcome.done when toastOnDone:
@@ -80,12 +84,14 @@ Future<bool> unblockUser(
   if (accountId == null) return false;
 
   final toasts = ref.read(toastProvider.notifier);
+  final refresh = ref.read(contentRefreshProvider.notifier);
   final outcome = await ref
       .read(blockedUsersProvider.notifier)
       .unblock(actorId, forAccount: accountId, blockId: blockId);
 
   switch (outcome) {
     case BlockOutcome.done:
+      refresh.reload();
       toasts.add(
         ToastMessage(
           type: ToastType.success,

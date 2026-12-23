@@ -1,7 +1,7 @@
-// What is loaded again when the block set changes, against the fake server.
-// Providers that fetch go through its request log; the two that read the
-// device (the own profile and a profile's trails) are replaced by providers
-// that count their builds.
+// What is loaded again when the content refresh signal fires, against the fake
+// server. Providers that fetch go through its request log; the two that read
+// the device (the own profile and a profile's trails) are replaced by
+// providers that count their builds.
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,7 +12,7 @@ import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/list/list_search_provider.dart';
-import 'package:wanderer/provider/moderation/block_refetch_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/profile/follow_provider.dart';
 import 'package:wanderer/provider/profile/profile_constants.dart';
@@ -113,7 +113,7 @@ void main() {
       ..setFollows(_carol.handle, 'following', ['actor-alice', 'actor-bob']);
   });
 
-  Future<ProviderContainer> start({bool realBlockSet = false}) async {
+  Future<ProviderContainer> start() async {
     final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
       ..httpClientAdapter = server;
     final container = ProviderContainer(
@@ -123,8 +123,7 @@ void main() {
       overrides: [
         apiProvider.overrideWith(() => _StubApi(dio)),
         authProvider.overrideWith(_StubAuth.new),
-        if (!realBlockSet)
-          blockedUsersProvider.overrideWith(SettableBlockedUsers.new),
+        blockedUsersProvider.overrideWith(SettableBlockedUsers.new),
         ownProfileProvider.overrideWith(_CountingOwnProfile.new),
         profileTrailsProvider(_alice.handle)
             .overrideWith(_CountingProfileTrails.new),
@@ -133,7 +132,7 @@ void main() {
     addTearDown(container.dispose);
     await container.read(authProvider.future);
     container.listen(blockedUsersProvider, (_, _) {});
-    container.listen(blockRefetchProvider, (_, _) {});
+    container.listen(contentRefetchProvider, (_, _) {});
     return container;
   }
 
@@ -163,8 +162,8 @@ void main() {
     await settle();
   }
 
-  SettableBlockedUsers set(ProviderContainer c) =>
-      c.read(blockedUsersProvider.notifier) as SettableBlockedUsers;
+  void reload(ProviderContainer c) =>
+      c.read(contentRefreshProvider.notifier).reload();
 
   int count(String method, bool Function(String path) matches) => server
       .requests
@@ -200,21 +199,13 @@ void main() {
     'profile trails': _profileTrailsBuilds,
   };
 
-  const paged = [
-    'list search',
-    'trail search',
-    'followers',
-    'following',
-    'own profile',
-  ];
-
   Map<String, int> grew(Map<String, int> before, Map<String, int> after) => {
     for (final key in after.keys)
       if (after[key]! > before[key]!) key: after[key]! - before[key]!,
   };
 
   test(
-    'every provider is in use and has loaded before the first change',
+    'every provider is in use and has loaded before the first signal',
     () async {
       final container = await start();
       await useAll(container);
@@ -225,101 +216,72 @@ void main() {
     },
   );
 
-  test(
-    'a block loads the paged lists and the own profile again, once each',
-    () async {
-      final container = await start();
-      await useAll(container);
-      final before = loads();
-
-      set(container).set({_bob.id});
-      await settle();
-
-      expect(grew(before, loads()), {for (final key in paged) key: 1});
-    },
-  );
-
-  test('an unblock loads everything again, once each', () async {
+  test('a signal loads every provider in use again, once each', () async {
     final container = await start();
     await useAll(container);
-    set(container).set({_bob.id});
-    await settle();
     final before = loads();
 
-    set(container).set({});
+    reload(container);
     await settle();
 
     expect(grew(before, loads()), {for (final key in before.keys) key: 1});
   });
 
-  test(
-    'swapping one blocked user for another loads everything again',
-    () async {
-      final container = await start();
-      await useAll(container);
-      set(container).set({_bob.id});
-      await settle();
-      final before = loads();
-
-      set(container).set({_carol.id});
-      await settle();
-
-      expect(grew(before, loads()).keys, containsAll(['comments', 'profile']));
-    },
-  );
-
-  test('the first load, a refresh without a difference and an account switch '
-      'load nothing', () async {
+  test('every signal loads again, also when nothing changed', () async {
     final container = await start();
     await useAll(container);
-    set(container).set({_bob.id});
+    reload(container);
     await settle();
     final before = loads();
 
-    set(container).set({_bob.id});
+    reload(container);
     await settle();
-    expect(loads(), before);
 
-    set(container).set({_carol.id}, accountId: 'user-other');
-    await settle();
-    expect(loads(), before);
-
-    set(container).set({}, accountId: 'user-me', isLoading: true);
-    set(container).set({_bob.id, _carol.id}, accountId: 'user-me');
-    await settle();
-    expect(loads(), before);
+    expect(grew(before, loads()), {for (final key in before.keys) key: 1});
   });
 
-  test(
-    'a block and an unblock found by a refresh count like a local one',
-    () async {
-      final container = await start(realBlockSet: true);
-      await container.read(authProvider.future);
-      while (container.read(blockedUsersProvider).isLoading) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      await useAll(container);
-      final before = loads();
+  test('a list drops the rows of an author blocked since it loaded', () async {
+    server.comments.add(const TestComment('c-bob', 't1', 'actor-bob'));
+    server.comments.add(const TestComment('c-carol', 't1', 'actor-carol'));
+    final container = await start();
+    await useAll(container);
+    List<String> ids() => [
+      for (final c in container.read(commentProvider('t1')).value ?? const [])
+        c.id,
+    ];
+    expect(ids(), ['c-bob', 'c-carol']);
 
-      server.blockFor('user-me', _bob.id);
-      await container.read(blockedUsersProvider.notifier).refresh();
-      await settle();
-      expect(grew(before, loads()), {for (final key in paged) key: 1});
+    server.blockFor('user-me', _bob.id);
+    reload(container);
+    await settle();
 
-      final afterBlock = loads();
-      await container.read(blockedUsersProvider.notifier).refresh();
-      await settle();
-      expect(loads(), afterBlock);
+    expect(ids(), ['c-carol']);
+  });
 
-      server.unblockFor('user-me', _bob.id);
-      await container.read(blockedUsersProvider.notifier).refresh();
-      await settle();
-      expect(
-        grew(afterBlock, loads()).keys,
-        containsAll(['comments', 'profile']),
-      );
-    },
-  );
+  test('a list keeps its rows while the new answer is on its way and when '
+      'it fails', () async {
+    server.comments.add(const TestComment('c-carol', 't1', 'actor-carol'));
+    final container = await start();
+    await useAll(container);
+    List<String> ids() => [
+      for (final c in container.read(commentProvider('t1')).value ?? const [])
+        c.id,
+    ];
+
+    final answer = server.holdAnswer('GET', '/trail/t1/comment');
+    reload(container);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(container.read(commentProvider('t1')).isLoading, isTrue);
+    expect(ids(), ['c-carol']);
+    answer.complete();
+    await settle();
+
+    server.respondWith('GET', '/trail/t1/comment', 500);
+    reload(container);
+    await settle();
+    expect(container.read(commentProvider('t1')).hasError, isTrue);
+    expect(ids(), ['c-carol']);
+  });
 
   test('providers that nobody uses are neither built nor loaded', () async {
     final container = await start();
@@ -329,13 +291,24 @@ void main() {
     await settle();
     final requests = server.requests.length;
 
-    set(container).set({_bob.id});
+    reload(container);
     await settle();
-    set(container).set({});
+    reload(container);
     await settle();
 
     expect(server.requests.length, requests);
     expect(_ownProfileBuilds, 0);
     expect(_profileTrailsBuilds, 0);
+  });
+
+  test('the first signal counts from zero and every call raises it by one',
+      () async {
+    final container = await start();
+
+    expect(container.read(contentRefreshProvider), 0);
+    reload(container);
+    reload(container);
+
+    expect(container.read(contentRefreshProvider), 2);
   });
 }

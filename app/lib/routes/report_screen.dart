@@ -20,6 +20,7 @@ import 'package:wanderer/models/report.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/services/report_service.dart';
 import 'package:wanderer/theme/colors.dart';
@@ -217,6 +218,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     if (!mounted) return;
     switch (result.outcome) {
       case BlockOutcome.done:
+        ref.read(contentRefreshProvider.notifier).reload();
         context.pop(true);
       case BlockOutcome.superseded:
         setState(() => _blocking = false);

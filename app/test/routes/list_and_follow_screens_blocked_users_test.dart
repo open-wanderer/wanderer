@@ -19,7 +19,7 @@ import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/list/list_search_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
-import 'package:wanderer/provider/moderation/block_refetch_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/router_provider.dart' as app_router;
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -184,7 +184,7 @@ void main() {
       tester.element(find.byType(MaterialApp)),
     );
     container.listen(blockedUsersProvider, (_, _) {});
-    if (refetch) container.listen(blockRefetchProvider, (_, _) {});
+    if (refetch) container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
   }
@@ -270,6 +270,7 @@ void main() {
 
       server.unblockFor('user-me', 'actor-bob');
       blocks(container).set({});
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('l-bob'), findsOneWidget);
@@ -404,6 +405,7 @@ void main() {
 
       server.unblockFor('user-me', 'actor-bob');
       blocks(container).set({});
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('bob'), findsOneWidget);

@@ -16,7 +16,7 @@ import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
-import 'package:wanderer/provider/moderation/block_refetch_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/profile/profile_constants.dart';
@@ -195,7 +195,7 @@ void main() {
       tester.element(find.byType(Scaffold)),
     );
     container.listen(blockedUsersProvider, (_, _) {});
-    container.listen(blockRefetchProvider, (_, _) {});
+    container.listen(contentRefetchProvider, (_, _) {});
     await settle(tester);
     return container;
   }
@@ -356,6 +356,7 @@ void main() {
 
       server.unblockFor('user-me', 'actor-bob');
       blocks(container).set({});
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('trail_1_of_bob'), findsOneWidget);
@@ -374,6 +375,7 @@ void main() {
       server.respondWith('POST', _trailsPath, 500, {'message': 'broken'});
 
       blocks(container).set({});
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('trail_1_of_bob'), findsOneWidget);
@@ -529,6 +531,7 @@ void main() {
       server.respondWith('POST', _listsPath, 500, {'message': 'broken'});
 
       blocks(container).set({});
+      container.read(contentRefreshProvider.notifier).reload();
       await settle(tester);
 
       expect(find.text('list_1_of_bob'), findsOneWidget);
