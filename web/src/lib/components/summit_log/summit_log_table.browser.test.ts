@@ -2,7 +2,7 @@ import { flushSync, mount, tick, unmount } from "svelte";
 import { addMessages, init } from "svelte-i18n";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "#lib/i18n/locales/en.json";
-import type { Block } from "#lib/models/block.ts";
+import type { Block, ViewerBlock } from "#lib/models/block.ts";
 import type { SummitLog } from "#lib/models/summit_log.ts";
 import { blockDialog, closeBlockDialog } from "#lib/stores/block_dialog_store.svelte.ts";
 import { blocks_create, blocks_delete, blocks_for } from "#lib/stores/block_store.ts";
@@ -60,6 +60,8 @@ const bobsLog = log("llllllllllllll1", BOB, "bob");
 const evesLog = log("llllllllllllll2", EVE, "eve");
 const ownLog = log("llllllllllllll3", VIEWER, "me");
 const strayLog = log("llllllllllllll4", BOB, null);
+const bobsBlock: ViewerBlock = { id: "kkkkkkkkkkkkkkk", created: "2026-12-02T10:00:00Z" };
+const blockedBobsLog = log("llllllllllllll5", BOB, "bob", { viewer_block: bobsBlock });
 const blockOfBob = { id: "kkkkkkkkkkkkkkk", blocker: VIEWER, blocked: BOB } as Block;
 const blockOfEve = { id: "kkkkkkkkkkkkkk2", blocker: VIEWER, blocked: EVE } as Block;
 
@@ -173,11 +175,11 @@ describe("the menu on a row by somebody else", () => {
         expect(menuTexts(row)).toEqual(["Report summit log", "Block user"]);
     });
 
-    it("offers Unblock user for the revealed author only", async () => {
-        const target = mountTable([bobsLog, evesLog], { blockedAuthor: BOB });
+    it("offers Unblock user for a log that carries the block only", async () => {
+        const target = mountTable([blockedBobsLog, evesLog]);
 
-        await openMenu(rowOf(target, bobsLog.id!));
-        expect(menuTexts(rowOf(target, bobsLog.id!))).toEqual(["Report summit log", "Unblock user"]);
+        await openMenu(rowOf(target, blockedBobsLog.id!));
+        expect(menuTexts(rowOf(target, blockedBobsLog.id!))).toEqual(["Report summit log", "Unblock user"]);
 
         await openMenu(rowOf(target, evesLog.id!));
         expect(menuTexts(rowOf(target, evesLog.id!))).toEqual(["Report summit log", "Block user"]);
@@ -286,22 +288,36 @@ describe("choosing an entry", () => {
         expect(show_toast).not.toHaveBeenCalled();
     });
 
-    it("asks the parent to unblock when it gave a step, and removes the block itself otherwise", async () => {
+    it("asks the parent to unblock the log when it gave a step", async () => {
         const onunblock = vi.fn();
-        const withStep = mountTable([bobsLog], { blockedAuthor: BOB, onunblock });
-        const row = rowOf(withStep, bobsLog.id!);
+        const target = mountTable([blockedBobsLog], { onunblock });
+        const row = rowOf(target, blockedBobsLog.id!);
         await openMenu(row);
         choose(row, "Unblock user");
         await settle();
-        expect(onunblock).toHaveBeenCalledOnce();
-        expect(blocks_delete).not.toHaveBeenCalled();
 
-        document.body.replaceChildren();
-        const alone = mountTable([bobsLog], { blockedAuthor: BOB });
-        const lone = rowOf(alone, bobsLog.id!);
-        await openMenu(lone);
-        choose(lone, "Unblock user");
+        expect(onunblock).toHaveBeenCalledExactlyOnceWith(blockedBobsLog);
+        expect(blocks_delete).not.toHaveBeenCalled();
+    });
+
+    it("removes the block the log carries when the parent gave no step", async () => {
+        const target = mountTable([blockedBobsLog]);
+        const row = rowOf(target, blockedBobsLog.id!);
+        await openMenu(row);
+        choose(row, "Unblock user");
         await settle();
-        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(blockOfBob);
+
+        expect(blocks_for).not.toHaveBeenCalled();
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(bobsBlock);
+    });
+
+    it("hands the report dialog the blocked state of a log that carries a block", async () => {
+        const target = mountTable([blockedBobsLog, evesLog]);
+
+        const blocked = rowOf(target, blockedBobsLog.id!);
+        await openMenu(blocked);
+        choose(blocked, "Report summit log");
+        await settle();
+        expect(reportDialog.target).toMatchObject({ authorId: BOB, authorBlocked: true });
     });
 });

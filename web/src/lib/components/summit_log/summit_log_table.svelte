@@ -25,15 +25,14 @@
         showRoute?: boolean;
         showPhotos?: boolean;
         showMenu?: boolean;
-        /** The actor the page revealed although the viewer blocked them. */
-        blockedAuthor?: string;
         compactElevationHeaders?: boolean;
         categoryColorMap?: Record<string, string>;
         ondelete?: (summitLog: SummitLog) => void;
         onedit?: (summitLog: SummitLog) => void;
         /** Runs after the author of a log was blocked from its menu; `opener` is that log's id. */
         onblocked?: (block: Block, opener: string) => void;
-        onunblock?: () => void | Promise<void>;
+        /** Takes over the unblock of the author of a log; without it the block the log carries is removed. */
+        onunblock?: (summitLog: SummitLog) => void | Promise<void>;
         onelevationupdate?: (
             summitLog: SummitLog,
             correction: ElevationCorrection,
@@ -49,7 +48,6 @@
         showRoute = false,
         showPhotos = false,
         showMenu = false,
-        blockedAuthor = undefined,
         compactElevationHeaders = false,
         categoryColorMap = {},
         ondelete,
@@ -188,7 +186,6 @@
                 showDescription={summitLogs.some((l) => l.text?.length)}
                 showRoute={showRoute && summitLogs.some((l) => l.gpx)}
                 showMenu={showMenu && !!$currentUser}
-                {blockedAuthor}
                 {ondelete}
                 {onedit}
                 {onblocked}

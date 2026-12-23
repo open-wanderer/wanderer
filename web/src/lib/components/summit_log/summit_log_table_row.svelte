@@ -13,7 +13,7 @@
     import { openReport } from "#lib/stores/report_dialog_store.svelte.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
-    import { unblockAuthor } from "#lib/util/block_util.ts";
+    import { unblockViewerBlock } from "#lib/util/block_util.ts";
     import { summitLogReportTarget } from "#lib/util/report_util.ts";
 
     import { getFileURL, isVideoURL } from "#lib/util/file_util.ts";
@@ -44,8 +44,6 @@
         showDescription?: boolean;
         showPhotos?: boolean;
         showMenu?: boolean;
-        /** The actor the page revealed although the viewer blocked them. */
-        blockedAuthor?: string;
         categoryColorMap?: Record<string, string>;
         ontext?: (summitLog: SummitLog) => void;
         onopen?: (summitLog: SummitLog) => void;
@@ -53,7 +51,7 @@
         onedit?: (summitLog: SummitLog) => void;
         /** Runs after the author of this log was blocked from its menu; `opener` is the log's id. */
         onblocked?: (block: Block, opener: string) => void;
-        onunblock?: () => void | Promise<void>;
+        onunblock?: (summitLog: SummitLog) => void | Promise<void>;
         onelevationupdate?: (
             summitLog: SummitLog,
             correction: ElevationCorrection,
@@ -70,7 +68,6 @@
         showDescription = false,
         showPhotos = false,
         showMenu = false,
-        blockedAuthor = undefined,
         categoryColorMap = {},
         onopen,
         ontext,
@@ -89,7 +86,7 @@
 
     const subject = $derived(summitLogReportTarget(log));
     const isOwn = $derived(!!$currentUser && log.author === $currentUser.actor);
-    const authorBlocked = $derived(!!blockedAuthor && blockedAuthor === subject?.authorId);
+    const authorBlocked = $derived(!!log.viewer_block);
 
     let terrainAvailable = $state(false);
     let elevationLoading = $state(false);
@@ -220,9 +217,9 @@
             });
         } else if (item.value == "unblock" && subject) {
             if (onunblock) {
-                onunblock();
+                onunblock(log);
             } else {
-                unblockAuthor(subject.authorId, subject.acct);
+                unblockViewerBlock(log.viewer_block, subject.acct);
             }
         }
     }

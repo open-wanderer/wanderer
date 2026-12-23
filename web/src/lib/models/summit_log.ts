@@ -1,5 +1,6 @@
 import type { TrackCollection } from "#lib/util/track_util.ts";
 import type { Actor } from "./activitypub/actor";
+import type { ViewerBlock } from "./block";
 import type { Trail } from "./trail";
 
 class SummitLog {
@@ -21,6 +22,8 @@ class SummitLog {
   trail?: string;
   iri?: string;
   created?: string;
+  // The viewer's block on this log's author, set by the server.
+  viewer_block?: ViewerBlock | null;
 
   expand?: {
     gpx_data?: string;

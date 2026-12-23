@@ -500,6 +500,29 @@ describe("summit logs after a block", () => {
         expect(errorToasts()).toHaveLength(0);
         expect(document.activeElement).toBe(trigger(log$(target, "lg4")));
     });
+
+    it("unblocks the author of a blocked log by the block the log carries and leaves the page step to the trail author", async () => {
+        const onunblock = vi.fn();
+        const viewerBlock = { id: "kkkkkkkkkkkkkkk", created: "2026-12-01 10:00:00.000Z" };
+        vi.mocked(blocks_delete).mockResolvedValue(undefined as never);
+        server.logs = [
+            { ...summit("lg1", BOB), viewer_block: viewerBlock } as SummitLog,
+            { ...summit("lg2", ZOE), viewer_block: { id: "kkkkkkkkkkkkkk2", created: "2026-12-01 10:00:00.000Z" } } as SummitLog,
+        ];
+        const target = await mountPanel({ activeTab: 0, onunblock });
+
+        for (const id of ["lg1", "lg2"]) {
+            const row = log$(target, id);
+            trigger(row).click();
+            await settle();
+            [...row.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Unblock user")!.click();
+            await settle();
+        }
+
+        expect(blocks_delete).toHaveBeenCalledExactlyOnceWith(viewerBlock);
+        expect(blocks_for).not.toHaveBeenCalled();
+        expect(onunblock).toHaveBeenCalledOnce();
+    });
 });
 
 describe("the trail menu without a page that takes the block", () => {

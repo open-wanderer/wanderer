@@ -67,7 +67,7 @@
     import SkeletonTable from "../base/skeleton_table.svelte";
     import ConfirmModal from "../confirm_modal.svelte";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
-    import { announceBlocked, focusUnblockedRecord } from "#lib/util/block_util.ts";
+    import { announceBlocked, focusUnblockedRecord, unblockViewerBlock } from "#lib/util/block_util.ts";
     import { nextFocusId } from "#lib/util/next_focus.ts";
     import LikeButton from "./like_button.svelte";
     import Editor from "../base/editor.svelte";
@@ -214,6 +214,15 @@
             { trail: trail.iri ? trail.iri : trail.id, category: [] },
             handle,
         );
+    }
+
+    // The page's unblock removes the block on the trail's author; any other author is unblocked by the block their log carries.
+    async function unblockSummitLogAuthor(log: SummitLog) {
+        if (onunblock && log.author === trail.author) {
+            await onunblock();
+        } else {
+            await unblockViewerBlock(log.viewer_block, handleOfActor(log.author));
+        }
     }
 
     function handleOfActor(actorId: string): string {
@@ -1078,11 +1087,10 @@
                                 showRoute
                                 showPhotos
                                 showMenu
-                                blockedAuthor={showBlocked}
                                 onedit={(log) => beforeSummitLogModalOpen(log)}
                                 ondelete={(log) => beforeConfirmModalOpen(log)}
                                 onblocked={handleBlocked}
-                                {onunblock}
+                                onunblock={unblockSummitLogAuthor}
                                 onelevationupdate={applySummitLogElevation}
                             ></SummitLogTable>
                         {/if}
