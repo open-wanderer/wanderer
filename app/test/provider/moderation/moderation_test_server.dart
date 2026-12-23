@@ -512,7 +512,7 @@ class ModerationTestServer implements HttpClientAdapter {
     if (method == 'GET' &&
         path != '/trail/filter' &&
         RegExp(r'^/trail/[^/]+$').hasMatch(path)) {
-      return _trailDetail(path.substring('/trail/'.length));
+      return _trailDetail(who, path.substring('/trail/'.length));
     }
 
     if (method == 'GET' && (path == '/trail' || path == '/list')) {
@@ -612,14 +612,25 @@ class ModerationTestServer implements HttpClientAdapter {
     return _json({'message': 'unexpected request $method $path'}, 500);
   }
 
+  /// The `viewer_block` of a record by [authorId] as [who] sees it: the id and
+  /// creation time of the block, and null when [who] has not blocked the
+  /// author.
+  Map<String, dynamic>? _viewerBlock(String who, String authorId) {
+    final block = (_blocks[who] ?? const <_Block>[])
+        .where((b) => b.blocked == authorId)
+        .firstOrNull;
+    return block == null ? null : {'id': block.id, 'created': block.created};
+  }
+
   /// A trail with its author. The server answers for a blocked author's trail
-  /// like for any other.
-  ResponseBody _trailDetail(String id) {
+  /// like for any other and adds the viewer's block to it.
+  ResponseBody _trailDetail(String who, String id) {
     final trail = trails.where((t) => t.id == id).firstOrNull;
     if (trail == null) return _json({}, 404);
     if (actors[trail.author]?.suspended == true) return _suspendedContent();
     return _json({
       ...trail.toRecord(),
+      'viewer_block': ?_viewerBlock(who, trail.author),
       'expand': {'author': ?actors[trail.author]?.toJson()},
     });
   }

@@ -3,6 +3,7 @@ import 'package:wanderer/models/blocked_user.dart';
 import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/list.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/models/search_history_item.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/util/moderation/blocked_content.dart';
@@ -244,6 +245,60 @@ void main() {
         ),
         BlockedView.content,
       );
+    });
+  });
+
+  group('blockedViewOf', () {
+    const block = ViewerBlock(id: 'blk1', created: '2026-12-01 00:00:01.000Z');
+
+    BlockedView view({
+      ViewerBlock? viewerBlock = block,
+      String? authorId = 'actor-bob',
+      String? ownActorId = 'actor-me',
+      bool isRevealed = false,
+      bool isDownloaded = false,
+    }) => blockedViewOf(
+      viewerBlock: viewerBlock,
+      authorId: authorId,
+      ownActorId: ownActorId,
+      isRevealed: isRevealed,
+      isDownloaded: isDownloaded,
+    );
+
+    test('a record with the viewer\'s block gives the notice', () {
+      expect(view(), BlockedView.notice);
+    });
+
+    test('a record without a block gives the content', () {
+      expect(view(viewerBlock: null), BlockedView.content);
+    });
+
+    test('the own record gives the content', () {
+      expect(view(authorId: 'actor-me'), BlockedView.content);
+    });
+
+    test('a downloaded trail gives the content', () {
+      expect(view(isDownloaded: true), BlockedView.content);
+    });
+
+    test('content the viewer chose to see gives the content', () {
+      expect(view(isRevealed: true), BlockedView.content);
+    });
+
+    test('a missing author id gives the content', () {
+      expect(view(authorId: null), BlockedView.content);
+      expect(view(authorId: ''), BlockedView.content);
+    });
+
+    test('never waits', () {
+      for (final viewerBlock in [block, null]) {
+        for (final downloaded in [true, false]) {
+          expect(
+            view(viewerBlock: viewerBlock, isDownloaded: downloaded),
+            isNot(BlockedView.waiting),
+          );
+        }
+      }
     });
   });
 

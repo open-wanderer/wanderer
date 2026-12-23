@@ -94,6 +94,9 @@ _Trail _$TrailFromJson(Map<String, dynamic> json) => _Trail(
       : TrailExpand.fromJson(json['expand'] as Map<String, dynamic>),
   description: json['description'] as String? ?? "",
   author: json['author'] as String? ?? "000000000000000",
+  viewerBlock: json['viewer_block'] == null
+      ? null
+      : ViewerBlock.fromJson(json['viewer_block'] as Map<String, dynamic>),
   isLocal: json['isLocal'] as bool? ?? false,
   localPhotos:
       (json['localPhotos'] as List<dynamic>?)

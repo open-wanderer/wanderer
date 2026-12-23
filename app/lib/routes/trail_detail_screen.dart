@@ -170,31 +170,19 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     }
 
     // The server answers a request for a blocked author's trail like any
-    // other, so the notice is decided from the block set. A trail on this
-    // device is decided from the library, which needs no answer from anywhere.
+    // other and adds the viewer's block to it, so the first answer decides. A
+    // trail on this device is shown whatever the answer says.
     final loaded = trailAsync.value;
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
     final view = loaded == null
         ? BlockedView.content
-        : showsBlockedNotice(
-            blocks: ref.watch(blockedUsersProvider),
+        : blockedViewOf(
+            viewerBlock: loaded.viewerBlock,
             authorId: loaded.summaryAuthorActorId,
             ownActorId: ownActorId,
             isRevealed: isRevealed,
             isDownloaded: _availableOffline(loaded),
           );
-    if (view == BlockedView.waiting) {
-      return _buildScreen(
-        context,
-        null,
-        panel: AsyncLoader<Trail>(
-          asyncValue: const AsyncLoading<Trail>(),
-          mockData: Trail.mock(),
-          builder: (trail) =>
-              TrailPanel(trail: trail, scrollController: _scrollController),
-        ),
-      );
-    }
     if (view == BlockedView.notice) {
       return _buildScreen(
         context,
@@ -291,10 +279,17 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
   }
 
   /// A block from the menu. A trail on this device stays as it is and the menu
-  /// toasts; any other trail turns into the notice.
-  void _onAuthorBlocked() {
-    if (_isDownloadedId(widget.id)) return;
-    focusNotice();
+  /// toasts. Any other trail is asked for again, and the block in the answer
+  /// turns it into the notice.
+  Future<void> _onAuthorBlocked() async {
+    if (widget.localId != null || _isDownloadedId(widget.id)) return;
+    ref.invalidate(trailProvider(widget.id));
+    try {
+      await ref.read(trailProvider(widget.id).future);
+    } catch (_) {
+      return;
+    }
+    if (mounted) focusNotice();
   }
 
   /// The screen's chrome. [trail] is null while the first fetch is in flight —

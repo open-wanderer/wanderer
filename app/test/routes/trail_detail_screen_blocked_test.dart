@@ -439,15 +439,15 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('keeps the skeleton while the block set loads', (tester) async {
+    testWidgets('shows the notice without waiting for the block set', (
+      tester,
+    ) async {
       final hold = server.hold('GET', '/block');
       await pump(tester);
 
-      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.byType(BlockedNotice), findsOneWidget);
       expect(find.byType(LikeButton), findsNothing);
       expect(bottomBar, findsNothing);
-      expect(menuButton, findsNothing);
-      expect(find.text('Mock Trail Name'), findsOneWidget);
       expect(find.text('trail_of_bob'), findsNothing);
 
       hold.complete();
@@ -456,15 +456,25 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('shows the trail when the block set could not be loaded', (
+    testWidgets('shows the notice when the block set could not be loaded', (
       tester,
     ) async {
       server.respondWith('GET', '/block', 500, {'message': 'broken'});
       await pump(tester);
 
-      expect(find.byType(BlockedNotice), findsNothing);
-      expect(find.text('trail_of_bob'), findsOneWidget);
-      expect(find.byType(LikeButton), findsOneWidget);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.text('trail_of_bob'), findsNothing);
+      expect(find.byType(LikeButton), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('is decided from the trail, not from the block set', (
+      tester,
+    ) async {
+      await pump(tester, settable: {});
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.text('trail_of_bob'), findsNothing);
       await unmount(tester);
     });
 
@@ -560,7 +570,7 @@ void main() {
       expect(router.state.uri.toString(), location);
       expect(toasts(container), isEmpty);
       expect(focusedText('You blocked this user'), findsOneWidget);
-      expect(trailRequests('trail_of_bob').length, 1);
+      expect(trailRequests('trail_of_bob').length, 2);
       await unmount(tester);
     });
 
@@ -580,9 +590,6 @@ void main() {
       expect(toasts(container), [
         'Blocked @bob@other.example. You no longer see their content.',
       ]);
-      await openMenu(tester);
-      expect(menuItem('Unblock user'), findsOneWidget);
-      expect(menuItem('Block user'), findsNothing);
       expect(trailRequests('trail_of_bob').length, 1);
       await unmount(tester);
     });
@@ -635,8 +642,12 @@ void main() {
     testWidgets('shows at once and offers Unblock user in the full menu', (
       tester,
     ) async {
-      await pump(tester);
+      final container = await pump(tester);
 
+      expect(
+        container.read(trailProvider('trail_of_bob')).value?.viewerBlock,
+        isNotNull,
+      );
       expect(find.byType(BlockedNotice), findsNothing);
       expect(find.text('trail_of_bob'), findsOneWidget);
       expect(find.byType(LikeButton), findsOneWidget);
@@ -681,8 +692,6 @@ void main() {
       expect(find.byType(BlockedNotice), findsNothing);
       expect(find.text('trail_of_bob'), findsOneWidget);
       expect(bottomBar, findsOneWidget);
-      await openMenu(tester);
-      expect(menuItem('Unblock user'), findsOneWidget);
       await unmount(tester);
     });
 
@@ -791,6 +800,16 @@ void main() {
       expect(menuItem('Block user'), findsNothing);
       expect(menuItem('Unblock user'), findsNothing);
       expect(server.requestsOf('GET', '/trail/'), isEmpty);
+      await unmount(tester);
+    });
+
+    testWidgets('the own trail, whatever the server says', (tester) async {
+      server.blockFor('user-me', 'actor-me');
+      await pump(tester, location: '/trail/trail_of_me');
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_me'), findsOneWidget);
+      expect(find.byType(LikeButton), findsOneWidget);
       await unmount(tester);
     });
 

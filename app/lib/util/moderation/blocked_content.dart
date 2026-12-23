@@ -1,5 +1,6 @@
 import 'package:wanderer/models/list.dart';
 import 'package:wanderer/models/search_history_item.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 
 /// The [items] whose author is not blocked.
@@ -103,6 +104,29 @@ BlockedView showsBlockedNotice({
   }
   if (blocks.isLoading) return BlockedView.waiting;
   return blocks.contains(authorId) ? BlockedView.notice : BlockedView.content;
+}
+
+/// Decides from the record the server answered whether a screen shows the
+/// content of [authorId] or the notice in its place.
+///
+/// The record carries [viewerBlock] only when the viewer blocked its author, so
+/// the answer alone decides and nothing is awaited. Content the viewer wrote,
+/// content on this device ([isDownloaded]) and content the viewer asked to see
+/// ([isRevealed]) are shown whatever the record says.
+BlockedView blockedViewOf({
+  required ViewerBlock? viewerBlock,
+  required String? authorId,
+  required String? ownActorId,
+  required bool isRevealed,
+  required bool isDownloaded,
+}) {
+  if (viewerBlock == null || authorId == null || authorId.isEmpty) {
+    return BlockedView.content;
+  }
+  if (authorId == ownActorId || isDownloaded || isRevealed) {
+    return BlockedView.content;
+  }
+  return BlockedView.notice;
 }
 
 /// The actor id a route carries in its `extra` for a screen that shows a

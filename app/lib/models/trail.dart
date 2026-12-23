@@ -5,6 +5,7 @@ import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/record.dart';
 import 'package:wanderer/models/trail_summary.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
+import 'package:wanderer/models/viewer_block.dart';
 
 import 'actor.dart';
 import 'category.dart';
@@ -112,6 +113,12 @@ abstract class Trail with _$Trail, RecordFunctions implements TrailSummary {
     TrailExpand? expand,
     @Default("") String description,
     @Default("000000000000000") String author,
+
+    /// The block of the signed-in user that covers [author], as the server
+    /// answered. Read only: `Trail.toJson()` feeds the upload form and the
+    /// library rows, and neither may carry it.
+    @JsonKey(name: 'viewer_block', includeToJson: false)
+    ViewerBlock? viewerBlock,
 
     /// This `Trail` instance was read from local storage — it is set only by
     /// [TrailEntity.toModel], where it is hardcoded `true`.
