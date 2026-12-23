@@ -24,6 +24,9 @@ const (
 	auditWriteOnly auditDisposition = "writeOnly"
 )
 
+// followsPairRule is the follows rule clients rely on: no block clause, only the suspension checks.
+const followsPairRule = "follower.suspended_at = null && follower.origin_suspended != true && followee.suspended_at = null && followee.origin_suspended != true"
+
 // auditRow explains one relation from a collection to activitypub_actors.
 type auditRow struct {
 	collection, field string
@@ -87,10 +90,10 @@ var auditedRelations = []auditRow{
 
 	{collection: "follows", field: "follower", disposition: auditPairOnly,
 		reason:    "clients read it with follower and followee set, to show one follow state; follower lists come from the remote profile route",
-		coveredBy: "TestRemoteProfileFollowsListHidesBlockedActors"},
+		coveredBy: "TestViewerBlockFollowsPairOnly"},
 	{collection: "follows", field: "followee", disposition: auditPairOnly,
 		reason:    "same read as the follower field",
-		coveredBy: "TestRemoteProfileFollowsListHidesBlockedActors"},
+		coveredBy: "TestViewerBlockFollowsPairOnly"},
 
 	{collection: "waypoints", field: "author", disposition: auditWriteOnly,
 		reason:    "clients create, change and delete waypoints; they come back inside a direct trail read, which the notice covers; the shared path of its rule has the clause",
@@ -212,8 +215,7 @@ func TestBlockSurfaceAudit(t *testing.T) {
 		case auditOwnRows:
 			want = []string{row.ownRule}
 		case auditPairOnly:
-			const pairRule = "follower.suspended_at = null && follower.origin_suspended != true && followee.suspended_at = null && followee.origin_suspended != true"
-			if rule != pairRule {
+			if rule != followsPairRule {
 				t.Errorf("%s: ListRule changed to %q; clients read it for one pair, so check that no block clause is needed and update this test", key, rule)
 			}
 		case auditWriteOnly:
