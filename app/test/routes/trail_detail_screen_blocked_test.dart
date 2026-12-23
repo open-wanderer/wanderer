@@ -552,6 +552,22 @@ void main() {
     });
   });
 
+  group('a trail without a block of the viewer', () {
+    testWidgets('shows the trail although the block set names its author', (
+      tester,
+    ) async {
+      await pump(tester, settable: {'actor-bob'});
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
+      expect(find.byType(LikeButton), findsOneWidget);
+      await openMenu(tester);
+      expect(menuItem('Block user'), findsOneWidget);
+      expect(menuItem('Unblock user'), findsNothing);
+      await unmount(tester);
+    });
+  });
+
   group('blocking from the menu', () {
     testWidgets('a trail that is not downloaded turns into the notice', (
       tester,

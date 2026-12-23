@@ -28,6 +28,7 @@ import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/report.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
@@ -117,6 +118,23 @@ class _FailingAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Records the unblock requests the menu sends and sends nothing.
+class _RecordingBlockedUsers extends SettableBlockedUsers {
+  _RecordingBlockedUsers([super.initial]);
+
+  final List<({String actorId, String? blockId})> unblocks = [];
+
+  @override
+  Future<BlockOutcome> unblock(
+    String actorId, {
+    required String forAccount,
+    String? blockId,
+  }) async {
+    unblocks.add((actorId: actorId, blockId: blockId));
+    return BlockOutcome.done;
+  }
+}
+
 class _Offline extends OnlineStatus {
   @override
   bool build() => false;
@@ -136,8 +154,8 @@ Widget _harness(
   // not-yet-uploaded capture. Defaults to false (the common case: a plain
   // downloaded/server trail owns nothing local).
   bool ownLiveCapture = false,
-  // The users the account has blocked.
-  Set<String> blocked = const {},
+  // The set the menu's block action runs against.
+  BlockedUsers Function()? blockedUsers,
   bool online = true,
   bool noticeMenu = false,
   // Receives what the report route was opened with. The menu then runs on a
@@ -182,7 +200,9 @@ Widget _harness(
   ];
   return ProviderScope(
     overrides: [
-      blockedUsersProvider.overrideWith(() => SettableBlockedUsers(blocked)),
+      blockedUsersProvider.overrideWith(
+        blockedUsers ?? SettableBlockedUsers.new,
+      ),
       if (!online) onlineStatusProvider.overrideWith(_Offline.new),
       authProvider.overrideWith(_StubAuth.new),
       trailSyncProvider.overrideWith(() => _StubTrailSync(inFlight)),
@@ -636,6 +656,12 @@ void main() {
       lon: 1,
       expand: TrailExpand(author: bob),
     );
+    final blockedBob = byBob.copyWith(
+      viewerBlock: const ViewerBlock(
+        id: 'blk000000000001',
+        created: '2026-12-01 00:00:01.000Z',
+      ),
+    );
 
     /// The entries of the open menu from top to bottom: an action, or
     /// 'divider'.
@@ -685,13 +711,40 @@ void main() {
       ]);
     });
 
-    testWidgets('says Unblock user for a blocked author', (tester) async {
-      await tester.pumpWidget(_harness(byBob, blocked: {'actor-bob'}));
+    testWidgets('says Unblock user for a trail that carries the block', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_harness(blockedBob));
       await _openMenu(tester);
 
       expect(find.text('Unblock user'), findsOneWidget);
       expect(find.text('Block user'), findsNothing);
       expect(entries().last, TrailAction.unblock);
+    });
+
+    testWidgets('does not ask the block set', (tester) async {
+      final blocks = _RecordingBlockedUsers({'actor-bob'});
+      await tester.pumpWidget(_harness(byBob, blockedUsers: () => blocks));
+      await _openMenu(tester);
+
+      expect(find.text('Block user'), findsOneWidget);
+      expect(find.text('Unblock user'), findsNothing);
+    });
+
+    testWidgets('unblocks by the id of the block the trail carries', (
+      tester,
+    ) async {
+      final blocks = _RecordingBlockedUsers();
+      await tester.pumpWidget(_harness(blockedBob, blockedUsers: () => blocks));
+      await _openMenu(tester);
+
+      await tester.tap(find.text('Unblock user'));
+      await tester.pumpAndSettle();
+
+      expect(blocks.unblocks, [
+        (actorId: 'actor-bob', blockId: 'blk000000000001'),
+      ]);
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('is not offered on the own trail', (tester) async {
@@ -738,9 +791,7 @@ void main() {
     testWidgets('shrinks the menu of the notice to Report trail and Unblock user', (
       tester,
     ) async {
-      await tester.pumpWidget(
-        _harness(byBob, blocked: {'actor-bob'}, noticeMenu: true),
-      );
+      await tester.pumpWidget(_harness(blockedBob, noticeMenu: true));
       await _openMenu(tester);
 
       expect(entries(), [TrailAction.report, TrailAction.unblock]);
@@ -757,9 +808,7 @@ void main() {
           addTearDown(tester.view.resetDevicePixelRatio);
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-          await tester.pumpWidget(
-            _harness(byBob, blocked: blocked ? {'actor-bob'} : const {}),
-          );
+          await tester.pumpWidget(_harness(blocked ? blockedBob : byBob));
           await _openMenu(tester);
 
           expect(
@@ -809,6 +858,12 @@ void main() {
       lon: 1,
       expand: TrailExpand(author: bob),
     );
+    final blockedBob = byBob.copyWith(
+      viewerBlock: const ViewerBlock(
+        id: 'blk000000000001',
+        created: '2026-12-01 00:00:01.000Z',
+      ),
+    );
 
     List<Object> entries() {
       final all = find.byWidgetPredicate(
@@ -843,7 +898,7 @@ void main() {
     testWidgets('stays next to Unblock user while the author is blocked', (
       tester,
     ) async {
-      await tester.pumpWidget(_harness(byBob, blocked: {'actor-bob'}));
+      await tester.pumpWidget(_harness(blockedBob));
       await _openMenu(tester);
 
       final all = entries();
@@ -852,9 +907,7 @@ void main() {
     });
 
     testWidgets('is in the menu of the notice', (tester) async {
-      await tester.pumpWidget(
-        _harness(byBob, blocked: {'actor-bob'}, noticeMenu: true),
-      );
+      await tester.pumpWidget(_harness(blockedBob, noticeMenu: true));
       await _openMenu(tester);
 
       expect(find.text('Report trail'), findsOneWidget);

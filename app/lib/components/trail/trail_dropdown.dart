@@ -15,7 +15,6 @@ import 'package:wanderer/models/trail_share.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
-import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/elevation_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
@@ -175,8 +174,8 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
         .watch(elevationCorrectionsInFlightProvider)
         .contains(elevationCorrectionKey('trails', trail.id));
 
-    // Another user's trail that exists on the server. The block set is only
-    // read when the entry can show, so a menu without one never starts it.
+    // Another user's trail that exists on the server. Whether its author is
+    // blocked comes from the trail itself.
     final author = trail.expand?.author;
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
     final canBlockAuthor =
@@ -184,15 +183,14 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
         ownActorId != null &&
         author.id != ownActorId &&
         trailHasServerId(trail.id);
-    final authorBlocked =
-        canBlockAuthor &&
-        ref.watch(blockedUsersProvider.select((s) => s.contains(author.id)));
+    final viewerBlock = trail.viewerBlock;
+    final authorBlocked = canBlockAuthor && viewerBlock != null;
     final PopupMenuItem<TrailAction>? blockItem = !canBlockAuthor
         ? null
         : authorBlocked
         ? PopupMenuItem<TrailAction>(
             value: TrailAction.unblock,
-            onTap: () => _unblock(author),
+            onTap: () => _unblock(author, viewerBlock.id),
             child: ListTile(
               leading: const FaIcon(FontAwesomeIcons.unlock, size: 18),
               title: Text(l18n.unblock_user),
@@ -524,12 +522,13 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
     if (blocked && mounted) widget.onBlocked?.call();
   }
 
-  Future<void> _unblock(Actor author) async {
+  Future<void> _unblock(Actor author, String blockId) async {
     final done = await unblockUser(
       context,
       ref,
       actorId: author.id,
       acct: actorHandle(author.preferredUsername, author.domain),
+      blockId: blockId,
     );
     if (done && mounted) widget.onUnblocked?.call();
   }
