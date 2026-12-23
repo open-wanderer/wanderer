@@ -45,10 +45,10 @@ import type { RequestEvent } from '@sveltejs/kit';
  */
 export async function GET(event: RequestEvent) {
     try {
-        const r = await list<TrailLike>(event, Collection.trail_share);
+        const r = await list<TrailLike>(event, Collection.trail_like);
         return Response.json(r)
     } catch (e: any) {
-        handleError(e)
+        return handleError(e)
     }
 }
 
