@@ -10,7 +10,7 @@ describe('trail like API', () => {
         const likes = [{ id: 'like00000000001', trail: 'trail0000000001', actor: 'actor000000001' }];
         const pb = new PocketBase('https://pocketbase.test');
         pb.authStore.save('synthetic-viewer-token');
-        const fetch = vi.fn(async () => Response.json({ items: likes, page: 1, perPage: 30, totalItems: 1, totalPages: 1 }));
+        const fetch = vi.fn(async (_input: RequestInfo | URL) => Response.json({ items: likes, page: 1, perPage: 30, totalItems: 1, totalPages: 1 }));
         vi.stubGlobal('fetch', fetch);
 
         const response = await GET({
