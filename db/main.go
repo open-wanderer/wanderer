@@ -302,6 +302,9 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordEnrich("reports").BindFunc(hooks.EnrichReport())
 	federation.SetFlagSink(hooks.StoreFlagReports)
 	app.OnRecordEnrich("activitypub_actors").BindFunc(suspension.EnrichActor())
+	app.OnRecordEnrich("trails", "lists", "summit_logs", "comments").BindFunc(hooks.EnrichViewerBlock(func(record *core.Record) string {
+		return record.GetString("author")
+	}))
 	app.OnRecordEnrich("users_anonymous").BindFunc(suspension.EnrichAnonymousUser())
 
 	app.OnRecordsListRequest("plugin_instances").BindFunc(hooks.ListPluginInstanceHandler())

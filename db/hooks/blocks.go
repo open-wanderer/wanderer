@@ -22,6 +22,21 @@ func BlocksBlobHandler() func(e *core.RecordEvent) error {
 	}
 }
 
+// EnrichViewerBlock handles OnRecordEnrich. It tells the signed-in viewer which
+// of their blocks covers the author of the record, in every response that
+// carries the record, also through an expand. Records of authors the viewer did
+// not block stay untouched. subject picks the author the block is looked up
+// for. A lookup that fails fails the response, so a viewer never gets an answer
+// that hides a block.
+func EnrichViewerBlock(subject func(*core.Record) string) func(e *core.RecordEnrichEvent) error {
+	return func(e *core.RecordEnrichEvent) error {
+		if err := util.StampViewerBlock(e.App, e.RequestInfo, e.Record, subject(e.Record)); err != nil {
+			return err
+		}
+		return e.Next()
+	}
+}
+
 func blockRefusal(code, message string) error {
 	return validation.Errors{"blocked": validation.NewError(code, message)}
 }

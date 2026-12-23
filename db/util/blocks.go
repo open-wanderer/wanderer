@@ -15,6 +15,10 @@ import (
 // their separators fit the 40000 character limit of user_blocked_actors.actors.
 const MaxBlocksPerUser = 2000
 
+// ViewerBlockField is the custom field that tells a viewer which block of theirs
+// covers the author of a record.
+const ViewerBlockField = "viewer_block"
+
 // LookupBlock reports whether the blocker actor blocks the blocked actor. No
 // row, and no blocks table on databases that are still migrating, mean not
 // blocked; any other failure is returned, so a caller that cannot afford to
@@ -33,6 +37,81 @@ func LookupBlock(app core.App, blocker, blocked string) (bool, error) {
 		return false, nil
 	}
 	return false, err
+}
+
+// ViewerBlock is the viewer's own block row of an actor.
+type ViewerBlock struct {
+	ID      string `db:"id"`
+	Blocked string `db:"blocked"`
+	Created string `db:"created"`
+}
+
+// viewerBlocksKey holds a request's block lookup on its auth record. PocketBase
+// never exports keys with this prefix, and expands of one request share the
+// auth record, so they share the lookup.
+const viewerBlocksKey = "@pbInternalViewerBlocks"
+
+// ViewerBlocks returns the blocks of the signed-in user's actor, keyed by the
+// blocked actor. Other viewers, and databases without a blocks table, have
+// none; any other failure is returned so the request can fail instead of
+// answering as if nothing were blocked.
+//
+// Enrichment of one request runs on one goroutine, so the lookup is kept
+// without a lock. A realtime connection keeps its auth record for as long as it
+// lives, so there every message looks the blocks up again.
+func ViewerBlocks(app core.App, info *core.RequestInfo) (map[string]ViewerBlock, error) {
+	none := map[string]ViewerBlock{}
+	if info == nil || info.Auth == nil || info.Auth.Collection().Name != "users" {
+		return none, nil
+	}
+	memoize := info.Context != core.RequestInfoContextRealtime
+	if memoize {
+		if cached, ok := info.Auth.GetRaw(viewerBlocksKey).(map[string]ViewerBlock); ok {
+			return cached, nil
+		}
+	}
+
+	var rows []ViewerBlock
+	err := app.DB().NewQuery(`
+		SELECT b.id, b.blocked, b.created FROM blocks b
+		JOIN activitypub_actors a ON a.id = b.blocker
+		WHERE a.user = {:user}
+		LIMIT {:limit}
+	`).Bind(dbx.Params{"user": info.Auth.Id, "limit": MaxBlocksPerUser}).All(&rows)
+	if err != nil {
+		if !app.HasTable("blocks") {
+			return none, nil
+		}
+		return nil, err
+	}
+
+	blocks := make(map[string]ViewerBlock, len(rows))
+	for _, row := range rows {
+		blocks[row.Blocked] = row
+	}
+	if memoize {
+		info.Auth.SetRaw(viewerBlocksKey, blocks)
+	}
+	return blocks, nil
+}
+
+// StampViewerBlock adds the viewer's block of the author to the record as the
+// custom field viewer_block, holding the id and creation time of the block row.
+// A block overwrites a viewer_block the record carried before, such as one sent
+// in a request body; for any other record the field is not exported, because
+// custom data stays off for it.
+func StampViewerBlock(app core.App, info *core.RequestInfo, record *core.Record, authorID string) error {
+	blocks, err := ViewerBlocks(app, info)
+	if err != nil {
+		return err
+	}
+	block, ok := blocks[authorID]
+	if !ok {
+		return nil
+	}
+	record.WithCustomData(true)
+	record.Set(ViewerBlockField, map[string]string{"id": block.ID, "created": block.Created})
+	return nil
 }
 
 // BlocksActor is LookupBlock for callers that guard a delivery: a check that
