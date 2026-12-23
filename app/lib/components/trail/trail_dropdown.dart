@@ -13,6 +13,7 @@ import 'package:wanderer/models/report.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_share.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
@@ -55,8 +56,10 @@ class TrailDropdown extends ConsumerStatefulWidget {
   /// trail. The menu then holds only what applies to the author.
   final bool isBlockedNotice;
 
-  /// Called after the author of the trail was blocked from this menu.
-  final VoidCallback? onBlocked;
+  /// Called after the author of the trail was blocked from this menu, with the
+  /// block that was created. A block made from the report form creates none
+  /// the menu can hand over, so it passes null.
+  final ValueChanged<ViewerBlock?>? onBlocked;
 
   /// Called after the author of the trail was unblocked from this menu.
   final VoidCallback? onUnblocked;
@@ -501,13 +504,13 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
   /// Blocks [author] after a confirmation. A trail on this device stays where
   /// it is, so the screen gives no other sign of the block and a toast does.
   Future<void> _block(Actor author) async {
-    final done = await confirmAndBlockUser(
+    final block = await confirmAndBlockUser(
       context,
       ref,
       author,
       toastOnDone: widget.availableOffline,
     );
-    if (done && mounted) widget.onBlocked?.call();
+    if (block != null && mounted) widget.onBlocked?.call(block);
   }
 
   /// Opens the report form. A block made from it is handled like one made
@@ -519,7 +522,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
       target,
       toastOnBlocked: widget.availableOffline,
     );
-    if (blocked && mounted) widget.onBlocked?.call();
+    if (blocked && mounted) widget.onBlocked?.call(null);
   }
 
   Future<void> _unblock(Actor author, String blockId) async {

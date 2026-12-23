@@ -586,7 +586,20 @@ void main() {
       expect(router.state.uri.toString(), location);
       expect(toasts(container), isEmpty);
       expect(focusedText('You blocked this user'), findsOneWidget);
-      expect(trailRequests('trail_of_bob').length, 2);
+      expect(trailRequests('trail_of_bob').length, 1);
+      await unmount(tester);
+    });
+
+    testWidgets('shows the notice from the block even when the trail cannot be '
+        'asked for again', (tester) async {
+      await pump(tester);
+      server.respondWith('GET', '/trail/trail_of_bob', 500);
+
+      await blockFromMenu(tester);
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(TrailPanel), findsNothing);
+      expect(trailRequests('trail_of_bob').length, 1);
       await unmount(tester);
     });
 

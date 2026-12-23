@@ -211,11 +211,11 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       _blocking = true;
       _blockProblem = null;
     });
-    final outcome = await ref
+    final result = await ref
         .read(blockedUsersProvider.notifier)
         .block(widget.target.author, forAccount: accountId);
     if (!mounted) return;
-    switch (outcome) {
+    switch (result.outcome) {
       case BlockOutcome.done:
         context.pop(true);
       case BlockOutcome.superseded:

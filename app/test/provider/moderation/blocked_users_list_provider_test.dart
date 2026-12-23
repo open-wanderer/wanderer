@@ -329,7 +329,7 @@ void main() {
           );
       await until(() => names(container).contains('new'));
 
-      expect(outcome, BlockOutcome.done);
+      expect(outcome.outcome, BlockOutcome.done);
       expect(names(container), ['new', 'seed2', 'seed1', 'seed0']);
       expect(pageReads().length, greaterThan(reads));
     });

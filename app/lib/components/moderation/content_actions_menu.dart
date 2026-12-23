@@ -209,13 +209,13 @@ class ContentActionsMenu extends ConsumerWidget {
         );
         if (blockedFromReport) onBlocked?.call();
       case _ContentAction.block:
-        final done = await confirmAndBlockUser(
+        final block = await confirmAndBlockUser(
           context,
           ref,
           author,
           toastOnDone: toastOnBlocked,
         );
-        if (done) onBlocked?.call();
+        if (block != null) onBlocked?.call();
       case _ContentAction.unblock:
         final done = await unblockUser(
           context,

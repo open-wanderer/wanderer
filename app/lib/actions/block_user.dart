@@ -5,6 +5,7 @@ import 'package:wanderer/actions/guard_online.dart';
 import 'package:wanderer/components/moderation/block_confirm_dialog.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/blocked_users_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
@@ -12,36 +13,37 @@ import 'package:wanderer/util/format.dart';
 
 /// Asks for confirmation and then blocks [actor] for the signed-in account.
 ///
-/// Returns true when the block went through. Offline, nothing is sent and the
-/// offline toast shows. A failed block shows an error toast; a successful one
+/// Returns the block the server created when it went through, and null when
+/// the dialog was cancelled or the block was refused, did not apply or failed.
+/// Offline, nothing is sent and the offline toast shows. A failed block shows an error toast; a successful one
 /// shows a toast only when [toastOnDone] is set, for screens that stay as they
 /// are and so give no other sign of the change.
-Future<bool> confirmAndBlockUser(
+Future<ViewerBlock?> confirmAndBlockUser(
   BuildContext context,
   WidgetRef ref,
   Actor actor, {
   bool toastOnDone = false,
 }) async {
   final l10n = AppLocalizations.of(context)!;
-  if (!guardOnline(ref, l10n)) return false;
+  if (!guardOnline(ref, l10n)) return null;
   final accountId = ref.read(authProvider).value?.id;
-  if (accountId == null) return false;
+  if (accountId == null) return null;
 
   final toasts = ref.read(toastProvider.notifier);
   final blockedUsers = ref.read(blockedUsersProvider.notifier);
   final acct = actorHandle(actor.preferredUsername, actor.domain);
 
-  BlockOutcome? outcome;
+  BlockResult? result;
   final done = await showBlockConfirmDialog(
     context,
     acct: acct,
     onConfirm: () async {
-      outcome = await blockedUsers.block(actor, forAccount: accountId);
-      return outcome == BlockOutcome.done;
+      result = await blockedUsers.block(actor, forAccount: accountId);
+      return result!.outcome == BlockOutcome.done;
     },
   );
 
-  switch (outcome) {
+  switch (result?.outcome) {
     case BlockOutcome.done when toastOnDone:
       toasts.add(userBlockedToast(l10n, acct));
     case BlockOutcome.failed:
@@ -51,7 +53,7 @@ Future<bool> confirmAndBlockUser(
     case BlockOutcome.done || BlockOutcome.superseded || null:
       break;
   }
-  return done;
+  return done ? result?.block : null;
 }
 
 /// The toast for a block after which the screen stays as it is.

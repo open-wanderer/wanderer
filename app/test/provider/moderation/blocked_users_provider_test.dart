@@ -245,9 +245,12 @@ void main() {
       final blocked = await notifier(container)
           .block(_bob.toActor(), forAccount: 'user-a');
 
-      expect(blocked, BlockOutcome.done);
-      expect(blocks(container).contains('actor-bob'), isTrue);
+      expect(blocked.outcome, BlockOutcome.done);
       final entry = blocks(container).byActorId['actor-bob']!;
+      expect(blocks(container).contains('actor-bob'), isTrue);
+      expect(blocked.block!.id, entry.blockId);
+      expect(blocked.block!.id, isNotEmpty);
+      expect(DateTime.tryParse(blocked.block!.created), isNotNull);
       expect(entry.preferredUsername, 'bob');
       expect(entry.domain, 'other.example');
       expect(entry.createdAt, isNotNull);
@@ -288,7 +291,8 @@ void main() {
       final outcome = await notifier(container)
           .block(_bob.toActor(), forAccount: 'user-a');
 
-      expect(outcome, BlockOutcome.failed);
+      expect(outcome.outcome, BlockOutcome.failed);
+      expect(outcome.block, isNull);
       expect(blocks(container).byActorId, isEmpty);
     });
 
@@ -304,7 +308,8 @@ void main() {
       final outcome = await notifier(container)
           .block(_bob.toActor(), forAccount: 'user-a');
 
-      expect(outcome, BlockOutcome.limit);
+      expect(outcome.outcome, BlockOutcome.limit);
+      expect(outcome.block, isNull);
     });
 
     test('an action chosen by another account sends nothing', () async {
@@ -316,7 +321,8 @@ void main() {
       final unblocked = await notifier(container)
           .unblock('actor-bob', forAccount: 'user-z');
 
-      expect(blocked, BlockOutcome.superseded);
+      expect(blocked.outcome, BlockOutcome.superseded);
+      expect(blocked.block, isNull);
       expect(unblocked, BlockOutcome.superseded);
       expect(server.requestsOf('PUT', '/block'), isEmpty);
       expect(server.requestsOf('DELETE', '/block'), isEmpty);
@@ -392,7 +398,9 @@ void main() {
         await switchTo(container, 'user-b');
         gate.complete();
 
-        expect(await outcome, BlockOutcome.superseded);
+        final answered = await outcome;
+        expect(answered.outcome, BlockOutcome.superseded);
+        expect(answered.block, isNull);
         await until(() => !blocks(container).isLoading);
         expect(blocks(container).accountId, 'user-b');
         expect(blocks(container).actorIds, {'actor-eve'});

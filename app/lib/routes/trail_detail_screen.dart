@@ -14,6 +14,7 @@ import 'package:wanderer/components/trail/trail_panel.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/block_set_change.dart';
@@ -60,6 +61,10 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
   /// `build()` re-schedules per rebuild, so without this the redirect was
   /// pushed once per frame until the route actually changed.
   bool _redirectScheduled = false;
+
+  /// The block made from this screen, with the trail it was made on, until the
+  /// record carries its own.
+  ({String trailId, ViewerBlock block})? _madeHere;
 
   @override
   void initState() {
@@ -177,7 +182,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     final view = loaded == null
         ? BlockedView.content
         : blockedViewOf(
-            viewerBlock: loaded.viewerBlock,
+            viewerBlock: _madeHere?.block ?? loaded.viewerBlock,
             authorId: loaded.summaryAuthorActorId,
             ownActorId: ownActorId,
             isRevealed: isRevealed,
@@ -213,7 +218,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
           availableOffline: _availableOffline(trail),
           headingFocus: headingFocus,
           revealedAuthorId: revealedActorId,
-          onAuthorBlocked: _onAuthorBlocked,
+          onAuthorBlocked: () => _onAuthorBlocked(null),
           banner: revealedActorId == null
               ? null
               : BlockedRevealBar(
@@ -278,11 +283,17 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     );
   }
 
-  /// A block from the menu. A trail on this device stays as it is and the menu
-  /// toasts. Any other trail is asked for again, and the block in the answer
-  /// turns it into the notice.
-  Future<void> _onAuthorBlocked() async {
+  /// A block of the trail's author. A trail on this device stays as it is and
+  /// the menu toasts. For any other trail the block that was created turns the
+  /// screen into the notice at once. Without one, the trail is asked for again
+  /// and the block in the answer turns it into the notice.
+  Future<void> _onAuthorBlocked(ViewerBlock? block) async {
     if (widget.localId != null || _isDownloadedId(widget.id)) return;
+    if (block != null) {
+      setState(() => _madeHere = (trailId: widget.id, block: block));
+      focusNotice();
+      return;
+    }
     ref.invalidate(trailProvider(widget.id));
     try {
       await ref.read(trailProvider(widget.id).future);
@@ -415,23 +426,23 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
                                         height: 18,
                                         child: CircularProgressIndicator(
                                           strokeWidth: 2,
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.onSurface,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurface,
                                         ),
                                       )
                                     : FaIcon(
                                         FontAwesomeIcons.download,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onSurface,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurface,
                                       ),
                                 label: Text(
                                   AppLocalizations.of(context)!.download,
                                   style: TextStyle(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurface,
                                   ),
                                 ),
                               ),

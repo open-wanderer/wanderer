@@ -170,7 +170,7 @@ void main() {
         .read(blockedUsersProvider.notifier)
         .block(actor.toActor(), forAccount: 'user-me');
     await tester.pumpAndSettle();
-    expect(await outcome, BlockOutcome.done);
+    expect((await outcome).outcome, BlockOutcome.done);
   }
 
   Future<void> unblock(

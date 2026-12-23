@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/blocked_user.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 
@@ -46,6 +47,10 @@ enum BlockOutcome {
   /// chose the action, so nothing was applied.
   superseded,
 }
+
+/// What a block request came to. [block] is the block the server created, and
+/// only set when [outcome] is [BlockOutcome.done].
+typedef BlockResult = ({BlockOutcome outcome, ViewerBlock? block});
 
 class BlockedUsersState {
   /// The account this set belongs to. Null while nobody is signed in.
@@ -198,8 +203,10 @@ class BlockedUsers extends _$BlockedUsers {
 
   /// Blocks [actor] for the account [forAccount]. Sends nothing when that is
   /// not the signed-in account.
-  Future<BlockOutcome> block(Actor actor, {required String forAccount}) async {
-    if (state.accountId != forAccount) return BlockOutcome.superseded;
+  Future<BlockResult> block(Actor actor, {required String forAccount}) async {
+    if (state.accountId != forAccount) {
+      return (outcome: BlockOutcome.superseded, block: null);
+    }
     final generation = _generation;
 
     try {
@@ -207,13 +214,17 @@ class BlockedUsers extends _$BlockedUsers {
           .read(apiProvider)
           .put('/block', data: {'blocked': actor.id});
       if (!ref.mounted || generation != _generation) {
-        return BlockOutcome.superseded;
+        return (outcome: BlockOutcome.superseded, block: null);
       }
 
       final data = response.data;
       final blockId = data is Map ? data['id'] : null;
-      if (blockId is! String || blockId.isEmpty) return BlockOutcome.failed;
-      final created = data['created'];
+      if (blockId is! String || blockId.isEmpty) {
+        return (outcome: BlockOutcome.failed, block: null);
+      }
+      final created = data['created'] is String
+          ? data['created'] as String
+          : '';
 
       _changes++;
       state = state._copy(
@@ -222,17 +233,23 @@ class BlockedUsers extends _$BlockedUsers {
           actor.id: BlockedUser.fromActor(
             actor,
             blockId: blockId,
-            created: created is String ? created : '',
+            created: created,
           ),
         },
       );
-      return BlockOutcome.done;
+      return (
+        outcome: BlockOutcome.done,
+        block: ViewerBlock(id: blockId, created: created),
+      );
     } catch (err) {
       if (!ref.mounted || generation != _generation || _isCancelled(err)) {
-        return BlockOutcome.superseded;
+        return (outcome: BlockOutcome.superseded, block: null);
       }
       debugPrint('blocked_users: blocking failed');
-      return _isLimit(err) ? BlockOutcome.limit : BlockOutcome.failed;
+      return (
+        outcome: _isLimit(err) ? BlockOutcome.limit : BlockOutcome.failed,
+        block: null,
+      );
     }
   }
 
