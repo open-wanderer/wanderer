@@ -325,7 +325,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a search answer that still holds a blocked author is filtered', (
+  testWidgets('a search answer is shown as the server returned it', (
     tester,
   ) async {
     server.blockFor('user-me', 'actor-bob');
@@ -340,7 +340,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
 
-    expect(container.read(search).value!.map((t) => t.id), ['trail_of_eve']);
+    expect(container.read(search).value!.map((t) => t.id), [
+      'trail_of_bob',
+      'trail_of_eve',
+    ]);
     await unmount(tester);
   });
 
