@@ -81,6 +81,7 @@
     "meilisearch": "^0.63.0",
     "nouislider": "^15.8.1",
     "photoswipe": "^5.4.4",
+    "pmtiles": "^4.5.0",
     "pocketbase": "^0.29.0",
     "qrcode": "^1.5.4",
     "sax": "^1.6.1",

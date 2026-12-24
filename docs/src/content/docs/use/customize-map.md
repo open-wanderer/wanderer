@@ -25,12 +25,16 @@ To further personalize your map, you can add custom map styles by providing a UR
 
 Once added, your custom style will be available in the style switcher menu, allowing you to quickly apply it to the map.
 
+The sources in your `style.json` can also point to a [PMTiles](https://docs.protomaps.com/pmtiles/) archive, for example `"url": "pmtiles://https://example.com/map.pmtiles"`. The archive is a single file on any web server that supports range requests. If it is on another domain, that server must also allow cross-origin requests.
+
 
 ## Terrain & Hillshading
 
 ![Custom tilesets](../../../assets/guides/wanderer_terrain.png)
 
 To enhance <span class="-tracking-[0.075em]">wanderer</span>'s map visualization, you can add two types of data sources to display 3D Terrain and Hillshading. This is achieved by providing URLs pointing to the required `tiles.json` files. Both the terrain and hillshading data must be in Mapbox TileJSON format and accessible through the provided URLs.
+
+The `tiles` in a TileJSON file can also come from a PMTiles archive, for example `"tiles": ["pmtiles://https://example.com/terrain.pmtiles/{z}/{x}/{y}"]`. If the archive stores heights in the Terrarium format, add `"encoding": "terrarium"` to the file.
 
 To add the respective URLs navigate to `Settings -> Map` and add them in the `Terrain` section. After adding the terrain & hillshading source, you can explore the 3D map view by interacting with the compass control on the map.
 
