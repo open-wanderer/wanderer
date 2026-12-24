@@ -69,6 +69,7 @@ vi.mock("maplibre-gl", () => {
         setWorkerUrl() {}, default: {},
     };
 });
+vi.mock("#lib/util/maplibre_pmtiles.ts", () => ({}));
 vi.mock("#lib/util/maplibre_worker.ts", () => ({}));
 vi.mock("$app/state", () => ({ page: { data: { settings: {}, subcategories: [] }, params: {}, url: new URL("https://a.example/") } }));
 vi.mock("$app/env/public", () => ({ PUBLIC_POCKETBASE_URL: "https://a.example", PUBLIC_MAP_MAX_POLYLINES: undefined, PUBLIC_PRIVATE_INSTANCE: undefined }));
