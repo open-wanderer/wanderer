@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:wanderer/components/map/map_ui_controls.dart';
 import 'package:duration/duration.dart';
 import 'package:flutter/material.dart';
@@ -28,6 +30,7 @@ import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/trail/list_provider.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/image_cache.dart';
@@ -58,6 +61,12 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
   /// to see. It stands in for the provider's list until the reveal ends.
   WandererList? _revealedList;
 
+  /// Counts the loads of [_revealedList], so only the latest answer lands.
+  int _revealedLoad = 0;
+
+  /// Whether a refresh came while the revealed list was still loading.
+  bool _reloadAfterReveal = false;
+
   /// The block made from this screen's menu, until a later load shows there
   /// is none.
   ({String authorId, ViewerBlock block})? _madeHere;
@@ -71,12 +80,17 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
   bool _focusNoticeOnAnswer = false;
 
   @override
-  void clearRevealed() => _revealedList = null;
+  void clearRevealed() {
+    _revealedList = null;
+    _revealedLoad++;
+    _reloadAfterReveal = false;
+  }
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    ref.listenManual(contentRefreshProvider, (_, _) => _reloadRevealed());
   }
 
   @override
@@ -97,6 +111,41 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
         setState(() => _appBarOpacity = newOpacity);
       }
     }
+  }
+
+  /// Fetches the revealed list again on a refresh. No provider holds it, so it
+  /// would otherwise stay as it was when it was revealed. The list on screen
+  /// stays until the answer replaces it, and also when the request fails.
+  Future<void> _reloadRevealed() async {
+    final actorId = revealTargetId;
+    if (actorId == null) return;
+    if (isRevealing) {
+      _reloadAfterReveal = true;
+      return;
+    }
+    final load = ++_revealedLoad;
+    final WandererList list;
+    try {
+      list = await fetchList(
+        ref.read(apiProvider),
+        widget.id,
+        showBlocked: actorId,
+      );
+    } catch (_) {
+      return;
+    }
+    if (!mounted || load != _revealedLoad) return;
+    setState(() => _revealedList = list);
+  }
+
+  void _onRevealedLoaded(WandererList list) {
+    _revealedList = list;
+    if (!_reloadAfterReveal) return;
+    _reloadAfterReveal = false;
+    // Runs once the reveal has taken effect.
+    scheduleMicrotask(() {
+      if (mounted) _reloadRevealed();
+    });
   }
 
   void _onList(
@@ -301,7 +350,7 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
               showBlocked: authorId,
             ),
             actorId: authorId,
-            onLoaded: (list) => _revealedList = list,
+            onLoaded: _onRevealedLoaded,
           ),
         ),
       ],

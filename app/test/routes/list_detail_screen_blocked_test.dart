@@ -527,6 +527,108 @@ void main() {
     });
   });
 
+  group('a revealed list on a refresh', () {
+    setUp(() {
+      server.blockFor('user-me', 'actor-bob');
+      server.trails.add(const TestTrail('trail_of_ann', 'actor-ann'));
+      server.lists[0] = const TestList(
+        'list_of_bob',
+        'actor-bob',
+        trailIds: ['trail_of_bob', 'trail_of_ann'],
+      );
+    });
+
+    void reload(ProviderContainer c) =>
+        c.read(contentRefreshProvider.notifier).reload();
+
+    testWidgets('drops the trails of a user blocked since it was revealed', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      await showAnyway(tester);
+      expect(rowOf('trail_of_ann'), findsOneWidget);
+      expect(find.text('2 Trails'), findsOneWidget);
+
+      server.blockFor('user-me', 'actor-ann');
+      reload(container);
+      await settle(tester);
+
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+      expect(rowOf('trail_of_ann'), findsNothing);
+      expect(rowOf('trail_of_bob'), findsOneWidget);
+      expect(find.text('1 Trail'), findsOneWidget);
+      // The reveal and the refresh both ask for the blocked author's list.
+      expect(
+        listRequests().where((r) => r.query['show_blocked'] == 'actor-bob'),
+        hasLength(2),
+      );
+      await unmount(tester);
+    });
+
+    testWidgets('drops them from its full-screen map as well', (tester) async {
+      final container = await pump(tester);
+      await showAnyway(tester);
+      await tester.ensureVisible(openMapButton);
+      await tester.tap(openMapButton);
+      await settle(tester);
+      expect(find.byType(ListDetailMapScreen), findsOneWidget);
+      final map = find.descendant(
+        of: find.byType(ListDetailMapScreen),
+        matching: find.byType(TrailCollectionMap),
+      );
+      int markers() =>
+          tester
+              .widget<TrailCollectionMap>(map)
+              .children
+              ?.whereType<ml.WidgetLayer>()
+              .firstOrNull
+              ?.markers
+              .length ??
+          0;
+      expect(markers(), 2);
+
+      server.blockFor('user-me', 'actor-ann');
+      reload(container);
+      await settle(tester);
+
+      expect(markers(), 1);
+      await unmount(tester);
+    });
+
+    testWidgets('stays on screen when the request fails', (tester) async {
+      final container = await pump(tester);
+      await showAnyway(tester);
+      server.respondWith('GET', '/list/list_of_bob', 500);
+
+      reload(container);
+      await settle(tester);
+
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+      expect(rowOf('trail_of_ann'), findsOneWidget);
+      expect(find.byType(WandererError), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('is fetched again after a refresh that came while it loaded', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      final stale = server.holdAnswer('GET', '/list/list_of_bob');
+      await showAnyway(tester);
+      expect(find.byType(BlockedRevealBar), findsNothing);
+
+      server.blockFor('user-me', 'actor-ann');
+      reload(container);
+      await settle(tester);
+      stale.complete();
+      await settle(tester);
+
+      expect(find.byType(BlockedRevealBar), findsOneWidget);
+      expect(rowOf('trail_of_ann'), findsNothing);
+      await unmount(tester);
+    });
+  });
+
   group('the list decides from its own record', () {
     testWidgets('a list without viewer_block shows the list', (tester) async {
       await pump(tester);

@@ -14,6 +14,8 @@ import 'package:wanderer/components/trail/trail_list_item.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/list.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/provider/api_provider.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/trail/list_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
@@ -41,6 +43,39 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
   ml.MapController? _controller;
   Trail? _selectedTrail;
   ml.LngLatBounds? _combinedBoundsCache;
+
+  /// The revealed list as last fetched.
+  late WandererList? _revealedList = widget.revealedList;
+
+  /// Counts the loads of [_revealedList], so only the latest answer lands.
+  int _revealedLoad = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(contentRefreshProvider, (_, _) => _reloadRevealed());
+  }
+
+  /// Fetches the revealed list again on a refresh. No provider holds it. The
+  /// map keeps what it shows until the answer replaces it, and also when the
+  /// request fails.
+  Future<void> _reloadRevealed() async {
+    final actorId = widget.revealedList?.summaryAuthorActorId;
+    if (actorId == null) return;
+    final load = ++_revealedLoad;
+    final WandererList list;
+    try {
+      list = await fetchList(
+        ref.read(apiProvider),
+        widget.id,
+        showBlocked: actorId,
+      );
+    } catch (_) {
+      return;
+    }
+    if (!mounted || load != _revealedLoad) return;
+    setState(() => _revealedList = list);
+  }
 
   void _deselect() {
     setState(() => _selectedTrail = null);
@@ -73,7 +108,7 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final revealed = widget.revealedList;
+    final revealed = _revealedList;
     final listAsync = revealed != null
         ? AsyncData(revealed)
         : ref.watch(listProvider(widget.id));
@@ -153,6 +188,11 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
           },
         ).toList();
 
+        // A reload can take the selected trail off the list.
+        final selected = trails.firstWhereOrNull(
+          (t) => t.id == _selectedTrail?.id,
+        );
+
         final combinedBounds = _combinedBounds(trails);
         _combinedBoundsCache = combinedBounds;
 
@@ -210,19 +250,19 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
                 ],
               ),
 
-              if (_selectedTrail != null)
+              if (selected != null)
                 Positioned(
                   bottom: MediaQuery.paddingOf(context).bottom + 16,
                   left: 16,
                   right: 16,
                   child: Dismissible(
-                    key: ValueKey(_selectedTrail!.id),
+                    key: ValueKey(selected.id),
                     direction: DismissDirection.down,
                     onDismissed: (_) => _deselect(),
                     child: TrailListItem(
-                      trail: _selectedTrail!,
+                      trail: selected,
                       onTrailSelect: () =>
-                          context.push('/trail/${_selectedTrail!.id}'),
+                          context.push('/trail/${selected.id}'),
                     ),
                   ),
                 ),
