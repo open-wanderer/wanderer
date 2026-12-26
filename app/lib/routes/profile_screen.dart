@@ -30,6 +30,7 @@ import 'package:wanderer/provider/profile/profile_feed_provider.dart';
 import 'package:wanderer/provider/profile/profile_local_trail_count_provider.dart';
 import 'package:wanderer/provider/profile/profile_lists_provider.dart';
 import 'package:wanderer/provider/profile/profile_provider.dart';
+import 'package:wanderer/util/async_value.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/moderation/blocked_content.dart';
 
@@ -628,14 +629,17 @@ class _ListsPreview extends ConsumerWidget {
       profileListsProvider(handle, showBlocked: showBlocked),
     );
 
+    // A reload that fails leaves the lists on screen.
+    final shown = listsAsync.keepingValueOnError;
+
     // Lists are network-only and already hide themselves when empty, so
     // offline they hide too rather than surfacing a raw error block.
-    if (listsAsync.hasError && !ref.watch(onlineStatusProvider)) {
+    if (shown.hasError && !ref.watch(onlineStatusProvider)) {
       return const SizedBox.shrink();
     }
 
     return AsyncLoader<ProfileListsState>(
-      asyncValue: listsAsync,
+      asyncValue: shown,
       mockData: ProfileListsState.mock(),
       builder: (state) {
         final lists = state.lists;
@@ -697,10 +701,13 @@ class _FeedSection extends ConsumerWidget {
       profileFeedProvider(handle, showBlocked: showBlocked),
     );
 
+    // A reload that fails leaves the feed on screen.
+    final shown = feedAsync.keepingValueOnError;
+
     // The feed is network-only. Offline, keep the heading and say why it's
     // missing — silently dropping it makes the profile look empty rather than
     // degraded — but never surface the raw error block.
-    if (feedAsync.hasError && !ref.watch(onlineStatusProvider)) {
+    if (shown.hasError && !ref.watch(onlineStatusProvider)) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -717,10 +724,10 @@ class _FeedSection extends ConsumerWidget {
     }
 
     return AsyncLoader<ProfileFeedState>(
-      asyncValue: feedAsync,
+      asyncValue: shown,
       mockData: ProfileFeedState.mock(),
       builder: (state) {
-        final loading = feedAsync.isLoading;
+        final loading = shown.isLoading;
         if (state.items.isEmpty && !loading) {
           return _FeedEmptyState(
             isOwn: isOwn,
@@ -1026,7 +1033,7 @@ class _FollowButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final followAsync = ref.watch(followProvider(profileActorId));
 
-    return followAsync.when(
+    return followAsync.keepingValueOnError.when(
       data: (followState) {
         return Padding(
           padding: const EdgeInsets.only(right: 8),

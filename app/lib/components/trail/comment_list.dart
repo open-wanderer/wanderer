@@ -10,6 +10,7 @@ import 'package:wanderer/models/comment.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/trail/comment_provider.dart';
+import 'package:wanderer/util/async_value.dart';
 import 'package:wanderer/util/moderation/author_label.dart';
 
 class CommentList extends ConsumerStatefulWidget {
@@ -141,7 +142,8 @@ class _CommentListState extends ConsumerState<CommentList> {
     );
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
 
-    return commentListAsync.when(
+    // A reload that fails leaves the comments on screen.
+    return commentListAsync.keepingValueOnError.when(
       data: (loaded) {
         if (widget.hiddenAuthorId != null) _endHidingFor(loaded);
         _built = loaded;

@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:objectbox/objectbox.dart';
+import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
 import 'package:wanderer/components/moderation/blocked_reveal_bar.dart';
 import 'package:wanderer/components/trail/comment_list.dart';
@@ -263,6 +264,7 @@ void main() {
     Size size = const Size(800, 3000),
     double textScale = 1.0,
     List<Override> overrides = const [],
+    Duration? Function(int, Object)? retry,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -298,7 +300,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        retry: (_, _) => null,
+        retry: retry ?? (_, _) => null,
         overrides: [
           ...overrides,
           apiProvider.overrideWith(() => _StubApi(dio)),
@@ -1389,6 +1391,43 @@ void main() {
       expect(find.byType(BlockedRevealBar), findsNothing);
       await unmount(tester);
     });
+  });
+
+  group('a reload of the rows that fails', () {
+    // Two retries, as the app allows.
+    Duration? retry(int count, Object error) =>
+        count >= 2 ? null : Duration(milliseconds: 400 * (1 << count));
+
+    for (final (label, path, row) in [
+      ('Comments', '/trail/trail_of_bob/comment', 'Comment by eve'),
+      ('Summit Book', '/summit-log', 'Log by eve'),
+    ]) {
+      testWidgets('keeps the rows under $label, during the retries and after', (
+        tester,
+      ) async {
+        final container = await pump(tester, retry: retry);
+        await tester.tap(find.text(label));
+        await settle(tester);
+        expect(find.text(row), findsOneWidget);
+        final before = server.requestsOf('GET', path).length;
+        server.respondWith('GET', path, 500);
+
+        container.read(contentRefreshProvider.notifier).reload();
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.text(row), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+
+        expect(server.requestsOf('GET', path).length, before + 3);
+        expect(find.text(row), findsOneWidget);
+        expect(find.byType(WandererError), findsNothing);
+        await unmount(tester);
+      });
+    }
   });
 
   group('blocking from a comment', () {

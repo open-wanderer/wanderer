@@ -734,6 +734,42 @@ void main() {
     });
   });
 
+  group('a reload that fails', () {
+    // Two retries, as the app allows.
+    Duration? retry(int count, Object error) =>
+        count >= 2 ? null : Duration(milliseconds: 400 * (1 << count));
+
+    testWidgets('keeps the lists, the feed and the follow button', (
+      tester,
+    ) async {
+      server.lists.add(const TestList('list_a_of_bob', 'actor-bob'));
+      final container = await pumpProfile(tester, retry: retry);
+      final shown = find.text('list_a_of_bob').evaluate().length;
+      // The preview card and the feed card.
+      expect(shown, 2);
+      expect(find.text('Follow'), findsOneWidget);
+
+      server
+        ..respondWith('GET', '/profile/$_bobHandle/feed', 500)
+        ..respondWith('POST', '/profile/$_bobHandle/lists', 500)
+        ..respondWith('GET', '/follow', 500);
+      container.read(contentRefreshProvider.notifier).reload();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('list_a_of_bob'), findsNWidgets(shown));
+      expect(find.text('Follow'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 2));
+      await idle(tester);
+
+      expect(find.text('list_a_of_bob'), findsNWidgets(shown));
+      expect(find.text('Follow'), findsOneWidget);
+      expect(find.byType(WandererError), findsNothing);
+      await unmount(tester);
+    });
+  });
+
   group('Show anyway on a profile', () {
     const bobFeedPath = '/profile/$_bobHandle/feed';
     const actorId = 'actor-bob';

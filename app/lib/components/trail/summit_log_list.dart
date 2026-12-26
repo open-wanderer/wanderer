@@ -11,6 +11,7 @@ import 'package:wanderer/models/summit_log.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/trail/summit_log_provider.dart';
+import 'package:wanderer/util/async_value.dart';
 import 'package:wanderer/util/moderation/author_label.dart';
 
 class SummitLogList extends ConsumerStatefulWidget {
@@ -141,7 +142,8 @@ class _SummitLogListState extends ConsumerState<SummitLogList> {
     );
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
 
-    return summitLogListAsync.when(
+    // A reload that fails leaves the logs on screen.
+    return summitLogListAsync.keepingValueOnError.when(
       data: (loaded) {
         if (widget.hiddenAuthorId != null) _endHidingFor(loaded);
         _built = loaded;

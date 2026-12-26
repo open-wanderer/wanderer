@@ -38,6 +38,7 @@ import 'package:wanderer/provider/trail/profile_trail_bounding_box_provider.dart
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_polyline_provider.dart';
+import 'package:wanderer/util/async_value.dart';
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
 import 'package:wanderer/util/map/sheet_metrics.dart';
 import 'package:wanderer/util/trail/map_selection_guard.dart';
@@ -74,7 +75,8 @@ class ProfileTrailMapScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(profileProvider(handle));
 
-    return profileAsync.when(
+    // A reload that fails keeps the map, with its camera and selection.
+    return profileAsync.keepingValueOnError.when(
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (err, stack) => Scaffold(
@@ -505,13 +507,16 @@ class _ProfileTrailMapViewState extends ConsumerState<_ProfileTrailMapView>
     ref.listen(contentRefreshProvider, (_, _) {
       if (_selectedTrail != null) _selectionGuard.arm();
     });
-    ref.listen(mapTrailSearchProvider(authorId: widget.authorId, filterId: _filterId), (_, next) {
-      if (!_selectionGuard.dropsSelection(next, _selectedTrail?.id)) return;
-      setState(() {
-        _selectedTrail = null;
-        _selectedPolyline = null;
-      });
-    });
+    ref.listen(
+      mapTrailSearchProvider(authorId: widget.authorId, filterId: _filterId),
+      (_, next) {
+        if (!_selectionGuard.dropsSelection(next, _selectedTrail?.id)) return;
+        setState(() {
+          _selectedTrail = null;
+          _selectedPolyline = null;
+        });
+      },
+    );
 
     final searchResultAsync = ref.watch(
       mapTrailSearchProvider(authorId: widget.authorId, filterId: _filterId),
