@@ -1508,6 +1508,11 @@ void main() {
 
       expect(find.byType(BlockedNotice), findsOneWidget);
       expect(find.byType(TrailPanel), findsNothing);
+      await openMenu(tester);
+      expect(menuItem('Unblock user'), findsOneWidget);
+      expect(menuItem('Block user'), findsNothing);
+      await tester.tapAt(const Offset(2, 2));
+      await settle(tester);
       reload.complete();
       await settle(tester);
       expect(find.byType(BlockedNotice), findsOneWidget);
@@ -1532,6 +1537,11 @@ void main() {
 
       expect(find.byType(BlockedNotice), findsOneWidget);
       expect(find.byType(TrailPanel), findsNothing);
+      await openMenu(tester);
+      expect(menuItem('Unblock user'), findsOneWidget);
+      expect(menuItem('Block user'), findsNothing);
+      await tester.tapAt(const Offset(2, 2));
+      await settle(tester);
       await unmount(tester);
     });
 

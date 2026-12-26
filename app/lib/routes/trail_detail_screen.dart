@@ -210,9 +210,10 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     if (view == BlockedView.notice) {
       return _buildScreen(
         context,
-        loaded,
+        // A block made from a row is unknown to the menu until the reload.
+        loaded!.copyWith(viewerBlock: loaded.viewerBlock ?? blockMadeHere),
         isNotice: true,
-        panel: _notice(loaded!),
+        panel: _notice(loaded),
       );
     }
 
