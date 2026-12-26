@@ -83,12 +83,12 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
 
   /// Loads the server's trail again on a refresh, also for a trail on this
   /// device, whose menu follows the block of the answer. A trail not uploaded
-  /// yet is left alone, and so is one that is loading. The trail on screen
-  /// stays until the answer replaces it.
+  /// yet is left alone. A request already on its way may have been answered
+  /// before the change that raised the refresh, so it is dropped. The trail on
+  /// screen stays until the answer replaces it.
   Future<void> _reloadServerTrail() async {
     if (widget.localId != null) return;
     final id = widget.id;
-    if (ref.read(trailProvider(id)).isLoading) return;
     final signal = ref.read(contentRefreshProvider);
     ref.invalidate(trailProvider(id));
     final Trail trail;

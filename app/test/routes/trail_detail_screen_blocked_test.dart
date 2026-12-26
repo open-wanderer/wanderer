@@ -1147,9 +1147,7 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('a second signal while the trail loads asks for nothing more', (
-      tester,
-    ) async {
+    testWidgets('a signal while the trail loads asks again', (tester) async {
       final container = await pump(tester, location: '/trail/trail_of_eve');
       final answer = server.hold('GET', '/trail/trail_of_eve');
 
@@ -1158,12 +1156,32 @@ void main() {
       reload(container);
       await settle(tester);
 
-      expect(trailRequests('trail_of_eve').length, 2);
+      expect(trailRequests('trail_of_eve').length, 3);
       answer.complete();
       await settle(tester);
+      expect(find.text('trail_of_eve'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a late answer from before an unblock does not bring the '
+        'notice back', (tester) async {
+      server.blockFor('user-me', 'actor-bob');
+      final container = await pump(tester);
+      final stale = server.holdAnswer('GET', '/trail/trail_of_bob');
       reload(container);
       await settle(tester);
-      expect(trailRequests('trail_of_eve').length, 3);
+
+      // Unblocked elsewhere while that reload is still on its way; the hold
+      // only applies to the request already sent.
+      server.releaseNewRequests();
+      server.unblockFor('user-me', 'actor-bob');
+      reload(container);
+      await settle(tester);
+      stale.complete();
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsNothing);
+      expect(find.text('trail_of_bob'), findsOneWidget);
       await unmount(tester);
     });
 

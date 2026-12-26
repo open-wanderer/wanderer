@@ -352,6 +352,13 @@ class ModerationTestServer implements HttpClientAdapter {
   Completer<void> holdAnswer(String method, String path) =>
       _holdsAfterAnswer['$method $path'] = Completer<void>();
 
+  /// Lets requests sent from now on answer at once. Those already held stay
+  /// held until their completer is completed.
+  void releaseNewRequests() {
+    _holds.clear();
+    _holdsAfterAnswer.clear();
+  }
+
   String _newBlockId() => 'blk${(++_blockCounter).toString().padLeft(12, '0')}';
 
   String _stamp(int n) {
