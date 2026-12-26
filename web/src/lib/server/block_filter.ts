@@ -115,6 +115,28 @@ export function remoteProfileGate(
 }
 
 /**
+ * Removes viewer_block, at any depth, from what another instance sent, and
+ * returns the same value. Only this server says what the viewer blocked: the
+ * other instance's field names a block the viewer does not have, with an id
+ * that would end up in the path of the unblock request.
+ */
+export function dropViewerBlocks<T>(payload: T): T {
+    // A loop, not recursion: the other instance decides how deep this nests.
+    const pending: unknown[] = [payload];
+    while (pending.length) {
+        const value = pending.pop();
+        if (!value || typeof value !== "object") {
+            continue;
+        }
+        delete (value as { viewer_block?: unknown }).viewer_block;
+        for (const child of Object.values(value)) {
+            pending.push(child);
+        }
+    }
+    return payload;
+}
+
+/**
  * The answer Meilisearch gives for a query that matches nothing, in the
  * paginated or the offset shape depending on how the page was asked for.
  */

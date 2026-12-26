@@ -1,4 +1,4 @@
-import { emptySearchResponse, remoteProfileGate } from '#lib/server/block_filter.ts';
+import { dropViewerBlocks, emptySearchResponse, remoteProfileGate } from '#lib/server/block_filter.ts';
 import { withTrailPreferenceMeiliFilter } from '#lib/server/category_preference_filter.ts';
 import type { TrailSearchResult } from '#lib/models/trail.ts';
 import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
@@ -92,7 +92,7 @@ export async function POST(event: RequestEvent) {
             if (!response.ok) {
                 throw new ClientResponseError({ status: response.status, response: response.json });
             }
-            r = response.json
+            r = dropViewerBlocks(response.json)
 
             r.hits.forEach(h => {
                 h.thumbnail = `${origin}/api/v1/files/trails/${h.id}/${h.thumbnail}`;

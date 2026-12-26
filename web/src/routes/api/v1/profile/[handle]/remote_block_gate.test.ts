@@ -20,6 +20,7 @@ vi.mock("#lib/server/category_preference_filter.ts", () => ({
 import { GET as boundingBox } from "../../trail/bounding-box/+server";
 import { GET as feed } from "./feed/+server";
 import { POST as lists } from "./lists/+server";
+import { POST as trails } from "./trails/+server";
 import { GET as stats } from "./stats/+server";
 
 const viewerBlock = { id: "block000000001", created: "2026-12-01 10:00:00.000Z" };
@@ -32,6 +33,8 @@ const actor = {
 };
 const blockedActor = { ...actor, viewer_block: viewerBlock };
 const reveal = "?show_blocked=actor0000000002";
+// What a modified instance could send along with its own records.
+const theirs = { id: "../trail/abc", created: "2026-12-02 10:00:00.000Z" };
 
 function event(path: string, query = "", body?: unknown) {
     const url = `http://localhost/api/v1/profile/bob/${path}${query}`;
@@ -97,6 +100,31 @@ describe("remote profile lists", () => {
         expect(body.hits.some((hit: object) => "viewer_block" in hit)).toBe(false);
     });
 
+    it("drops the viewer_block the other instance sends", async () => {
+        mocks.fetchExternalJson.mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: { hits: [{ id: "l1", viewer_block: theirs }], totalHits: 1, totalPages: 1 },
+        });
+
+        const body = await (await lists(event("lists", "", { q: "", options }))).json();
+
+        expect(body.hits).toEqual([{ id: "l1" }]);
+    });
+
+    it("replaces the viewer_block the other instance sends when revealed", async () => {
+        mocks.getActorResponseForHandle.mockResolvedValue({ actor: blockedActor });
+        mocks.fetchExternalJson.mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: { hits: [{ id: "l1", viewer_block: theirs }], totalHits: 1, totalPages: 1 },
+        });
+
+        const body = await (await lists(event("lists", reveal, { q: "", options }))).json();
+
+        expect(body.hits[0].viewer_block).toEqual(viewerBlock);
+    });
+
     it("never forwards when the actor lookup fails", async () => {
         mocks.getActorResponseForHandle.mockRejectedValue(new Error("lookup failed"));
         vi.spyOn(console, "error").mockImplementation(() => {});
@@ -158,6 +186,28 @@ describe("remote profile feed", () => {
         expect(body.items.some((item: { expand: { item: object } }) => "viewer_block" in item.expand.item)).toBe(false);
     });
 
+    it("drops the viewer_block the other instance sends, also on nested records", async () => {
+        mocks.fetchExternalJson.mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: {
+                items: [
+                    {
+                        id: "f1",
+                        type: "list",
+                        item: "l1",
+                        viewer_block: theirs,
+                        expand: { item: { id: "l1", viewer_block: theirs, expand: { trails: [{ id: "t1", viewer_block: theirs }] } } },
+                    },
+                ],
+            },
+        });
+
+        const response = await feed(event("feed", "?page=1"));
+
+        expect(await response.text()).not.toContain("viewer_block");
+    });
+
     it("never forwards when the actor lookup fails", async () => {
         mocks.getActorResponseForHandle.mockRejectedValue(new Error("lookup failed"));
         vi.spyOn(console, "error").mockImplementation(() => {});
@@ -166,6 +216,33 @@ describe("remote profile feed", () => {
 
         expect(response.status).toBeGreaterThanOrEqual(400);
         expect(mocks.fetchExternalJson).not.toHaveBeenCalled();
+    });
+});
+
+describe("remote profile trails", () => {
+    const remote = () =>
+        mocks.fetchExternalJson.mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: { hits: [{ id: "t1", thumbnail: "a.jpg", iri: "", viewer_block: theirs }], totalHits: 1 },
+        });
+
+    it("drops the viewer_block the other instance sends", async () => {
+        remote();
+
+        const body = await (await trails(event("trails", "", { q: "" }))).json();
+
+        expect(body.hits).toHaveLength(1);
+        expect(body.hits[0]).not.toHaveProperty("viewer_block");
+    });
+
+    it("replaces the viewer_block the other instance sends when revealed", async () => {
+        mocks.getActorResponseForHandle.mockResolvedValue({ actor: blockedActor });
+        remote();
+
+        const body = await (await trails(event("trails", reveal, { q: "" }))).json();
+
+        expect(body.hits[0].viewer_block).toEqual(viewerBlock);
     });
 });
 
@@ -200,6 +277,19 @@ describe("remote profile stats", () => {
 
         expect(await (await stats(event("stats"))).json()).toHaveLength(1);
         expect(mocks.fetchExternalJson).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops the viewer_block the other instance sends", async () => {
+        mocks.fetchExternalJson.mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: [{ id: "s1", source: "completed_trail", photos: [], viewer_block: theirs }],
+        });
+
+        const body = await (await stats(event("stats"))).json();
+
+        expect(body).toHaveLength(1);
+        expect(body[0]).not.toHaveProperty("viewer_block");
     });
 
     it("never forwards when the actor lookup fails", async () => {

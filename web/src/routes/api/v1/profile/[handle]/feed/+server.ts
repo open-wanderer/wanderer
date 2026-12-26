@@ -1,5 +1,5 @@
 import { RecordListOptionsSchema } from '#lib/models/api/base_schema.ts';
-import { remoteProfileGate, revealedActorId } from '#lib/server/block_filter.ts';
+import { dropViewerBlocks, remoteProfileGate, revealedActorId } from '#lib/server/block_filter.ts';
 import { type FeedItem } from '#lib/models/feed.ts';
 import type { Trail } from '#lib/models/trail.ts';
 import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
@@ -98,7 +98,7 @@ export async function GET(event: RequestEvent) {
             if (!response.ok) {
                 throw new ClientResponseError({ status: response.status, response: response.json });
             }
-            feed = response.json
+            feed = dropViewerBlocks(response.json)
 
             feed.items.forEach(f => {
                 if (gate === "revealed" && f.expand?.item) {

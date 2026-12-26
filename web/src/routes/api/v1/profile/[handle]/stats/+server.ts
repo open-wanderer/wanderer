@@ -3,7 +3,7 @@ import type { StatisticActivity } from '#lib/models/statistic_activity.ts';
 import type { Subcategory } from '#lib/models/subcategory.ts';
 import type { SummitLog } from '#lib/models/summit_log.ts';
 import type { Trail } from '#lib/models/trail.ts';
-import { remoteProfileGate, revealedActorId } from '#lib/server/block_filter.ts';
+import { dropViewerBlocks, remoteProfileGate, revealedActorId } from '#lib/server/block_filter.ts';
 import {
     buildCompletedTrailFilter,
     buildSummitLogStatisticsFilter,
@@ -152,7 +152,7 @@ export async function GET(event: RequestEvent) {
             if (!response.ok) {
                 throw new ClientResponseError({ status: response.status, response: response.json });
             }
-            const remoteActivities: Array<StatisticActivity | SummitLog> = response.json
+            const remoteActivities: Array<StatisticActivity | SummitLog> = dropViewerBlocks(response.json)
             activities = remoteActivities.map((activity) =>
                 'source' in activity
                     ? activity

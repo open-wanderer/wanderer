@@ -138,6 +138,14 @@ describe("blocks_delete", () => {
         expect(request.mock.calls[0]).toEqual(["/api/v1/block/block0000000001", { method: "DELETE" }]);
     });
 
+    it("keeps an id with path characters inside the block route", async () => {
+        const request = fetchReturning(Response.json({ acknowledged: true }));
+
+        await blocks_delete({ id: "../trail/abc" }, request);
+
+        expect(request.mock.calls[0][0]).toBe("/api/v1/block/..%2Ftrail%2Fabc");
+    });
+
     it("throws an APIError on failure", async () => {
         const request = fetchReturning(Response.json({ message: "Not found." }, { status: 404 }));
         const block = new Block("me", TARGET);

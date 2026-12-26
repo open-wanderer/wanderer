@@ -73,7 +73,7 @@ export async function blocks_create(blocked: string, f: Fetch = fetch): Promise<
 }
 
 export async function blocks_delete(block: Pick<Block, "id">, f: Fetch = fetch): Promise<void> {
-    const r = await f("/api/v1/block/" + block.id, { method: "DELETE" });
+    const r = await f("/api/v1/block/" + encodeURIComponent(block.id!), { method: "DELETE" });
 
     if (!r.ok) {
         throw await failure(r);
