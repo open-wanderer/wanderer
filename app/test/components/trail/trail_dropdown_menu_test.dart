@@ -158,7 +158,7 @@ Widget _harness(
   bool online = true,
   bool noticeMenu = false,
   ValueChanged<ViewerBlock?>? onBlocked,
-  VoidCallback? onUnblocked,
+  ValueChanged<String>? onUnblocked,
   // Receives what the report route was opened with. The menu then runs on a
   // router that has that route.
   void Function(Object? extra)? onReport,

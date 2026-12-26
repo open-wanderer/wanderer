@@ -70,6 +70,10 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
   /// of the lists until their reload lands. Only this screen holds it.
   String? _hiddenAuthorId;
 
+  /// The block lifted from this screen. An answer on screen can still name it,
+  /// also after the reload that follows the unblock failed.
+  String? _liftedBlockId;
+
   @override
   void initState() {
     super.initState();
@@ -77,11 +81,12 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     ref.listenManual(contentRefreshProvider, (_, _) => _reloadServerTrail());
   }
 
-  /// Loads the server's trail again on a refresh. A trail on this device or
-  /// not uploaded yet is left alone, and so is one that is loading. The trail
-  /// on screen stays until the answer replaces it.
+  /// Loads the server's trail again on a refresh, also for a trail on this
+  /// device, whose menu follows the block of the answer. A trail not uploaded
+  /// yet is left alone, and so is one that is loading. The trail on screen
+  /// stays until the answer replaces it.
   Future<void> _reloadServerTrail() async {
-    if (widget.localId != null || _isDownloadedId(widget.id)) return;
+    if (widget.localId != null) return;
     final id = widget.id;
     if (ref.read(trailProvider(id)).isLoading) return;
     final signal = ref.read(contentRefreshProvider);
@@ -190,7 +195,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     // The server answers a request for a blocked author's trail like any
     // other and adds the viewer's block to it, so the first answer decides. A
     // trail on this device is shown whatever the answer says.
-    final loaded = trailAsync.value;
+    final loaded = _withoutLifted(trailAsync.value);
     final blockMadeHere = _madeHereFor(loaded);
     final ownActorId = ref.watch(authProvider.select((a) => a.value?.actorId));
     final view = loaded == null
@@ -222,7 +227,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     // so an optimistic like never flashes the mock.
     return _buildScreen(
       context,
-      trailAsync.value,
+      loaded,
       // A reload that fails leaves the trail on screen.
       panel: AsyncLoader<Trail>(
         asyncValue: trailAsync.hasError && trailAsync.hasValue
@@ -256,6 +261,13 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     );
   }
 
+  /// [trail] without the block that was lifted from this screen.
+  Trail? _withoutLifted(Trail? trail) {
+    final lifted = _liftedBlockId;
+    if (lifted == null || trail?.viewerBlock?.id != lifted) return trail;
+    return trail!.copyWith(viewerBlock: null);
+  }
+
   /// The block made from this screen for [trail], or null when none was made
   /// for it or its record carries a block of its own.
   ViewerBlock? _madeHereFor(Trail? trail) {
@@ -278,12 +290,15 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
         (made != null && made.trailId == trail.id ? made.block.id : null);
     if (blockId == null) return;
     final done = await unblock(actorId: authorId, acct: acct, blockId: blockId);
-    if (done && mounted) {
-      setState(() {
-        _madeHere = null;
-        _hiddenAuthorId = null;
-      });
-    }
+    if (done && mounted) _forgetBlock(blockId);
+  }
+
+  void _forgetBlock(String blockId) {
+    setState(() {
+      _madeHere = null;
+      _hiddenAuthorId = null;
+      _liftedBlockId = blockId;
+    });
   }
 
   bool _availableOffline(Trail trail) => ref
@@ -371,11 +386,8 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
     if (mounted) focusNotice();
   }
 
-  void _onAuthorUnblocked() {
-    setState(() {
-      _madeHere = null;
-      _hiddenAuthorId = null;
-    });
+  void _onAuthorUnblocked(String blockId) {
+    _forgetBlock(blockId);
     focusHeading();
   }
 
@@ -438,6 +450,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
                   trail: trail,
                   availableOffline: availableOffline,
                   isBlockedNotice: isNotice,
+                  liftedBlockId: _liftedBlockId,
                   onBlocked: _onAuthorBlocked,
                   onUnblocked: _onAuthorUnblocked,
                 ),

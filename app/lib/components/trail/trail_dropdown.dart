@@ -61,8 +61,12 @@ class TrailDropdown extends ConsumerStatefulWidget {
   /// the menu can hand over, so it passes null.
   final ValueChanged<ViewerBlock?>? onBlocked;
 
-  /// Called after the author of the trail was unblocked from this menu.
-  final VoidCallback? onUnblocked;
+  /// Called after the author of the trail was unblocked from this menu, with
+  /// the id of the block that was lifted.
+  final ValueChanged<String>? onUnblocked;
+
+  /// The block the screen lifted, which the menu drops if it still holds it.
+  final String? liftedBlockId;
 
   const TrailDropdown({
     super.key,
@@ -71,6 +75,7 @@ class TrailDropdown extends ConsumerStatefulWidget {
     this.isBlockedNotice = false,
     this.onBlocked,
     this.onUnblocked,
+    this.liftedBlockId,
   });
 
   @override
@@ -86,7 +91,8 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
   void didUpdateWidget(TrailDropdown oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.trail.id != widget.trail.id ||
-        widget.trail.viewerBlock != null) {
+        widget.trail.viewerBlock != null ||
+        (_madeBlock != null && _madeBlock!.id == widget.liftedBlockId)) {
       _madeBlock = null;
     }
   }
@@ -552,7 +558,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
     );
     if (!done || !mounted) return;
     setState(() => _madeBlock = null);
-    widget.onUnblocked?.call();
+    widget.onUnblocked?.call(blockId);
   }
 
   /// Mirrors `settings_offline_regions_screen.dart`'s `_onDeleteRegion`
