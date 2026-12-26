@@ -104,6 +104,13 @@ void main() {
       expect(await service.unblock('abc'), BlockOutcome.failed);
     });
 
+    test('an id with path characters stays inside the block route', () async {
+      await service.unblock('../trail/abc');
+
+      final sent = server.requestsOf('DELETE', '/');
+      expect(sent.map((r) => r.path), ['/block/..%2Ftrail%2Fabc']);
+    });
+
     test('an empty id sends nothing', () async {
       expect(await service.unblock(''), BlockOutcome.failed);
       expect(server.requestsOf('DELETE', '/block'), isEmpty);

@@ -84,7 +84,10 @@ class BlockService {
   }) async {
     if (blockId.isEmpty) return BlockOutcome.failed;
     try {
-      await _dio.delete<dynamic>('/block/$blockId', cancelToken: cancelToken);
+      await _dio.delete<dynamic>(
+        '/block/${Uri.encodeComponent(blockId)}',
+        cancelToken: cancelToken,
+      );
       return BlockOutcome.done;
     } catch (err) {
       if (_isCancelled(err)) return BlockOutcome.superseded;
