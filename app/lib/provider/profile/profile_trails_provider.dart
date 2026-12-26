@@ -118,11 +118,16 @@ class ProfileTrailsNotifier extends _$ProfileTrailsNotifier
         preferredUsername != null &&
         handle == '@$preferredUsername';
 
-    return _fetchAndMerge(
-      local: _readOwnLocal(_q, filter),
-      page: 1,
-      q: _q,
-      filter: filter,
+    return buildPages(
+      (replaced) => _fetchAndMerge(
+        local: _readOwnLocal(_q, filter),
+        page: 1,
+        q: _q,
+        filter: filter,
+        // A reload that cannot reach the server leaves the list it was to
+        // replace, rather than cutting it down to what is on this device.
+        keepOnFailure: replaced != null && !replaced.offline,
+      ),
     );
   }
 
@@ -264,6 +269,7 @@ class ProfileTrailsNotifier extends _$ProfileTrailsNotifier
     required int page,
     required String q,
     TrailFilter? filter,
+    bool keepOnFailure = false,
   }) async {
     List<TrailSearchResult> networkTrails = const [];
     int resultPage = 1;
@@ -284,7 +290,7 @@ class ProfileTrailsNotifier extends _$ProfileTrailsNotifier
       resultPage = fetched.page;
       totalPages = fetched.totalPages;
     } on DioException catch (_) {
-      if (!_isOwnHandle) rethrow;
+      if (!_isOwnHandle || keepOnFailure) rethrow;
       offline = true;
     }
 

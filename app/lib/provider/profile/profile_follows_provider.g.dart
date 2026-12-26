@@ -53,7 +53,7 @@ final class ProfileFollowsNotifierProvider
 }
 
 String _$profileFollowsNotifierHash() =>
-    r'2f37ccbb83e1d844719f88a818f860d6d9146f73';
+    r'957cc751cd6bf4ce3e0dcccadaea2da26084e2b9';
 
 final class ProfileFollowsNotifierFamily extends $Family
     with

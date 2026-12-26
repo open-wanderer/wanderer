@@ -51,7 +51,7 @@ final class ProfileTrailsNotifierProvider
 }
 
 String _$profileTrailsNotifierHash() =>
-    r'86734b1ff7688291712b351eb203ddff72faf6a5';
+    r'9ae215a99be4958c8ad46aab230e4be05c443c62';
 
 final class ProfileTrailsNotifierFamily extends $Family
     with

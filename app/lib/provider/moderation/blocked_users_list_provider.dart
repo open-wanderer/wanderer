@@ -74,8 +74,8 @@ class BlockedUsersListState implements PagedState {
 
 /// The users the signed-in account blocked, newest block first, page by page.
 ///
-/// The list opens with the first page and loads again from the start when a
-/// block or unblock was made anywhere in the app.
+/// The list opens with the first page. After a block or unblock made anywhere
+/// in the app, the pages it holds are loaded again.
 @Riverpod(retry: blockedUsersListRetry)
 class BlockedUsersList extends _$BlockedUsersList
     with PagedLoadMore<BlockedUsersListState> {
@@ -95,11 +95,15 @@ class BlockedUsersList extends _$BlockedUsersList
 
     final accountId = ref.watch(authProvider.select((a) => a.value?.id));
     ref.listen(contentRefreshProvider, (_, _) {
-      if (!_ownChange) ref.invalidateSelf();
+      if (_ownChange) {
+        ignoreRefresh();
+      } else {
+        ref.invalidateSelf();
+      }
     });
 
     if (accountId == null) return const BlockedUsersListState(users: []);
-    return _fetchPage(null, 1);
+    return buildPages((_) => _fetchPage(null, 1));
   }
 
   @override

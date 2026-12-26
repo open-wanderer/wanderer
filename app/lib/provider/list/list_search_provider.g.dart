@@ -34,7 +34,7 @@ final class ListSearchNotifierProvider
 }
 
 String _$listSearchNotifierHash() =>
-    r'8c403ccf1e8c24ca02db252eccac00026ea64e23';
+    r'4505f396981365086ebb2dac7d9a0319893340ed';
 
 abstract class _$ListSearchNotifier extends $AsyncNotifier<ListSearchState> {
   FutureOr<ListSearchState> build();

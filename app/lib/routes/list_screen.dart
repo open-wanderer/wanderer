@@ -169,6 +169,9 @@ class _ListScreenState extends ConsumerState<ListScreen> {
                     : AsyncLoader<ListSearchState>(
                         asyncValue: shown,
                         mockData: ListSearchState.mock(),
+                        // A refresh reload keeps the rows, and with them
+                        // the scroll position.
+                        keepValueWhileLoading: _keepRowsOnError,
                         builder: (state) {
                           final lists = state.lists;
                           if (lists.isEmpty && !state.hasMore) {

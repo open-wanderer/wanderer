@@ -53,7 +53,7 @@ class ProfileListsNotifier extends _$ProfileListsNotifier
     _showBlocked = showBlocked;
     resetPaging();
     ref.watch(listFilterProvider('profile_list_$handle'));
-    return await _fetchPage(handle: handle, page: 1, q: _q);
+    return buildPages((_) => _fetchPage(handle: handle, page: 1, q: _q));
   }
 
   Future<void> search(String q) async {

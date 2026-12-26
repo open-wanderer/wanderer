@@ -205,6 +205,17 @@ void main() {
     await settle(tester);
   }
 
+  ScrollPosition listPosition(WidgetTester tester) => tester
+      .state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(ListView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      )
+      .position;
+
   Future<void> scrollToEnd(WidgetTester tester) async {
     for (var i = 0; i < 8; i++) {
       await tester.drag(find.byType(ListView).last, const Offset(0, -500));
@@ -356,6 +367,50 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('a reload after the signal keeps the loaded pages and the '
+        'scroll position', (tester) async {
+      server.trails.addAll([
+        for (var i = 9; i <= 12; i++)
+          TestTrail('trail_${i}_of_bob', 'actor-bob'),
+      ]);
+      server.profilePageSize = 4;
+      final container = await pump(
+        tester,
+        location: _trailsPath,
+        size: const Size(800, 700),
+      );
+      await scrollToEnd(tester);
+      final offset = listPosition(tester).pixels;
+      final extent = listPosition(tester).maxScrollExtent;
+      final before = server.requestsOf('POST', _trailsPath).length;
+
+      container.read(contentRefreshProvider.notifier).reload();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(listPosition(tester).pixels, offset);
+      await settle(tester);
+
+      expect(server.requestsOf('POST', _trailsPath).length, before + 3);
+      expect(listPosition(tester).maxScrollExtent, extent);
+      expect(listPosition(tester).pixels, offset);
+      expect(find.text('trail_12_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a reload of the own trails without a connection keeps the '
+        'rows of the server', (tester) async {
+      server.trails.add(const TestTrail('trail_of_mine', 'actor-me'));
+      final container = await pump(tester, location: '/profile/@tester/trails');
+      expect(find.text('trail_of_mine'), findsOneWidget);
+      server.respondWith('POST', '/profile/@tester/trails', 500);
+
+      container.read(contentRefreshProvider.notifier).reload();
+      await settle(tester);
+
+      expect(find.text('trail_of_mine'), findsOneWidget);
+      expect(find.textContaining("saved on this device"), findsNothing);
+      await unmount(tester);
+    });
+
     testWidgets('an unsynced own trail shows', (tester) async {
       final unsynced = Trail.empty().copyWith(
         name: 'Unsynced Trail',
@@ -479,6 +534,30 @@ void main() {
       await settle(tester);
 
       expect(find.text('list_1_of_bob'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a reload after the signal keeps the loaded pages and the '
+        'scroll position', (tester) async {
+      server.lists.addAll([
+        for (var i = 9; i <= 12; i++) TestList('list_${i}_of_bob', 'actor-bob'),
+      ]);
+      server.profilePageSize = 4;
+      final container = await pump(
+        tester,
+        location: _listsPath,
+        size: const Size(800, 700),
+      );
+      await scrollToEnd(tester);
+      final offset = listPosition(tester).pixels;
+      final before = server.requestsOf('POST', _listsPath).length;
+
+      container.read(contentRefreshProvider.notifier).reload();
+      await settle(tester);
+
+      expect(server.requestsOf('POST', _listsPath).length, before + 3);
+      expect(listPosition(tester).pixels, offset);
+      expect(find.text('list_12_of_bob'), findsOneWidget);
       await unmount(tester);
     });
 

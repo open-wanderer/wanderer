@@ -51,7 +51,7 @@ final class ProfileListsNotifierProvider
 }
 
 String _$profileListsNotifierHash() =>
-    r'2ee11005137d061e4efd5c8eaaea421b1ac89022';
+    r'5c9cdb6eb2245e638e009b67a1da1a94babf7bd5';
 
 final class ProfileListsNotifierFamily extends $Family
     with

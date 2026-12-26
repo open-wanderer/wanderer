@@ -53,7 +53,7 @@ class ProfileFeedNotifier extends _$ProfileFeedNotifier
     _handle = handle;
     _showBlocked = showBlocked;
     resetPaging();
-    return await _fetchPage(handle: handle, page: 1);
+    return buildPages((_) => _fetchPage(handle: handle, page: 1));
   }
 
   @override

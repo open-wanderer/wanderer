@@ -10,25 +10,22 @@ part of 'blocked_users_list_provider.dart';
 // ignore_for_file: type=lint, type=warning
 /// The users the signed-in account blocked, newest block first, page by page.
 ///
-/// The screen has its own list instead of reading the block set: the set is
-/// complete or missing, while this list opens with the first page and works
-/// when the set could not be loaded. The set only tells it who left or joined.
+/// The list opens with the first page. After a block or unblock made anywhere
+/// in the app, the pages it holds are loaded again.
 
 @ProviderFor(BlockedUsersList)
 final blockedUsersListProvider = BlockedUsersListProvider._();
 
 /// The users the signed-in account blocked, newest block first, page by page.
 ///
-/// The screen has its own list instead of reading the block set: the set is
-/// complete or missing, while this list opens with the first page and works
-/// when the set could not be loaded. The set only tells it who left or joined.
+/// The list opens with the first page. After a block or unblock made anywhere
+/// in the app, the pages it holds are loaded again.
 final class BlockedUsersListProvider
     extends $AsyncNotifierProvider<BlockedUsersList, BlockedUsersListState> {
   /// The users the signed-in account blocked, newest block first, page by page.
   ///
-  /// The screen has its own list instead of reading the block set: the set is
-  /// complete or missing, while this list opens with the first page and works
-  /// when the set could not be loaded. The set only tells it who left or joined.
+  /// The list opens with the first page. After a block or unblock made anywhere
+  /// in the app, the pages it holds are loaded again.
   BlockedUsersListProvider._()
     : super(
         from: null,
@@ -48,13 +45,12 @@ final class BlockedUsersListProvider
   BlockedUsersList create() => BlockedUsersList();
 }
 
-String _$blockedUsersListHash() => r'659905152e6343d276cdf7be8ed86fc16a403757';
+String _$blockedUsersListHash() => r'9f0bd1e5edfa151e1fb6a3c98141881541e93e5d';
 
 /// The users the signed-in account blocked, newest block first, page by page.
 ///
-/// The screen has its own list instead of reading the block set: the set is
-/// complete or missing, while this list opens with the first page and works
-/// when the set could not be loaded. The set only tells it who left or joined.
+/// The list opens with the first page. After a block or unblock made anywhere
+/// in the app, the pages it holds are loaded again.
 
 abstract class _$BlockedUsersList
     extends $AsyncNotifier<BlockedUsersListState> {

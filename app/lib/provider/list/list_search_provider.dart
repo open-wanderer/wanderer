@@ -36,7 +36,7 @@ class ListSearchNotifier extends _$ListSearchNotifier
   @override
   FutureOr<ListSearchState> build() async {
     resetPaging();
-    return await _fetchPage(page: 1);
+    return buildPages((_) => _fetchPage(page: 1));
   }
 
   @override

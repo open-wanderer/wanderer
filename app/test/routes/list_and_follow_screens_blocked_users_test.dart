@@ -252,6 +252,45 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('a reload after the signal keeps the loaded pages and the '
+        'scroll position', (tester) async {
+      server.listPageSize = 8;
+      server.lists
+        ..clear()
+        ..addAll([
+          for (var i = 1; i <= 24; i++) TestList('l-eve$i', 'actor-eve'),
+        ]);
+      final container = await pump(tester, const ListScreen());
+      ScrollPosition position() => tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(ListView).last,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      for (var i = 0; i < 12; i++) {
+        await tester.drag(find.byType(ListView).last, const Offset(0, -900));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await settle(tester);
+      final offset = position().pixels;
+      final extent = position().maxScrollExtent;
+      final before = searches('/search/lists');
+
+      reload(container);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(position().pixels, offset);
+      await settle(tester);
+
+      expect(searches('/search/lists'), before + 3);
+      expect(position().pixels, offset);
+      expect(position().maxScrollExtent, extent);
+      await unmount(tester);
+    });
+
     testWidgets('nothing left and no further page shows the empty state', (
       tester,
     ) async {

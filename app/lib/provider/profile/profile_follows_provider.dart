@@ -42,7 +42,7 @@ class ProfileFollowsNotifier extends _$ProfileFollowsNotifier
   @override
   FutureOr<ProfileFollowsState> build(String handle, String type) async {
     resetPaging();
-    return await _fetchPage(page: 1);
+    return buildPages((_) => _fetchPage(page: 1));
   }
 
   @override

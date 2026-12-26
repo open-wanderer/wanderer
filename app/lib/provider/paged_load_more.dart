@@ -1,4 +1,5 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
 
 /// How much unseen content may remain below the viewport before the next page
 /// is fetched, in logical pixels -- roughly three quarters of a phone screen.
@@ -72,6 +73,45 @@ mixin PagedLoadMore<S extends PagedState> on AnyNotifier<AsyncValue<S>, S> {
   void resetPaging() {
     _generation++;
     _inFlight = false;
+  }
+
+  /// The refresh count the last build ran under, or null before the first one.
+  int? _seenRefresh;
+
+  /// Whether the last build was a reload after the refresh signal.
+  bool _isReload = false;
+
+  /// Takes the current refresh signal as handled, for a change that the list
+  /// has already applied in place.
+  void ignoreRefresh() => _seenRefresh = ref.read(contentRefreshProvider);
+
+  /// The list for `build()`: page 1 from [fetchFirstPage].
+  ///
+  /// When the refresh signal has fired since the last build, further pages
+  /// follow until the list is as long as the one it replaces, and it is
+  /// published in one piece, so a reload does not cut a scrolled list back to
+  /// its start. Any other build starts at page 1. [fetchFirstPage] is handed
+  /// the list such a reload replaces, and null otherwise.
+  Future<S> buildPages(Future<S> Function(S? replaced) fetchFirstPage) async {
+    final generation = _generation;
+    final signal = ref.read(contentRefreshProvider);
+    // A retry of a reload that failed is still that reload.
+    _isReload =
+        _seenRefresh != null &&
+        (signal != _seenRefresh || (_isReload && state.retrying));
+    _seenRefresh = signal;
+    final replaced = _isReload ? state.value : null;
+
+    var list = await fetchFirstPage(replaced);
+    final pages = replaced?.page ?? 1;
+    for (var page = 2; page <= pages; page++) {
+      if (generation != _generation || !list.hasMore || !canLoadMore(list)) {
+        break;
+      }
+      list = await appendPage(list, page);
+    }
+    // A search may have published its own list while this one was fetched.
+    return generation == _generation ? list : state.value ?? list;
   }
 
   /// Fetches [nextPage] and returns [current] with that page merged in.
