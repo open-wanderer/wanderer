@@ -35,10 +35,9 @@ class ContentActionsMenu extends ConsumerStatefulWidget {
   /// from it and lifts that block.
   final ViewerBlock? viewerBlock;
 
-  /// Called after a block went through, with the block that was created. A
-  /// block made from the report form creates none the menu can hand over, so
-  /// it passes null.
-  final ValueChanged<ViewerBlock?>? onBlocked;
+  /// Called after a block made from this menu or from the report form it opens
+  /// went through, with the block that was created.
+  final ValueChanged<ViewerBlock>? onBlocked;
 
   /// Called after the author was unblocked.
   final VoidCallback? onUnblocked;
@@ -222,13 +221,15 @@ class _ContentActionsMenuState extends ConsumerState<ContentActionsMenu> {
       case _ContentAction.report:
         final target = _target;
         if (target == null) return;
-        final blockedFromReport = await openReport(
+        final block = await openReport(
           context,
           ref,
           target,
           toastOnBlocked: widget.toastOnBlocked,
         );
-        if (blockedFromReport) widget.onBlocked?.call(null);
+        if (block == null) return;
+        if (mounted) setState(() => _madeBlock = block);
+        widget.onBlocked?.call(block);
       case _ContentAction.block:
         final block = await confirmAndBlockUser(
           context,

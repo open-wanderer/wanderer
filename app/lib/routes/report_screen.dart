@@ -17,6 +17,7 @@ import 'package:wanderer/components/moderation/report_category_group.dart';
 import 'package:wanderer/components/moderation/report_image_field.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/report.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/moderation/content_refresh_provider.dart';
@@ -26,22 +27,23 @@ import 'package:wanderer/services/report_service.dart';
 import 'package:wanderer/theme/colors.dart';
 import 'package:wanderer/util/format.dart';
 
-/// Opens the report form for [target] and resolves to whether the author was
-/// blocked from it. Offline, nothing opens and the offline toast shows.
+/// Opens the report form for [target] and resolves to the block of its author
+/// made from it, or null when none was. Offline, nothing opens and the offline
+/// toast shows.
 ///
 /// With [toastOnBlocked] a block made from the form is confirmed by a toast
 /// once the form is closed, for screens that stay as they are.
-Future<bool> openReport(
+Future<ViewerBlock?> openReport(
   BuildContext context,
   WidgetRef ref,
   ReportTarget target, {
   bool toastOnBlocked = false,
 }) async {
   final l10n = AppLocalizations.of(context)!;
-  if (!guardOnline(ref, l10n)) return false;
+  if (!guardOnline(ref, l10n)) return null;
   final toasts = ref.read(toastProvider.notifier);
-  final blocked = await context.push<bool>('/report', extra: target) ?? false;
-  if (blocked && toastOnBlocked) {
+  final block = await context.push<ViewerBlock>('/report', extra: target);
+  if (block != null && toastOnBlocked) {
     toasts.add(
       userBlockedToast(
         l10n,
@@ -49,7 +51,7 @@ Future<bool> openReport(
       ),
     );
   }
-  return blocked;
+  return block;
 }
 
 /// The name of the report action for [kind]: the menu item and the screen
@@ -193,7 +195,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
 
   void _close() {
     if (_blocking) return;
-    context.pop(false);
+    context.pop();
   }
 
   Future<void> _block() async {
@@ -221,7 +223,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     switch (result.outcome) {
       case BlockOutcome.done:
         ref.read(contentRefreshProvider.notifier).reload();
-        context.pop(true);
+        context.pop(result.block);
       case BlockOutcome.superseded:
         setState(() => _blocking = false);
         _close();

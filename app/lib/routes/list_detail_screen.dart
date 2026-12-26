@@ -75,10 +75,6 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
   /// next load, and the screen no longer shows it as blocked.
   String? _liftedBlockId;
 
-  /// Whether focus goes to the notice once a load shows the block, after a
-  /// block that came with no block to show at once.
-  bool _focusNoticeOnAnswer = false;
-
   @override
   void clearRevealed() {
     _revealedList = null;
@@ -162,10 +158,6 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
       setState(() => _madeHere = null);
     }
     endRevealIfUnblocked(list.viewerBlock ?? _madeHere?.block);
-    if (_focusNoticeOnAnswer && list.viewerBlock != null) {
-      _focusNoticeOnAnswer = false;
-      focusNotice();
-    }
   }
 
   /// The block that covers the author of [list] as far as this screen knows:
@@ -181,12 +173,9 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
     return block != null && block.id == _liftedBlockId ? null : block;
   }
 
-  void _onBlocked(WandererList list, ViewerBlock? block) {
+  void _onBlocked(WandererList list, ViewerBlock block) {
     final authorId = list.summaryAuthorActorId;
-    if (block == null || authorId == null) {
-      _focusNoticeOnAnswer = true;
-      return;
-    }
+    if (authorId == null) return;
     setState(() {
       _madeHere = (authorId: authorId, block: block);
       _liftedBlockId = null;

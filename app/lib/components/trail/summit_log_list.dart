@@ -9,6 +9,7 @@ import 'package:wanderer/components/trail/summit_log_elevation_menu.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/summit_log.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/trail/summit_log_provider.dart';
 import 'package:wanderer/util/async_value.dart';
@@ -26,7 +27,7 @@ class SummitLogList extends ConsumerStatefulWidget {
 
   /// Called after the author of the trail was blocked from a log, when the
   /// screen turns into the notice.
-  final VoidCallback? onTrailAuthorBlocked;
+  final ValueChanged<ViewerBlock>? onTrailAuthorBlocked;
 
   /// The author blocked on this screen, whose logs stay out of the list until
   /// a fresh answer replaces the one they were taken out of.
@@ -111,10 +112,15 @@ class _SummitLogListState extends ConsumerState<SummitLogList> {
   bool _blocksTrailAuthor(String authorId) =>
       authorId == widget.trail.summaryAuthorActorId && !widget.availableOffline;
 
-  void _onBlocked(List<String> before, int origin, String authorId) {
+  void _onBlocked(
+    List<String> before,
+    int origin,
+    String authorId,
+    ViewerBlock block,
+  ) {
     if (authorId.isNotEmpty) widget.onRowAuthorBlocked?.call(authorId);
     if (_blocksTrailAuthor(authorId)) {
-      widget.onTrailAuthorBlocked?.call();
+      widget.onTrailAuthorBlocked?.call(block);
       return;
     }
     focusAfterFrame(() {
@@ -192,10 +198,11 @@ class _SummitLogListState extends ConsumerState<SummitLogList> {
                     toastOnBlocked: !_blocksTrailAuthor(
                       summitlogs[i].expand?.author?.id ?? '',
                     ),
-                    onAuthorBlocked: () => _onBlocked(
+                    onAuthorBlocked: (block) => _onBlocked(
                       ids,
                       i,
                       summitlogs[i].expand?.author?.id ?? '',
+                      block,
                     ),
                   ),
               ],

@@ -7,6 +7,7 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/comment.dart';
 import 'package:wanderer/models/report.dart';
 import 'package:timeago/timeago.dart' as timeago;
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/moderation/author_label.dart';
@@ -18,7 +19,7 @@ class CommentCard extends ConsumerWidget {
   final bool toastOnBlocked;
 
   /// Called after the author of the comment was blocked from its menu.
-  final VoidCallback? onAuthorBlocked;
+  final ValueChanged<ViewerBlock>? onAuthorBlocked;
 
   /// Focus node of the menu trigger, so the list can move focus to it.
   final FocusNode? menuFocusNode;
@@ -81,9 +82,7 @@ class CommentCard extends ConsumerWidget {
                       triggerLabel: l10n.comment_actions_label(
                         actorHandle(author.preferredUsername, author.domain),
                       ),
-                      onBlocked: onAuthorBlocked == null
-                          ? null
-                          : (_) => onAuthorBlocked!(),
+                      onBlocked: onAuthorBlocked,
                     ),
                 ],
               ),

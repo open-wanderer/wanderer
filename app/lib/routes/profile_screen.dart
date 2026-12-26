@@ -58,10 +58,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   /// next load, and the screen no longer shows it as blocked.
   String? _liftedBlockId;
 
-  /// Whether focus goes to the notice once a load shows the block, after a
-  /// block that came with no block to show at once.
-  bool _focusNoticeOnAnswer = false;
-
   bool get isOwn => widget.handle == null;
 
   /// Resolves the handle to use for data providers.
@@ -157,10 +153,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       setState(() => _madeHere = null);
     }
     endRevealIfUnblocked(actor.viewerBlock ?? _madeHere?.block);
-    if (_focusNoticeOnAnswer && actor.viewerBlock != null) {
-      _focusNoticeOnAnswer = false;
-      focusNotice();
-    }
   }
 
   /// The block that covers [actor] as far as this screen knows: the one the
@@ -174,11 +166,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     return block != null && block.id == _liftedBlockId ? null : block;
   }
 
-  void _onBlocked(Actor actor, ViewerBlock? block) {
-    if (block == null) {
-      _focusNoticeOnAnswer = true;
-      return;
-    }
+  void _onBlocked(Actor actor, ViewerBlock block) {
     setState(() {
       _madeHere = (actorId: actor.id, block: block);
       _liftedBlockId = null;

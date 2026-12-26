@@ -16,6 +16,7 @@ import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/summit_log.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
@@ -100,7 +101,7 @@ class _Host extends StatelessWidget {
   final Trail trail;
   final FocusNode tabBarFocus;
   final bool availableOffline;
-  final VoidCallback onTrailAuthorBlocked;
+  final ValueChanged<ViewerBlock> onTrailAuthorBlocked;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -192,7 +193,7 @@ void main() {
             trail: trail,
             tabBarFocus: tabBarFocus,
             availableOffline: availableOffline,
-            onTrailAuthorBlocked: () => trailAuthorBlocked++,
+            onTrailAuthorBlocked: (_) => trailAuthorBlocked++,
             revealedAuthorId: revealedAuthorId,
             extra: extra,
           ),
@@ -593,7 +594,9 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('offers Block on a comment whose record carries no block', (tester) async {
+    testWidgets('offers Block on a comment whose record carries no block', (
+      tester,
+    ) async {
       await pump(tester, revealedAuthorId: 'actor-bob');
 
       await openMenu(tester, comment('@ann'));

@@ -145,7 +145,7 @@ class _HostState extends State<_Host> {
             trail: widget.trail,
             availableOffline: false,
             tabBarFocus: widget.tabBarFocus,
-            onTrailAuthorBlocked: () {},
+            onTrailAuthorBlocked: (_) {},
             hiddenAuthorId: _hiddenAuthorId,
             onRowAuthorBlocked: (id) => setState(() => _hiddenAuthorId = id),
             onHiddenAuthorReloaded: () =>
@@ -155,7 +155,7 @@ class _HostState extends State<_Host> {
             trail: widget.trail,
             availableOffline: false,
             tabBarFocus: widget.tabBarFocus,
-            onTrailAuthorBlocked: () {},
+            onTrailAuthorBlocked: (_) {},
             hiddenAuthorId: _hiddenAuthorId,
             onRowAuthorBlocked: (id) => setState(() => _hiddenAuthorId = id),
             onHiddenAuthorReloaded: () =>
@@ -641,6 +641,56 @@ void main() {
       expect(focusedText('You blocked this user'), findsOneWidget);
       await unmount(tester);
     });
+
+    for (final (screen, location, item, path) in [
+      ('list', '/list/list_of_bob', 'Report list', '/list/list_of_bob'),
+      (
+        'profile',
+        '/profile/@bob@other.example',
+        'Report profile',
+        '/profile/@bob@other.example',
+      ),
+    ]) {
+      Future<void> blockFromReport(WidgetTester tester) async {
+        await openScreenMenu(tester);
+        await tester.tap(menuItem(item));
+        await tester.pumpAndSettle();
+        await sendReport(tester);
+        await tester.tap(find.text('Block user'));
+        await settle(tester);
+      }
+
+      testWidgets('a block turns the $screen into the notice before it is read '
+          'again', (tester) async {
+        await pump(tester, location: location);
+        final before = server.requestsOf('GET', path).length;
+        final reload = server.hold('GET', path);
+
+        await blockFromReport(tester);
+
+        expect(server.requestsOf('GET', path).length, greaterThan(before));
+        expect(find.byType(BlockedNotice), findsOneWidget);
+        expect(focusedText('You blocked this user'), findsOneWidget);
+        reload.complete();
+        await settle(tester);
+        expect(find.byType(BlockedNotice), findsOneWidget);
+        await unmount(tester);
+      });
+
+      testWidgets('a block turns the $screen into the notice when reading it '
+          'again fails', (tester) async {
+        await pump(tester, location: location);
+        server.respondWith('GET', path, 500, {'message': 'x'});
+
+        await blockFromReport(tester);
+
+        expect(find.byType(BlockedNotice), findsOneWidget);
+        await openScreenMenu(tester);
+        expect(menuItem('Unblock user'), findsOneWidget);
+        expect(menuItem('Block user'), findsNothing);
+        await unmount(tester);
+      });
+    }
 
     testWidgets(
       'removes the author from both tabs and toasts after the close',

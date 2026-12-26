@@ -8,6 +8,7 @@ import 'package:wanderer/components/trail/comment_card.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/comment.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/trail/comment_provider.dart';
 import 'package:wanderer/util/async_value.dart';
@@ -28,7 +29,7 @@ class CommentList extends ConsumerStatefulWidget {
 
   /// Called after the author of the trail was blocked from a comment, when
   /// the screen turns into the notice.
-  final VoidCallback? onTrailAuthorBlocked;
+  final ValueChanged<ViewerBlock>? onTrailAuthorBlocked;
 
   /// The author blocked on this screen, whose comments stay out of the list
   /// until a fresh answer replaces the one they were taken out of.
@@ -117,10 +118,15 @@ class _CommentListState extends ConsumerState<CommentList> {
       !widget.availableOffline &&
       authorId != widget.revealedAuthorId;
 
-  void _onBlocked(List<String> before, int origin, String authorId) {
+  void _onBlocked(
+    List<String> before,
+    int origin,
+    String authorId,
+    ViewerBlock block,
+  ) {
     if (authorId.isNotEmpty) widget.onRowAuthorBlocked?.call(authorId);
     if (_blocksTrailAuthor(authorId)) {
-      widget.onTrailAuthorBlocked?.call();
+      widget.onTrailAuthorBlocked?.call(block);
       return;
     }
     focusAfterFrame(() {
@@ -192,8 +198,12 @@ class _CommentListState extends ConsumerState<CommentList> {
                     toastOnBlocked: !_blocksTrailAuthor(
                       comments[i].expand?.author.id ?? '',
                     ),
-                    onAuthorBlocked: () =>
-                        _onBlocked(ids, i, comments[i].expand?.author.id ?? ''),
+                    onAuthorBlocked: (block) => _onBlocked(
+                      ids,
+                      i,
+                      comments[i].expand?.author.id ?? '',
+                      block,
+                    ),
                   ),
               ],
             ],

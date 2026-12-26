@@ -56,10 +56,9 @@ class TrailDropdown extends ConsumerStatefulWidget {
   /// trail. The menu then holds only what applies to the author.
   final bool isBlockedNotice;
 
-  /// Called after the author of the trail was blocked from this menu, with the
-  /// block that was created. A block made from the report form creates none
-  /// the menu can hand over, so it passes null.
-  final ValueChanged<ViewerBlock?>? onBlocked;
+  /// Called after the author of the trail was blocked from this menu or from
+  /// the report form it opens, with the block that was created.
+  final ValueChanged<ViewerBlock>? onBlocked;
 
   /// Called after the author of the trail was unblocked from this menu, with
   /// the id of the block that was lifted.
@@ -539,13 +538,15 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
   /// Opens the report form. A block made from it is handled like one made
   /// from this menu.
   Future<void> _report(ReportTarget target) async {
-    final blocked = await openReport(
+    final block = await openReport(
       context,
       ref,
       target,
       toastOnBlocked: widget.availableOffline,
     );
-    if (blocked && mounted) widget.onBlocked?.call(null);
+    if (block == null || !mounted) return;
+    setState(() => _madeBlock = block);
+    widget.onBlocked?.call(block);
   }
 
   Future<void> _unblock(Actor author, String blockId) async {

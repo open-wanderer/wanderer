@@ -18,6 +18,7 @@ import 'package:wanderer/components/trail/trail_timeline.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
@@ -72,7 +73,7 @@ class TrailPanel extends ConsumerWidget {
 
   /// Called when the author of the trail was blocked from a comment or a
   /// summit log. The screen then shows the notice in place of the trail.
-  final VoidCallback? onAuthorBlocked;
+  final ValueChanged<ViewerBlock>? onAuthorBlocked;
 
   /// The author blocked on this screen, whose comments and summit logs stay
   /// out of the lists until their reload lands.

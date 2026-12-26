@@ -13,6 +13,7 @@ import 'package:wanderer/components/trail/summit_log_elevation_menu.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/report.dart';
 import 'package:wanderer/models/summit_log.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/routes/photo_gallery_screen.dart';
@@ -26,7 +27,7 @@ class SummitLogCard extends ConsumerWidget {
   final bool toastOnBlocked;
 
   /// Called after the author of the log was blocked from its menu.
-  final VoidCallback? onAuthorBlocked;
+  final ValueChanged<ViewerBlock>? onAuthorBlocked;
 
   /// Focus node of the menu trigger, so the list can move focus to it.
   final FocusNode? menuFocusNode;
@@ -208,9 +209,7 @@ class SummitLogCard extends ConsumerWidget {
                                       author.domain,
                                     ),
                                   ),
-                              onBlocked: onAuthorBlocked == null
-                                  ? null
-                                  : (_) => onAuthorBlocked!(),
+                              onBlocked: onAuthorBlocked,
                             ),
                         ],
                       ),

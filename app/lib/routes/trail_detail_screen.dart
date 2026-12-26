@@ -241,7 +241,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
           availableOffline: _availableOffline(trail),
           headingFocus: headingFocus,
           revealedAuthorId: revealedActorId,
-          onAuthorBlocked: () => _onAuthorBlocked(null),
+          onAuthorBlocked: _onAuthorBlocked,
           hiddenAuthorId: _hiddenAuthorId == revealedActorId
               ? null
               : _hiddenAuthorId,
@@ -354,9 +354,8 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
 
   /// A block of the trail's author. A trail on this device stays as it is and
   /// the menu toasts. For any other trail the block that was created turns the
-  /// screen into the notice at once. Without one, the trail is asked for again
-  /// and the block in the answer turns it into the notice.
-  Future<void> _onAuthorBlocked(ViewerBlock? block) async {
+  /// screen into the notice at once.
+  void _onAuthorBlocked(ViewerBlock block) {
     if (widget.localId != null) return;
     if (_isDownloadedId(widget.id)) {
       final authorId = ref
@@ -366,24 +365,14 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
       if (authorId != null) setState(() => _hiddenAuthorId = authorId);
       return;
     }
-    if (block != null) {
-      setState(
-        () => _madeHere = (
-          trailId: widget.id,
-          block: block,
-          signal: ref.read(contentRefreshProvider),
-        ),
-      );
-      focusNotice();
-      return;
-    }
-    ref.invalidate(trailProvider(widget.id));
-    try {
-      await ref.read(trailProvider(widget.id).future);
-    } catch (_) {
-      return;
-    }
-    if (mounted) focusNotice();
+    setState(
+      () => _madeHere = (
+        trailId: widget.id,
+        block: block,
+        signal: ref.read(contentRefreshProvider),
+      ),
+    );
+    focusNotice();
   }
 
   void _onAuthorUnblocked(String blockId) {

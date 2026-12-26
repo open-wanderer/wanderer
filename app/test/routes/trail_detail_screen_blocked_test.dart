@@ -25,6 +25,7 @@ import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
+import 'package:wanderer/models/viewer_block.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
@@ -294,6 +295,18 @@ void main() {
           path: '/profile/:handle',
           builder: (context, state) =>
               Scaffold(body: Text('profile ${state.pathParameters['handle']}')),
+        ),
+        // Stands in for the report form after a block was made from it.
+        GoRoute(
+          path: '/report',
+          builder: (context, state) => Scaffold(
+            body: TextButton(
+              onPressed: () => context.pop(
+                const ViewerBlock(id: 'blk000000000001', created: ''),
+              ),
+              child: const Text('blocked from the report'),
+            ),
+          ),
         ),
       ],
     );
@@ -1431,7 +1444,13 @@ void main() {
   });
 
   group('blocking from a comment', () {
-    Future<void> blockFromComment(WidgetTester tester, String handle) async {
+    /// Blocks the author of a comment. [beforeConfirm] runs once the dialog is
+    /// open, so a test can hold back or fail the reload the block starts.
+    Future<void> blockFromComment(
+      WidgetTester tester,
+      String handle, {
+      void Function()? beforeConfirm,
+    }) async {
       await tester.tap(find.text('Comments'));
       await settle(tester);
       await tester.tap(
@@ -1446,6 +1465,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(menuItem('Block user'));
       await tester.pumpAndSettle();
+      beforeConfirm?.call();
       await tester.tap(inDialog(find.text('Block user')));
       await settle(tester);
     }
@@ -1471,6 +1491,63 @@ void main() {
         ),
         findsOneWidget,
       );
+      await unmount(tester);
+    });
+
+    testWidgets('the author of the trail does so while the reload is held', (
+      tester,
+    ) async {
+      await pump(tester);
+      late Completer<void> reload;
+
+      await blockFromComment(
+        tester,
+        '@bob@other.example',
+        beforeConfirm: () => reload = server.hold('GET', '/trail/trail_of_bob'),
+      );
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(TrailPanel), findsNothing);
+      reload.complete();
+      await settle(tester);
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('the author of the trail does so when the reload fails', (
+      tester,
+    ) async {
+      await pump(tester);
+
+      await blockFromComment(
+        tester,
+        '@bob@other.example',
+        beforeConfirm: () => server.respondWith(
+          'GET',
+          '/trail/trail_of_bob',
+          500,
+          {'message': 'x'},
+        ),
+      );
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(TrailPanel), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('a block from the report of the trail turns the screen into '
+        'the notice without a reload', (tester) async {
+      await pump(tester);
+
+      await openMenu(tester);
+      await tester.tap(menuItem('Report trail'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('blocked from the report'));
+      await settle(tester);
+
+      expect(find.byType(BlockedNotice), findsOneWidget);
+      expect(find.byType(TrailPanel), findsNothing);
+      expect(focusedText('You blocked this user'), findsOneWidget);
       await unmount(tester);
     });
 
