@@ -40,7 +40,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "cs": [
@@ -84,7 +92,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "de": [
@@ -160,7 +176,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "eu": [
@@ -204,7 +228,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "fr": [
@@ -248,7 +280,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "hu": [
@@ -292,7 +332,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "it": [
@@ -336,7 +384,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "nl": [
@@ -380,7 +436,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "no": [
@@ -424,7 +488,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "pl": [
@@ -468,7 +540,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "pt": [
@@ -512,7 +592,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "ru": [
@@ -556,7 +644,15 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ],
 
   "zh": [
@@ -600,6 +696,14 @@
     "clear_search_history",
     "clear_search_history_confirm",
     "destination",
-    "show_track"
+    "show_track",
+    "add_comment",
+    "edit_comment",
+    "post_comment",
+    "delete_comment_confirm",
+    "discard_comment_confirm",
+    "error_saving_comment",
+    "error_deleting_comment",
+    "comment_placeholder"
   ]
 }

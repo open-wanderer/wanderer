@@ -791,5 +791,25 @@
   "show_track": "Show track",
   "@show_track": {
     "description": "Label of an on/off button on the navigation map that shows or hides the planned trail with its markers, not the track being recorded."
+  },
+  "add_comment": "Add a comment",
+  "@add_comment": {
+    "description": "Label of the field on a trail's comments tab that opens the comment editor, and title of that editor."
+  },
+  "edit_comment": "Edit comment",
+  "post_comment": "Post",
+  "@post_comment": {
+    "description": "Verb. Button that publishes a new comment."
+  },
+  "delete_comment_confirm": "Delete this comment? This can't be undone.",
+  "discard_comment_confirm": "Discard your comment?",
+  "@discard_comment_confirm": {
+    "description": "Asked when leaving the comment editor with text that was not posted or saved. Answered with 'Discard' or 'Cancel'."
+  },
+  "error_saving_comment": "Your comment could not be saved. Try again.",
+  "error_deleting_comment": "Error deleting comment",
+  "comment_placeholder": "Write a comment…",
+  "@comment_placeholder": {
+    "description": "Hint shown inside the empty text editor for a trail comment."
   }
 }

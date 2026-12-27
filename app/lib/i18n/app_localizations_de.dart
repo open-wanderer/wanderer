@@ -1362,4 +1362,30 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get show_track => 'Show track';
+
+  @override
+  String get add_comment => 'Kommentar hinzufügen';
+
+  @override
+  String get edit_comment => 'Kommentar bearbeiten';
+
+  @override
+  String get post_comment => 'Posten';
+
+  @override
+  String get delete_comment_confirm =>
+      'Diesen Kommentar löschen? Das kann nicht rückgängig gemacht werden.';
+
+  @override
+  String get discard_comment_confirm => 'Deinen Kommentar verwerfen?';
+
+  @override
+  String get error_saving_comment =>
+      'Dein Kommentar konnte nicht gespeichert werden. Versuche es erneut.';
+
+  @override
+  String get error_deleting_comment => 'Fehler beim Löschen des Kommentars';
+
+  @override
+  String get comment_placeholder => 'Schreibe einen Kommentar…';
 }

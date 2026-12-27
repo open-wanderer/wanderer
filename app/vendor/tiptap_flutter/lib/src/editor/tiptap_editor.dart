@@ -91,6 +91,10 @@ class TiptapEditor extends StatefulWidget {
   /// Padding around the document content area.
   final EdgeInsets padding;
 
+  /// Vendored patch: hint shown in [TiptapPalette.muted] while the document is
+  /// a single empty paragraph. It is never part of the document content.
+  final String? placeholder;
+
   /// Builder for a custom loading indicator. If null, a default
   /// [CircularProgressIndicator] is shown while the engine initializes.
   final WidgetBuilder? loadingBuilder;
@@ -105,6 +109,7 @@ class TiptapEditor extends StatefulWidget {
     super.key,
     required this.controller,
     this.padding = const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+    this.placeholder,
     this.loadingBuilder,
     this.errorBuilder,
   });
@@ -1146,6 +1151,7 @@ class _TiptapEditorState extends State<TiptapEditor> {
               child: DocumentRenderer(
                 doc: _editorState!.doc!,
                 positionRegistry: _positionRegistry,
+                placeholder: widget.placeholder,
               ),
             ),
 

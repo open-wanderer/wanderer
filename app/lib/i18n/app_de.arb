@@ -685,5 +685,13 @@
   },
   "recent_searches": "Letzte Suchanfragen",
   "clear_search_history": "Suchverlauf löschen",
-  "clear_search_history_confirm": "Alle letzten Suchanfragen entfernen?"
+  "clear_search_history_confirm": "Alle letzten Suchanfragen entfernen?",
+  "add_comment": "Kommentar hinzufügen",
+  "edit_comment": "Kommentar bearbeiten",
+  "post_comment": "Posten",
+  "delete_comment_confirm": "Diesen Kommentar löschen? Das kann nicht rückgängig gemacht werden.",
+  "discard_comment_confirm": "Deinen Kommentar verwerfen?",
+  "error_saving_comment": "Dein Kommentar konnte nicht gespeichert werden. Versuche es erneut.",
+  "error_deleting_comment": "Fehler beim Löschen des Kommentars",
+  "comment_placeholder": "Schreibe einen Kommentar…"
 }

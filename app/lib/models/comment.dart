@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+
 import 'actor.dart';
 
 part 'comment.freezed.dart';
@@ -24,6 +25,18 @@ abstract class Comment with _$Comment {
     String? iri,
     CommentExpand? expand,
   }) = _Comment;
+
+  /// Placeholder that sizes Skeletonizer's bones while real comments load
+  /// (`AsyncLoader.mockData`). The literal strings are never visible.
+  factory Comment.mock() => Comment(
+    id: 'mock-comment-id',
+    text: '',
+    author: 'mock-actor-id',
+    trail: '',
+    created: DateTime(2024, 1, 1),
+    updated: DateTime(2024, 1, 1),
+    expand: CommentExpand(author: Actor.mock()),
+  );
 
   factory Comment.fromJson(Map<String, dynamic> json) =>
       _$CommentFromJson(json);

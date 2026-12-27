@@ -5,6 +5,17 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:tiptap_flutter/tiptap_flutter.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 
+/// Reads the document of the [WandererRichTextEditor] it is passed to.
+///
+/// [WandererRichTextEditor.onChanged] is debounced, so a submit button pressed
+/// right after typing needs [readHtml] to get the last keystrokes.
+class WandererRichTextEditorController {
+  Future<String> Function()? _read;
+
+  /// The current HTML, or null while the editor is not ready.
+  Future<String?> readHtml() async => _read?.call();
+}
+
 /// A limited WYSIWYG editor that produces HTML, mirroring the web client's
 /// TipTap editor (`web/src/lib/components/base/editor.svelte`).
 ///
@@ -22,17 +33,24 @@ class WandererRichTextEditor extends StatefulWidget {
   final ValueChanged<String> onChanged;
   final String? label;
 
+  /// Hint shown while the document is empty.
+  final String? placeholder;
+
   /// Height of the editing surface. [TiptapEditor] needs a bounded height (it
   /// expands internally), so it lives in a fixed-height box inside scrolling
   /// forms.
   final double editorHeight;
+
+  final WandererRichTextEditorController? controller;
 
   const WandererRichTextEditor({
     super.key,
     required this.initialValue,
     required this.onChanged,
     this.label,
+    this.placeholder,
     this.editorHeight = 180,
+    this.controller,
   });
 
   @override
@@ -66,7 +84,9 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
     _controller
         .initialize(content: widget.initialValue)
         .then((_) {
-          if (mounted) setState(() => _ready = true);
+          if (!mounted) return;
+          widget.controller?._read = _controller.getHTML;
+          setState(() => _ready = true);
         })
         .catchError((Object e) {
           if (mounted) setState(() => _error = e);
@@ -75,6 +95,7 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
 
   @override
   void dispose() {
+    widget.controller?._read = null;
     _debounce?.cancel();
     _stateSub?.cancel();
     _controller.dispose();
@@ -198,7 +219,10 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
         Divider(height: 1, color: theme.colorScheme.outline),
         SizedBox(
           height: widget.editorHeight,
-          child: TiptapEditor(controller: _controller),
+          child: TiptapEditor(
+            controller: _controller,
+            placeholder: widget.placeholder,
+          ),
         ),
       ],
     );
