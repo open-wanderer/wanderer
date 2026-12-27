@@ -62,7 +62,7 @@ const servers = await getServers();
     <!-- ─── SERVER LIST ───────────────────────────────────────────────────── -->
     <main class="main" id="main-content">
       {servers ? (
-        <ServerList {servers} client:load />
+        <ServerList {servers} />
       ) : (
         <p class="load-error" role="status">
           The server list can't be loaded right now. Please try again in a few minutes.
