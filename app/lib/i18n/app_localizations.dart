@@ -2062,6 +2062,42 @@ abstract class AppLocalizations {
   /// **'Community instances'**
   String get community_instances;
 
+  /// No description provided for @server_signup_closed.
+  ///
+  /// In en, this message translates to:
+  /// **'Signup closed'**
+  String get server_signup_closed;
+
+  /// No description provided for @server_offline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get server_offline;
+
+  /// No description provided for @server_demo.
+  ///
+  /// In en, this message translates to:
+  /// **'For testing. Data is reset regularly.'**
+  String get server_demo;
+
+  /// No description provided for @server_public_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 public trail} other{{count} public trails}}'**
+  String server_public_trails(int count);
+
+  /// No description provided for @server_users.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 user} other{{count} users}}'**
+  String server_users(int count);
+
+  /// No description provided for @add_your_server.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your server'**
+  String get add_your_server;
+
   /// No description provided for @search_library.
   ///
   /// In en, this message translates to:

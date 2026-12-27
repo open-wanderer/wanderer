@@ -11,6 +11,27 @@
     let region = $state("");
     let language = $state("");
     let category = $state("");
+    let signupOpen = $state(false);
+
+    const hasFilter = $derived(Boolean(search || region || language || category || signupOpen));
+
+    function clearFilters() {
+        search = "";
+        region = "";
+        language = "";
+        category = "";
+        signupOpen = false;
+    }
+
+    function stats(server: Server): string {
+        const parts: string[] = [];
+        const add = (count: number | null, one: string, many: string) => {
+            if (count !== null) parts.push(`${count.toLocaleString("en")} ${count === 1 ? one : many}`);
+        };
+        add(server.publicTrails, "public trail", "public trails");
+        add(server.users, "user", "users");
+        return parts.join(" · ");
+    }
 
     function uniqueValues(key: "region" | "language" | "category") {
         const allValues = servers.flatMap((s) => s[key]);
@@ -41,7 +62,8 @@
                         .includes(search.toLowerCase())) &&
                 (!region || server.region.includes(region)) &&
                 (!language || server.language.includes(language)) &&
-                (!category || server.category.includes(category)),
+                (!category || server.category.includes(category)) &&
+                (!signupOpen || server.signupOpen === true),
         ),
     );
 </script>
@@ -79,12 +101,17 @@
                 <option value={item.value}>{item.text}</option>
             {/each}
         </select>
+
+        <label class="filter-check">
+            <input type="checkbox" bind:checked={signupOpen} />
+            Signup open
+        </label>
     </div>
 
-    {#if search || region || language || category}
+    {#if hasFilter}
         <button
             class="filter-clear"
-            onclick={() => { search = ""; region = ""; language = ""; category = ""; }}
+            onclick={clearFilters}
             aria-label="Clear all filters"
         >
             Clear
@@ -96,7 +123,7 @@
 <div class="results-meta" aria-live="polite" aria-atomic="true">
     {filteredServers.length}
     {filteredServers.length === 1 ? "server" : "servers"}
-    {search || region || language || category ? "found" : "listed"}
+    {hasFilter ? "found" : "listed"}
 </div>
 
 <!-- ─── SERVER GRID ───────────────────────────────────────────────────────── -->
@@ -130,16 +157,29 @@
                 <div class="card-body">
                     <h2 class="card-name">{server.name}</h2>
                     <p class="card-description">{server.description}</p>
+                    {#if stats(server)}
+                        <p class="card-stats">{stats(server)}</p>
+                    {/if}
+                    {#if server.demo}
+                        <p class="card-notice">For testing. Data is reset regularly.</p>
+                    {/if}
+                    {#if server.online === false}
+                        <p class="card-notice">Currently offline</p>
+                    {/if}
+                    {#if server.signupOpen === false}
+                        <p class="card-notice">Signup closed</p>
+                    {/if}
                 </div>
 
                 <div class="card-footer">
                     <a
-                        href={server.url}
+                        href={server.signupOpen ? `${server.url}/register` : server.url}
                         class="card-cta"
                         target="_blank"
                         rel="noopener noreferrer"
                     >
-                        Create account
+                        {server.signupOpen ? "Create account" : "Visit server"}
+                        <span class="visually-hidden">: {server.name}</span>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                     </a>
                 </div>
@@ -241,6 +281,19 @@
         color: var(--white);
     }
 
+    .filter-check {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.9375rem;
+        cursor: pointer;
+    }
+    .filter-check input {
+        width: 1rem;
+        height: 1rem;
+        accent-color: var(--summit-fog);
+    }
+
     .filter-clear {
         padding: 0.625rem 0.875rem;
         font-family: inherit;
@@ -277,6 +330,7 @@
 
     /* ── Server card ──────────────────────────────────────────────────────── */
     .server-card {
+        position: relative;
         display: flex;
         flex-direction: column;
         background: var(--surface-dark);
@@ -342,6 +396,26 @@
         font-size: 0.875rem;
         line-height: 1.6;
         color: var(--summit-fog);
+    }
+
+    .card-stats,
+    .card-notice {
+        margin-top: 0.5rem;
+        font-size: 0.8125rem;
+        color: var(--summit-fog);
+    }
+    .card-notice {
+        font-weight: 600;
+        color: var(--white);
+    }
+
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
 
     .card-footer {

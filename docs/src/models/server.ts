@@ -6,4 +6,9 @@ export interface Server {
     region: string[];
     language: string[];
     category: string[];
+    online: boolean | null;
+    signupOpen: boolean | null;
+    users: number | null;
+    publicTrails: number | null;
+    demo: boolean;
 }

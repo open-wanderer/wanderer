@@ -13,6 +13,11 @@ abstract class ServerInstance with _$ServerInstance {
     @Default([]) List<String> region,
     @Default([]) List<String> language,
     @Default([]) List<String> category,
+    bool? online,
+    bool? signupOpen,
+    int? users,
+    int? publicTrails,
+    @Default(false) bool demo,
   }) = _ServerInstance;
 
   factory ServerInstance.fromJson(Map<String, dynamic> json) =>

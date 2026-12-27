@@ -645,6 +645,30 @@
   "enter_server_url_hint": "Enter server URL (e.g. wanderer.to)",
   "last_used": "Last used",
   "community_instances": "Community instances",
+  "server_signup_closed": "Signup closed",
+  "server_offline": "Offline",
+  "server_demo": "For testing. Data is reset regularly.",
+  "server_public_trails": "{count, plural, =1{1 public trail} other{{count} public trails}}",
+  "@server_public_trails": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern",
+        "description": "Number of public trails on a server in the server list"
+      }
+    }
+  },
+  "server_users": "{count, plural, =1{1 user} other{{count} users}}",
+  "@server_users": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern",
+        "description": "Number of users on a server in the server list"
+      }
+    }
+  },
+  "add_your_server": "Add your server",
   "search_library": "Search library…",
   "language_and_units": "{language} & {units}",
   "@language_and_units": {
