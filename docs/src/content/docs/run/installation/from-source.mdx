@@ -16,6 +16,7 @@ git clone https://github.com/open-wanderer/wanderer.git --branch v{version} --si
     - **Go** ≥ 1.23.0
     - **Node.js** ≥ 18.17.0
     - **npm** ≥ 8.15.0
+    - **pmtiles** (optional): the [go-pmtiles](https://github.com/protomaps/go-pmtiles/releases) binary builds the world map archive and the region archives for the mobile app and has to be on the `PATH` of the PocketBase process. If you do not install it and do not offer any region, set `REGION_ARCHIVE_WORLD=false` (see [Launch](#launch)).
 
 ## meilisearch
 
@@ -82,6 +83,7 @@ export POCKETBASE_ENCRYPTION_KEY=YOUR_ENCRYPTION_KEY_HERE
 # export UPLOAD_USER=
 # export UPLOAD_PASSWORD=
 # export NODE_EXTRA_CA_CERTS=/absolute/path/to/ca.pem
+# export REGION_ARCHIVE_WORLD=false
 
 cd search && ./meilisearch --master-key $MEILI_MASTER_KEY &
 cd db && ./pocketbase serve &
