@@ -1275,3 +1275,122 @@ func TestValhallaTraceRules(t *testing.T) {
 		})
 	}
 }
+
+// outAndBack is a track that goes north for 1 km in 50 m steps and returns the
+// same way.
+func outAndBack() [][]float64 {
+	const steps = 20
+	line := make([][]float64, 0, 2*steps+1)
+	for i := 0; i <= 2*steps; i++ {
+		line = append(line, []float64{47 + 0.00045*float64(min(i, 2*steps-i)), 11})
+	}
+	return line
+}
+
+func lineBody(line [][]float64) map[string]any {
+	shape := make([]any, len(line))
+	for i, p := range line {
+		shape[i] = pointMap(p[0], p[1])
+	}
+	return map[string]any{"shape": shape, "costing": "pedestrian"}
+}
+
+func TestValhallaTraceRouteTurnaround(t *testing.T) {
+	f := newValhallaFixture(t)
+	track := outAndBack()
+
+	// breakThen answers the whole track in two pieces and every section with
+	// what answer returns for it.
+	breakThen := func(t *testing.T, answer func(section [][]float64) (int, string)) *valhallaFake {
+		return newValhallaFake(t, func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Shape []struct{ Lat, Lon float64 }
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if len(body.Shape) == len(track) {
+				respondWith(http.StatusOK, jsonString(t, map[string]any{
+					"trip":       traceTrip(track[:19]),
+					"alternates": []any{map[string]any{"trip": traceTrip(track[25:])}},
+				}))(w, r)
+				return
+			}
+			section := make([][]float64, len(body.Shape))
+			for i, p := range body.Shape {
+				section[i] = []float64{p.Lat, p.Lon}
+			}
+			status, raw := answer(section)
+			respondWith(status, raw)(w, r)
+		})
+	}
+	onePiece := func(section [][]float64) (int, string) {
+		return http.StatusOK, jsonString(t, map[string]any{"trip": traceTrip(section)})
+	}
+
+	t.Run("matches both directions and joins them", func(t *testing.T) {
+		fake := breakThen(t, onePiece)
+		rec := f.post(t, "/valhalla/trace-route", lineBody(track), f.token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+		var got struct {
+			Shape []struct{ Lat, Lon float64 }
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Shape) != len(track) {
+			t.Fatalf("shape has %d points, want %d", len(got.Shape), len(track))
+		}
+		for i, p := range track {
+			if d := got.Shape[i].Lat - p[0]; d > 1e-6 || d < -1e-6 {
+				t.Errorf("shape[%d].lat = %v, want %v", i, got.Shape[i].Lat, p[0])
+			}
+		}
+		if n := fake.Requests(); n != 3 {
+			t.Errorf("valhalla requests = %d, want 3", n)
+		}
+	})
+
+	refused := map[string]struct {
+		answer func(section [][]float64) (int, string)
+		detail string
+	}{
+		"a section breaks too": {func(section [][]float64) (int, string) {
+			return http.StatusOK, jsonString(t, map[string]any{
+				"trip":       traceTrip(section[:5]),
+				"alternates": []any{map[string]any{"trip": traceTrip(section[10:])}},
+			})
+		}, "partial_match"},
+		"the sections do not meet": {func(section [][]float64) (int, string) {
+			return onePiece(section[3 : len(section)-3])
+		}, "partial_match"},
+	}
+	for name, c := range refused {
+		t.Run("answers 502 when "+name, func(t *testing.T) {
+			breakThen(t, c.answer)
+			rec := f.post(t, "/valhalla/trace-route", lineBody(track), f.token)
+			if rec.Code != http.StatusBadGateway {
+				t.Fatalf("status = %d, want 502: %s", rec.Code, rec.Body.String())
+			}
+			if message, data := decodeAPIError(t, rec); message != "valhalla_error" || data["detail"] != c.detail {
+				t.Errorf("message %q data %v, want valhalla_error and %s", message, data, c.detail)
+			}
+		})
+	}
+
+	t.Run("answers 502 when Valhalla refuses a section", func(t *testing.T) {
+		breakThen(t, func([][]float64) (int, string) { return http.StatusBadRequest, `{"error":"no match"}` })
+		rec := f.post(t, "/valhalla/trace-route", lineBody(track), f.token)
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("navigate still stitches the pieces of one match", func(t *testing.T) {
+		fake := breakThen(t, onePiece)
+		rec := f.post(t, "/valhalla/navigate", lineBody(track), f.token)
+		if rec.Code != http.StatusOK || fake.Requests() != 1 {
+			t.Errorf("status = %d after %d requests, want 200 after 1", rec.Code, fake.Requests())
+		}
+	})
+}

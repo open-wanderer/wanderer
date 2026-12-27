@@ -2,12 +2,14 @@ package routes
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
@@ -287,7 +289,14 @@ func answerUpstream(e *core.RequestEvent, path string, status int, raw []byte, e
 	return e.Blob(http.StatusOK, "application/json", raw)
 }
 
-const maxTraceShapePoints = 500
+const (
+	maxTraceShapePoints = 500
+	// maxTraceSections bounds how many map matches one trace-route request may add
+	// when its track is matched in sections.
+	maxTraceSections = 6
+	// traceSectionsTimeout bounds those map matches together.
+	traceSectionsTimeout = 30 * time.Second
+)
 
 // valhallaTraceBody is the body of the navigate and trace-route routes. Unknown
 // fields are ignored.
@@ -337,20 +346,22 @@ func decodeTraceBody(e *core.RequestEvent) ([]upstreamPoint, string, error) {
 	return shape, costing, nil
 }
 
-// traceRouteUpstream validates the request, map-matches the shape on Valhalla
-// and returns the legs of every matched piece. Any Valhalla failure, including a
-// non-2xx answer whatever its status, answers 502 so that the caller's own
-// request is never reported as the faulty one.
-func traceRouteUpstream(e *core.RequestEvent, withInstructions bool) ([][]any, error) {
+// decodeTraceRequest returns the Valhalla to ask and the validated body of a
+// map-match route.
+func decodeTraceRequest(e *core.RequestEvent) (string, []upstreamPoint, string, error) {
 	base, err := resolveValhalla()
 	if err != nil {
-		return nil, err
+		return "", nil, "", err
 	}
 	shape, costing, err := decodeTraceBody(e)
-	if err != nil {
-		return nil, err
-	}
+	return base, shape, costing, err
+}
 
+// traceRouteUpstream map-matches the shape on Valhalla and returns the legs of
+// every matched piece. Any Valhalla failure, including a non-2xx answer whatever
+// its status, answers 502 so that the caller's own request is never reported as
+// the faulty one.
+func traceRouteUpstream(ctx context.Context, e *core.RequestEvent, base string, shape []upstreamPoint, costing string, withInstructions bool) ([][]any, error) {
 	request := valhallaTraceRequest{
 		Shape:          shape,
 		Costing:        costing,
@@ -365,7 +376,7 @@ func traceRouteUpstream(e *core.RequestEvent, withInstructions bool) ([][]any, e
 		return nil, valhallaError(http.StatusInternalServerError, "internal_error", nil)
 	}
 
-	status, raw, err := valhalla.Post(e.Request.Context(), base, "/trace_route", upstream)
+	status, raw, err := valhalla.Post(ctx, base, "/trace_route", upstream)
 	if err != nil {
 		return nil, upstreamFailed(e, "/trace_route", err)
 	}
@@ -383,10 +394,59 @@ func traceRouteUpstream(e *core.RequestEvent, withInstructions bool) ([][]any, e
 	return trips, nil
 }
 
+func partialMatch() error {
+	return valhallaError(http.StatusBadGateway, "valhalla_error", map[string]any{"detail": "partial_match"})
+}
+
+// matchSections map-matches a track that did not match in one piece section by
+// section, cut at its turnarounds: Valhalla does not turn around in the middle
+// of a way, so a track that does breaks there. It answers partial_match unless
+// every section matches in one piece and the sections join up along the track.
+func matchSections(e *core.RequestEvent, base string, shape []upstreamPoint, costing string) ([]valhalla.ShapePoint, error) {
+	track := make([]valhalla.ShapePoint, len(shape))
+	for i, p := range shape {
+		track[i] = valhalla.ShapePoint(p)
+	}
+	sections := valhalla.SplitAtTurnarounds(track)
+	if len(sections) < 2 || len(sections) > maxTraceSections {
+		return nil, partialMatch()
+	}
+
+	ctx, cancel := context.WithTimeout(e.Request.Context(), traceSectionsTimeout)
+	defer cancel()
+	matched := make([][]valhalla.ShapePoint, 0, len(sections))
+	start := 0
+	for _, section := range sections {
+		trips, err := traceRouteUpstream(ctx, e, base, shape[start:start+len(section)], costing, false)
+		if err != nil {
+			return nil, err
+		}
+		if len(trips) > 1 {
+			return nil, partialMatch()
+		}
+		points, err := valhalla.TraceRouteShape(trips[0])
+		if err != nil {
+			return nil, unexpectedShape()
+		}
+		matched = append(matched, points)
+		start += len(section) - 1
+	}
+
+	joined, ok := valhalla.JoinSections(track, matched)
+	if !ok {
+		return nil, partialMatch()
+	}
+	return joined, nil
+}
+
 // ValhallaNavigate handles POST /valhalla/navigate. It answers the maneuvers and
 // the shape of the map-matched trail, stitched across every matched piece.
 func ValhallaNavigate(e *core.RequestEvent) error {
-	trips, err := traceRouteUpstream(e, true)
+	base, shape, costing, err := decodeTraceRequest(e)
+	if err != nil {
+		return err
+	}
+	trips, err := traceRouteUpstream(e.Request.Context(), e, base, shape, costing, true)
 	if err != nil {
 		return err
 	}
@@ -398,21 +458,27 @@ func ValhallaNavigate(e *core.RequestEvent) error {
 }
 
 // ValhallaTraceRoute handles POST /valhalla/trace-route. It answers the shape of
-// the map-matched trail when the whole trace matched in one piece. More than one
-// piece means the match broke somewhere (a path missing from OSM, a turnaround):
-// the first piece alone drops the rest of the track, and joining the pieces
-// bridges each gap with a straight line, and either would be saved as the track.
-// Refusing keeps the recording, since the app falls back to it on any error.
+// the map-matched trail when the whole trace matched. More than one piece means
+// the match broke somewhere: the first piece alone drops the rest of the track,
+// and joining the pieces bridges each gap with a straight line, and either would
+// be saved as the track. A break at a turnaround is repaired by matchSections;
+// any other break (a path missing from OSM) is refused, which keeps the
+// recording, since the app falls back to it on any error.
 func ValhallaTraceRoute(e *core.RequestEvent) error {
-	trips, err := traceRouteUpstream(e, false)
+	base, track, costing, err := decodeTraceRequest(e)
 	if err != nil {
 		return err
 	}
-	if len(trips) > 1 {
-		return valhallaError(http.StatusBadGateway, "valhalla_error", map[string]any{"detail": "partial_match"})
-	}
-	shape, err := valhalla.TraceRouteShape(trips[0])
+	trips, err := traceRouteUpstream(e.Request.Context(), e, base, track, costing, false)
 	if err != nil {
+		return err
+	}
+	var shape []valhalla.ShapePoint
+	if len(trips) > 1 {
+		if shape, err = matchSections(e, base, track, costing); err != nil {
+			return err
+		}
+	} else if shape, err = valhalla.TraceRouteShape(trips[0]); err != nil {
 		return unexpectedShape()
 	}
 	return e.JSON(http.StatusOK, map[string]any{"shape": shape})
