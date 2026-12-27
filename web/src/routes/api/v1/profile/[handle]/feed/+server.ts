@@ -100,7 +100,7 @@ export async function GET(event: RequestEvent) {
                     if (list.avatar) {
                         list.avatar = `${origin}/api/v1/files/lists/${f.item}/${list.avatar}`
                     }
-                    list.expand?.trails?.forEach(trail => {
+                    list.preview_trails?.forEach(trail => {
                         trail.photos = trail.photos?.map(p => `${origin}/api/v1/files/trails/${trail.id}/${p}`) ?? []
                     })
                 }
