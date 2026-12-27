@@ -135,9 +135,9 @@ func TestPolylineTooComplex(t *testing.T) {
 		t.Fatalf("Polyline with the default budget: %v", err)
 	}
 
-	old := rdpWorkBudget
-	t.Cleanup(func() { rdpWorkBudget = old })
-	rdpWorkBudget = 10_000
+	old := simplifyWorkBudget
+	t.Cleanup(func() { simplifyWorkBudget = old })
+	simplifyWorkBudget = 10_000
 
 	got, err := res.Polyline()
 	if !errors.Is(err, ErrTooComplex) {

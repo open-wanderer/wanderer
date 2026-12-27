@@ -1,14 +1,3 @@
-// The simplification in this file (oneDegree, earthRadius, the distance and
-// RDP functions) is ported from gpxgo v1.4.0, gpx/geo.go, whose notice reads:
-//
-//	Copyright 2013, 2014 Peter Vasil, Tomo Krajina. All
-//	rights reserved. Use of this source code is governed
-//	by a BSD-style license that can be found in the
-//	LICENSE file.
-//
-// The LICENSE file shipped with gpxgo v1.4.0 is the Apache License, Version
-// 2.0, kept in LICENSE-gpxgo.txt next to this file.
-
 package gpx
 
 import (
@@ -18,152 +7,84 @@ import (
 	"github.com/twpayne/go-polyline"
 )
 
-// The simplification below must stay byte-identical to gpxgo v1.4.0's
-// SimplifyTracks(50), which produced the polylines already stored. It is pinned
-// by the frozen output in testdata/gpxgo-v1.4.0 (golden_test.go).
-//
-// Unlike metrics.go, the RDP expressions carry no explicit rounding barriers and
-// must stay textually identical to gpxgo's. The frozen files were produced on
-// darwin/amd64, so identity on arm64 is unverified.
+const metersPerDegree = 6371000 * math.Pi / 180
 
-const oneDegree = 1000.0 * 10000.8 / 90.0
-const earthRadius = 6371 * 1000
+// simplifyWorkBudget is the most points the simplification may scan before
+// Polyline gives up with ErrTooComplex. The simplification is O(n^2) in the
+// worst case, which an adversarial zigzag can reach; the budget is about
+// two seconds of work. It is a variable only so a test can lower it.
+var simplifyWorkBudget int64 = 250_000_000
 
-// polylineTolerance is the simplification distance in metres that the stored
-// polyline has always used.
-const polylineTolerance = 50
-
-// rdpWorkBudget is the most points the simplification may scan before
-// Polyline gives up with ErrTooComplex. The recursion is O(n^2) in the
-// worst case, which an adversarial zigzag can reach; the budget is about two
-// seconds of work. It is a variable only so a test can lower it.
-var rdpWorkBudget int64 = 2_000_000_000
-
-func toRad(x float64) float64 {
-	return x / 180. * math.Pi
-}
-
-// rdpHaversine is gpxgo's HaversineDistance.
-func rdpHaversine(lat1, lon1, lat2, lon2 float64) float64 {
-	dLat := toRad(lat1 - lat2)
-	dLon := toRad(lon1 - lon2)
-	thisLat1 := toRad(lat1)
-	thisLat2 := toRad(lat2)
-
-	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Sin(dLon/2)*math.Sin(dLon/2)*math.Cos(thisLat1)*math.Cos(thisLat2)
-	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
-	d := earthRadius * c
-
-	return d
-}
-
-// rdpDistance2D is gpxgo's distance with threeD and haversine both false.
-func rdpDistance2D(lat1, lon1, lat2, lon2 float64) float64 {
-	absLat := math.Abs(lat1 - lat2)
-	absLon := math.Abs(lon1 - lon2)
-	if absLat > 0.2 || absLon > 0.2 {
-		return rdpHaversine(lat1, lon1, lat2, lon2)
+// simplifyTolerance is the simplification distance in metres for a track whose
+// bounding box has the given diagonal. 0.2% of it is about 2 px when the trail
+// fills the map.
+func simplifyTolerance(diagonal float64) float64 {
+	if !isFinite(diagonal) {
+		return 50
 	}
-
-	coef := math.Cos(toRad(lat1))
-	x := lat1 - lat2
-	y := (lon1 - lon2) * coef
-
-	distance2d := math.Sqrt(x*x+y*y) * oneDegree
-
-	return distance2d
+	return min(max(diagonal*0.002, 5), 50)
 }
 
-// distanceFromLine is gpxgo's: Heron's formula for the height over the base
-// p1-p2, with the zero-length-base shortcut. The argument order of the three
-// distances (p1 to p2, p1 to point, p2 to point) matters because the distance
-// takes its cosine from its first latitude.
-func distanceFromLine(lat, lon, lat1, lon1, lat2, lon2 float64) float64 {
-	a := rdpDistance2D(lat1, lon1, lat2, lon2)
-
-	if a == 0 {
-		return rdpDistance2D(lat1, lon1, lat, lon)
+// squaredDistanceToSegment is the squared distance from p to the segment
+// between the origin and b. It is not the distance to the infinite line, which
+// can pass close to every point of a loop whose ends nearly coincide.
+func squaredDistanceToSegment(px, py, bx, by float64) float64 {
+	t := 0.0
+	if l2 := bx*bx + by*by; l2 > 0 {
+		t = max(0, min(1, (px*bx+py*by)/l2))
 	}
-
-	b := rdpDistance2D(lat1, lon1, lat, lon)
-	c := rdpDistance2D(lat2, lon2, lat, lon)
-
-	s := (a + b + c) / 2.
-
-	return 2.0 * math.Sqrt(math.Abs(s*(s-a)*(s-b)*(s-c))) / a
+	dx, dy := px-t*bx, py-t*by
+	return dx*dx + dy*dy
 }
 
-// lineEquationCoefficients is gpxgo's getLineEquationCoefficients: a x + b y + c = 0
-// through two points in (lat, lon) as (x, y).
-func lineEquationCoefficients(lat1, lon1, lat2, lon2 float64) (float64, float64, float64) {
-	if lon1 == lon2 {
-		// Vertical line:
-		return 0.0, 1.0, -lon1
-	}
-	a := (lat1 - lat2) / (lon1 - lon2)
-	b := lat1 - lon1*a
-	return 1.0, -a, -b
-}
-
-// simplify runs gpxgo's simplifyPoints over one segment and returns the kept
-// point indices in output order. It is the explicit-stack form of the
-// recursion, which emits points[:pos] simplified, then points[pos], then
-// points[pos+1:] simplified, so a long shrinking zigzag cannot exhaust the
-// goroutine stack. Every scanned span is charged against budget.
+// simplify runs Ramer-Douglas-Peucker over one segment and returns the kept
+// point indices in order. It uses an explicit stack, so a long shrinking zigzag
+// cannot exhaust the goroutine stack. Every scanned span is charged against
+// budget.
 func simplify(lat, lon []float64, maxDistance float64, budget *int64) ([]int, error) {
-	type span struct {
-		lo, hi int
-		emit   bool // emit index lo instead of scanning
+	if len(lat) == 0 {
+		return nil, nil
 	}
+	type span struct{ from, to int }
+	last := len(lat) - 1
 	var out []int
-	stack := []span{{lo: 0, hi: len(lat)}}
+	stack := []span{{0, last}}
 	for len(stack) > 0 {
 		s := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if s.emit {
-			out = append(out, s.lo)
-			continue
-		}
-		n := s.hi - s.lo
-		if n < 3 {
-			for i := s.lo; i < s.hi; i++ {
-				out = append(out, i)
-			}
-			continue
-		}
-		*budget -= int64(n)
+		*budget -= int64(s.to - s.from)
 		if *budget < 0 {
 			return nil, fmt.Errorf("%w: work budget exceeded", ErrTooComplex)
 		}
 
-		b, e := s.lo, s.hi-1
-		a, bb, c := lineEquationCoefficients(lat[b], lon[b], lat[e], lon[e])
-
-		tmpMaxDistance := -1000000000.0
-		tmpMaxDistancePosition := 0
-		for pointNo := 0; pointNo < n; pointNo++ {
-			d := math.Abs(a*lat[s.lo+pointNo] + bb*lon[s.lo+pointNo] + c)
-			if d > tmpMaxDistance {
-				tmpMaxDistance = d
-				tmpMaxDistancePosition = pointNo
+		// Metres east and north of the span's first point.
+		lonScale := metersPerDegree * math.Cos(lat[s.from]*math.Pi/180)
+		project := func(i int) (x, y float64) {
+			return (lon[i] - lon[s.from]) * lonScale, (lat[i] - lat[s.from]) * metersPerDegree
+		}
+		bx, by := project(s.to)
+		farthest, split := maxDistance*maxDistance, -1
+		for i := s.from + 1; i < s.to; i++ {
+			px, py := project(i)
+			if d := squaredDistanceToSegment(px, py, bx, by); d >= farthest {
+				farthest, split = d, i
 			}
 		}
-		pos := s.lo + tmpMaxDistancePosition
-
-		realMaxDistance := distanceFromLine(lat[pos], lon[pos], lat[b], lon[b], lat[e], lon[e])
-		if realMaxDistance < maxDistance {
-			out = append(out, b, e)
+		if split < 0 {
+			out = append(out, s.from)
 			continue
 		}
 		// Pushed last-to-first so the left span is processed first.
-		stack = append(stack, span{lo: pos + 1, hi: s.hi}, span{lo: pos, emit: true}, span{lo: s.lo, hi: pos})
+		stack = append(stack, span{split, s.to}, span{s.from, split})
+	}
+	if last > 0 {
+		out = append(out, last)
 	}
 	return out, nil
 }
 
 // Polyline is the encoded, simplified track: every segment of the measured
-// source is simplified on its own at 50 m and the kept points are
-// concatenated, in order, as one encoded string of [lat, lon] pairs at 1e5
+// source is simplified on its own and the kept points are concatenated, in order, as one encoded string of [lat, lon] pairs at 1e5
 // precision. The measured source already holds a route-only file's promoted
 // routes and leaves a mixed file's routes out. The caller decides
 // what to do with a polyline over its own length limit.
@@ -171,12 +92,13 @@ func simplify(lat, lon []float64, maxDistance float64, budget *int64) ([]int, er
 // It returns ErrTooComplex when the geometry would need more work than the
 // budget allows. Parse and the metrics are unaffected by that.
 func (r *Result) Polyline() (string, error) {
-	budget := rdpWorkBudget
+	budget := simplifyWorkBudget
+	tolerance := simplifyTolerance(haversine(r.Bounds.MinLat, r.Bounds.MinLon, r.Bounds.MaxLat, r.Bounds.MaxLon))
 	coords := make([][]float64, 0)
 	for ti := range r.tracks {
 		for si := range r.tracks[ti].segments {
 			seg := &r.tracks[ti].segments[si]
-			kept, err := simplify(seg.lat, seg.lon, polylineTolerance, &budget)
+			kept, err := simplify(seg.lat, seg.lon, tolerance, &budget)
 			if err != nil {
 				return "", err
 			}
