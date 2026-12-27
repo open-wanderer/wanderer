@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -34,5 +35,15 @@ func TestTrailImportDifficultyJSON(t *testing.T) {
 				t.Fatalf("round-trip difficulty = %q, want %q", decoded.Item.Difficulty, difficulty)
 			}
 		})
+	}
+}
+
+func TestTrailSendInputIncludesTrailID(t *testing.T) {
+	payload, err := json.Marshal(TrailSendInput{TrailID: "abc123def456ghi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(payload), `"trailId":"abc123def456ghi"`) {
+		t.Fatalf("trail send input = %s, want trailId", payload)
 	}
 }

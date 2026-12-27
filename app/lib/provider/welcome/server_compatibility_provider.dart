@@ -1,5 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/provider/api_provider.dart';
+import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/welcome/server_selection_provider.dart';
 import 'package:wanderer/util/server_compatibility.dart';
 
@@ -28,4 +29,25 @@ bool selectedServerIncompatible(Ref ref) {
   if (url == null) return false;
   return ref.watch(serverCompatibilityProvider(url)).value?.isIncompatible ??
       false;
+}
+
+/// Whether the signed-in user's server can fetch terrain heights, from its
+/// NodeInfo. False while that is unknown or nobody is signed in, so the
+/// elevation items stay hidden. A restored session has no selected server,
+/// so this reads the server the session belongs to.
+@riverpod
+bool terrainElevationAvailable(Ref ref) {
+  final url = ref.watch(authProvider).value?.serverUrl;
+  if (url == null) return false;
+  return ref.watch(serverCompatibilityProvider(url)).value?.terrainElevation ??
+      false;
+}
+
+/// [terrainElevationAvailable], but null while it is unknown, as it is when
+/// the app started offline.
+@riverpod
+bool? terrainElevationSupport(Ref ref) {
+  final url = ref.watch(authProvider).value?.serverUrl;
+  if (url == null) return null;
+  return ref.watch(serverCompatibilityProvider(url)).value?.terrainElevation;
 }

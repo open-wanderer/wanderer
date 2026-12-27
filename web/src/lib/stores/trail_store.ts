@@ -1,3 +1,5 @@
+import type { ElevationDirection } from "#lib/models/elevation.ts";
+import type { GpxMeasureCollection, GpxMeasurement } from "#lib/models/gpx_measurement.ts";
 import type { SummitLog } from "#lib/models/summit_log.ts";
 import type { Tag } from "#lib/models/tag.ts";
 import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
@@ -6,6 +8,7 @@ import type { Waypoint } from "#lib/models/waypoint.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import { deepEqual } from "#lib/util/deep_util.ts";
 import { getFileURL, objectToFormData } from "#lib/util/file_util.ts";
+import { readTrack, type DisplayRoute, type TrackCollection } from "#lib/util/track_util.ts";
 import { activeTrailDifficultyOptions, noSubcategoryFilterCategory, trailFilterDateBoundary } from "#lib/util/trail_filter_util.ts";
 import { TRAIL_SEARCH_LIMIT } from "#lib/config/search.ts";
 import { buildTrailSearchBoundsFilter, type TrailSearchBounds } from "#lib/util/trail_search_util.ts";
@@ -335,7 +338,16 @@ export async function trails_search_map_data(
     return { mapTrails, clusters: clusterFeatureCollection };
 }
 
-export async function trails_show(id: string, handle?: string, share?: string, loadGPX?: boolean, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+/**
+ * What trails_show loads besides the record. "gpx": the full GPX of the trail
+ * and of every summit log, for the editor and the GPX download. "track": the
+ * server's track of the trail, or its GPX text when the track can't be read,
+ * for the display views. "none": the
+ * record only.
+ */
+export type TrailLoad = "none" | "gpx" | "track";
+
+export async function trails_show(id: string, handle?: string, share?: string, load: TrailLoad = "none", f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
 
     const r = await f(`/api/v1/trail/${id}?` + new URLSearchParams({
         expand: "category,subcategory,subcategory.category,waypoints_via_trail,summit_logs_via_trail,summit_logs_via_trail.author,trail_share_via_trail.actor,trail_like_via_trail,tags,author",
@@ -352,7 +364,12 @@ export async function trails_show(id: string, handle?: string, share?: string, l
 
     const response: Trail = await r.json()
 
-    if (loadGPX) {
+    if (load === "track") {
+        if (!response.expand) {
+            response.expand = {}
+        }
+        Object.assign(response.expand, await fetchDisplayRoute(response, "trails", f, share));
+    } else if (load === "gpx") {
         if (!response.expand) {
             response.expand = {}
         }
@@ -381,7 +398,33 @@ export async function trails_show(id: string, handle?: string, share?: string, l
     return response as Trail;
 }
 
-export async function trails_create(trail: Trail, photos: File[], gpx: File | Blob | null, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, user?: AuthRecord) {
+/**
+ * Asks the server what saving this GPX would store, without saving it.
+ * There is no local fallback: a failed preview throws an APIError (or the
+ * fetch rejection) so the caller can show it and leave its state alone.
+ */
+export async function trails_measure(gpx: Blob | string, options: { collection?: GpxMeasureCollection; filename?: string; signal?: AbortSignal } = {}, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch): Promise<GpxMeasurement> {
+    const params = new URLSearchParams({ collection: options.collection ?? "trails" });
+    if (options.filename) {
+        params.set("filename", options.filename);
+    }
+
+    const r = await f("/api/v1/gpx/measure?" + params, {
+        method: "POST",
+        headers: { "content-type": "application/gpx+xml" },
+        body: gpx,
+        signal: options.signal,
+    });
+
+    if (!r.ok) {
+        const response = await r.json().catch(() => ({}));
+        throw new APIError(r.status, response.message, response.detail);
+    }
+
+    return await r.json();
+}
+
+export async function trails_create(trail: Trail, photos: File[], gpx: File | Blob | null, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, user?: AuthRecord, elevationSource?: ElevationDirection) {
     user ??= get(currentUser)
     if (!user) {
         throw Error("Unauthenticated")
@@ -402,6 +445,11 @@ export async function trails_create(trail: Trail, photos: File[], gpx: File | Bl
         { ...trail, difficulty: trail.difficulty ?? "" },
         ["expand", "photos", "_duplicatePhotoSource"],
     )
+
+    // A request-only intent, never stored; set after the trail fields so none can shadow it.
+    if (elevationSource) {
+        formData.set("elevation_source", elevationSource);
+    }
 
     if (gpx) {
         formData.set("gpx", gpx);
@@ -462,7 +510,7 @@ export async function trails_create(trail: Trail, photos: File[], gpx: File | Bl
 
 }
 
-export async function trails_update(oldTrail: Trail, newTrail: Trail, photos?: File[], gpx?: File | Blob | null, exclude?: (keyof Trail)[]) {
+export async function trails_update(oldTrail: Trail, newTrail: Trail, photos?: File[], gpx?: File | Blob | null, exclude?: (keyof Trail)[], elevationSource?: ElevationDirection) {
     newTrail.author = oldTrail.author
 
     const waypointUpdates = compareObjectArrays<Waypoint>(oldTrail.expand?.waypoints_via_trail ?? [], newTrail.expand?.waypoints_via_trail ?? []);
@@ -520,6 +568,11 @@ export async function trails_update(oldTrail: Trail, newTrail: Trail, photos?: F
     }
 
     const formData = objectToFormData(newTrail, ["expand", ...(exclude ?? [])])
+
+    // A request-only intent, never stored; set after the trail fields so none can shadow it.
+    if (elevationSource) {
+        formData.set("elevation_source", elevationSource);
+    }
 
     if (gpx) {
         formData.append("gpx", gpx);
@@ -708,6 +761,70 @@ export async function fetchGPX(trail: { gpx?: string } & Record<string, any>, f:
     return gpxData
 }
 
+/**
+ * Reads the track the server derived from a record's GPX. Resolves to
+ * undefined whenever there is nothing to draw: the record has no gpx (no
+ * request), the server answers 404 (the backfill may not have reached it, silent)
+ * or the request or decoding fails (console.warn). fetchDisplayRoute adds the
+ * GPX fallback for display views.
+ */
+export async function fetchTrack(
+    record: { id?: string; gpx?: string },
+    collection: "trails" | "summit_logs",
+    f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch,
+    share?: string,
+): Promise<TrackCollection | undefined> {
+    if (!record.id || !record.gpx) {
+        return undefined;
+    }
+    const kind = collection === "trails" ? "trail" : "summit-log";
+    const query = share ? "?" + new URLSearchParams({ share }) : "";
+    try {
+        const response = await f(`/api/v1/${kind}/${record.id}/track${query}`);
+        if (response.status === 404) {
+            return undefined;
+        }
+        return await readTrack(response);
+    } catch (e) {
+        console.warn("Could not read the track", e);
+        return undefined;
+    }
+}
+
+/**
+ * What a display view draws for a record: its track, or the GPX text when the
+ * track is missing (404, silent) or can't be read (fetchTrack has warned).
+ * map_with_elevation_maplibre draws the text through gpx_data. The fallback
+ * does its own request with an ok check instead of calling fetchGPX, which
+ * returns the text of error responses and would hand GPX.parse a body it throws on.
+ * Resolves to {} when the record has no gpx or the GPX can't be read.
+ */
+export async function fetchDisplayRoute(
+    record: { id?: string; gpx?: string; collectionId?: string },
+    collection: "trails" | "summit_logs",
+    f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch,
+    share?: string,
+): Promise<DisplayRoute> {
+    if (!record.gpx) {
+        return {};
+    }
+    const track = await fetchTrack(record, collection, f, share);
+    if (track) {
+        return { track };
+    }
+    try {
+        const response = await f(getFileURL(record, record.gpx));
+        if (!response.ok) {
+            throw new Error(`GPX request failed with status ${response.status}`);
+        }
+        const text = await response.text();
+        return text ? { gpx_data: text } : {};
+    } catch (e) {
+        console.warn("Could not read the GPX", e);
+        return {};
+    }
+}
+
 export async function searchResultToTrailList(hits: Hits<TrailSearchResult>): Promise<Trail[]> {
     const trails: Trail[] = []
     const categoryById = new Map(get(categories).map((category) => [category.id, category]));
@@ -744,6 +861,8 @@ export async function searchResultToTrailList(hits: Hits<TrailSearchResult>): Pr
             distance: h.distance,
             duration: h.duration,
             moving_duration: h.moving_duration,
+            elevation_dem: h.elevation_dem,
+            file_has_elevation: h.file_has_elevation,
             elevation_gain: h.elevation_gain,
             elevation_loss: h.elevation_loss,
             id: h.id,

@@ -404,16 +404,16 @@ void main() {
       syncState: TrailSyncState.draft,
       originalGpxData: '<gpx>original</gpx>',
       trackFollowsRoads: true,
-      trackHeightsRecalculated: true,
+      stagedElevationSource: 'dem',
       expand: const TrailExpand(gpxData: '<gpx>snapped</gpx>'),
     );
 
-    test('the original and both flags survive fromModel -> toModel', () {
+    test('the original, the snap and the staged source survive a round trip', () {
       final roundTripped = TrailEntity.fromModel(buildCapture()).toModel();
 
       expect(roundTripped.originalGpxData, '<gpx>original</gpx>');
       expect(roundTripped.trackFollowsRoads, isTrue);
-      expect(roundTripped.trackHeightsRecalculated, isTrue);
+      expect(roundTripped.stagedElevationSource, 'dem');
       expect(roundTripped.expand?.gpxData, '<gpx>snapped</gpx>');
     });
 

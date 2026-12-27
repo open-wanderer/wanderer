@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TINYGO_VERSION: '0.44.0'
+      MEILISEARCH_VERSION: '1.36.0'
+      MEILISEARCH_SHA256: '266c3ee7f4b24f73e27a4b089e0b3c2908292066e957584ed6601ec4d929441d'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
@@ -30,6 +32,15 @@ jobs:
           curl -fsSL "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo_${TINYGO_VERSION}_amd64.deb" -o /tmp/tinygo.deb
           sudo dpkg -i /tmp/tinygo.deb
           tinygo version
+      # The Meilisearch-backed tests start this binary. Go runs each package from
+      # its own directory, so WANDERER_TEST_MEILISEARCH must be absolute.
+      - name: Install Meilisearch
+        run: |
+          curl -fsSL "https://github.com/meilisearch/meilisearch/releases/download/v${MEILISEARCH_VERSION}/meilisearch-linux-amd64" -o "$RUNNER_TEMP/meilisearch"
+          echo "${MEILISEARCH_SHA256}  $RUNNER_TEMP/meilisearch" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/meilisearch"
+          "$RUNNER_TEMP/meilisearch" --version
+          echo "WANDERER_TEST_MEILISEARCH=$RUNNER_TEMP/meilisearch" >> "$GITHUB_ENV"
 
       - run: make db-fmt
       - name: Ensure formatting

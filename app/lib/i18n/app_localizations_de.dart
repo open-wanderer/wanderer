@@ -261,7 +261,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get elevation_loss => 'Höhenunterschied (abw.)';
 
   @override
+  String get elevation_no_terrain_data =>
+      'Für diese Strecke gibt es keine verwendbaren Geländedaten. Es wurde nichts geändert.';
+
+  @override
   String get elevation_profile => 'Höhenprofil';
+
+  @override
+  String get elevation_update_failed =>
+      'Die Höhe konnte nicht aktualisiert werden. Es wurde nichts geändert.';
+
+  @override
+  String get elevation_updated => 'Höhe aktualisiert';
 
   @override
   String get email => 'E-Mail';
@@ -335,6 +346,20 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get from_photos => 'Aus Fotos';
+
+  @override
+  String get gpx_error_malformed => 'The GPX file could not be read.';
+
+  @override
+  String get gpx_error_too_complex =>
+      'The GPX track is too complex to process.';
+
+  @override
+  String get gpx_error_too_large => 'The GPX file is too large.';
+
+  @override
+  String get gpx_error_truncated =>
+      'The GPX file is incomplete. Export it again and try once more.';
 
   @override
   String get help => 'Hilfe';
@@ -610,11 +635,27 @@ class AppLocalizationsDe extends AppLocalizations {
       'Passen Sie die aufgezeichnete Route an die nächstgelegenen Straßen und Wege an.';
 
   @override
+  String get follow_roads_saved_description =>
+      'Richtet den gespeicherten Track an den nächsten Straßen und Wegen aus. Die Höhendaten werden durch Werte aus der Karte ersetzt.';
+
+  @override
   String get recalculate_heights => 'Höhen neu berechnen';
 
   @override
   String get recalculate_heights_description =>
       'Ersetzen Sie die aufgezeichnete GPS-Höhe durch genauere Werte aus Kartendaten.';
+
+  @override
+  String get recalculate_heights_on_upload =>
+      'Der Server ersetzt die Höhendaten durch Werte aus der Karte, sobald die Route hochgeladen ist.';
+
+  @override
+  String get recalculate_heights_follow_roads =>
+      'Bei „Straßen folgen“ immer an: Ausgerichtete Punkte haben keine eigenen Höhendaten.';
+
+  @override
+  String get trail_saved_elevation_failed =>
+      'Route gespeichert, aber die Höhendaten konnten nicht aktualisiert werden.';
 
   @override
   String get track_transform_failed =>
@@ -837,6 +878,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get units => 'Einheiten';
+
+  @override
+  String get update_elevation_with_terrain_data =>
+      'Höhe mit Geländedaten aktualisieren';
 
   @override
   String get users => 'Benutzer';
@@ -1107,6 +1152,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get use_custom_url_instead => 'Eigene URL verwenden';
+
+  @override
+  String get reset_elevation_data => 'Höhendaten zurücksetzen';
 
   @override
   String get select_instance => 'Instanz auswählen';

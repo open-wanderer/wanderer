@@ -39,6 +39,9 @@ extension TrailFormData on Trail {
       if (subcategory != null) MapEntry('subcategory', subcategory!),
       MapEntry('author', author),
       for (final tagId in tags) MapEntry('tags', tagId),
+      // Request-only: the server measures the heights in this direction.
+      if (stagedElevationSource != null)
+        MapEntry('elevation_source', stagedElevationSource!),
       for (final filename in removedPhotoFilenames)
         MapEntry('photos-', _basename(filename)),
     ];
@@ -55,8 +58,8 @@ extension TrailFormData on Trail {
     ];
 
     // Sent on update too, not just create — otherwise an edited route's
-    // track would be silently dropped. Resending unchanged gpxData on a
-    // metadata-only update is harmless since it just replaces the file.
+    // track would be silently dropped. The server keeps the stored file when
+    // the bytes are unchanged, so a metadata-only update is not re-measured.
     final gpxData = expand?.gpxData;
     if (gpxData != null) {
       files.add(

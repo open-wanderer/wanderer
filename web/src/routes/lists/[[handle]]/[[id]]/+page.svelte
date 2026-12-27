@@ -165,7 +165,7 @@
             trail.iri ? trail.iri.substring(trail.iri.length - 15) : trail.id!,
             handleFromRecordWithIRI(trail),
             undefined,
-            true,
+            "track",
         );
         selectedTrail = fullTrail;
 
@@ -290,6 +290,11 @@
                         onback={back}
                         {markers}
                         handle={handleFromRecordWithIRI(selectedTrail)}
+                        ontrailupdate={(updated) => {
+                            if (selectedTrail && updated.id === selectedTrail.id) {
+                                selectedTrail = updated;
+                            }
+                        }}
                     ></TrailInfoPanel>
                 {/if}
             </div>

@@ -650,3 +650,20 @@ func TestDocumentFromTrailRecordIncludesMovingDuration(t *testing.T) {
 		t.Fatalf("document durations = %v / %v; want 3432 and a moving_duration of 1800", document["duration"], document["moving_duration"])
 	}
 }
+
+// Trail menus pick the elevation action from search documents.
+func TestDocumentFromTrailRecordIncludesElevationFlags(t *testing.T) {
+	author := newActorRecord("localauthor0001", "local", true, "example.com")
+	trail := newTrailRecord("terraintrail001", author.Id)
+	trail.Collection().Fields.Add(&core.BoolField{Name: "elevation_dem"}, &core.BoolField{Name: "file_has_elevation"})
+	trail.Set("elevation_dem", true)
+	trail.Set("file_has_elevation", true)
+
+	document, err := documentFromTrailRecord(trail, author, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if document["elevation_dem"] != true || document["file_has_elevation"] != true {
+		t.Fatalf("document elevation_dem/file_has_elevation = %v/%v; want true/true", document["elevation_dem"], document["file_has_elevation"])
+	}
+}

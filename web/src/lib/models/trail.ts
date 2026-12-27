@@ -2,6 +2,7 @@ import cryptoRandomString from "crypto-random-string";
 import type { Actor } from "./activitypub/actor";
 import type { Category } from "./category";
 import type { Comment } from "./comment";
+import type { TrackCollection } from "#lib/util/track_util.ts";
 import type GPX from "./gpx/gpx";
 import type { Subcategory } from "./subcategory";
 import { SummitLog } from "./summit_log";
@@ -33,6 +34,10 @@ class Trail {
     // Moving time in seconds for trails recorded in the Wanderer app; `duration`
     // always means GPX-derived elapsed time.
     moving_duration?: number;
+    // Set by the server: the stored gain and loss come from terrain heights, and the stored
+    // gpx has heights of its own.
+    elevation_dem?: boolean;
+    file_has_elevation?: boolean;
     difficulty?: "easy" | "moderate" | "difficult"
     lat?: number;
     lon?: number;
@@ -63,6 +68,9 @@ class Trail {
         comments_via_trail?: Comment[]
         gpx_data?: string
         gpx?: GPX
+        // The server's track for display. gpx_data holds the GPX text for the
+        // editor, and for display when the track can't be read.
+        track?: TrackCollection
         trail_share_via_trail?: TrailShare[]
         trail_like_via_trail?: TrailLike[]
 
@@ -343,6 +351,8 @@ interface TrailSearchResult {
     elevation_loss: number;
     duration: number;
     moving_duration?: number;
+    elevation_dem?: boolean;
+    file_has_elevation?: boolean;
     difficulty: 0 | 1 | 2 | null;
     category: string;
     category_id?: string | null;
@@ -384,6 +394,8 @@ export const defaultTrailSearchAttributes = [
     "elevation_loss",
     "duration",
     "moving_duration",
+    "elevation_dem",
+    "file_has_elevation",
     "difficulty",
     "category",
     "category_id",

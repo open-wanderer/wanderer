@@ -260,7 +260,18 @@ class AppLocalizationsCa extends AppLocalizations {
   String get elevation_loss => 'Desnivell negatiu';
 
   @override
+  String get elevation_no_terrain_data =>
+      'There is no usable terrain data for this track. Nothing was changed.';
+
+  @override
   String get elevation_profile => 'Perfil d\'elevació';
+
+  @override
+  String get elevation_update_failed =>
+      'The elevation could not be updated. Nothing was changed.';
+
+  @override
+  String get elevation_updated => 'Elevation updated';
 
   @override
   String get email => 'Correu electrònic';
@@ -334,6 +345,20 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get from_photos => 'Des de fotos';
+
+  @override
+  String get gpx_error_malformed => 'The GPX file could not be read.';
+
+  @override
+  String get gpx_error_too_complex =>
+      'The GPX track is too complex to process.';
+
+  @override
+  String get gpx_error_too_large => 'The GPX file is too large.';
+
+  @override
+  String get gpx_error_truncated =>
+      'The GPX file is incomplete. Export it again and try once more.';
 
   @override
   String get help => 'Ajuda';
@@ -609,11 +634,27 @@ class AppLocalizationsCa extends AppLocalizations {
       'Ajusta el traçat enregistrat a les carreteres i camins més propers.';
 
   @override
+  String get follow_roads_saved_description =>
+      'Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.';
+
+  @override
   String get recalculate_heights => 'Recalcula les altituds';
 
   @override
   String get recalculate_heights_description =>
       'Substitueix l\'elevació enregistrada pel GPS per valors més precisos del mapa.';
+
+  @override
+  String get recalculate_heights_on_upload =>
+      'The server replaces the elevation with values from the map when the trail is uploaded.';
+
+  @override
+  String get recalculate_heights_follow_roads =>
+      'Always on with Follow roads: snapped points have no elevation of their own.';
+
+  @override
+  String get trail_saved_elevation_failed =>
+      'Trail saved, but the elevation could not be updated.';
 
   @override
   String get track_transform_failed =>
@@ -835,6 +876,10 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get units => 'Unitats';
+
+  @override
+  String get update_elevation_with_terrain_data =>
+      'Update elevation with terrain data';
 
   @override
   String get users => 'Usuaris';
@@ -1105,6 +1150,9 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get use_custom_url_instead => 'Utilitza una URL personalitzada';
+
+  @override
+  String get reset_elevation_data => 'Reset elevation data';
 
   @override
   String get select_instance => 'Selecciona una instància';

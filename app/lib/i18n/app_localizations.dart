@@ -562,11 +562,29 @@ abstract class AppLocalizations {
   /// **'Elevation Loss'**
   String get elevation_loss;
 
+  /// Toast after choosing 'Update elevation with terrain data' from the trail or summit log menu when the server has no terrain data for the track. The correction was refused and nothing was changed.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no usable terrain data for this track. Nothing was changed.'**
+  String get elevation_no_terrain_data;
+
   /// No description provided for @elevation_profile.
   ///
   /// In en, this message translates to:
   /// **'Elevation Profile'**
   String get elevation_profile;
+
+  /// Toast when changing the elevation of a trail or summit log from its menu failed for any reason other than missing terrain data. Nothing was changed.
+  ///
+  /// In en, this message translates to:
+  /// **'The elevation could not be updated. Nothing was changed.'**
+  String get elevation_update_failed;
+
+  /// Success toast after the trail or summit log menu switched the stored elevation gain and loss to terrain data or back to the file's heights.
+  ///
+  /// In en, this message translates to:
+  /// **'Elevation updated'**
+  String get elevation_updated;
 
   /// No description provided for @email.
   ///
@@ -705,6 +723,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'From Photos'**
   String get from_photos;
+
+  /// Shown when the server rejects a GPX file with the validation_gpx_malformed code, for example while importing a file or saving a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'The GPX file could not be read.'**
+  String get gpx_error_malformed;
+
+  /// Shown when the server rejects a GPX file with the validation_gpx_too_complex code, for example while importing a file or saving a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'The GPX track is too complex to process.'**
+  String get gpx_error_too_complex;
+
+  /// Shown when the server rejects a GPX file with the validation_gpx_too_large code, for example while importing a file or saving a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'The GPX file is too large.'**
+  String get gpx_error_too_large;
+
+  /// Shown when the server rejects a GPX file with the validation_gpx_truncated code, for example while importing a file or saving a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'The GPX file is incomplete. Export it again and try once more.'**
+  String get gpx_error_truncated;
 
   /// No description provided for @help.
   ///
@@ -1156,6 +1198,12 @@ abstract class AppLocalizations {
   /// **'Snap the recorded path to the nearest roads and trails.'**
   String get follow_roads_description;
 
+  /// No description provided for @follow_roads_saved_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.'**
+  String get follow_roads_saved_description;
+
   /// No description provided for @recalculate_heights.
   ///
   /// In en, this message translates to:
@@ -1167,6 +1215,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Replace recorded GPS elevation with more accurate values from the map.'**
   String get recalculate_heights_description;
+
+  /// No description provided for @recalculate_heights_on_upload.
+  ///
+  /// In en, this message translates to:
+  /// **'The server replaces the elevation with values from the map when the trail is uploaded.'**
+  String get recalculate_heights_on_upload;
+
+  /// No description provided for @recalculate_heights_follow_roads.
+  ///
+  /// In en, this message translates to:
+  /// **'Always on with Follow roads: snapped points have no elevation of their own.'**
+  String get recalculate_heights_follow_roads;
+
+  /// No description provided for @trail_saved_elevation_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Trail saved, but the elevation could not be updated.'**
+  String get trail_saved_elevation_failed;
 
   /// No description provided for @track_transform_failed.
   ///
@@ -1527,6 +1593,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Units'**
   String get units;
+
+  /// Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards. Replaces the track's stored elevation gain and loss with values computed from terrain data.
+  ///
+  /// In en, this message translates to:
+  /// **'Update elevation with terrain data'**
+  String get update_elevation_with_terrain_data;
 
   /// No description provided for @users.
   ///
@@ -1959,6 +2031,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use custom URL instead'**
   String get use_custom_url_instead;
+
+  /// Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards, shown once the elevation was replaced with terrain data. Resets the elevation gain and loss to the values computed from the heights recorded in the track file.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset elevation data'**
+  String get reset_elevation_data;
 
   /// No description provided for @select_instance.
   ///

@@ -822,7 +822,7 @@ List<TrackPoint> buildRawTrackPoints(Gpx gpx) {
   double cumDist = 0;
   Wpt? prevPoint;
 
-  for (final track in gpx.trks) {
+  for (final track in measuredTracks(gpx)) {
     for (final segment in track.trksegs) {
       for (final wpt in segment.trkpts) {
         if (wpt.lat == null || wpt.lon == null) continue;

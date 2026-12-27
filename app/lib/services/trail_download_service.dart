@@ -212,6 +212,7 @@ class TrailDownloadService {
       entity.syncState = existing?.syncState ?? entity.syncState;
       entity.syncAttempts = existing?.syncAttempts ?? 0;
       entity.syncNextAttemptAt = existing?.syncNextAttemptAt;
+      entity.syncErrorCode = existing?.syncErrorCode;
       entity.localPhotos = existing?.localPhotos ?? const [];
 
       box.put(entity);

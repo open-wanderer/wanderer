@@ -291,6 +291,85 @@ void main() {
         return codeOnly.substring(sigStart, bodyEnd);
       }
 
+      // The server's measurements must be read from the raw save-response
+      // body and handed to writeServerTrailId before `Trail.fromJson`, which
+      // can throw on a body the server accepted.
+      test(
+        'the server measurements ride the id write, inside the rawId block '
+        'and before Trail.fromJson',
+        () {
+          final body = drainOneBody();
+
+          final guardIdx = body.indexOf(
+            'if (rawId is String && rawId.isNotEmpty)',
+          );
+          final measurementsIdx = body.indexOf(
+            'measurements: ServerTrailMeasurements.fromRawBody(rawBody)',
+          );
+          final fromJsonIdx = body.indexOf('Trail.fromJson(response.data)');
+
+          expect(guardIdx, isNot(-1));
+          expect(
+            measurementsIdx,
+            isNot(-1),
+            reason:
+                'The drain no longer passes the save response\'s '
+                'measurements to writeServerTrailId. An offline capture '
+                'would keep its Dart distance, duration, gain/loss and bbox '
+                'after the server measured the file.',
+          );
+          expect(fromJsonIdx, isNot(-1));
+          expect(
+            guardIdx < measurementsIdx && measurementsIdx < fromJsonIdx,
+            isTrue,
+            reason:
+                'The measurements must be read inside the `rawId` block, '
+                'from the raw body, BEFORE Trail.fromJson -- the same '
+                'crash-safety rule as the id: a body the freezed model '
+                'cannot parse must not cost the row its server numbers.',
+          );
+        },
+      );
+
+      test('writeServerTrailId applies the measurements in its transaction',
+          () {
+        final source = File(
+          'lib/store/local_trail_store.dart',
+        ).readAsStringSync();
+        final codeOnly = source
+            .split('\n')
+            .where((line) => !RegExp(r'^\s*//').hasMatch(line))
+            .join('\n');
+        final sigStart = codeOnly.indexOf('void writeServerTrailId(');
+        expect(sigStart, isNot(-1));
+        // `\n}\n`, not `\n}`: the multi-line signature's own `}) {` line
+        // also starts with a closing brace.
+        final bodyEnd = codeOnly.indexOf('\n}\n', sigStart);
+        expect(bodyEnd, isNot(-1));
+        final body = codeOnly.substring(sigStart, bodyEnd);
+
+        final txIdx = body.indexOf('runInTransaction(TxMode.write');
+        final applyIdx = body.indexOf(
+          'applyServerTrailMeasurements(entity, measurements)',
+        );
+        final putIdx = body.indexOf('box.put(entity)');
+        expect(txIdx, isNot(-1));
+        expect(applyIdx, isNot(-1));
+        expect(putIdx, isNot(-1));
+        expect(
+          txIdx < applyIdx && applyIdx < putIdx,
+          isTrue,
+          reason:
+              'The measurements must be applied inside the write '
+              'transaction and before box.put, so they commit with the id.',
+        );
+        expect(
+          body.contains('movingDuration'),
+          isFalse,
+          reason: 'Moving time stays the client\'s.',
+        );
+      });
+
       test('markTrailSynced is gone from app/lib entirely', () {
         final sources = allLibSourcesCodeOnly();
 

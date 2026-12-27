@@ -41,7 +41,7 @@ export const load: Load = async ({ params, fetch, url }) => {
                 originalId,
                 undefined,
                 undefined,
-                true,
+                "gpx",
                 fetch,
             );
             if (hasDuplicatePhotos(duplicateOptions)) {
@@ -65,7 +65,7 @@ export const load: Load = async ({ params, fetch, url }) => {
             params.id,
             undefined,
             url.searchParams.get("share") ?? undefined,
-            true,
+            "gpx",
             fetch,
         );
     }

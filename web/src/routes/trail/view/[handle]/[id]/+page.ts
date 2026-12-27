@@ -5,7 +5,7 @@ import { error, type Load } from "@sveltejs/kit";
 
 export const load: Load = async ({ params, fetch, url }) => {
     try {
-        const trail = await trails_show(params.id!, params.handle, url.searchParams.get("share") ?? undefined, true, fetch)
+        const trail = await trails_show(params.id!, params.handle, url.searchParams.get("share") ?? undefined, "track", fetch)
 
         return { trail }
     } catch (e) {

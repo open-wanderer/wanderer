@@ -1,116 +1,292 @@
 package util
 
 import (
-	"fmt"
-	"math"
-	"strings"
+	"bytes"
 	"testing"
 
 	"github.com/pocketbase/pocketbase/core"
 	pbtests "github.com/pocketbase/pocketbase/tests"
-	"github.com/twpayne/go-polyline"
+	"github.com/pocketbase/pocketbase/tools/filesystem"
+	"pocketbase/gpx"
 )
 
-func gpxTrail(t *testing.T, name, content string) (core.App, *core.Record) {
+func setupPolylineApp(t *testing.T) *pbtests.TestApp {
 	t.Helper()
 	app, err := pbtests.NewTestApp(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Cleanup)
-	collection := core.NewBaseCollection("geometry_trails")
-	collection.Fields.Add(&core.TextField{Name: "gpx"})
-	if err := app.Save(collection); err != nil {
+
+	trails := core.NewBaseCollection("trails")
+	trails.Fields.Add(
+		&core.NumberField{Name: "lat"},
+		&core.NumberField{Name: "lon"},
+		&core.NumberField{Name: "min_lat"},
+		&core.NumberField{Name: "max_lat"},
+		&core.NumberField{Name: "min_lon"},
+		&core.NumberField{Name: "max_lon"},
+		&core.NumberField{Name: "bounding_box_diagonal"},
+		&core.NumberField{Name: "distance"},
+		&core.NumberField{Name: "elevation_gain"},
+		&core.NumberField{Name: "elevation_loss"},
+		&core.NumberField{Name: "duration"},
+		&core.TextField{Name: "polyline", Max: 5242880},
+		&core.FileField{Name: "gpx", MaxSelect: 1, MaxSize: 10 << 20},
+	)
+	if err := app.Save(trails); err != nil {
 		t.Fatal(err)
 	}
-	trail := core.NewRecord(collection)
-	if err := app.Save(trail); err != nil {
-		t.Fatal(err)
-	}
-	trail.Set("gpx", name)
-	fsys, err := app.NewFilesystem()
+	return app
+}
+
+// polylineTrail stores a trail with the given gpx bytes (none when empty) and
+// the given values, then reloads it, so SavePolyline reads the stored file.
+func polylineTrail(t *testing.T, app core.App, content []byte, values map[string]any) *core.Record {
+	t.Helper()
+	c, err := app.FindCollectionByNameOrId("trails")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fsys.Close()
-	if err := fsys.Upload([]byte(content), trail.BaseFilesPath()+"/"+name); err != nil {
+	record := core.NewRecord(c)
+	for k, v := range values {
+		record.Set(k, v)
+	}
+	if len(content) > 0 {
+		f, err := filesystem.NewFileFromBytes(content, "track.gpx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		record.Set("gpx", f)
+	}
+	if err := app.Save(record); err != nil {
 		t.Fatal(err)
 	}
-	return app, trail
+	return polylineReload(t, app, record.Id)
 }
 
-// A loop whose start and end nearly coincide: the route runs 1 km east and
-// comes back along a slightly different road, ending 1 m from the start.
-func nearlyClosedLoopGPX() string {
-	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>`)
-	const lat0, lon0 = 53.639, -1.8063
-	write := func(lat, lon float64) {
-		fmt.Fprintf(&b, `<trkpt lat="%.7f" lon="%.7f"></trkpt>`, lat, lon)
-	}
-	for i := 0; i <= 100; i++ {
-		f := float64(i) / 100
-		write(lat0+0.00004*f*(1-f), lon0+f*0.0135)
-	}
-	for i := 0; i <= 100; i++ {
-		f := float64(i) / 100
-		write(lat0+0.00003*f*(1-f), lon0+0.0135-f*0.0135+0.00001)
-	}
-	b.WriteString(`</trkseg></trk></gpx>`)
-	return b.String()
-}
-
-// distanceToPolylineMeters measures p against each segment of line in a local
-// equirectangular projection (accurate to well under a metre at this scale).
-func distanceToPolylineMeters(p []float64, line [][]float64) float64 {
-	best := math.Inf(1)
-	for i := 0; i+1 < len(line); i++ {
-		a, b := line[i], line[i+1]
-		cosLat := math.Cos(a[0] * math.Pi / 180)
-		toXY := func(q []float64) (float64, float64) {
-			return (q[1] - a[1]) * math.Pi / 180 * 6371000 * cosLat, (q[0] - a[0]) * math.Pi / 180 * 6371000
-		}
-		bx, by := toXY(b)
-		px, py := toXY(p)
-		t := 0.0
-		if l2 := bx*bx + by*by; l2 > 0 {
-			t = math.Max(0, math.Min(1, (px*bx+py*by)/l2))
-		}
-		if d := math.Hypot(px-t*bx, py-t*by); d < best {
-			best = d
-		}
-	}
-	return best
-}
-
-// The stored polyline must stay within the simplification tolerance of every
-// GPX point, including on a loop whose start and end coincide.
-func TestComputePolylineKeepsNearlyClosedLoopShape(t *testing.T) {
-	app, trail := gpxTrail(t, "loop.gpx", nearlyClosedLoopGPX())
-	geometry, err := ComputeTrailGeometry(app, trail)
+func polylineReload(t *testing.T, app core.App, id string) *core.Record {
+	t.Helper()
+	r, err := app.FindRecordById("trails", id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, _, err := polyline.DecodeCoords([]byte(geometry.Polyline))
+	return r
+}
+
+func polylineParse(t *testing.T, input []byte) *gpx.Result {
+	t.Helper()
+	res, err := gpx.Parse(bytes.NewReader(input), geometryTestMaxGpx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	original := [][]float64{}
-	for i := 0; i <= 100; i++ {
-		f := float64(i) / 100
-		original = append(original, []float64{53.639 + 0.00004*f*(1-f), -1.8063 + f*0.0135})
+	return res
+}
+
+func assertBounds(t *testing.T, r *core.Record, b gpx.Bounds) {
+	t.Helper()
+	got := gpx.Bounds{
+		MinLat: r.GetFloat("min_lat"), MaxLat: r.GetFloat("max_lat"),
+		MinLon: r.GetFloat("min_lon"), MaxLon: r.GetFloat("max_lon"),
 	}
-	for i := 0; i <= 100; i++ {
-		f := float64(i) / 100
-		original = append(original, []float64{53.639 + 0.00003*f*(1-f), -1.8063 + 0.0135 - f*0.0135 + 0.00001})
+	if got != b {
+		t.Fatalf("bounds = %+v, want %+v", got, b)
 	}
-	worst, worstIndex := 0.0, -1
-	for i, p := range original {
-		if d := distanceToPolylineMeters(p, decoded); d > worst {
-			worst, worstIndex = d, i
+}
+
+func TestSavePolylineRouteOnly(t *testing.T) {
+	app := setupPolylineApp(t)
+	input := corpusInput(t, "17-route-only-promotion")
+	res := polylineParse(t, input)
+	want, err := res.Polyline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want == "" {
+		t.Fatal("fixture 17 has no polyline")
+	}
+
+	record := polylineTrail(t, app, input, map[string]any{"lat": 1, "lon": 2})
+	if record.GetString("polyline") != "" {
+		t.Fatal("a stored trail must start without a polyline")
+	}
+	if err := SavePolyline(app, record); err != nil {
+		t.Fatalf("SavePolyline: %v", err)
+	}
+
+	got := polylineReload(t, app, record.Id)
+	if got.GetString("polyline") != want {
+		t.Fatalf("polyline = %q, want %q", got.GetString("polyline"), want)
+	}
+	assertBounds(t, got, res.Bounds)
+}
+
+func TestSavePolylineMixedBboxFromTrack(t *testing.T) {
+	app := setupPolylineApp(t)
+	input := corpusInput(t, "18-mixed-rte-trk")
+	res := polylineParse(t, input)
+
+	record := polylineTrail(t, app, input, map[string]any{"lat": 1, "lon": 2})
+	if err := SavePolyline(app, record); err != nil {
+		t.Fatalf("SavePolyline: %v", err)
+	}
+
+	got := polylineReload(t, app, record.Id)
+	assertBounds(t, got, res.Bounds)
+	if got.GetFloat("min_lat") <= -33.85 && -33.85 <= got.GetFloat("max_lat") &&
+		got.GetFloat("min_lon") <= 151.2 && 151.2 <= got.GetFloat("max_lon") {
+		t.Fatalf("the route point (-33.85, 151.2) widened the bbox: %+v", res.Bounds)
+	}
+}
+
+func TestSavePolylineNoTrack(t *testing.T) {
+	app := setupPolylineApp(t)
+	record := polylineTrail(t, app, []byte(`<gpx><trk><trkseg></trkseg></trk></gpx>`),
+		map[string]any{"lat": 47.1, "lon": 11.2, "polyline": "OLD"})
+
+	if err := SavePolyline(app, record); err != nil {
+		t.Fatalf("ErrNoTrack must be success, got %v", err)
+	}
+
+	got := polylineReload(t, app, record.Id)
+	if got.GetString("polyline") != "" {
+		t.Fatalf("polyline = %q, want empty", got.GetString("polyline"))
+	}
+	assertBounds(t, got, gpx.Bounds{MinLat: 47.1, MaxLat: 47.1, MinLon: 11.2, MaxLon: 11.2})
+	if d := got.GetFloat("bounding_box_diagonal"); d != 0 {
+		t.Fatalf("diagonal = %v, want 0", d)
+	}
+}
+
+func TestSavePolylineNoGpx(t *testing.T) {
+	app := setupPolylineApp(t)
+	record := polylineTrail(t, app, nil, map[string]any{"lat": 47.1, "lon": 11.2})
+
+	if err := SavePolyline(app, record); err != nil {
+		t.Fatalf("SavePolyline: %v", err)
+	}
+
+	got := polylineReload(t, app, record.Id)
+	assertBounds(t, got, gpx.Bounds{MinLat: 47.1, MaxLat: 47.1, MinLon: 11.2, MaxLon: 11.2})
+}
+
+func TestSavePolylineKeepsMetrics(t *testing.T) {
+	app := setupPolylineApp(t)
+	record := polylineTrail(t, app, corpusInput(t, "17-route-only-promotion"), map[string]any{
+		"lat": 1, "lon": 2, "distance": 999, "elevation_gain": 5, "elevation_loss": 6, "duration": 7,
+	})
+
+	if err := SavePolyline(app, record); err != nil {
+		t.Fatalf("SavePolyline: %v", err)
+	}
+
+	got := polylineReload(t, app, record.Id)
+	for field, want := range map[string]float64{
+		"distance": 999, "elevation_gain": 5, "elevation_loss": 6, "duration": 7,
+	} {
+		if v := got.GetFloat(field); v != want {
+			t.Errorf("%s = %v, want %v", field, v, want)
 		}
 	}
-	if worst > 51 {
-		t.Fatalf("point %d deviates %.0fm from the stored polyline (tolerance 50m)", worstIndex, worst)
+}
+
+func TestSavePolylineReplacesStale(t *testing.T) {
+	app := setupPolylineApp(t)
+	input := corpusInput(t, "17-route-only-promotion")
+	want, err := polylineParse(t, input).Polyline()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	record := polylineTrail(t, app, input, map[string]any{"lat": 1, "lon": 2, "polyline": "OLD"})
+	if err := SavePolyline(app, record); err != nil {
+		t.Fatalf("SavePolyline: %v", err)
+	}
+
+	if got := polylineReload(t, app, record.Id).GetString("polyline"); got != want {
+		t.Fatalf("polyline = %q, want %q", got, want)
+	}
+}
+
+func TestSavePolylineUnreadable(t *testing.T) {
+	app := setupPolylineApp(t)
+	input := corpusInput(t, "01-two-point-segment")
+	record := polylineTrail(t, app, input[:len(input)/2], map[string]any{"lat": 1, "lon": 2, "polyline": "OLD"})
+
+	if err := SavePolyline(app, record); err == nil {
+		t.Fatal("a truncated file must return an error")
+	}
+
+	if got := polylineReload(t, app, record.Id).GetString("polyline"); got != "OLD" {
+		t.Fatalf("polyline = %q, want the untouched OLD", got)
+	}
+}
+
+// A file that is new in this save and unusable resets the geometry,
+// as federation ingest and the importer see it: the record's gpx differs from
+// Original().
+func TestSavePolylineNewUnreadableFileResetsGeometry(t *testing.T) {
+	app := setupPolylineApp(t)
+	record := polylineTrail(t, app, corpusInput(t, "17-route-only-promotion"), map[string]any{
+		"lat": 1, "lon": 2, "polyline": "OLD", "distance": 999,
+	})
+	truncated := corpusInput(t, "01-two-point-segment")
+	file, err := filesystem.NewFileFromBytes(truncated[:len(truncated)/2], "replaced.gpx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Set("gpx", file)
+	if err := app.Save(record); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SavePolyline(app, record); err != nil {
+		t.Fatalf("a new unusable file must reset the geometry and succeed, got %v", err)
+	}
+
+	got := polylineReload(t, app, record.Id)
+	if p := got.GetString("polyline"); p != "" {
+		t.Errorf("polyline = %q, want empty", p)
+	}
+	assertBounds(t, got, gpx.Bounds{MinLat: 1, MaxLat: 1, MinLon: 2, MaxLon: 2})
+	if d := got.GetFloat("bounding_box_diagonal"); d != 0 {
+		t.Errorf("diagonal = %v, want 0", d)
+	}
+	if d := got.GetFloat("distance"); d != 999 {
+		t.Errorf("distance = %v, want the untouched 999", d)
+	}
+}
+
+// A polyline that has to be dropped still saves the real bbox, and SavePolyline
+// reports it as saved. It is idempotent, because the backfill re-selects a
+// trail with an empty polyline on every boot.
+func TestSavePolylineDroppedPolylineKeepsBounds(t *testing.T) {
+	lowerPolylineLimit(t, 1)
+	app := setupPolylineApp(t)
+	input := corpusInput(t, "17-route-only-promotion")
+	res := polylineParse(t, input)
+	record := polylineTrail(t, app, input, map[string]any{"lat": 1, "lon": 2, "polyline": "OLD"})
+
+	if err := SavePolyline(app, record); err != nil {
+		t.Fatalf("a saved geometry must not be reported as a failure, got %v", err)
+	}
+
+	got := polylineReload(t, app, record.Id)
+	if p := got.GetString("polyline"); p != "" {
+		t.Errorf("polyline = %q, want the dropped polyline empty", p)
+	}
+	assertBounds(t, got, res.Bounds)
+	want := HaversineDistance(res.Bounds.MinLat, res.Bounds.MinLon, res.Bounds.MaxLat, res.Bounds.MaxLon)
+	if d := got.GetFloat("bounding_box_diagonal"); d != want || d <= 0 {
+		t.Errorf("diagonal = %v, want %v (> 0)", d, want)
+	}
+
+	if err := SavePolyline(app, got); err != nil {
+		t.Fatalf("second SavePolyline: %v", err)
+	}
+	again := polylineReload(t, app, record.Id)
+	assertBounds(t, again, res.Bounds)
+	if again.GetString("polyline") != "" || again.GetFloat("bounding_box_diagonal") != want {
+		t.Errorf("second save changed the geometry: polyline %q, diagonal %v", again.GetString("polyline"), again.GetFloat("bounding_box_diagonal"))
 	}
 }

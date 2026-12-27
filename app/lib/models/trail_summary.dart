@@ -43,4 +43,7 @@ abstract class TrailSummary with RecordFunctions {
   // declares its own override explicitly.
   TrailSyncState get syncState;
   String? get localId;
+
+  /// The `validation_gpx_*` code the server refused the upload with, or null.
+  String? get syncErrorCode;
 }

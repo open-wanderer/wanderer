@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import GPX from "./gpx";
 import { routeSegmentMetrics } from "./gpx-metrics-computation";
-import { gpx2trail } from "#lib/util/gpx_util.ts";
 import { routeToStoredGpx, splitTrackSegmentsAtAnchors, storedDurationMs } from "#lib/util/gpx_segment_util.ts";
 
 // Inputs the shared corpus does not cover, where the web used to compute
@@ -104,32 +103,6 @@ describe("points without a position", () => {
     it("are not written to a stored file", () => {
         expect(GPX.parse(gpx(noPosition("2024-05-01T09:59:59Z") + a + c)).toString()).not.toContain("fileTimes");
     });
-
-    it("set the date from the file's first and last point", async () => {
-        const { trail } = await gpx2trail(gpx(noPosition("2024-04-30T23:59:59Z") + a + c));
-
-        expect(trail.date).toBe("2024-04-30");
-    });
-});
-
-describe("waypoints", () => {
-    const document = (wpt: string) => `<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">${wpt}<trk><trkseg>${a}${c}</trkseg></trk></gpx>`;
-
-    it.each([
-        ["no latitude", `<wpt lon="11"/>`],
-        ["no longitude", `<wpt lat="47"/>`],
-        ["a text position", `<wpt lat="north" lon="11"/>`],
-    ])("discards one with %s", async (_name, wpt) => {
-        const { trail } = await gpx2trail(document(wpt));
-
-        expect(trail.expand?.waypoints_via_trail).toHaveLength(0);
-    });
-
-    it("keeps one at 0/0", async () => {
-        const { trail } = await gpx2trail(document(`<wpt lat="0" lon="0"/>`));
-
-        expect(trail.expand?.waypoints_via_trail).toHaveLength(1);
-    });
 });
 
 describe("hasPositions", () => {
@@ -202,12 +175,12 @@ describe("a drawn route with anchors", () => {
         expect(GPX.parse(marked).getTotals().duration).toBe(40 * 60_000);
     });
 
-    it("gives an upload the same duration as the editor's stored file", async () => {
-        const { trail } = await gpx2trail(stored);
+    it("gives an upload the same duration as the editor's stored file", () => {
+        const upload = GPX.parse(stored).getTotals().duration / 1000;
         const editor = GPX.parse(stored);
         splitTrackSegmentsAtAnchors(editor);
 
-        expect(GPX.parse(routeToStoredGpx(editor)).getTotals().duration / 1000).toBe(trail.duration);
+        expect(GPX.parse(routeToStoredGpx(editor)).getTotals().duration / 1000).toBe(upload);
     });
 });
 

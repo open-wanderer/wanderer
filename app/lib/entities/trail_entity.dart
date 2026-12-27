@@ -51,7 +51,9 @@ class TrailEntity {
   /// `Trail.originalGpxData`. Only ever set on a draft row.
   String? originalGpxData;
   bool trackFollowsRoads = false;
-  bool trackHeightsRecalculated = false;
+
+  /// `Trail.stagedElevationSource`, kept until the upload sends it.
+  String? stagedElevationSource;
 
   String? navCacheJson;
   String? description;
@@ -163,6 +165,11 @@ class TrailEntity {
   /// trail's upload. Persisted so a parked failure survives an app restart.
   @Property(type: PropertyType.dateUtc)
   DateTime? syncNextAttemptAt;
+
+  /// The `validation_gpx_*` code the server refused this trail's file with,
+  /// or null. A refused row is parked as failed without retries, and the
+  /// detail screen shows the reason.
+  String? syncErrorCode;
 
   @Transient()
   TrailDifficulty? difficulty;
@@ -279,7 +286,7 @@ class TrailEntity {
     entity.tagsJson = encodeTrailTags(trail.expand?.tags);
     entity.originalGpxData = trail.originalGpxData;
     entity.trackFollowsRoads = trail.trackFollowsRoads;
-    entity.trackHeightsRecalculated = trail.trackHeightsRecalculated;
+    entity.stagedElevationSource = trail.stagedElevationSource;
 
     if (trail.expand?.waypointsViaTrail != null) {
       final waypointEntities = trail.expand!.waypointsViaTrail!
@@ -402,9 +409,10 @@ extension TrailEntityMapping on TrailEntity {
       localPhotos: localPhotos.isNotEmpty ? localPhotos : photos,
       localId: localId,
       syncState: syncState,
+      syncErrorCode: syncErrorCode,
       originalGpxData: includeGpx ? originalGpxData : null,
       trackFollowsRoads: trackFollowsRoads,
-      trackHeightsRecalculated: trackHeightsRecalculated,
+      stagedElevationSource: stagedElevationSource,
       updated: updated,
       created: created,
       expand: TrailExpand(

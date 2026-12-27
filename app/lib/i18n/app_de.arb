@@ -145,7 +145,10 @@
   },
   "elevation_gain": "Höhenunterschied (aufw.)",
   "elevation_loss": "Höhenunterschied (abw.)",
+  "elevation_no_terrain_data": "Für diese Strecke gibt es keine verwendbaren Geländedaten. Es wurde nichts geändert.",
   "elevation_profile": "Höhenprofil",
+  "elevation_update_failed": "Die Höhe konnte nicht aktualisiert werden. Es wurde nichts geändert.",
+  "elevation_updated": "Höhe aktualisiert",
   "email": "E-Mail",
   "email_not_unique": "Diese Email_Adresse wird bereits verwendet",
   "email_updated": "E_Mail aktualisiert",
@@ -298,6 +301,7 @@
   "@reset": {
     "description": "Verb. Button that clears every active filter back to its default. Not 'restart' and not 'reset password'."
   },
+  "reset_elevation_data": "Höhendaten zurücksetzen",
   "resume": "Fortsetzen",
   "resume_navigation_prompt": "Navigation von {trail} fortsetzen?",
   "@resume_navigation_prompt": {
@@ -319,8 +323,12 @@
   },
   "follow_roads": "Straßen folgen",
   "follow_roads_description": "Passen Sie die aufgezeichnete Route an die nächstgelegenen Straßen und Wege an.",
+  "follow_roads_saved_description": "Richtet den gespeicherten Track an den nächsten Straßen und Wegen aus. Die Höhendaten werden durch Werte aus der Karte ersetzt.",
   "recalculate_heights": "Höhen neu berechnen",
   "recalculate_heights_description": "Ersetzen Sie die aufgezeichnete GPS-Höhe durch genauere Werte aus Kartendaten.",
+  "recalculate_heights_on_upload": "Der Server ersetzt die Höhendaten durch Werte aus der Karte, sobald die Route hochgeladen ist.",
+  "recalculate_heights_follow_roads": "Bei „Straßen folgen“ immer an: Ausgerichtete Punkte haben keine eigenen Höhendaten.",
+  "trail_saved_elevation_failed": "Route gespeichert, aber die Höhendaten konnten nicht aktualisiert werden.",
   "save": "Speichern",
   "save_track": "Pfad speichern",
   "search": "Suche",
@@ -542,6 +550,7 @@
       }
     }
   },
+  "update_elevation_with_terrain_data": "Höhe mit Geländedaten aktualisieren",
   "use_custom_url_instead": "Eigene URL verwenden",
   "select_instance": "Instanz auswählen",
   "enter_server_url_hint": "Server-URL eingeben (z.B. wanderer.to)",

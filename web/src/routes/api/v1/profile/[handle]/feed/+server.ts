@@ -61,7 +61,12 @@ export async function GET(event: RequestEvent) {
         let feed: ListResult<FeedItem>;
         if (actor.is_local) {
             feed = await event.locals.pb.collection(Collection.profile_feed)
-                .getList<FeedItem>(safeSearchParams.page, safeSearchParams.perPage, { ...safeSearchParams, filter: `actor='${actor.id}'` })
+                .getList<FeedItem>(safeSearchParams.page, safeSearchParams.perPage, {
+                    ...safeSearchParams,
+                    // The view has no order of its own; id breaks ties between entries created at the same time.
+                    sort: safeSearchParams.sort || "-created,id",
+                    filter: `actor='${actor.id}'`,
+                })
         } else {
             const origin = new URL(actor.iri).origin
             const feedURL = `${origin}/api/v1/profile/${actor.preferred_username}/feed?` + event.url.searchParams

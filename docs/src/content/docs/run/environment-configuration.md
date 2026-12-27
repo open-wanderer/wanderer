@@ -158,12 +158,15 @@ These variables configure where the mobile app loads map vector tiles, fonts (gl
 
 | Environment Variable | Service | Description                                                    | Default                            |
 | -------------------- | ------- | -------------------------------------------------------------- | ---------------------------------- |
-| VALHALLA_URL         | `web`   | Valhalla API URL used for auto-routing and elevation data       | https://valhalla1.openstreetmap.de  |
+| VALHALLA_URL         | `db` | Valhalla API URL. `db` uses it for auto-routing, the heights of drawn routes, navigation and "Follow roads" (the web editor and the app reach these through the `/api/v1/valhalla` endpoints of `web`), for the elevation gain and loss of uploaded files without elevation, and for "Update elevation with terrain data" in the trail and summit log menus and the editor; that item is hidden when it is unset. Unset or empty: the routing endpoints answer an error and `db` saves files without the elevation correction | none; the sample Compose file sets `PUBLIC_VALHALLA_URL` from `.env`, else `https://valhalla1.openstreetmap.de`, for `db` |
 | NOMINATIM_URL        | `db`    | Nominatim API URL for search and reverse geocoding             | https://nominatim.openstreetmap.org |
 | OVERPASS_API_URL     | `web`   | Overpass API URL used for map points of interest                | https://overpass-api.de             |
 
 If a variable is unset, its service accepts the corresponding legacy
-`PUBLIC_*_URL` variable.
+`PUBLIC_*_URL` variable, except `VALHALLA_URL`: `PUBLIC_VALHALLA_URL` is not
+read. The sample Compose file passes a `PUBLIC_VALHALLA_URL` from `.env` to
+`db` as `VALHALLA_URL` when `VALHALLA_URL` is unset, and `db` logs a warning
+when the two name different instances.
 
 :::caution[Upgrading a private Nominatim deployment]
 Move any private Nominatim URL set only on `web` (`NOMINATIM_URL` or legacy
@@ -174,9 +177,39 @@ search terms or coordinates there. To use public Nominatim intentionally,
 remove the obsolete Nominatim settings from `web`.
 :::
 
+:::caution[Upgrading a deployment that sets VALHALLA_URL only on web]
+Move `VALHALLA_URL` to `db` before upgrading. `web` no longer reads it, so with
+a web-only setting auto-routing, route heights, navigation and "Follow roads"
+answer an error until the variable is set on `db`. A value left on `web` is
+ignored. `PUBLIC_VALHALLA_URL` is no longer read anywhere; rename it to
+`VALHALLA_URL` and set it on `db`. Until then the sample Compose file passes
+`PUBLIC_VALHALLA_URL` to `db` as `VALHALLA_URL`; other setups have routing off
+until `VALHALLA_URL` is set.
+:::
+
 Use the final URL reachable from `db`; a URL without a scheme uses HTTPS.
 An explicitly empty or invalid Nominatim setting on `db` disables geocoding
 without falling back to the public service.
+
+### Elevation of files without elevation
+
+When a GPX file has no usable elevation, the backend asks Valhalla for the heights of its points and computes gain and loss from them. This applies to a file that is uploaded, saved through the API, logged as a summit or imported by a plugin. A file that carries its own elevation keeps it, so recorded barometric data is not replaced.
+
+The measurement preview that the web editor, the summit log dialog, the bulk upload and the app use when a file is picked does not ask Valhalla. It shows the gain and loss stored in the file, which is 0 for a file without elevation, until the file is saved. The save then asks Valhalla, so each file costs at most one Valhalla request. The web editor's "Recalculate elevation data" and the menu item "Update elevation with terrain data" ask the backend, which asks Valhalla; the app's "Recalculate heights" while recording asks Valhalla through `web` and `db`.
+
+The backend sends only the coordinates of the track points to Valhalla's `/height` endpoint. This includes private trails and plugin imports, so use a Valhalla instance you trust with that data.
+
+If Valhalla is unreachable, answers with an error or returns unusable heights, or if `VALHALLA_URL` is unset or empty, the file is saved without the correction. Saving, updating and importing never fail because of it.
+
+A save sent through PocketBase's batch API (`/api/batch`, off unless enabled in the PocketBase settings) runs inside one database transaction and is saved without the correction, so the database is never locked while the backend waits for Valhalla.
+
+### Terrain correction of saved trails
+
+The menu item "Update elevation with terrain data" for trails and summit logs, and the editor's "Recalculate elevation data", replace the stored gain and loss with terrain heights. They need `VALHALLA_URL` on `db`; clients read the availability from the backend.
+
+One correction sends the record's points to Valhalla in requests of up to 20 000 points and waits at most 30 seconds. A failure leaves the record unchanged. A selection of several trails runs one request after another, so a long selection against the public Valhalla instance can hit its fair-use limits; the summary shows how many trails failed, and you can run them again later. The stored GPX file is never changed.
+
+An empty `VALHALLA_URL` on `db` turns off routing and the elevation correction together; there is no separate switch for either. In the sample Compose setup, `VALHALLA_URL=` in `.env` does it.
 
 ## Custom CA certificates
 
@@ -199,6 +232,8 @@ services:
     volumes:
       - ./certs/ca.pem:/etc/ssl/private-ca/ca.pem:ro
 ```
+
+For a Valhalla behind a private CA, mount the CA bundle into the `db` service and set `SSL_CERT_FILE` to its path. The Go runtime of the `db` image reads it on Linux. Routing and the elevation correction both connect from `db`.
 
 Provider plugin connector CAs are configured per connector when a plugin
 supports custom TLS. They are not read from `NODE_EXTRA_CA_CERTS`.

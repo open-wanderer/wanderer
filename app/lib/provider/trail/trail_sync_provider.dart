@@ -20,10 +20,12 @@ import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/provider/trail/trail_save_provider.dart';
 import 'package:wanderer/provider/waypoint/waypoint_provider.dart';
 import 'package:wanderer/store/current_account.dart';
+import 'package:wanderer/util/trail/elevation_save.dart';
 import 'package:wanderer/util/trail/form_data.dart';
 import 'package:wanderer/util/local/id.dart';
 import 'package:wanderer/store/local_photo_store.dart';
 import 'package:wanderer/store/local_trail_store.dart';
+import 'package:wanderer/util/gpx/gpx_error.dart';
 import 'package:wanderer/util/local/sync_backoff.dart';
 
 part 'trail_sync_provider.g.dart';
@@ -292,18 +294,31 @@ class TrailSync extends _$TrailSync {
           author: authorId,
           tags: resolvedTags.map((t) => t.id!).toList(),
         );
-        final formData = await trailToSend.toFormData(
-          newPhotos: trailModel.localPhotos.map((path) => File(path)).toList(),
-          isCreate: true,
+        // A refused elevation source must not park the trail: the upload
+        // goes through without it and keeps the file's heights.
+        final sent = await sendWithElevationFallback(
+          trailToSend,
+          build: (trail) => trail.toFormData(
+            newPhotos: trailModel.localPhotos
+                .map((path) => File(path))
+                .toList(),
+            isCreate: true,
+          ),
+          send: (formData) => ref
+              .read(apiProvider)
+              .put(
+                '/trail/form',
+                data: formData,
+                queryParameters: {'expand': 'category,tags,author'},
+              ),
         );
-
-        final response = await ref
-            .read(apiProvider)
-            .put(
-              '/trail/form',
-              data: formData,
-              queryParameters: {'expand': 'category,tags,author'},
-            );
+        if (sent.elevationRefused) {
+          debugPrint(
+            'trail_sync_provider: "$localId" uploaded without its elevation '
+            'source, which the server refused',
+          );
+        }
+        final response = sent.response;
         // Commits the instant the server accepted the create,
         // BEFORE any waypoint upload starts below. There is no server-side
         // idempotency key, so a crash between "server accepted" and "id
@@ -323,6 +338,9 @@ class TrailSync extends _$TrailSync {
         // to find `[]` -- the value `TrailEntity.fromModel` leaves behind --
         // and step 4 persisted that emptiness before deleting the on-disk
         // copies.
+        //
+        // The server's measurements ride along too, so the row shows the
+        // same numbers as the web. Moving time stays the client's.
         final body = response.data;
         final rawBody = body is Map ? body : const {};
         final rawId = rawBody['id'];
@@ -346,6 +364,7 @@ class TrailSync extends _$TrailSync {
             serverPhotoFilenames: rawPhotos is List
                 ? rawPhotos.whereType<String>().toList()
                 : null,
+            measurements: ServerTrailMeasurements.fromRawBody(rawBody),
           );
         }
 
@@ -459,13 +478,20 @@ class TrailSync extends _$TrailSync {
       // caught here rather than escaping the notifier. The photo directory
       // is deliberately NOT deleted on failure; the retry still needs it.
       debugPrint('trail_sync_provider: drain failed for "$localId": $e\n$st');
-      recordDrainFailure(
-        store,
-        localId: localId,
-        now: DateTime.now(),
-        maxAttempts: kMaxSyncAttempts,
-        backoff: syncBackoffDelay,
-      );
+      // The server refused the file itself: every retry would upload it again
+      // and fail the same way.
+      final refusal = gpxErrorCode(e);
+      if (refusal != null) {
+        recordDrainRefusal(store, localId: localId, code: refusal);
+      } else {
+        recordDrainFailure(
+          store,
+          localId: localId,
+          now: DateTime.now(),
+          maxAttempts: kMaxSyncAttempts,
+          backoff: syncBackoffDelay,
+        );
+      }
       // A mounted detail screen must re-read the row's new failed or
       // backed-off state, otherwise its sync section keeps showing a stale
       // pending state with an Upload now button.
