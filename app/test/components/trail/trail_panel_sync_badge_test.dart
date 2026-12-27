@@ -413,4 +413,28 @@ void main() {
       );
     },
   );
+
+  testWidgets('an empty paragraph as description shows the placeholder', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      _harness(
+        baseFixture.copyWith(
+          id: '',
+          localId: 'local-1-0',
+          isLocal: true,
+          syncState: TrailSyncState.pending,
+          description: '<p></p>',
+        ),
+        scrollController: controller,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final l10n = AppLocalizations.of(tester.element(find.byType(TrailPanel)))!;
+    expect(find.text(l10n.no_description_for_now), findsOneWidget);
+  });
 }

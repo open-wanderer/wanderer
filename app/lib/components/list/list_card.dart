@@ -223,7 +223,7 @@ class _FullContent extends StatelessWidget {
             ),
           ],
         ),
-        if (list.description?.isNotEmpty == true) ...[
+        if (formatHtmlAsText(list.description).isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
             list.description!.replaceAll(RegExp(r'<[^>]*>'), '').trim(),

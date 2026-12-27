@@ -5,6 +5,11 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:tiptap_flutter/tiptap_flutter.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 
+/// Replaces the WebView-backed engine controller in widget tests, where no
+/// WebView platform is registered. Always null in production.
+@visibleForTesting
+EditorController Function()? debugEditorControllerFactory;
+
 /// Reads the document of the [WandererRichTextEditor] it is passed to.
 ///
 /// [WandererRichTextEditor.onChanged] is debounced, so a submit button pressed
@@ -25,9 +30,10 @@ class WandererRichTextEditorController {
 /// confined to this file so it can be swapped without touching callers.
 ///
 /// Data flow is one-way (mirrors the web editor's guard): the document is seeded
-/// from [initialValue] once, then edits flow out via [onChanged]. The current
-/// [FormBuilderField] value is intentionally NOT fed back into the editor, which
-/// would reset the cursor / cause update loops.
+/// from [initialValue] once, then edits flow out via [onChanged]. An untouched
+/// editor never calls [onChanged], and an empty document is reported as `''`.
+/// The current [FormBuilderField] value is intentionally NOT fed back into the
+/// editor, which would reset the cursor / cause update loops.
 class WandererRichTextEditor extends StatefulWidget {
   final String initialValue;
   final ValueChanged<String> onChanged;
@@ -75,17 +81,20 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
   @override
   void initState() {
     super.initState();
-    _lastEmitted = widget.initialValue;
-    _controller = EditorController();
+    _controller = debugEditorControllerFactory?.call() ?? EditorController();
     // stateChangedStream is a broadcast stream, so listening alongside the
     // controller's own internal subscription is safe.
     _stateSub = _controller.editorStateStream.listen(_onEditorStateChanged);
 
     _controller
         .initialize(content: widget.initialValue)
-        .then((_) {
+        .then((_) async {
           if (!mounted) return;
-          widget.controller?._read = _controller.getHTML;
+          // The engine rewrites the initial value ('' becomes '<p></p>'), so
+          // edits are detected against its own version of it.
+          _lastEmitted = await _readHtml();
+          if (!mounted) return;
+          widget.controller?._read = _readHtml;
           setState(() => _ready = true);
         })
         .catchError((Object e) {
@@ -102,6 +111,11 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
     super.dispose();
   }
 
+  Future<String> _readHtml() async {
+    final html = await _controller.getHTML();
+    return html == '<p></p>' ? '' : html;
+  }
+
   void _onEditorStateChanged(EditorStatePayload _) {
     // Refresh toolbar active-state highlighting on every transaction.
     if (mounted) setState(() {});
@@ -110,8 +124,8 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
     // HTML read/emit to keep typing smooth.
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () async {
-      if (!mounted) return;
-      final html = await _controller.getHTML();
+      if (!mounted || !_ready) return;
+      final html = await _readHtml();
       if (!mounted || html == _lastEmitted) return;
       _lastEmitted = html;
       widget.onChanged(html);

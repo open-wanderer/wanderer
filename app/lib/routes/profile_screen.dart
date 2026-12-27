@@ -335,7 +335,7 @@ class _BioSectionState extends State<_BioSection> {
   @override
   Widget build(BuildContext context) {
     final summary = widget.summary;
-    if (summary == null || summary.isEmpty) {
+    if (summary == null || isBlankHtml(summary)) {
       final l10n = AppLocalizations.of(context)!;
       // Styled like _FeedEmptyState; your own profile gets a way to fill it.
       return Padding(

@@ -268,7 +268,7 @@ class _ListHeader extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (list.description?.isNotEmpty == true) ...[
+              if (!isBlankHtml(list.description)) ...[
                 Text(
                   l18n.description,
                   style: theme.textTheme.titleMedium?.copyWith(

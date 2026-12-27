@@ -262,4 +262,13 @@ void main() {
       expect(result.truncated, isFalse);
     });
   });
+
+  test('isBlankHtml ignores markup without visible content', () {
+    for (final html in [null, '', '<p></p>', '<p> <br></p><p>&nbsp;</p>']) {
+      expect(isBlankHtml(html), isTrue, reason: '$html');
+    }
+    for (final html in ['text', '<p>text</p>', '<p><img src="a.png"></p>']) {
+      expect(isBlankHtml(html), isFalse, reason: html);
+    }
+  });
 }
