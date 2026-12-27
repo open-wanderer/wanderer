@@ -2062,6 +2062,24 @@ abstract class AppLocalizations {
   /// **'Community instances'**
   String get community_instances;
 
+  /// No description provided for @server_for_everyone.
+  ///
+  /// In en, this message translates to:
+  /// **'For everyone'**
+  String get server_for_everyone;
+
+  /// No description provided for @server_for_countries.
+  ///
+  /// In en, this message translates to:
+  /// **'For {countries}'**
+  String server_for_countries(String countries);
+
+  /// No description provided for @server_mostly.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly {activities}'**
+  String server_mostly(String activities);
+
   /// No description provided for @server_signup_closed.
   ///
   /// In en, this message translates to:

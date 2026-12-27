@@ -17,6 +17,9 @@ final _addServerUrl = Uri.parse(
   'https://github.com/open-wanderer/servers/issues/new?template=add_server.yml',
 );
 
+/// The region of a server that is not meant for particular countries.
+const _everyone = 'World';
+
 class ServerSelectionScreen extends ConsumerStatefulWidget {
   const ServerSelectionScreen({super.key});
 
@@ -125,10 +128,15 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
     final isListed = onRemove == null;
     final description = server.description ?? '';
     final details = [
-      if (server.region.isNotEmpty) server.region.join(', '),
+      if (server.region.contains(_everyone))
+        l10n.server_for_everyone
+      else if (server.region.isNotEmpty)
+        l10n.server_for_countries(server.region.join(', ')),
       if (server.language.isNotEmpty) server.language.join(', '),
     ].join(' · ');
     final counts = [
+      if (server.category.isNotEmpty)
+        l10n.server_mostly(server.category.join(', ')),
       if (server.publicTrails case final count?)
         l10n.server_public_trails(count),
       if (server.users case final count?) l10n.server_users(count),
@@ -184,13 +192,6 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 4,
-            children: server.category
-                .map((c) => _buildTinyTag(context, c))
-                .toList(),
-          ),
         ],
       ),
       trailing: onRemove == null
@@ -389,23 +390,6 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
           style: theme.textTheme.labelLarge?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTinyTag(BuildContext context, String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: Theme.of(context).colorScheme.onSurface,
-          fontSize: 10,
         ),
       ),
     );

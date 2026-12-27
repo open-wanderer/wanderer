@@ -645,6 +645,25 @@
   "enter_server_url_hint": "Enter server URL (e.g. wanderer.to)",
   "last_used": "Last used",
   "community_instances": "Community instances",
+  "server_for_everyone": "For everyone",
+  "server_for_countries": "For {countries}",
+  "@server_for_countries": {
+    "placeholders": {
+      "countries": {
+        "type": "String",
+        "description": "Comma-separated names of the countries a server is for"
+      }
+    }
+  },
+  "server_mostly": "Mostly {activities}",
+  "@server_mostly": {
+    "placeholders": {
+      "activities": {
+        "type": "String",
+        "description": "Comma-separated activities most trails on a server belong to"
+      }
+    }
+  },
   "server_signup_closed": "Signup closed",
   "server_offline": "Offline",
   "server_demo": "For testing. Data is reset regularly.",

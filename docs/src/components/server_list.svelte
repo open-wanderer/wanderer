@@ -7,6 +7,8 @@
     }
     let { servers }: Props = $props();
 
+    const EVERYONE = "World";
+
     let search = $state("");
     let region = $state("");
     let language = $state("");
@@ -39,8 +41,8 @@
     }
 
     const regionItems: SelectItem[] = [
-        { text: "All regions", value: "" },
-        ...uniqueValues("region").map((v) => ({ text: v, value: v })),
+        { text: "All countries", value: "" },
+        ...uniqueValues("region").filter((v) => v !== EVERYONE).map((v) => ({ text: v, value: v })),
     ];
 
     const languageItems: SelectItem[] = [
@@ -49,10 +51,13 @@
     ];
 
     const categoryItems: SelectItem[] = [
-        { text: "All categories", value: "" },
+        { text: "All activities", value: "" },
         ...uniqueValues("category").map((v) => ({ text: v, value: v })),
     ];
 
+    const isForEveryone = (server: Server) => server.region.includes(EVERYONE);
+
+    // With a country selected, its own servers come before those for everyone.
     const filteredServers = $derived(
         servers.filter(
             (server) =>
@@ -60,11 +65,11 @@
                     server.description
                         .toLowerCase()
                         .includes(search.toLowerCase())) &&
-                (!region || server.region.includes(region)) &&
+                (!region || server.region.includes(region) || isForEveryone(server)) &&
                 (!language || server.language.includes(language)) &&
                 (!category || server.category.includes(category)) &&
                 (!signupOpen || server.signupOpen === true),
-        ),
+        ).sort((a, b) => (region ? Number(isForEveryone(a)) - Number(isForEveryone(b)) : 0)),
     );
 </script>
 
@@ -84,7 +89,7 @@
     </div>
 
     <div class="filter-selects">
-        <select class="filter-select" bind:value={region} aria-label="Filter by region">
+        <select class="filter-select" bind:value={region} aria-label="Filter by country">
             {#each regionItems as item}
                 <option value={item.value}>{item.text}</option>
             {/each}
@@ -96,7 +101,7 @@
             {/each}
         </select>
 
-        <select class="filter-select" bind:value={category} aria-label="Filter by category">
+        <select class="filter-select" bind:value={category} aria-label="Filter by activity">
             {#each categoryItems as item}
                 <option value={item.value}>{item.text}</option>
             {/each}
@@ -148,15 +153,25 @@
                     />
                 </div>
 
-                <div class="card-tags" aria-label="Server tags">
-                    {#each [...server.region, ...server.language, ...server.category] as tag}
-                        <span class="tag">{tag}</span>
-                    {/each}
-                </div>
-
                 <div class="card-body">
                     <h2 class="card-name">{server.name}</h2>
                     <p class="card-description">{server.description}</p>
+                    <dl class="card-facts">
+                        <div>
+                            <dt>For</dt>
+                            <dd>{isForEveryone(server) ? "Everyone" : server.region.join(", ")}</dd>
+                        </div>
+                        <div>
+                            <dt>Languages</dt>
+                            <dd>{server.language.join(", ")}</dd>
+                        </div>
+                        {#if server.category.length}
+                            <div>
+                                <dt>Mostly</dt>
+                                <dd>{server.category.join(", ")}</dd>
+                            </div>
+                        {/if}
+                    </dl>
                     {#if stats(server)}
                         <p class="card-stats">{stats(server)}</p>
                     {/if}
@@ -361,26 +376,8 @@
         transform: scale(1.03);
     }
 
-    .card-tags {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.375rem;
-        padding: 0.875rem 1rem 0;
-    }
-
-    .tag {
-        display: inline-block;
-        padding: 0.1875rem 0.5rem;
-        font-size: 0.75rem;
-        font-weight: 500;
-        color: var(--summit-fog);
-        border: 1px solid var(--dusk-divide);
-        border-radius: 4px;
-        line-height: 1.5;
-    }
-
     .card-body {
-        padding: 0.75rem 1rem 0;
+        padding: 1rem 1rem 0;
         flex: 1;
     }
 
@@ -396,6 +393,24 @@
         font-size: 0.875rem;
         line-height: 1.6;
         color: var(--summit-fog);
+    }
+
+    .card-facts {
+        margin: 0.875rem 0 0;
+        font-size: 0.875rem;
+        line-height: 1.6;
+    }
+    .card-facts div {
+        display: flex;
+        gap: 0.75rem;
+    }
+    .card-facts dt {
+        flex: 0 0 5rem;
+        color: var(--summit-fog);
+    }
+    .card-facts dd {
+        margin: 0;
+        color: var(--white);
     }
 
     .card-stats,

@@ -124,6 +124,7 @@ void main() {
     description: 'A small server',
     region: ['Germany'],
     language: ['German', 'English'],
+    category: ['Biking', 'Hiking'],
     online: false,
     signupOpen: false,
     users: 1,
@@ -136,12 +137,33 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('A small server'), findsOneWidget);
-    expect(find.text('Germany · German, English'), findsOneWidget);
-    expect(find.text('2,373 public trails · 1 user'), findsOneWidget);
+    expect(find.text('For Germany · German, English'), findsOneWidget);
+    expect(
+      find.text('Mostly Biking, Hiking · 2,373 public trails · 1 user'),
+      findsOneWidget,
+    );
     expect(find.text('Offline'), findsOneWidget);
     expect(find.text('Signup closed'), findsOneWidget);
     expect(find.textContaining('For testing'), findsOneWidget);
     expect(find.text('Add your server'), findsOneWidget);
+  });
+
+  testWidgets('a server for the whole world is for everyone', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        null,
+        available: const [
+          ServerInstance(
+            url: 'https://open.example',
+            region: ['World'],
+            language: ['English'],
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('For everyone · English'), findsOneWidget);
   });
 
   testWidgets('a Last used server leaves out what may be outdated', (

@@ -1169,6 +1169,19 @@ class AppLocalizationsDe extends AppLocalizations {
   String get community_instances => 'Community-Instanzen';
 
   @override
+  String get server_for_everyone => 'For everyone';
+
+  @override
+  String server_for_countries(String countries) {
+    return 'For $countries';
+  }
+
+  @override
+  String server_mostly(String activities) {
+    return 'Mostly $activities';
+  }
+
+  @override
   String get server_signup_closed => 'Signup closed';
 
   @override
