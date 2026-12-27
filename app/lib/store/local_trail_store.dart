@@ -420,11 +420,11 @@ String saveNewLocalTrail(
 /// Drops the pre-transform track a capture keeps while it is a draft (see
 /// `Trail.originalGpxData`). Every write that moves a row into the upload
 /// queue calls this: from then on the transformed track is final, and the
-/// raw one must not outlive the upload on this device either.
+/// raw one must not outlive the upload on this device either. The staged
+/// elevation source stays: the upload sends it.
 void _dropTrackOriginal(TrailEntity entity) {
   entity.originalGpxData = null;
   entity.trackFollowsRoads = false;
-  entity.trackHeightsRecalculated = false;
 }
 
 /// Writes a draft row via [writeDraft], and only after it returned releases

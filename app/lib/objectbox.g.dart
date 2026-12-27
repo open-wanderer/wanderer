@@ -446,7 +446,7 @@ final _entities = <obx_int.ModelEntity>[
   obx_int.ModelEntity(
     id: const obx_int.IdUid(6, 5034082009762803572),
     name: 'TrailEntity',
-    lastPropertyId: const obx_int.IdUid(44, 7384903061721755442),
+    lastPropertyId: const obx_int.IdUid(45, 3969347461912766966),
     flags: 0,
     properties: <obx_int.ModelProperty>[
       obx_int.ModelProperty(
@@ -698,14 +698,14 @@ final _entities = <obx_int.ModelEntity>[
         flags: 0,
       ),
       obx_int.ModelProperty(
-        id: const obx_int.IdUid(43, 6714850291729218023),
-        name: 'trackHeightsRecalculated',
-        type: 1,
+        id: const obx_int.IdUid(44, 7384903061721755442),
+        name: 'syncErrorCode',
+        type: 9,
         flags: 0,
       ),
       obx_int.ModelProperty(
-        id: const obx_int.IdUid(44, 7384903061721755442),
-        name: 'syncErrorCode',
+        id: const obx_int.IdUid(45, 3969347461912766966),
+        name: 'stagedElevationSource',
         type: 9,
         flags: 0,
       ),
@@ -1339,6 +1339,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
       1531949722887503626,
       1385314773466755533,
       5220757162905877938,
+      6714850291729218023,
     ],
     retiredRelationUids: const [],
     modelVersion: 5,
@@ -1855,7 +1856,10 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final syncErrorCodeOffset = object.syncErrorCode == null
             ? null
             : fbb.writeString(object.syncErrorCode!);
-        fbb.startTable(45);
+        final stagedElevationSourceOffset = object.stagedElevationSource == null
+            ? null
+            : fbb.writeString(object.stagedElevationSource!);
+        fbb.startTable(46);
         fbb.addInt64(0, object.obxId);
         fbb.addOffset(1, idOffset);
         fbb.addOffset(2, nameOffset);
@@ -1896,8 +1900,8 @@ obx_int.ModelDefinition getObjectBoxModel() {
         fbb.addOffset(39, authorRecordIdOffset);
         fbb.addOffset(40, originalGpxDataOffset);
         fbb.addBool(41, object.trackFollowsRoads);
-        fbb.addBool(42, object.trackHeightsRecalculated);
         fbb.addOffset(43, syncErrorCodeOffset);
+        fbb.addOffset(44, stagedElevationSourceOffset);
         fbb.finish(fbb.endTable());
         return object.obxId;
       },
@@ -2100,14 +2104,11 @@ obx_int.ModelDefinition getObjectBoxModel() {
                 86,
                 false,
               )
-              ..trackHeightsRecalculated = const fb.BoolReader().vTableGet(
-                buffer,
-                rootOffset,
-                88,
-                false,
-              )
               ..syncErrorCode = const fb.StringReader(asciiOptimization: true)
-                  .vTableGetNullable(buffer, rootOffset, 90);
+                  .vTableGetNullable(buffer, rootOffset, 90)
+              ..stagedElevationSource = const fb.StringReader(
+                asciiOptimization: true,
+              ).vTableGetNullable(buffer, rootOffset, 92);
         object.author.targetId = const fb.Int64Reader().vTableGet(
           buffer,
           rootOffset,
@@ -3306,13 +3307,13 @@ class TrailEntity_ {
     _entities[4].properties[39],
   );
 
-  /// See [TrailEntity.trackHeightsRecalculated].
-  static final trackHeightsRecalculated = obx.QueryBooleanProperty<TrailEntity>(
+  /// See [TrailEntity.syncErrorCode].
+  static final syncErrorCode = obx.QueryStringProperty<TrailEntity>(
     _entities[4].properties[40],
   );
 
-  /// See [TrailEntity.syncErrorCode].
-  static final syncErrorCode = obx.QueryStringProperty<TrailEntity>(
+  /// See [TrailEntity.stagedElevationSource].
+  static final stagedElevationSource = obx.QueryStringProperty<TrailEntity>(
     _entities[4].properties[41],
   );
 

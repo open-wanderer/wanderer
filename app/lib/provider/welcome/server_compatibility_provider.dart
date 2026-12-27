@@ -42,3 +42,12 @@ bool terrainElevationAvailable(Ref ref) {
   return ref.watch(serverCompatibilityProvider(url)).value?.terrainElevation ??
       false;
 }
+
+/// [terrainElevationAvailable], but null while it is unknown, as it is when
+/// the app started offline.
+@riverpod
+bool? terrainElevationSupport(Ref ref) {
+  final url = ref.watch(authProvider).value?.serverUrl;
+  if (url == null) return null;
+  return ref.watch(serverCompatibilityProvider(url)).value?.terrainElevation;
+}

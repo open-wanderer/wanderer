@@ -25,7 +25,7 @@ import 'package:wanderer/components/base/wanderer_text_field.dart';
 import 'package:wanderer/components/trail/category_picker.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/components/trail/trail_difficulty_picker.dart';
-import 'package:wanderer/components/trail/track_option_card.dart';
+import 'package:wanderer/components/trail/track_transform_switches.dart';
 import 'package:wanderer/components/trail/waypoint_card.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/tag.dart';
@@ -50,16 +50,20 @@ import 'package:wanderer/provider/trail/tag_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/provider/trail/trail_save_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
+import 'package:wanderer/provider/trail/elevation_provider.dart';
+import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/util/category/preference_sort.dart';
 import 'package:wanderer/store/current_account.dart';
 import 'package:wanderer/util/exif.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/util/gpx/gpx_error.dart';
+import 'package:wanderer/util/gpx/route_anchor_marks.dart';
 import 'package:wanderer/util/local/id.dart';
 import 'package:wanderer/store/local_photo_store.dart';
 import 'package:wanderer/store/local_trail_store.dart';
 import 'package:wanderer/util/geo/reverse_geocode.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
+import 'package:wanderer/util/route/track_options.dart';
 import 'package:wanderer/util/route/track_transforms.dart';
 import 'package:wanderer/util/route/valhalla.dart';
 
@@ -99,6 +103,14 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
   // disabled until it lands.
   bool _transformingTrack = false;
 
+  // The track saved from this screen already follows roads, so snapping it
+  // again is not offered.
+  bool _savedTrackFollowsRoads = false;
+
+  // Memo for [_isSnappable]; walking a long track is too slow for every frame
+  // of a sheet drag.
+  ({String xml, bool snappable})? _snappableCheck;
+
   // Seeded from widget.trail.localId so re-opening an unsynced trail resumes
   // against the same local row instead of minting a new one.
   String? _localId;
@@ -116,6 +128,9 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
     _sheetSize = ValueNotifier<double>(sheetMinSize);
     _localId = widget.trail.localId;
     _maybeResolveMissingLocation();
+    // The status stays at "online" until a request fails, and a recording can
+    // end offline without one having been sent.
+    unawaited(ref.read(onlineStatusProvider.notifier).refresh());
   }
 
   /// A draft trail handed in from the Route Planner or a recorded navigation
@@ -374,7 +389,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
             // switches have nothing left to undo.
             originalGpxData: null,
             trackFollowsRoads: false,
-            trackHeightsRecalculated: false,
+            stagedElevationSource: null,
           ),
     );
   }
@@ -401,19 +416,139 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
     );
   }
 
-  /// Re-derives the track from the kept original (`Trail.originalGpxData`)
-  /// with the requested transforms, so either one can be switched off again
-  /// until the trail is saved. Snapping matches against the category picked
-  /// in the form right now.
+  /// Whether a saved track can be snapped at all. A multi-leg planned route
+  /// cannot: it already follows the roads the user chose, and a snap would
+  /// lose its anchors.
+  bool _isSnappable(String xml, Gpx? gpx) {
+    final check = _snappableCheck;
+    if (check != null && identical(check.xml, xml)) return check.snappable;
+    final snappable =
+        (gpx?.allPoints.length ?? 0) >= 2 &&
+        !xml.contains('<$routeAnchorExtension');
+    _snappableCheck = (xml: xml, snappable: snappable);
+    return snappable;
+  }
+
+  /// Whether "Follow roads" can be offered for a trail that no longer keeps
+  /// its captured original. The saved track is the base then, so a route
+  /// edited since the last save must be saved first.
+  bool get _canSnapSavedTrack {
+    if (trail.id.isEmpty && _localId == null) return false;
+    if (trail.trackFollowsRoads) return true;
+    final saved = _originalTrail.expand;
+    final xml = saved?.gpxData;
+    return xml != null &&
+        !_savedTrackFollowsRoads &&
+        identical(trail.expand?.gpxData, xml) &&
+        _isSnappable(xml, saved?.gpx);
+  }
+
+  /// The state [trackOptionsFor] decides the track switches from.
+  TrackOptions _trackOptions({required bool online}) {
+    final onServer = trailHasServerId(_originalTrail.id);
+    final stored = trailElevationState(_originalTrail, editable: true);
+    return trackOptionsFor((
+      online: online,
+      busy: _transformingTrack,
+      capture: trail.originalGpxData != null,
+      persisted: onServer || _localId != null,
+      onServer: onServer,
+      canSnapSaved: _canSnapSavedTrack,
+      correctable: stored.correctable,
+      storedTerrain: stored.terrain,
+      storedFileHeights: stored.fileHeights,
+      terrainAvailable: ref.watch(terrainElevationSupportProvider),
+      followRoads: trail.trackFollowsRoads,
+      staged: trail.stagedElevationSource,
+    ));
+  }
+
+  /// Snapping runs from the track the editor started with: the kept original
+  /// of a capture, or the saved track. Switching it off restores that track
+  /// and the elevation choice it was saved with.
+  Future<void> _onFollowRoadsChanged({required bool followRoads}) async {
+    if (_transformingTrack || _saving) return;
+    if (followRoads) {
+      await _transformTrack(
+        followRoads: true,
+        terrainHeights: true,
+        staged: ElevationDirection.dem.name,
+        snapRequired: true,
+      );
+    } else if (trail.originalGpxData == null) {
+      setState(() => trail = withSavedTrack(trail, saved: _originalTrail));
+    } else {
+      await _transformTrack(
+        followRoads: false,
+        terrainHeights: false,
+        staged: null,
+      );
+    }
+  }
+
+  /// Stages the heights the save asks the server for: terrain heights, or a
+  /// stored terrain correction's way back to the file's own. Online, the
+  /// editor previews terrain heights; offline, a trail that is not uploaded
+  /// yet carries the choice to its upload.
+  Future<void> _onTerrainChanged({required bool terrain}) async {
+    if (_transformingTrack || _saving) return;
+    final capture = trail.originalGpxData != null;
+    final dem = ElevationDirection.dem.name;
+    final saved = _originalTrail.stagedElevationSource;
+    final current = trail.stagedElevationSource;
+
+    // Back to the choice the trail was saved with: the saved track and
+    // figures. Only a trail saved on this device can have saved a stage.
+    final restoresSaved =
+        !capture &&
+        (terrain
+            ? current == ElevationDirection.file.name ||
+                  (saved == dem && current == null)
+            : saved == null && current == dem);
+    if (restoresSaved) {
+      setState(() => trail = withSavedTrack(trail, saved: _originalTrail));
+      return;
+    }
+
+    if (!terrain) {
+      // Undoes a staged preview, or stages a stored correction's file heights;
+      // both measure the file the save uploads.
+      await _transformTrack(
+        followRoads: false,
+        terrainHeights: false,
+        staged: current == dem ? null : ElevationDirection.file.name,
+      );
+      return;
+    }
+
+    if (!ref.read(onlineStatusProvider)) {
+      setState(() => trail = trail.copyWith(stagedElevationSource: dem));
+      return;
+    }
+    await _transformTrack(
+      followRoads: false,
+      terrainHeights: true,
+      staged: dem,
+      previewRequired: true,
+    );
+  }
+
+  /// Re-derives the track from the one the editor started with, see
+  /// [applyTrackTransforms], and stages [staged] as the elevation source.
+  /// Snapping matches against the category picked in the form right now.
   ///
-  /// A transform that was asked for but did not take (the request failed) is
-  /// reported, and the switch shows what the track actually is.
-  Future<void> _onTrackTransformsChanged({
+  /// When the snap or the preview asked for does not take (a request failed),
+  /// nothing changes and the failure is reported.
+  Future<void> _transformTrack({
     required bool followRoads,
-    required bool recalcHeights,
+    required bool terrainHeights,
+    required String? staged,
+    bool snapRequired = false,
+    bool previewRequired = false,
   }) async {
-    final originalXml = trail.originalGpxData;
-    if (originalXml == null || _transformingTrack) return;
+    final originalXml = trail.originalGpxData ?? _originalTrail.expand?.gpxData;
+    if (originalXml == null) return;
+    final shownBefore = trail.expand?.gpx;
     setState(() => _transformingTrack = true);
 
     try {
@@ -421,14 +556,34 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
         ref,
         originalXml: originalXml,
         followRoads: followRoads,
-        recalcHeights: recalcHeights,
+        terrainHeights: terrainHeights,
         costing: _liveValhallaProfile()?.costing ?? 'pedestrian',
       );
-      final measured = await measureTrack(track);
+      final applied = snapRequired
+          ? snapKeepsElevation(track, source: shownBefore)
+          : !previewRequired || track.terrainPreview;
+      final measured = applied ? await measureTrack(track) : null;
       if (!mounted) return;
 
+      if (measured == null) {
+        ref
+            .read(toastProvider.notifier)
+            .add(
+              ToastMessage(
+                type: ToastType.error,
+                icon: FontAwesomeIcons.circleExclamation,
+                text: AppLocalizations.of(context)!.track_transform_failed,
+              ),
+            );
+        return;
+      }
+
       setState(() {
-        trail = withTransformedTrack(trail, track, measured: measured);
+        trail = withTransformedTrack(
+          trail,
+          track,
+          measured: measured,
+        ).copyWith(stagedElevationSource: staged);
         // Waypoint distances follow the new geometry.
         trail = trail.copyWith(
           expand: trail.expand!.copyWith(
@@ -439,19 +594,6 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
           ),
         );
       });
-
-      if (track.followsRoads != followRoads ||
-          track.heightsRecalculated != recalcHeights) {
-        ref
-            .read(toastProvider.notifier)
-            .add(
-              ToastMessage(
-                type: ToastType.error,
-                icon: FontAwesomeIcons.circleExclamation,
-                text: AppLocalizations.of(context)!.track_transform_failed,
-              ),
-            );
-      }
     } finally {
       if (mounted) setState(() => _transformingTrack = false);
     }
@@ -866,6 +1008,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
 
       if (!mounted) return;
       setState(() {
+        _savedTrackFollowsRoads |= updatedTrail.trackFollowsRoads;
         trail = result.trail;
         _removedServerPhotos = [];
         _originalTrail = trail;
@@ -959,14 +1102,16 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
           .read(toastProvider.notifier)
           .add(
             ToastMessage(
-              type: result.hadWaypointFailures
+              type: result.hadWaypointFailures || result.elevationRefused
                   ? ToastType.warning
                   : ToastType.success,
-              icon: result.hadWaypointFailures
+              icon: result.hadWaypointFailures || result.elevationRefused
                   ? FontAwesomeIcons.circleExclamation
                   : FontAwesomeIcons.circleCheck,
               text: result.hadWaypointFailures
                   ? l10n.some_waypoints_failed_to_save
+                  : result.elevationRefused
+                  ? l10n.trail_saved_elevation_failed
                   : l10n.trail_saved_successfully,
             ),
           );
@@ -1124,6 +1269,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
     final savedTrail = readLocalTrail(store, localId);
     if (savedTrail != null) {
       setState(() {
+        _savedTrackFollowsRoads |= trail.trackFollowsRoads;
         trail = savedTrail;
         _removedServerPhotos = [];
         _originalTrail = trail;
@@ -1240,7 +1386,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
                       ],
                     ),
                     tooltip: AppLocalizations.of(context)!.edit_route,
-                    onPressed: seedAnchors.length >= 2
+                    onPressed: seedAnchors.length >= 2 && !_transformingTrack
                         ? () => _onEditRoute(context, seedAnchors)
                         : null,
                     style: IconButton.styleFrom(
@@ -1260,7 +1406,9 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const FaIcon(FontAwesomeIcons.floppyDisk, size: 18),
-              onPressed: _saving ? null : () => _onSave(context),
+              onPressed: _saving || _transformingTrack
+                  ? null
+                  : () => _onSave(context),
               style: IconButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.surface,
                 disabledBackgroundColor: Theme.of(context).colorScheme.surface,
@@ -1362,8 +1510,10 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
                         onElevationLineTouch: (p) => setState(
                           () => _elevationMarkerPosition = p?.lonlat,
                         ),
+                        trackOptions: _trackOptions(online: !isOffline),
                         transformingTrack: _transformingTrack,
-                        onTrackTransformsChanged: _onTrackTransformsChanged,
+                        onFollowRoadsChanged: _onFollowRoadsChanged,
+                        onTerrainChanged: _onTerrainChanged,
                       ),
                     ),
                   );
@@ -1388,12 +1538,11 @@ class TrailForm extends ConsumerWidget {
   final void Function(Waypoint waypoint) onDeleteWaypoint;
   final void Function(List<String> remainingFilenames) onPhotosChanged;
   final void Function(TrackPoint? point) onElevationLineTouch;
+
+  final TrackOptions trackOptions;
   final bool transformingTrack;
-  final Future<void> Function({
-    required bool followRoads,
-    required bool recalcHeights,
-  })
-  onTrackTransformsChanged;
+  final Future<void> Function({required bool followRoads}) onFollowRoadsChanged;
+  final Future<void> Function({required bool terrain}) onTerrainChanged;
   const TrailForm({
     super.key,
     required this.scrollController,
@@ -1405,8 +1554,10 @@ class TrailForm extends ConsumerWidget {
     required this.onDeleteWaypoint,
     required this.onPhotosChanged,
     required this.onElevationLineTouch,
+    required this.trackOptions,
     required this.transformingTrack,
-    required this.onTrackTransformsChanged,
+    required this.onFollowRoadsChanged,
+    required this.onTerrainChanged,
   });
 
   @override
@@ -1446,14 +1597,14 @@ class TrailForm extends ConsumerWidget {
                 ),
               ),
             SizedBox(height: 12),
-            if (trail.originalGpxData != null) ...[
-              _TrackTransformSwitches(
-                trail: trail,
-                busy: transformingTrack,
-                onChanged: onTrackTransformsChanged,
-              ),
-              SizedBox(height: 12),
-            ],
+            TrackTransformSwitches(
+              options: trackOptions,
+              savedTrack: trail.originalGpxData == null,
+              busy: transformingTrack,
+              followRoads: trail.trackFollowsRoads,
+              onFollowRoads: onFollowRoadsChanged,
+              onTerrain: onTerrainChanged,
+            ),
             WandererTextField(
               name: 'name',
               initialValue: trail.name,
@@ -1650,66 +1801,6 @@ class TrailForm extends ConsumerWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// "Follow roads" / "Recalculate heights" for a capture that still keeps its
-/// original track. Each switch re-derives the track from that original, so
-/// either can be turned off again until the trail is saved.
-///
-/// Offline, only a change that needs no request is allowed: the one that
-/// leaves both transforms off, which just restores the original.
-class _TrackTransformSwitches extends ConsumerWidget {
-  final Trail trail;
-  final bool busy;
-  final Future<void> Function({
-    required bool followRoads,
-    required bool recalcHeights,
-  })
-  onChanged;
-
-  const _TrackTransformSwitches({
-    required this.trail,
-    required this.busy,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    final isOnline = ref.watch(onlineStatusProvider);
-    final followRoads = trail.trackFollowsRoads;
-    final recalcHeights = trail.trackHeightsRecalculated;
-
-    bool allowed(bool roads, bool heights) =>
-        !busy && (isOnline || (!roads && !heights));
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TrackOptionCard(
-          title: l10n.recalculate_heights,
-          subtitle: l10n.recalculate_heights_description,
-          value: recalcHeights,
-          onChanged: allowed(followRoads, !recalcHeights)
-              ? (v) => onChanged(followRoads: followRoads, recalcHeights: v)
-              : null,
-        ),
-        const SizedBox(height: 8),
-        TrackOptionCard(
-          title: l10n.follow_roads,
-          subtitle: l10n.follow_roads_description,
-          value: followRoads,
-          onChanged: allowed(!followRoads, recalcHeights)
-              ? (v) => onChanged(followRoads: v, recalcHeights: recalcHeights)
-              : null,
-        ),
-        if (busy) ...[
-          const SizedBox(height: 8),
-          const LinearProgressIndicator(minHeight: 2),
-        ],
-      ],
     );
   }
 }

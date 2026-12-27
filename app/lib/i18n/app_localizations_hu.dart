@@ -629,11 +629,27 @@ class AppLocalizationsHu extends AppLocalizations {
       'Snap the recorded path to the nearest roads and trails.';
 
   @override
+  String get follow_roads_saved_description =>
+      'Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.';
+
+  @override
   String get recalculate_heights => 'Recalculate heights';
 
   @override
   String get recalculate_heights_description =>
       'Replace recorded GPS elevation with more accurate values from the map.';
+
+  @override
+  String get recalculate_heights_on_upload =>
+      'The server replaces the elevation with values from the map when the trail is uploaded.';
+
+  @override
+  String get recalculate_heights_follow_roads =>
+      'Always on with Follow roads: snapped points have no elevation of their own.';
+
+  @override
+  String get trail_saved_elevation_failed =>
+      'Trail saved, but the elevation could not be updated.';
 
   @override
   String get track_transform_failed =>

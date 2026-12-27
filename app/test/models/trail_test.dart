@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/entities/trail_entity.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/util/trail/form_data.dart';
 
 Map<String, dynamic> _json({Object? difficulty}) => {
   'id': 'trail-1',
@@ -61,15 +62,32 @@ void main() {
         updated: DateTime(2026),
         originalGpxData: '<gpx/>',
         trackFollowsRoads: true,
-        trackHeightsRecalculated: true,
+        stagedElevationSource: 'dem',
       );
 
       final json = trail.toJson();
 
       expect(json.keys, isNot(contains('originalGpxData')));
       expect(json.keys, isNot(contains('trackFollowsRoads')));
-      expect(json.keys, isNot(contains('trackHeightsRecalculated')));
+      expect(json.keys, isNot(contains('stagedElevationSource')));
       expect(json.values, isNot(contains('<gpx/>')));
+    });
+
+    test('the staged elevation source is sent as elevation_source', () async {
+      final trail = Trail(
+        id: 'trail-1',
+        name: 'Sample Trail',
+        created: DateTime(2026),
+        updated: DateTime(2026),
+      );
+      Future<String?> sent(Trail t) async => (await t.toFormData()).fields
+          .where((f) => f.key == 'elevation_source')
+          .map((f) => f.value)
+          .firstOrNull;
+
+      expect(await sent(trail), isNull);
+      expect(await sent(trail.copyWith(stagedElevationSource: 'dem')), 'dem');
+      expect(await sent(trail.copyWith(stagedElevationSource: 'file')), 'file');
     });
   });
 }
