@@ -46,7 +46,7 @@
     let photos = $derived(coverFirst(trail?.photos, trail?.thumbnail).slice(0, 3));
 
     let listText = $derived(formatHTMLAsTextPreview(list?.description, 160));
-    let listPreview = $derived(list?.expand?.trails ?? []);
+    let listPreview = $derived(list?.preview_trails ?? []);
     let listMore = $derived(Math.max(0, (list?.trails?.length ?? 0) - listPreview.length));
 
     let logTrail = $derived(log?.expand?.trail);

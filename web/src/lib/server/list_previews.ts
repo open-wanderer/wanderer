@@ -13,7 +13,9 @@ const CANDIDATES = LIST_PREVIEW_TRAILS * 2;
 
 /**
  * Puts the first trails of each list entry, as far as the viewer may see
- * them, into the list's `expand.trails`, in the order of the list. All lists
+ * them, into the list's `preview_trails`, in the order of the list. The
+ * previews carry only a few trail fields, so they stay out of `expand.trails`,
+ * which API clients read as complete trails. All lists
  * of the page are read in one request. Without the previews the entries still
  * show, so a failed request leaves the items as they are.
  */
@@ -44,7 +46,7 @@ export async function withListPreviews(pb: Client, items: FeedItem[]): Promise<F
             .slice(0, CANDIDATES)
             .flatMap((id) => byId.get(id) ?? [])
             .slice(0, LIST_PREVIEW_TRAILS);
-        list.expand = { ...list.expand, trails: preview };
+        list.preview_trails = preview;
     }
     return items;
 }

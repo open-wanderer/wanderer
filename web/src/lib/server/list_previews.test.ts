@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type Client from "pocketbase";
 import type { FeedItem } from "#lib/models/feed.ts";
+import type { List } from "#lib/models/list.ts";
 import { withListPreviews } from "./list_previews";
 
 function fakePb(visible: string[], fail = false) {
@@ -29,8 +30,8 @@ function listEntry(id: string, trails: string[]): FeedItem {
     return { id, type: "list", item: id, expand: { item: { id, name: id, trails } } } as unknown as FeedItem;
 }
 
-const previewOf = (entry: FeedItem) =>
-    ((entry.expand.item as { expand?: { trails?: { id: string }[] } }).expand?.trails ?? []).map((t) => t.id);
+const listOf = (entry: FeedItem) => entry.expand.item as List;
+const previewOf = (entry: FeedItem) => (listOf(entry).preview_trails ?? []).map((t) => t.id);
 
 describe("withListPreviews", () => {
     it("previews the first visible trails of every list in list order with one request", async () => {
@@ -42,6 +43,7 @@ describe("withListPreviews", () => {
         expect(requests).toHaveLength(1);
         expect(previewOf(items[0])).toEqual(["a", "c", "d", "e"]);
         expect(previewOf(items[1])).toEqual(["x"]);
+        expect(items.map((entry) => listOf(entry).expand?.trails)).toEqual([undefined, undefined]);
     });
 
     it("leaves pages without list trails alone", async () => {
