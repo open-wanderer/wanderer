@@ -12,7 +12,9 @@ part of 'online_status_provider.dart';
 /// right now". Optimistic by default (`true`), kept live by an
 /// `InterceptorsWrapper` on the shared api client (see `api_provider.dart`)
 /// so ordinary request/response traffic maintains it without any screen
-/// having to probe explicitly.
+/// having to probe explicitly. While offline nothing sends requests, so the
+/// map moving and the phone's network changing look for the server again
+/// ([recheckAfterMapMoved], [recheckAfterNetworkChange]).
 ///
 /// `build()` reads no other provider — this is what prevents mutual
 /// synchronous initialisation with `Api.build()`, since the api client's
@@ -26,7 +28,9 @@ final onlineStatusProvider = OnlineStatusProvider._();
 /// right now". Optimistic by default (`true`), kept live by an
 /// `InterceptorsWrapper` on the shared api client (see `api_provider.dart`)
 /// so ordinary request/response traffic maintains it without any screen
-/// having to probe explicitly.
+/// having to probe explicitly. While offline nothing sends requests, so the
+/// map moving and the phone's network changing look for the server again
+/// ([recheckAfterMapMoved], [recheckAfterNetworkChange]).
 ///
 /// `build()` reads no other provider — this is what prevents mutual
 /// synchronous initialisation with `Api.build()`, since the api client's
@@ -37,7 +41,9 @@ final class OnlineStatusProvider extends $NotifierProvider<OnlineStatus, bool> {
   /// right now". Optimistic by default (`true`), kept live by an
   /// `InterceptorsWrapper` on the shared api client (see `api_provider.dart`)
   /// so ordinary request/response traffic maintains it without any screen
-  /// having to probe explicitly.
+  /// having to probe explicitly. While offline nothing sends requests, so the
+  /// map moving and the phone's network changing look for the server again
+  /// ([recheckAfterMapMoved], [recheckAfterNetworkChange]).
   ///
   /// `build()` reads no other provider — this is what prevents mutual
   /// synchronous initialisation with `Api.build()`, since the api client's
@@ -70,13 +76,15 @@ final class OnlineStatusProvider extends $NotifierProvider<OnlineStatus, bool> {
   }
 }
 
-String _$onlineStatusHash() => r'ddc57c807dc7ceb952ac866ee246ffb5d3cb0fae';
+String _$onlineStatusHash() => r'9af640ca18f3de4211f7f3ac185a9357f88eb26c';
 
 /// The app's single keepAlive source of truth for "is the backend reachable
 /// right now". Optimistic by default (`true`), kept live by an
 /// `InterceptorsWrapper` on the shared api client (see `api_provider.dart`)
 /// so ordinary request/response traffic maintains it without any screen
-/// having to probe explicitly.
+/// having to probe explicitly. While offline nothing sends requests, so the
+/// map moving and the phone's network changing look for the server again
+/// ([recheckAfterMapMoved], [recheckAfterNetworkChange]).
 ///
 /// `build()` reads no other provider — this is what prevents mutual
 /// synchronous initialisation with `Api.build()`, since the api client's

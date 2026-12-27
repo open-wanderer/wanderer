@@ -5,6 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -103,10 +104,11 @@ class MapClusterSearch extends _$MapClusterSearch {
     // The debounce timer is cancelled on dispose, but a search already past
     // it can still be awaiting the filter or the user when that happens.
     if (!ref.mounted) return;
+    if (!ref.read(onlineStatusProvider)) return;
     final api = ref.read(apiProvider);
 
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
+    final result = await AsyncValue.guard(() async {
       final baseFilterText = filter.toFilterText(
         actor: user?.actorId ?? "",
         includeGeo: false,
@@ -145,6 +147,10 @@ class MapClusterSearch extends _$MapClusterSearch {
 
       return response.data as Map<String, dynamic>;
     });
+    // A search that failed because the connection dropped keeps the loading
+    // state; the search after the reconnect replaces it.
+    if (result.hasError && !ref.read(onlineStatusProvider)) return;
+    state = result;
   }
 
   // Wrap coordinate longitudes to [-180, 180]

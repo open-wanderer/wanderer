@@ -50,7 +50,7 @@ final class TrailNotifierProvider
   }
 }
 
-String _$trailNotifierHash() => r'b245bbaae47717a18a9b867bbdb069cbfdf60eaa';
+String _$trailNotifierHash() => r'ca0a4313499ebeedd7103b1c50f17231e3477722';
 
 final class TrailNotifierFamily extends $Family
     with

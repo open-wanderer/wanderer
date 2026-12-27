@@ -9,6 +9,8 @@ import java.security.KeyStore
 import org.maplibre.android.MapLibre
 
 class MainActivity : FlutterActivity() {
+    private var networkState: NetworkStateChannel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -20,10 +22,10 @@ class MainActivity : FlutterActivity() {
         //
         // Accepted consequence: a permanent pin means MapLibre never sees the
         // false->true edge networkIsReachableAgain() needs, so it never
-        // retries a Connection-failed tile on its own. Recovery is
-        // user-initiated -- a pan or zoom issues fresh requests at new
-        // coordinates. Driving that edge deliberately was tried on a device
-        // and does not work: MapLibre re-schedules nothing.
+        // retries a Connection-failed tile on its own. The map tab reloads
+        // its style when the server is reachable again; other maps ask again
+        // on a pan or zoom. Driving that edge deliberately was tried on a
+        // device and does not work: MapLibre re-schedules nothing.
         MapLibre.getInstance(applicationContext)
         MapLibre.setConnected(true)
     }
@@ -47,6 +49,18 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+
+        networkState = NetworkStateChannel(
+            applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
+    }
+
+    // The system callback must not outlive the engine that listens to it.
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        networkState?.stop()
+        networkState = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun readUserCaCertificates(): List<ByteArray> {
