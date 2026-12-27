@@ -116,13 +116,13 @@ class TrailPanel extends ConsumerWidget {
           // whether or not it is replacing anything, so a constant 60 would go
           // on clipping the real description — an expanded one especially —
           // long after the load finished.
-          if (trail.description.isNotEmpty)
+          if (!isBlankHtml(trail.description))
             Skeleton.replace(
               width: isSkeleton ? double.infinity : null,
               height: isSkeleton ? 60 : null,
               child: _TrailDescription(description: trail.description),
             ),
-          if (trail.description.isEmpty)
+          if (isBlankHtml(trail.description))
             Text(
               l18n.no_description_for_now,
               style: Theme.of(context).textTheme.bodyMedium,

@@ -205,6 +205,13 @@ String formatHtmlAsText(String? html) {
       .trim();
 }
 
+final _imgTagRegex = RegExp(r'<img\b', caseSensitive: false);
+
+/// Whether rich text has nothing to show, such as the `<p></p>` that the web
+/// and app editors use for an empty document.
+bool isBlankHtml(String? html) =>
+    formatHtmlAsText(html).isEmpty && !_imgTagRegex.hasMatch(html ?? '');
+
 /// Plain-text preview of rich text, truncated to [maxLength] characters.
 ///
 /// Truncating the HTML itself would tear tags in half (web #1128 — the same
