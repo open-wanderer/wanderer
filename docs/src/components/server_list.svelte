@@ -498,8 +498,9 @@
         .filter-selects {
             width: 100%;
         }
-        .filter-select {
-            flex: 1;
+        .filter-select,
+        .filter-check {
+            flex: 1 1 40%;
             min-width: 0;
         }
     }
