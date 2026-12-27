@@ -827,6 +827,7 @@ Input:
   },
   "auth": {},
   "config": {},
+  "trailId": "def456",
   "name": "Lunch Loop",
   "trail": {
     "format": "gpx",
@@ -838,6 +839,14 @@ Input:
 `config` contains the saved plugin instance configuration, for example sync
 modes, an `after` date, or provider-specific options. `auth` follows the same
 rules as sync input.
+
+`trailId` is the ID of the wanderer trail being sent. It does not change when
+the trail or its GPX is edited, so a plugin can use it to build a stable
+idempotency key for the provider. Note that `instance.id` identifies the
+user's plugin instance, not the wanderer installation, and changes if the
+instance is recreated. Older hosts omit `trailId`; a plugin that requires it
+should state the minimum wanderer version it needs and fail with the
+`invalid_request` error code when the field is missing.
 
 Output:
 
