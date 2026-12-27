@@ -14,6 +14,22 @@
 
 part of 'document_renderer.dart';
 
+const _blockPadding = EdgeInsets.symmetric(vertical: 4);
+
+/// Vendored patch: the editor's placeholder, laid out like a paragraph so it
+/// starts where the first typed character will appear.
+Widget _buildPlaceholder(String text) {
+  return Padding(
+    padding: _blockPadding,
+    child: RichText(
+      text: TextSpan(
+        text: text,
+        style: _baseTextStyle.copyWith(color: TiptapPalette.muted),
+      ),
+    ),
+  );
+}
+
 /// Build a [RichText] widget for a block node that contains inline content,
 /// and register it with the position registry for tap-to-cursor support.
 ///
@@ -27,7 +43,7 @@ Widget _buildRichTextBlock({
   required AnnotatedNode node,
   required TextStyle style,
   required PositionRegistry? registry,
-  EdgeInsets padding = const EdgeInsets.symmetric(vertical: 4),
+  EdgeInsets padding = _blockPadding,
 }) {
   final isEmpty = node.content == null || node.content!.isEmpty;
 

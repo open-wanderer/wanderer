@@ -2397,6 +2397,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show track'**
   String get show_track;
+
+  /// Label of the field on a trail's comments tab that opens the comment editor, and title of that editor.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a comment'**
+  String get add_comment;
+
+  /// No description provided for @edit_comment.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit comment'**
+  String get edit_comment;
+
+  /// Verb. Button that publishes a new comment.
+  ///
+  /// In en, this message translates to:
+  /// **'Post'**
+  String get post_comment;
+
+  /// No description provided for @delete_comment_confirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this comment? This can\'t be undone.'**
+  String get delete_comment_confirm;
+
+  /// Asked when leaving the comment editor with text that was not posted or saved. Answered with 'Discard' or 'Cancel'.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your comment?'**
+  String get discard_comment_confirm;
+
+  /// No description provided for @error_saving_comment.
+  ///
+  /// In en, this message translates to:
+  /// **'Your comment could not be saved. Try again.'**
+  String get error_saving_comment;
+
+  /// No description provided for @error_deleting_comment.
+  ///
+  /// In en, this message translates to:
+  /// **'Error deleting comment'**
+  String get error_deleting_comment;
+
+  /// Hint shown inside the empty text editor for a trail comment.
+  ///
+  /// In en, this message translates to:
+  /// **'Write a comment…'**
+  String get comment_placeholder;
 }
 
 class _AppLocalizationsDelegate

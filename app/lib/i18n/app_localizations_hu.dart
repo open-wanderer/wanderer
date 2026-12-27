@@ -1347,4 +1347,30 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get show_track => 'Show track';
+
+  @override
+  String get add_comment => 'Add a comment';
+
+  @override
+  String get edit_comment => 'Edit comment';
+
+  @override
+  String get post_comment => 'Post';
+
+  @override
+  String get delete_comment_confirm =>
+      'Delete this comment? This can\'t be undone.';
+
+  @override
+  String get discard_comment_confirm => 'Discard your comment?';
+
+  @override
+  String get error_saving_comment =>
+      'Your comment could not be saved. Try again.';
+
+  @override
+  String get error_deleting_comment => 'Error deleting comment';
+
+  @override
+  String get comment_placeholder => 'Write a comment…';
 }

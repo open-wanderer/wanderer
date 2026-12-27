@@ -65,11 +65,16 @@ class DocumentRenderer extends StatefulWidget {
   /// which includes all standard node type builders.
   final NodeRendererRegistry? registry;
 
+  /// Vendored patch: hint shown while the document is a single empty
+  /// paragraph.
+  final String? placeholder;
+
   const DocumentRenderer({
     super.key,
     required this.doc,
     this.positionRegistry,
     this.registry,
+    this.placeholder,
   });
 
   @override
@@ -96,11 +101,25 @@ class _DocumentRendererState extends State<DocumentRenderer> {
       return const SizedBox.shrink();
     }
 
-    return Column(
+    final document = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [for (final child in children) _buildNode(context, child, reg)],
     );
+
+    final placeholder = widget.placeholder;
+    if (placeholder == null || !_isSingleEmptyParagraph(children)) {
+      return document;
+    }
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [_buildPlaceholder(placeholder), document],
+    );
   }
+
+  bool _isSingleEmptyParagraph(List<AnnotatedNode> blocks) =>
+      blocks.length == 1 &&
+      blocks.single.type == NodeType.paragraph &&
+      (blocks.single.content?.isEmpty ?? true);
 
   /// Build a widget for a single node, dispatching to the registry.
   Widget _buildNode(

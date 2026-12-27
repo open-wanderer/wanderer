@@ -50,7 +50,7 @@ final class CommentNotifierProvider
   }
 }
 
-String _$commentNotifierHash() => r'f93bccd8ce6b99c10eed028ab9ef516533ce6194';
+String _$commentNotifierHash() => r'd80b04c187b8af41184635cda504b4c8884aa569';
 
 final class CommentNotifierFamily extends $Family
     with
