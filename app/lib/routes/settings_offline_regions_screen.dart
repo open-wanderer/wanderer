@@ -14,6 +14,7 @@ import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/region_provider.dart';
 import 'package:wanderer/provider/region/tile_repository_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
+import 'package:wanderer/theme/offline_icon.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/region/disk_usage.dart';
 import 'package:wanderer/util/region/tile_status.dart';
@@ -270,11 +271,7 @@ class _SettingsOfflineRegionsScreenState
       return _buildEmptyState(
         title: l10n.regions_offline_unavailable_title,
         body: l10n.regions_offline_unavailable_body,
-        // font_awesome_flutter's free icon set has no `wifiSlash` glyph
-        // (Pro-only in upstream Font Awesome 6) — `linkSlash` ("broken link")
-        // is the closest already-vetted disconnected/offline glyph in this
-        // dependency (Rule 1 fix).
-        icon: FontAwesomeIcons.linkSlash,
+        icon: offlineIcon,
       );
     }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:wanderer/theme/offline_icon.dart';
 
 /// Shared offline empty state with a retry CTA.
 ///
@@ -14,8 +15,6 @@ class WandererOfflineState extends StatefulWidget {
   final String retryLabel;
   final Future<void> Function() onRetry;
 
-  /// Defaults to `FontAwesomeIcons.linkSlash` — the disconnected-wifi glyph
-  /// is Pro-only and absent from this dependency's free icon set.
   final FaIconData icon;
 
   const WandererOfflineState({
@@ -24,7 +23,7 @@ class WandererOfflineState extends StatefulWidget {
     required this.body,
     required this.retryLabel,
     required this.onRetry,
-    this.icon = FontAwesomeIcons.linkSlash,
+    this.icon = offlineIcon,
   });
 
   @override

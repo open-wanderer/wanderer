@@ -64,6 +64,7 @@ dependencies:
   cached_network_image: ^3.4.1
   flutter_cache_manager: ^3.4.1
   quick_actions: ^1.1.1
+  supercluster: ^3.2.0
 
 dependency_overrides:
   meta: ^1.18.0

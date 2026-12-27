@@ -358,7 +358,7 @@
     },
     {
       "id": "6:5034082009762803572",
-      "lastPropertyId": "45:3969347461912766966",
+      "lastPropertyId": "46:7466819507617464422",
       "name": "TrailEntity",
       "properties": [
         {
@@ -580,6 +580,11 @@
         {
           "id": "45:3969347461912766966",
           "name": "stagedElevationSource",
+          "type": 9
+        },
+        {
+          "id": "46:7466819507617464422",
+          "name": "polyline",
           "type": 9
         }
       ],

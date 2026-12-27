@@ -426,4 +426,36 @@ void main() {
       expect(row.expand?.gpxData, isNull);
     });
   });
+
+  group('TrailEntity polyline round-trip', () {
+    Trail build({String? polyline}) => Trail(
+      id: 'trail-1',
+      name: 'Sample Trail',
+      created: DateTime(2026),
+      updated: DateTime(2026),
+      polyline: polyline,
+    );
+
+    test('a set polyline survives fromModel -> toModel', () {
+      final roundTripped = TrailEntity.fromModel(
+        build(polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`@'),
+      ).toModel();
+
+      expect(roundTripped.polyline, '_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+    });
+
+    test('a trail without a polyline round-trips to null', () {
+      final roundTripped = TrailEntity.fromModel(build()).toModel();
+
+      expect(roundTripped.polyline, isNull);
+    });
+
+    test('a list row (includeGpx: false) holds no polyline', () {
+      final row = TrailEntity.fromModel(
+        build(polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`@'),
+      ).toModel(includeGpx: false);
+
+      expect(row.polyline, isNull);
+    });
+  });
 }

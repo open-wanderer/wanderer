@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
+import 'package:wanderer/theme/offline_icon.dart';
 
 /// Shared pre-flight gate for a network-mutating action: call it first,
 /// bail on `false`.
@@ -32,7 +32,7 @@ bool guardOnline(WidgetRef ref, AppLocalizations l10n) {
       .add(
         ToastMessage(
           type: ToastType.warning,
-          icon: FontAwesomeIcons.linkSlash,
+          icon: offlineIcon,
           text: l10n.offline_action_unavailable,
         ),
       );

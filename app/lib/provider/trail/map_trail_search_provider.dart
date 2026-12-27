@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:maplibre/maplibre.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
@@ -18,12 +19,22 @@ class MapTrailSearch extends _$MapTrailSearch {
   LngLatBounds? _lastBounds;
   Timer? _debounce;
 
+  /// Numbers the searches; only the latest one may write its answer.
+  int _generation = 0;
+  final _waiters = <Completer<void>>[];
+
   @override
   FutureOr<List<TrailSearchResult>> build({
     String? authorId,
     required String filterId,
   }) async {
-    ref.onDispose(() => _debounce?.cancel());
+    // The notifier survives a rebuild, so a search still in flight would
+    // otherwise write its answer into the fresh state.
+    ref.onDispose(() {
+      _debounce?.cancel();
+      _generation++;
+      _finishWaiters();
+    });
 
     ref.listen(trailFilterProvider(filterId), (previous, next) {
       if (_lastBounds != null && next.hasValue && !next.isLoading) {
@@ -58,25 +69,67 @@ class MapTrailSearch extends _$MapTrailSearch {
     state = AsyncData(remaining);
   }
 
-  void searchInBounds(LngLatBounds bounds, {TrailFilter? passedFilter}) {
+  /// Searches [bounds] after a short pause. The returned future completes once
+  /// the latest search has ended, however it ended: answered, failed, skipped
+  /// because the connection is gone, replaced, or dropped because the provider
+  /// was rebuilt. A search that a later call replaces never completes it with
+  /// its own, older answer.
+  Future<void> searchInBounds(
+    LngLatBounds bounds, {
+    TrailFilter? passedFilter,
+  }) {
     _lastBounds = bounds;
+    final generation = ++_generation;
+    final done = Completer<void>();
+    _waiters.add(done);
     _debounce?.cancel();
     _debounce = Timer(
       const Duration(milliseconds: 400),
-      () => _executeSearch(bounds, passedFilter: passedFilter),
+      () => _executeSearch(generation, bounds, passedFilter),
     );
+    return done.future;
+  }
+
+  void _finishWaiters() {
+    final waiting = List.of(_waiters);
+    _waiters.clear();
+    for (final waiter in waiting) {
+      waiter.complete();
+    }
   }
 
   Future<void> _executeSearch(
-    LngLatBounds bounds, {
+    int generation,
+    LngLatBounds bounds,
     TrailFilter? passedFilter,
-  }) async {
-    final TrailFilter filter =
-        passedFilter ?? await ref.read(trailFilterProvider(filterId).future);
-    final user = await ref.read(authProvider.future);
+  ) async {
+    try {
+      await _search(generation, bounds, passedFilter);
+    } finally {
+      if (generation == _generation) _finishWaiters();
+    }
+  }
+
+  Future<void> _search(
+    int generation,
+    LngLatBounds bounds,
+    TrailFilter? passedFilter,
+  ) async {
+    final TrailFilter filter;
+    final UserEntity? user;
+    try {
+      filter =
+          passedFilter ?? await ref.read(trailFilterProvider(filterId).future);
+      user = await ref.read(authProvider.future);
+    } catch (error, stackTrace) {
+      if (_isCurrent(generation) && ref.read(onlineStatusProvider)) {
+        state = AsyncError(error, stackTrace);
+      }
+      return;
+    }
     // The debounce timer is cancelled on dispose, but a search already past
     // it can still be awaiting the filter or the user when that happens.
-    if (!ref.mounted) return;
+    if (!_isCurrent(generation)) return;
     if (!ref.read(onlineStatusProvider)) return;
     final api = ref.read(apiProvider);
 
@@ -123,9 +176,13 @@ class MapTrailSearch extends _$MapTrailSearch {
       final List<dynamic> hits = response.data['hits'] ?? [];
       return hits.map((json) => TrailSearchResult.fromJson(json)).toList();
     });
+    // A newer search owns the state now, and its own answer is on its way.
+    if (!_isCurrent(generation)) return;
     // A search that failed because the connection dropped keeps the loading
     // state; the search after the reconnect replaces it.
     if (result.hasError && !ref.read(onlineStatusProvider)) return;
     state = result;
   }
+
+  bool _isCurrent(int generation) => ref.mounted && generation == _generation;
 }
