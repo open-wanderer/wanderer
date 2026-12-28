@@ -90,8 +90,16 @@ class AppTheme {
       // leading and BackButton render the Cupertino chevron on iOS; explicit
       // back buttons use BackButtonIcon so they pick this up too.
       actionIconTheme: ActionIconThemeData(
-        backButtonIconBuilder: (context) =>
-            const FaIcon(FontAwesomeIcons.arrowLeft, size: 18),
+        backButtonIconBuilder: (context) => FaIcon(
+          FontAwesomeIcons.arrowLeft,
+          size: 18,
+          // BackButton names itself with a tooltip; a plain IconButton around
+          // a BackButtonIcon has no other name for screen readers.
+          semanticLabel:
+              context.findAncestorWidgetOfExactType<Tooltip>() == null
+              ? MaterialLocalizations.of(context).backButtonTooltip
+              : null,
+        ),
       ),
     );
   }
