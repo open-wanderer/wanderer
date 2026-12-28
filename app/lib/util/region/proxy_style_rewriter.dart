@@ -20,6 +20,31 @@ const int _proxyVectorMaxZoom = 14;
 /// the same reason.
 const int _proxyDemMaxZoom = 12;
 
+/// The whole Web-Mercator world, which no tile lies outside of.
+const List<double> _worldBounds = [-180, -85.0511, 180, 85.0511];
+
+/// Returns [styleJson] with the bounds of the whole world set on every vector
+/// and raster-dem source.
+///
+/// Setting a style whose sources are equal keeps every tile MapLibre already
+/// holds, including the ones that failed. The source `bounds` are part of that
+/// equality, and the whole world excludes no tile, so switching between a
+/// style and its [withWorldBounds] variant makes MapLibre request all tiles
+/// again while the tile addresses, and with them its cache, stay the same.
+String withWorldBounds(String styleJson) {
+  final style = jsonDecode(styleJson) as Map<String, dynamic>;
+  final sources = style['sources'];
+  if (sources is Map<String, dynamic>) {
+    for (final source in sources.values) {
+      if (source is Map<String, dynamic> &&
+          (source['type'] == 'vector' || source['type'] == 'raster-dem')) {
+        source['bounds'] = _worldBounds;
+      }
+    }
+  }
+  return jsonEncode(style);
+}
+
 /// Routes every URL-bearing field in [style] at [proxyBaseUrl]:
 ///
 ///  * vector sources → `/vector/{z}/{x}/{y}.pbf`, capped at

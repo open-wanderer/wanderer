@@ -6,14 +6,19 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart'
     show debugPrint, visibleForTesting;
 import 'package:maplibre/maplibre.dart' show LngLatBounds;
+import 'package:path_provider/path_provider.dart';
 import 'package:pmtiles/pmtiles.dart';
 import 'package:wanderer/entities/region_entity.dart';
+import 'package:wanderer/models/map_style_sources.dart';
 import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/provider/glyph_sprite_cache_provider.dart';
 import 'package:wanderer/services/map_source_persistence.dart';
+import 'package:wanderer/services/pmtiles_integrity.dart';
 import 'package:wanderer/services/tile_proxy_identity.dart';
 import 'package:wanderer/services/tile_repository_manager.dart';
 import 'package:wanderer/util/geo/xyz_tile_bounds.dart';
+import 'package:wanderer/util/region/file_path.dart';
+import 'package:wanderer/util/region/map_cache_check.dart';
 import 'package:wanderer/util/region/map_cache_path.dart';
 
 /// TileJSON document for the operator's hillshade DEM source. Must stay
@@ -25,8 +30,9 @@ import 'package:wanderer/util/region/map_cache_path.dart';
 const String kDemTileJsonUrl = 'https://tiles.mapterhorn.com/tilejson.json';
 
 /// Loopback-only `HttpServer` serving four route families: vector/DEM tiles
-/// from a downloaded region's `.pmtiles` archive, and glyphs/sprites from the
-/// shared `map_cache`.
+/// from the `.pmtiles` archives of the downloaded regions that overlap the
+/// tile (vector tiles up to zoom 6 also from the world archive), and
+/// glyphs/sprites from the shared `map_cache`.
 ///
 /// Tiles are never reverse-proxied — their per-pan volume must stay off the
 /// root isolate, so a coverage miss answers 302/503 and lets MapLibre fetch
@@ -38,7 +44,7 @@ const String kDemTileJsonUrl = 'https://tiles.mapterhorn.com/tilejson.json';
 /// adding and removing per-region `pmtiles://` sources as the camera moves.
 /// That incremental reconcile used to desync its tracking sets under
 /// overlapping camera-idle events; here there is nothing left to race, because
-/// each request resolves its own region via [resolveRegionForTile].
+/// each request resolves its own regions via [resolveRegionsForTile].
 ///
 /// Binds `InternetAddress.loopbackIPv4` on a port drawn once at install from
 /// the IANA dynamic range and persisted (`tile_proxy_identity.dart`) —
@@ -48,8 +54,15 @@ const String kDemTileJsonUrl = 'https://tiles.mapterhorn.com/tilejson.json';
 /// path segment.
 class TileProxyServer {
   final HttpServer _server;
-  final Store _store;
   final String _secret;
+
+  final List<RegionEntity> Function() _readRegions;
+  final MapStyleSources? Function() _readStyleSources;
+  final String? Function() _readDemTemplate;
+  final void Function(String template) _writeDemTemplate;
+
+  /// Where the finished world archive lives. The file does not have to exist.
+  final String _worldArchivePath;
 
   /// Shared glyph/sprite cache root, `<app-docs>/map_cache` — resolved once in
   /// [start] so the proxy and the render path agree on the layout.
@@ -80,13 +93,20 @@ class TileProxyServer {
   /// outstanding. Cleared on every exit path.
   bool _demResolveInFlight = false;
 
+  /// A template that is known is kept for [_templateCacheTtl]; one that is not
+  /// known is looked up again on every request, since the style sources can
+  /// arrive after the proxy has already answered its first tiles.
   void _refreshTemplatesIfStale() {
     final now = DateTime.now();
     final at = _templatesAt;
-    if (at != null && now.difference(at) < _templateCacheTtl) return;
-    _vectorTemplate = readPersistedMapStyleSources(_store)?.tileUrl;
-    _demTemplate = readPersistedDemTileTemplate(_store);
-    _templatesAt = now;
+    final stale = at == null || now.difference(at) >= _templateCacheTtl;
+    if (stale || _vectorTemplate == null) {
+      _vectorTemplate = _readStyleSources()?.tileUrl;
+    }
+    if (stale || _demTemplate == null) {
+      _demTemplate = _readDemTemplate();
+    }
+    if (stale) _templatesAt = now;
   }
 
   List<RegionEntity> _regions() {
@@ -98,7 +118,7 @@ class TileProxyServer {
         now.difference(cachedAt) < _regionCacheTtl) {
       return cached;
     }
-    final fresh = _store.box<RegionEntity>().getAll();
+    final fresh = _readRegions();
     _regionCache = fresh;
     _regionCacheAt = now;
     return fresh;
@@ -106,10 +126,17 @@ class TileProxyServer {
 
   TileProxyServer._(
     this._server,
-    this._store,
     this._secret,
     this._cacheRoot,
-  );
+    this._worldArchivePath, {
+    required List<RegionEntity> Function() regions,
+    required MapStyleSources? Function() styleSources,
+    required String? Function() demTemplate,
+    required void Function(String template) saveDemTemplate,
+  }) : _readRegions = regions,
+       _readStyleSources = styleSources,
+       _readDemTemplate = demTemplate,
+       _writeDemTemplate = saveDemTemplate;
 
   /// Resolved loopback base URL, e.g.
   /// `http://127.0.0.1:54321/<32-hex-secret>`. Carries the per-install secret
@@ -158,7 +185,44 @@ class TileProxyServer {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     }
 
-    final proxy = TileProxyServer._(server, store, secret, cachePaths.root);
+    final documents = await getApplicationDocumentsDirectory();
+    final proxy = TileProxyServer._(
+      server,
+      secret,
+      cachePaths.root,
+      worldArchivePath(documents.path),
+      regions: () => store.box<RegionEntity>().getAll(),
+      styleSources: () => readPersistedMapStyleSources(store),
+      demTemplate: () => readPersistedDemTileTemplate(store),
+      saveDemTemplate: (template) =>
+          writePersistedDemTileTemplate(store, template),
+    );
+    proxy._serve();
+    return proxy;
+  }
+
+  /// Starts a server on an OS-assigned port without a [Store], for tests.
+  @visibleForTesting
+  static Future<TileProxyServer> startWith({
+    required String secret,
+    required String cacheRoot,
+    required String worldArchivePath,
+    required List<RegionEntity> Function() regions,
+    required MapStyleSources? Function() styleSources,
+    required String? Function() demTemplate,
+    void Function(String template)? saveDemTemplate,
+  }) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final proxy = TileProxyServer._(
+      server,
+      secret,
+      cacheRoot,
+      worldArchivePath,
+      regions: regions,
+      styleSources: styleSources,
+      demTemplate: demTemplate,
+      saveDemTemplate: saveDemTemplate ?? (_) {},
+    );
     proxy._serve();
     return proxy;
   }
@@ -194,16 +258,18 @@ class TileProxyServer {
   }
 
   /// Routes four families under `/<secret>/…`: `vector/{z}/{x}/{y}.pbf` and
-  /// `dem/{z}/{x}/{y}.png` (redirect-or-503 only), plus
-  /// `glyphs/{fontstack}/{range}.pbf` and `sprite/<fileName>` (local-first,
-  /// reverse-proxied with write-through on a miss).
+  /// `dem/{z}/{x}/{y}.png` (every overlapping region archive, smallest first,
+  /// for vector tiles up to zoom 6 then the world archive, otherwise
+  /// redirect-or-503), plus `glyphs/{fontstack}/{range}.pbf` and
+  /// `sprite/<fileName>` (local-first, reverse-proxied with write-through on a
+  /// miss).
   ///
   /// 404/400 is reserved for requests that can never succeed: empty path,
   /// wrong secret, unknown route shape, out-of-range z/x/y, or a
-  /// non-whitelisted fontstack or filename. Every retryable miss — uncovered
-  /// tile, region with no package path, vanished archive, tile absent from a
-  /// covering archive, uncached asset with no known upstream — goes to
-  /// [_redirectOrUnavailable] instead.
+  /// non-whitelisted fontstack or filename. Every recoverable miss — uncovered
+  /// tile, region with no package path, vanished archive, tile absent from
+  /// every archive that could hold it, uncached asset with no known upstream —
+  /// goes to [_redirectOrUnavailable] instead.
   Future<void> _handle(HttpRequest request) async {
     final segments = request.uri.pathSegments;
     if (segments.isEmpty) {
@@ -242,73 +308,21 @@ class TileProxyServer {
         return request.response.close();
       }
 
-      // Computed once and reused by every retryable-miss branch below.
+      // Computed once and reused by every recoverable-miss branch below.
       final target = _upstreamRedirectTargetFor(kind, z: z, x: x, y: y);
 
-      final tileBounds = tileToBounds(z, x, y);
-      // resolveRegionForTile is @visibleForTesting so its pure shape stays
-      // testable without a live Store; this handler is its one production
-      // caller.
-      // ignore: invalid_use_of_visible_for_testing_member
-      final region = resolveRegionForTile(
-        _regions(),
-        LngLatBounds(
-          longitudeWest: tileBounds.west,
-          longitudeEast: tileBounds.east,
-          latitudeSouth: tileBounds.south,
-          latitudeNorth: tileBounds.north,
-        ),
-        dem: kind == 'dem',
-      );
+      final tileId = ZXY(z, x, y).toTileId();
 
-      if (region == null) {
-        // No downloaded region covers this tile — redirect upstream rather
-        // than 404: it could still succeed via the CDN.
-        return _redirectOrUnavailable(request, target);
+      // The first archive that has the tile answers; an archive that is gone
+      // mid-session, damaged or lacks the tile hands over to the next one.
+      for (final archivePath in _archivesFor(kind, z, x, y)) {
+        final served = await _readTile(archivePath, tileId);
+        if (served != null) return _sendTile(request, served);
       }
 
-      // Archive path comes ONLY from the winning region's own localFilePath,
-      // validated at write time — never assembled from the request path. That
-      // is what eliminates traversal structurally.
-      final localFilePath = kind == 'dem'
-          ? region.demPackage.target?.localFilePath
-          : region.vectorPackage.target?.localFilePath;
-      if (localFilePath == null) {
-        return _redirectOrUnavailable(request, target);
-      }
-
-      final archive = await _archiveCache.forPath(localFilePath);
-      if (archive == null) {
-        // File gone mid-session (region deleted) — same retryable outcome as
-        // no coverage.
-        return _redirectOrUnavailable(request, target);
-      }
-
-      final tile = await archive.tile(ZXY(z, x, y).toTileId());
-      List<int> bytes;
-      try {
-        bytes = tile.bytes();
-      } on TileNotFoundException {
-        // In the archive's index but absent from its data — still retryable
-        // via the operator's upstream copy.
-        return _redirectOrUnavailable(request, target);
-      }
-
-      // Decompressed bytes with no Content-Encoding header — safer than
-      // serving compressed bytes plus the header.
-      request.response.headers.contentType = ContentType.parse(
-        tile.type.mimeType(),
-      );
-      // Without Cache-Control MapLibre treats every tile as immediately
-      // expired and re-runs the whole resolve + pmtiles read per pan revisit.
-      // One day balances that against a re-downloaded region's updated tiles
-      // (same URLs) becoming visible.
-      request.response.headers.set(
-        HttpHeaders.cacheControlHeader,
-        'public, max-age=86400',
-      );
-      request.response.add(bytes);
-      return request.response.close();
+      // Redirect upstream rather than 404: the tile could still succeed via
+      // the CDN.
+      return _redirectOrUnavailable(request, target);
     }
 
     if (kind == 'glyphs') {
@@ -319,6 +333,83 @@ class TileProxyServer {
     }
 
     request.response.statusCode = HttpStatus.notFound;
+    return request.response.close();
+  }
+
+  /// The archives that may hold tile [z]/[x]/[y] of [kind], in the order they
+  /// are asked: every overlapping region, smallest first, then the world
+  /// archive for vector tiles up to its top zoom. Evaluated lazily, so an
+  /// archive is only opened once the ones before it missed.
+  ///
+  /// Paths come ONLY from the regions' own `localFilePath`, validated at write
+  /// time, and the fixed world path — never from the request path. That is
+  /// what eliminates traversal structurally.
+  Iterable<String> _archivesFor(String kind, int z, int x, int y) sync* {
+    final dem = kind == 'dem';
+    final bounds = tileToBounds(z, x, y);
+    // resolveRegionsForTile is @visibleForTesting so its pure shape stays
+    // testable without a live Store; this is its one production caller.
+    // ignore: invalid_use_of_visible_for_testing_member
+    final regions = resolveRegionsForTile(
+      _regions(),
+      LngLatBounds(
+        longitudeWest: bounds.west,
+        longitudeEast: bounds.east,
+        latitudeSouth: bounds.south,
+        latitudeNorth: bounds.north,
+      ),
+      dem: dem,
+    );
+    for (final region in regions) {
+      final path = dem
+          ? region.demPackage.target?.localFilePath
+          : region.vectorPackage.target?.localFilePath;
+      if (path != null) yield path;
+    }
+    if (!dem && z <= worldArchiveMaxZoom) yield _worldArchivePath;
+  }
+
+  /// Reads one tile from the archive at [archivePath], decompressed. `null`
+  /// when the file or the tile is missing, the file is damaged or the read
+  /// fails.
+  ///
+  /// The file is checked on every call, so an archive that finished
+  /// downloading or was replaced mid-session is served from the next request
+  /// on. A tile that is stored in full but has no content is a valid tile and
+  /// is returned with empty bytes; a tile cut short is a miss.
+  Future<({List<int> bytes, String mimeType})?> _readTile(
+    String archivePath,
+    int tileId,
+  ) async {
+    try {
+      final archive = await _archiveCache.forPath(archivePath);
+      if (archive == null) return null;
+      final entry = await archive.lookup(tileId);
+      if (entry == null) return null;
+      final tile = await archive.tile(tileId);
+      if (tile.compressedBytes().length != entry.length) return null;
+      return (bytes: tile.bytes(), mimeType: tile.type.mimeType());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _sendTile(
+    HttpRequest request,
+    ({List<int> bytes, String mimeType}) tile,
+  ) {
+    // Decompressed bytes with no Content-Encoding header — safer than
+    // serving compressed bytes plus the header.
+    request.response.headers.contentType = ContentType.parse(tile.mimeType);
+    // Without Cache-Control MapLibre treats every tile as immediately
+    // expired and re-runs the whole resolve + pmtiles read per pan revisit.
+    // One day balances that against a re-downloaded region's updated tiles
+    // (same URLs) becoming visible.
+    request.response.headers.set(
+      HttpHeaders.cacheControlHeader,
+      'public, max-age=86400',
+    );
+    request.response.add(tile.bytes);
     return request.response.close();
   }
 
@@ -348,7 +439,7 @@ class TileProxyServer {
 
     // {fontstack} carries spaces — encode only for the remote URL; the
     // on-disk directory keeps the literal name.
-    final sources = readPersistedMapStyleSources(_store);
+    final sources = _readStyleSources();
     final upstreamUrl = sources?.glyphUrl
         .replaceAll('{fontstack}', Uri.encodeComponent(fontstack))
         .replaceAll('{range}', range);
@@ -384,7 +475,7 @@ class TileProxyServer {
       return request.response.close();
     }
 
-    final sources = readPersistedMapStyleSources(_store);
+    final sources = _readStyleSources();
     final upstreamUrl = sources == null
         ? null
         : '${sources.spriteUrl}/$fileName';
@@ -464,7 +555,9 @@ class TileProxyServer {
 
   /// Downloads [upstreamUrl] and writes it through atomically — to
   /// `<localPath>.part`, then [File.rename]d — so a truncated file is never
-  /// left where a later local-first read would serve it as complete.
+  /// left where a later local-first read would serve it as complete. Content
+  /// that is not a whole glyph or sprite file, such as the login page of a
+  /// public Wi-Fi, is neither stored nor served.
   Future<List<int>?> _downloadAndWriteThrough(
     String localPath,
     String upstreamUrl,
@@ -482,6 +575,10 @@ class TileProxyServer {
         builder.add(chunk);
       }
       final bytes = builder.takeBytes();
+      final whole = localPath.endsWith('.pbf')
+          ? isCompleteGlyphFile(bytes)
+          : isCompleteSpriteFile(localPath, bytes);
+      if (!whole) return null;
       final file = File(localPath);
       await file.parent.create(recursive: true);
       final partialFile = File(partialPath);
@@ -504,9 +601,10 @@ class TileProxyServer {
   /// templates, refreshing the TTL memo first.
   ///
   /// A DEM request with no known template kicks off a one-shot background
-  /// resolve and answers `null` (503) immediately; the resolve usually
-  /// completes within MapLibre's ~1s retry window. The vector template needs
-  /// no such step — `tileUrl` is already an XYZ template.
+  /// resolve and answers `null` (503) immediately; the tile that got the 503
+  /// stays stretched from its parent until it is needed anew, and later
+  /// requests find the template. The vector template needs no such step —
+  /// `tileUrl` is already an XYZ template.
   String? _upstreamRedirectTargetFor(
     String kind, {
     required int z,
@@ -554,7 +652,7 @@ class TileProxyServer {
       if (candidate is! String || candidate.isEmpty) return;
       if (buildUpstreamRedirect(candidate, z: 0, x: 0, y: 0) == null) return;
       _demTemplate = candidate;
-      writePersistedDemTileTemplate(_store, candidate);
+      _writeDemTemplate(candidate);
     } catch (e) {
       debugPrint('TileProxyServer: DEM TileJSON resolve failed: $e');
     } finally {
@@ -563,12 +661,13 @@ class TileProxyServer {
     }
   }
 
-  /// Answers a retryable miss: 302 to [target] when one is known, 503 when not.
+  /// Answers a recoverable miss: 302 to [target] when one is known, 503 when
+  /// not.
   ///
-  /// The choice is load-bearing. 503 (`Reason::Server`) backs off 1s ×3 then
-  /// exponentially and IS retried; 404 (`Reason::NotFound`) backs off to
-  /// `Duration::max()` and 204 is persisted as an empty tile — both terminal.
-  /// Never answer a tile that might succeed later with either.
+  /// The choice is load-bearing. After a 503 MapLibre shows the stretched
+  /// parent tile and asks again only when the tile is needed anew; 404 and 204
+  /// count as a valid empty tile and are kept as such. Never answer a tile
+  /// that might exist elsewhere with either.
   Future<void> _redirectOrUnavailable(HttpRequest request, String? target) {
     if (target != null) {
       request.response.statusCode = HttpStatus.found;
@@ -650,84 +749,105 @@ bool _constantTimeEquals(String a, String b) {
   return accumulator == 0;
 }
 
-/// Bounded LRU cache of open [PmTilesArchive] handles keyed by absolute path —
-/// each open re-reads the archive header and root directory, so never reopen
-/// per request. Capped so many distinct regions in one session cannot leave an
-/// ever-growing set of open handles. Treats a vanished file as a miss.
+/// An archive at a path as it was found: the file's size and modification time
+/// then, and the archive, or `null` when the file was rejected.
+typedef _CachedArchive = ({
+  int size,
+  DateTime modified,
+  PmTilesArchive? archive,
+});
+
+/// Bounded LRU cache of [PmTilesArchive] handles keyed by absolute path — each
+/// open re-reads the archive header and root directory, so never reopen per
+/// request. Capped so many distinct regions in one session cannot leave an
+/// ever-growing set of handles.
+///
+/// An entry is only used while the file still has the size and modification
+/// time it had when it was opened; a file that was replaced is opened anew. A
+/// file that could not be opened, or whose sections reach beyond its end, is
+/// remembered as rejected until it changes, so it is not read again for every
+/// tile. A vanished file is a miss.
 class _ArchiveCache {
   static const int _capacity = 8;
 
   /// Insertion-ordered, doubling as the LRU recency list: [forPath] re-inserts
   /// on every hit, so `_open.keys.first` is the least-recently-used entry.
-  final Map<String, PmTilesArchive> _open = {};
+  final Map<String, _CachedArchive> _open = {};
 
-  /// Opens currently in flight, keyed by path.
+  /// Opens currently in flight, keyed by path and the file state they started
+  /// from.
   ///
   /// Without this, two concurrent requests for the same uncached path both
-  /// miss, both open a handle, and the second assignment orphans the first
-  /// without closing it. MapLibre bursts tile requests when the camera enters
-  /// a region, so that race is the normal case.
-  final Map<String, Future<PmTilesArchive?>> _opening = {};
+  /// miss and both open the file. MapLibre bursts tile requests when the camera
+  /// enters a region, so that race is the normal case.
+  final Map<(String, int, DateTime), Future<PmTilesArchive?>> _opening = {};
 
   /// Returns the archive at [path], opening (and caching) it if not already
-  /// cached. Returns `null` when [path] no longer exists on disk.
+  /// cached. Returns `null` when [path] no longer exists on disk or was
+  /// rejected.
   Future<PmTilesArchive?> forPath(String path) async {
-    if (!File(path).existsSync()) {
-      await _evict(path);
+    final FileStat stat;
+    try {
+      stat = await File(path).stat();
+    } catch (_) {
+      _open.remove(path);
+      return null;
+    }
+    if (stat.type != FileSystemEntityType.file) {
+      _open.remove(path);
       return null;
     }
 
     // Hit: remove + re-insert to move this entry to most-recently-used.
     final cached = _open.remove(path);
-    if (cached != null) {
+    if (cached != null &&
+        cached.size == stat.size &&
+        cached.modified == stat.modified) {
       _open[path] = cached;
-      return cached;
+      return cached.archive;
     }
 
-    final inFlight = _opening[path];
+    final key = (path, stat.size, stat.modified);
+    final inFlight = _opening[key];
     if (inFlight != null) return inFlight;
 
-    final future = _openAndCache(path);
-    _opening[path] = future;
+    final future = _openAndCache(path, stat);
+    _opening[key] = future;
     return future;
   }
 
-  /// Opens [path] and installs it in [_open], evicting down to [_capacity]
-  /// first. Always clears its own [_opening] entry.
-  Future<PmTilesArchive?> _openAndCache(String path) async {
+  /// Opens [path] and installs the outcome in [_open], evicting down to
+  /// [_capacity] first. Always clears its own [_opening] entry.
+  Future<PmTilesArchive?> _openAndCache(String path, FileStat stat) async {
     try {
-      final archive = await PmTilesArchive.fromFile(File(path));
-
-      // Never overwrite a live handle: if another caller installed one while
-      // this open was in flight, close the loser rather than orphaning it.
-      final existing = _open[path];
-      if (existing != null) {
-        await archive.close();
-        return existing;
+      PmTilesArchive? archive;
+      try {
+        archive = await PmTilesArchive.fromFile(File(path));
+        if (!sectionsFitInFile(archive, stat.size)) archive = null;
+      } catch (_) {
+        archive = null;
       }
 
-      // Evict AFTER a successful open, so a failed open never costs a live
-      // handle. Briefly exceeding [_capacity] beats closing a handle a
-      // concurrent request is about to read.
+      // An evicted archive is not closed: another request may be reading from
+      // it, and a handle holds no open file.
+      _open.remove(path);
       while (_open.length >= _capacity) {
-        await _evict(_open.keys.first);
+        _open.remove(_open.keys.first);
       }
-
-      _open[path] = archive;
+      _open[path] = (
+        size: stat.size,
+        modified: stat.modified,
+        archive: archive,
+      );
       return archive;
     } finally {
-      _opening.remove(path);
+      _opening.remove((path, stat.size, stat.modified));
     }
   }
 
-  Future<void> _evict(String path) async {
-    final archive = _open.remove(path);
-    await archive?.close();
-  }
-
   Future<void> closeAll() async {
-    for (final archive in _open.values) {
-      await archive.close();
+    for (final cached in _open.values) {
+      await cached.archive?.close();
     }
     _open.clear();
   }

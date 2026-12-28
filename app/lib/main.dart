@@ -20,9 +20,11 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/provider/device_network_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
+import 'package:wanderer/provider/world_map_download_provider.dart';
 import 'package:wanderer/services/tile_proxy_server.dart';
 import 'package:wanderer/services/user_ca_trust.dart';
 import 'package:wanderer/util/image_cache.dart';
@@ -156,6 +158,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   // closed alongside `_authSub` in [dispose].
   bool _syncDrainColdStartKicked = false;
   ProviderSubscription? _onlineStatusSub;
+  ProviderSubscription? _deviceNetworkSub;
 
   StreamSubscription<List<SharedMediaFile>>? _shareSub;
 
@@ -198,6 +201,20 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
       }
     });
 
+    // Also while online: a lost connection that no request has noticed must
+    // turn the status, or its return goes unnoticed as well. The first event
+    // after the start is the baseline, not a change.
+    _deviceNetworkSub = ref.listenManual<NetworkState?>(deviceNetworkProvider, (
+      NetworkState? prev,
+      NetworkState? next,
+    ) {
+      if (prev != null && next != null) {
+        unawaited(
+          ref.read(onlineStatusProvider.notifier).recheckAfterNetworkChange(),
+        );
+      }
+    });
+
     // One-shot resume check that waits for auth to settle so the GoRouter
     // redirect (which bounces unauthenticated users to /welcome) does not
     // race the resume-dialog push. Also replays a buffered share once a
@@ -237,6 +254,9 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) => _maybeResume());
     }, fireImmediately: true);
 
+    // Reading the notifier is what starts it listening to auth and network.
+    ref.read(worldMapDownloadProvider.notifier);
+
     // Inbound share intents: while running (stream) and cold-start (initial).
     _shareSub = ReceiveSharingIntent.instance.getMediaStream().listen((files) {
       if (files.isEmpty) return;
@@ -259,6 +279,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      ref.read(worldMapDownloadProvider.notifier).resume();
       unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
     }
   }
@@ -268,6 +289,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _authSub?.close();
     _onlineStatusSub?.close();
+    _deviceNetworkSub?.close();
     _shareSub?.cancel();
     _detachResumeRouteWaiter();
     super.dispose();

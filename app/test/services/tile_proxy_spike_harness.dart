@@ -185,7 +185,7 @@ class _TileProxySpikeScreenState extends ConsumerState<TileProxySpikeScreen> {
   /// static `<proxyBaseUrl>/vector/{z}/{x}/{y}.pbf` source (and, if a DEM
   /// archive is downloaded anywhere, one `.../dem/{z}/{x}/{y}.png` source)
   /// -- the proxy itself resolves per-tile region coverage server-side
-  /// ([resolveRegionForTile]), so this composed style is NOT
+  /// ([resolveRegionsForTile]), so this composed style is NOT
   /// region-specific; the region picker only drives which region the map
   /// flies to. Glyphs and sprites resolve through the proxy too, so nothing
   /// needs warming before composing.

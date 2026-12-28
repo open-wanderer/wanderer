@@ -75,30 +75,32 @@ bool bboxOverlaps({
   return (vectorPaths: vectorPaths, demPaths: demPaths);
 }
 
-/// Pure per-tile winner resolution among overlapping downloaded regions
-/// — sibling to [bboxOverlaps]/[splitRegionTilePaths],
-/// called once per incoming tile-proxy HTTP request (`tile_proxy_server.dart`)
-/// rather than per viewport, so it must stay cheap.
+/// Pure per-tile ordering of the overlapping downloaded regions — sibling to
+/// [bboxOverlaps]/[splitRegionTilePaths], called once per incoming tile-proxy
+/// HTTP request (`tile_proxy_server.dart`) rather than per viewport, so it
+/// must stay cheap. The caller asks the regions in the returned order and
+/// serves the first tile it finds.
 ///
 /// Filters [regions] to those whose requested-kind package ([dem] selects
 /// [RegionEntity.demPackage] vs [RegionEntity.vectorPackage]) has a non-null
 /// `localFilePath` AND whose bbox overlaps [tileBounds] (via [bboxOverlaps]).
 /// A region overlapping the tile but whose requested package target is null
-/// (not downloaded) is NOT a candidate. Returns `null` when no candidate
-/// remains.
+/// (not downloaded) is NOT a candidate. Returns an empty list when no
+/// candidate remains.
 ///
-/// Among overlapping candidates, the winner is the SMALLEST planar bbox area
+/// The order is the SMALLEST planar bbox area first
 /// (`(maxLon-minLon)*(maxLat-minLat)`) — the most specific/local region wins
 /// over a broader one that happens to also cover the same spot. Plain
 /// planar degree² area is deliberate, not a great-circle/projected area:
 /// regions are hand-curated, admin-defined bboxes, not user-drawn shapes, so
 /// latitude-dependent distortion is irrelevant to the "which region feels
-/// more local" UX intent. Ties in area are broken
-/// by the requested package's `downloadedAtUtc` descending — most-recently-
-/// downloaded wins; a candidate whose package `downloadedAtUtc` is
-/// null sorts as epoch-zero (loses to any dated one).
+/// more local" UX intent. Ties in area are broken by the requested package's
+/// `downloadedAtUtc` descending — most-recently-downloaded first; a candidate
+/// whose package `downloadedAtUtc` is null sorts as epoch-zero (after any
+/// dated one). Remaining ties are broken by the region path, so the order does
+/// not depend on the order the database returns the regions in.
 @visibleForTesting
-RegionEntity? resolveRegionForTile(
+List<RegionEntity> resolveRegionsForTile(
   Iterable<RegionEntity> regions,
   LngLatBounds tileBounds, {
   required bool dem,
@@ -115,25 +117,25 @@ RegionEntity? resolveRegionForTile(
     );
   }).toList();
 
-  if (candidates.isEmpty) return null;
-
   candidates.sort((a, b) {
     final areaA = (a.maxLon - a.minLon) * (a.maxLat - a.minLat);
     final areaB = (b.maxLon - b.minLon) * (b.maxLat - b.minLat);
     final areaCompare = areaA.compareTo(areaB);
     if (areaCompare != 0) return areaCompare;
 
-    // Tie-break: most-recently-downloaded wins.
     final aTarget = dem ? a.demPackage.target : a.vectorPackage.target;
     final bTarget = dem ? b.demPackage.target : b.vectorPackage.target;
     final aTime =
         aTarget?.downloadedAtUtc ?? DateTime.fromMillisecondsSinceEpoch(0);
     final bTime =
         bTarget?.downloadedAtUtc ?? DateTime.fromMillisecondsSinceEpoch(0);
-    return bTime.compareTo(aTime); // descending — most recent first
+    final timeCompare = bTime.compareTo(aTime); // most recent first
+    if (timeCompare != 0) return timeCompare;
+
+    return a.path.compareTo(b.path);
   });
 
-  return candidates.first;
+  return candidates;
 }
 
 /// Owns the region tile-repository download lifecycle: a fresh (never

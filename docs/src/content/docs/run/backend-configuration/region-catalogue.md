@@ -38,7 +38,7 @@ From here you can:
 
 ## World map archive
 
-Independent of the regions, every instance by default builds one vector map of the whole world: a [PMTiles](https://docs.protomaps.com/pmtiles/) archive of about 45 MB with zoom levels 0 to 6, extracted from the same [Protomaps daily build](https://build.protomaps.com) as the region archives. It contains vector data only, no elevation data. It is meant for the offline map of the mobile app. An app version that uses it follows, so users will not see a difference yet.
+Independent of the regions, every instance by default builds one vector map of the whole world: a [PMTiles](https://docs.protomaps.com/pmtiles/) archive of about 45 MB with zoom levels 0 to 6, extracted from the same [Protomaps daily build](https://build.protomaps.com) as the region archives. It contains vector data only, no elevation data. It is meant for the offline map of the mobile app: the app downloads it once per device, over Wi-Fi that is not metered, and shows it wherever no region was downloaded.
 
 - **When it is built**: once, in the background, right after the server starts, even when no region is enabled. The build does not delay the start. If the file is missing, every start and every build pass (the nightly one and **Sync now**) tries again, so a failed build is repeated without any action on your side.
 - **No refresh**: the archive is never rebuilt once it exists. `REGION_ARCHIVE_REBUILD_DAYS` does not apply to it.

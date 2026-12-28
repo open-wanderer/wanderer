@@ -65,7 +65,7 @@ final class MapClusterSearchProvider
   }
 }
 
-String _$mapClusterSearchHash() => r'647060ac76cd7df0b1bf03562ce57fe6ea9f284a';
+String _$mapClusterSearchHash() => r'fc8b6b5659ab79c36863ed3616d6f98071bc6ba3';
 
 /// Debounced, bounds+zoom-keyed provider hitting `POST /search/trails/cluster`.
 /// Companion to [MapTrailSearch] — that provider still powers the

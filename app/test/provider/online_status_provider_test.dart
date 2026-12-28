@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
@@ -80,6 +81,50 @@ class _FailingAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async => throw DioException(requestOptions: options, type: type);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// Counts the requests it receives and answers through [inner]. While [gate]
+/// is set, answers wait for it.
+class _RecordingAdapter implements HttpClientAdapter {
+  _RecordingAdapter(this.inner);
+
+  HttpClientAdapter inner;
+  Completer<void>? gate;
+  int requests = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests++;
+    await gate?.future;
+    return inner.fetch(options, requestStream, cancelFuture);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// Never answers; ends with the cancel exception once the request is
+/// cancelled, as the real transport does.
+class _CancellableAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    await cancelFuture;
+    throw DioException.requestCancelled(
+      requestOptions: options,
+      reason: 'cancelled',
+    );
+  }
 
   @override
   void close({bool force = false}) {}
@@ -336,6 +381,34 @@ void main() {
       },
     );
 
+    for (final online in [false, true]) {
+      test('a cancelled BACKEND request leaves the status at $online', () async {
+        final container = _apiContainer(_CancellableAdapter());
+        addTearDown(container.dispose);
+        final status = container.read(onlineStatusProvider.notifier);
+        online ? status.markOnline() : status.markOffline();
+
+        final token = CancelToken();
+        final request = container.read(apiProvider).get(
+          '/trail',
+          cancelToken: token,
+        );
+        token.cancel();
+
+        await expectLater(
+          request,
+          throwsA(
+            isA<DioException>().having(
+              (e) => e.type,
+              'type',
+              DioExceptionType.cancel,
+            ),
+          ),
+        );
+        expect(container.read(onlineStatusProvider), online);
+      });
+    }
+
     test(
       'a failure against the placeholder host leaves the status alone',
       () async {
@@ -360,6 +433,180 @@ void main() {
         expect(container.read(onlineStatusProvider), isTrue);
       },
     );
+  });
+
+  group('OnlineStatus checks', () {
+    /// A container whose server is answered by [adapter], with the check
+    /// pause measured on the test's fake clock.
+    ProviderContainer container(
+      WidgetTester tester,
+      _RecordingAdapter adapter,
+    ) {
+      final c = _apiContainer(adapter);
+      addTearDown(c.dispose);
+      c.read(onlineStatusProvider.notifier).now = tester.binding.clock.now;
+      return c;
+    }
+
+    /// Runs what a request needs to reach the adapter and to come back, without
+    /// moving the clock.
+    Future<void> flush(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(Duration.zero);
+      await tester.pump(Duration.zero);
+    }
+
+    _RecordingAdapter unreachable() =>
+        _RecordingAdapter(_FailingAdapter(DioExceptionType.connectionError));
+
+    /// A container still on the placeholder host, as on a cold start.
+    ProviderContainer unconfigured(_RecordingAdapter adapter) {
+      final c = ProviderContainer(
+        overrides: [
+          cookieJarProvider.overrideWithValue(
+            PersistCookieJar(storage: _MemoryCookieStorage()),
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.read(apiProvider).httpClientAdapter = adapter;
+      return c;
+    }
+
+    testWidgets('two refresh() at once share one request and its result', (
+      tester,
+    ) async {
+      final adapter = _RecordingAdapter(_StatusAdapter(200))
+        ..gate = Completer<void>();
+      final status = container(
+        tester,
+        adapter,
+      ).read(onlineStatusProvider.notifier);
+
+      final results = <bool>[];
+      status.refresh().then(results.add);
+      status.refresh().then(results.add);
+      await flush(tester);
+      adapter.gate!.complete();
+      await flush(tester);
+
+      expect(adapter.requests, 1);
+      expect(results, [true, true]);
+    });
+
+    testWidgets('the answer of a check sets the status', (tester) async {
+      final adapter = _RecordingAdapter(_StatusAdapter(200));
+      final c = container(tester, adapter);
+      c.read(onlineStatusProvider.notifier).markOffline();
+
+      c.read(onlineStatusProvider.notifier).recheckAfterNetworkChange();
+      await flush(tester);
+
+      expect(c.read(onlineStatusProvider), isTrue);
+    });
+
+    group('after the map moved', () {
+      testWidgets('no request while online', (tester) async {
+        final adapter = unreachable();
+        final c = container(tester, adapter);
+
+        c.read(onlineStatusProvider.notifier).recheckAfterMapMoved();
+        await flush(tester);
+
+        expect(adapter.requests, 0);
+      });
+
+      testWidgets('one request at a time, ten seconds apart', (tester) async {
+        final adapter = unreachable()..gate = Completer<void>();
+        final c = container(tester, adapter);
+        final status = c.read(onlineStatusProvider.notifier)..markOffline();
+
+        status.recheckAfterMapMoved();
+        await flush(tester);
+        status.recheckAfterMapMoved();
+        await flush(tester);
+        expect(adapter.requests, 1, reason: 'a check is running');
+
+        adapter.gate!.complete();
+        await flush(tester);
+        status.recheckAfterMapMoved();
+        await tester.pump(const Duration(seconds: 9));
+        status.recheckAfterMapMoved();
+        await flush(tester);
+        expect(adapter.requests, 1, reason: 'nine seconds after the last one');
+
+        await tester.pump(const Duration(seconds: 1));
+        status.recheckAfterMapMoved();
+        await flush(tester);
+        expect(adapter.requests, 2, reason: 'ten seconds after the last one');
+      });
+
+      testWidgets('no request without a server address', (tester) async {
+        final adapter = unreachable();
+        final c = unconfigured(adapter);
+        final status = c.read(onlineStatusProvider.notifier)..markOffline();
+
+        status.recheckAfterMapMoved();
+        await flush(tester);
+
+        expect(adapter.requests, 0);
+      });
+    });
+
+    group('after the network changed', () {
+      for (final online in [false, true]) {
+        testWidgets(
+          'one request while ${online ? 'online' : 'offline'}, '
+          'right after another check',
+          (tester) async {
+            final adapter = _RecordingAdapter(_StatusAdapter(200));
+            final c = container(tester, adapter);
+            final status = c.read(onlineStatusProvider.notifier);
+            online ? status.markOnline() : status.markOffline();
+
+            status.refresh();
+            await flush(tester);
+            status.recheckAfterNetworkChange();
+            await flush(tester);
+
+            expect(adapter.requests, 2);
+          },
+        );
+      }
+
+      testWidgets('a running check is awaited, then one more runs', (
+        tester,
+      ) async {
+        final adapter = _RecordingAdapter(_StatusAdapter(200))
+          ..gate = Completer<void>();
+        final status = container(
+          tester,
+          adapter,
+        ).read(onlineStatusProvider.notifier);
+
+        status.refresh();
+        await flush(tester);
+        for (var i = 0; i < 3; i++) {
+          status.recheckAfterNetworkChange();
+        }
+        await flush(tester);
+        expect(adapter.requests, 1, reason: 'waiting for the running check');
+
+        adapter.gate!.complete();
+        await flush(tester);
+        expect(adapter.requests, 2, reason: 'one more, not one per call');
+      });
+
+      testWidgets('no request without a server address', (tester) async {
+        final adapter = unreachable();
+        final c = unconfigured(adapter);
+
+        c.read(onlineStatusProvider.notifier).recheckAfterNetworkChange();
+        await flush(tester);
+
+        expect(adapter.requests, 0);
+      });
+    });
   });
 
   group('OnlineStatus api client', () {

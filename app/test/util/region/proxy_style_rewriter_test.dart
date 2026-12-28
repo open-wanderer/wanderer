@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 
@@ -194,6 +196,54 @@ void main() {
         ),
         throwsArgumentError,
       );
+    });
+  });
+
+  group('withWorldBounds', () {
+    const world = <num>[-180, -85.0511, 180, 85.0511];
+
+    Map<String, dynamic> style() => <String, dynamic>{
+      ..._onlineStyle(),
+      'sources': <String, dynamic>{
+        ...(_onlineStyle()['sources'] as Map<String, dynamic>),
+        'route': <String, dynamic>{
+          'type': 'geojson',
+          'data': <String, dynamic>{'type': 'FeatureCollection'},
+        },
+        'photo': <String, dynamic>{
+          'type': 'raster',
+          'tiles': <String>['https://tiles.example.org/{z}/{x}/{y}.png'],
+        },
+      },
+    };
+
+    test('bounds go on vector and raster-dem sources only', () {
+      final result =
+          jsonDecode(withWorldBounds(jsonEncode(style())))
+              as Map<String, dynamic>;
+
+      final sources = result['sources'] as Map<String, dynamic>;
+      expect((sources['protomaps'] as Map)['bounds'], world);
+      expect((sources['hillshadeSource'] as Map)['bounds'], world);
+      expect((sources['route'] as Map).containsKey('bounds'), isFalse);
+      expect((sources['photo'] as Map).containsKey('bounds'), isFalse);
+    });
+
+    test('changes nothing but those bounds', () {
+      final input = style();
+      final result =
+          jsonDecode(withWorldBounds(jsonEncode(input)))
+              as Map<String, dynamic>;
+
+      for (final source in (result['sources'] as Map).values) {
+        (source as Map).remove('bounds');
+      }
+      expect(result, input);
+    });
+
+    test('is stable when applied twice', () {
+      final once = withWorldBounds(jsonEncode(style()));
+      expect(withWorldBounds(once), once);
     });
   });
 }

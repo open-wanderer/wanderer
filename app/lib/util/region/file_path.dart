@@ -67,6 +67,12 @@ String regionVectorPath(String root, String path) {
   return p.join(regionStorageDir(root, path), 'vector.pmtiles');
 }
 
+/// On-disk path of the world archive, `<root>/world/world.pmtiles`. It belongs
+/// to the device, not to a region, an account or a server.
+String worldArchivePath(String root) {
+  return p.join(root, 'world', 'world.pmtiles');
+}
+
 /// Build the on-disk path for a region's DEM archive:
 /// `<root>/regions/<path>/dem.pmtiles`. Throws [ArgumentError] if [path] is
 /// invalid.

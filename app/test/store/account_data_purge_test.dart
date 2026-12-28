@@ -7,7 +7,7 @@ import 'package:wanderer/store/account_data_purge.dart';
 // ---------------------------------------------------------------------------
 // Tests for account_data_purge_util's pure switch predicate and the on-disk
 // purge, which must delete ONLY the `avatars` cache and leave `library`,
-// `objectbox`, `regions`, `map_cache` and `.cookies` fully intact.
+// `objectbox`, `regions`, `world`, `map_cache` and `.cookies` fully intact.
 //
 // `library` is the load-bearing one: it used to be purged, which meant
 // signing out of an account and back in destroyed every trail it had
@@ -26,6 +26,7 @@ void main() {
 
     test('leaves shared device data alone', () {
       expect(accountScopedDirNames, isNot(contains('regions')));
+      expect(accountScopedDirNames, isNot(contains('world')));
       expect(accountScopedDirNames, isNot(contains('map_cache')));
       expect(accountScopedDirNames, isNot(contains('objectbox')));
     });
@@ -70,6 +71,9 @@ void main() {
         p.join(root.path, 'regions', 'de-nrw', 'vector.pmtiles'),
       ).createSync(recursive: true);
       File(
+        p.join(root.path, 'world', 'world.pmtiles'),
+      ).createSync(recursive: true);
+      File(
         p.join(root.path, 'objectbox', 'data.mdb'),
       ).createSync(recursive: true);
       File(
@@ -108,6 +112,12 @@ void main() {
         expect(
           File(
             p.join(tempDir.path, 'regions', 'de-nrw', 'vector.pmtiles'),
+          ).existsSync(),
+          isTrue,
+        );
+        expect(
+          File(
+            p.join(tempDir.path, 'world', 'world.pmtiles'),
           ).existsSync(),
           isTrue,
         );
