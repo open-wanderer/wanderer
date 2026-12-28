@@ -27,8 +27,10 @@ import 'package:wanderer/provider/trail/map_cluster_search_provider.dart';
 import 'package:wanderer/provider/trail/map_trail_search_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/routes/profile_screen.dart';
+import 'package:wanderer/theme/theme.dart';
 
 import '../provider/moderation/moderation_test_server.dart';
+import '../real_text.dart';
 
 class _StubAuth extends Auth {
   @override
@@ -96,20 +98,9 @@ void main() {
     String location = '/profile/$_bobHandle',
     Size size = const Size(1080, 4000),
     double textScale = 1.0,
-    bool ignoreOverflow = true,
+    ThemeData? theme,
     Duration? Function(int, Object)? retry,
   }) async {
-    // The follow button's fixed 100 px slot overflows under the test
-    // environment's wide fallback font; that is not what these tests are about.
-    if (ignoreOverflow) {
-      final originalOnError = FlutterError.onError;
-      FlutterError.onError = (details) {
-        if (details.exceptionAsString().contains('overflowed')) return;
-        originalOnError?.call(details);
-      };
-      addTearDown(() => FlutterError.onError = originalOnError);
-    }
-
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -154,6 +145,7 @@ void main() {
           trailSyncProvider.overrideWith(() => _StubTrailSync()),
         ],
         child: MaterialApp.router(
+          theme: theme,
           routerConfig: router,
           localizationsDelegates: const [
             AppLocalizations.delegate,
@@ -571,13 +563,100 @@ void main() {
         location: '/profile/$handle',
         size: const Size(320, 1200),
         textScale: 2.0,
-        ignoreOverflow: false,
       );
       expect(find.byType(BlockedNotice), findsOneWidget);
       expect(tester.takeException(), isNull);
       await unmount(tester);
     },
   );
+
+  group('the count cards and the follow button', () {
+    setUpAll(loadAppFont);
+
+    Future<void> pumpAt(WidgetTester tester, double width, double scale) =>
+        pumpProfile(
+          tester,
+          size: Size(width, 2400),
+          textScale: scale,
+          theme: AppTheme.createTheme(Brightness.light),
+        );
+
+    final button = find.widgetWithText(ElevatedButton, 'Follow');
+
+    for (final (width, scale) in [
+      (402.0, 1.0),
+      (390.0, 1.0),
+      (360.0, 1.0),
+      (320.0, 1.0),
+      (402.0, 2.0),
+      (320.0, 2.0),
+    ]) {
+      testWidgets('fit at $width dp and text scale $scale', (tester) async {
+        await pumpAt(tester, width, scale);
+
+        expect(tester.takeException(), isNull);
+        for (final label in ['Followers', 'Following', 'Follow', 'Trails']) {
+          expect(lineCount(tester, find.text(label).first), 1, reason: label);
+        }
+        await unmount(tester);
+      });
+    }
+
+    testWidgets('share one row on a phone at normal text size', (tester) async {
+      await pumpAt(tester, 390, 1);
+
+      final followers = tester.getCenter(find.text('Followers')).dy;
+      expect(tester.getCenter(find.text('Following')).dy, followers);
+      expect(tester.getCenter(button).dy, closeTo(followers, 20));
+      await unmount(tester);
+    });
+
+    testWidgets('leave the name in the collapsed bar beside the menu', (
+      tester,
+    ) async {
+      server.addActor(
+        const TestActor(
+          id: 'actor-long',
+          preferredUsername: 'a_rather_long_user_name',
+          domain: 'a-long-host-name.example.org',
+        ),
+      );
+      await pumpProfile(
+        tester,
+        location:
+            '/profile/@a_rather_long_user_name@a-long-host-name.example.org',
+        size: const Size(320, 600),
+        textScale: 2.0,
+        theme: AppTheme.createTheme(Brightness.light),
+      );
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final title = find
+          .descendant(
+            of: find.byType(FlexibleSpaceBar),
+            matching: find.text('a_rather_long_user_name'),
+          )
+          .last;
+      expect(tester.getTopLeft(title).dy, greaterThanOrEqualTo(0));
+      expect(
+        tester.getTopRight(title).dx,
+        lessThanOrEqualTo(tester.getTopLeft(menuButton).dx),
+      );
+      await unmount(tester);
+    });
+
+    testWidgets('stack when large text leaves no room', (tester) async {
+      await pumpAt(tester, 320, 2);
+
+      final followers = tester.getCenter(find.text('Followers')).dy;
+      final following = tester.getCenter(find.text('Following')).dy;
+      expect(following, greaterThan(followers + 40));
+      expect(tester.getCenter(button).dy, greaterThan(following + 40));
+      await unmount(tester);
+    });
+  });
 
   group('the profile decides from the actor', () {
     final profilePath = '/profile/$_bobHandle';

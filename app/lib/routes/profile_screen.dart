@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -283,7 +285,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             expandedHeight: 200,
             surfaceTintColor: Theme.of(context).colorScheme.surface,
             flexibleSpace: FlexibleSpaceBar(
-              titlePadding: EdgeInsets.fromLTRB(isOwn ? 16 : 72, 0, 0, 12),
+              // Ends before the action buttons, of 48 each.
+              titlePadding: EdgeInsets.fromLTRB(
+                isOwn ? 16 : 72,
+                0,
+                isOwn ? 96 : 48,
+                12,
+              ),
               title: Builder(
                 builder: (context) {
                   final settings = context
@@ -299,30 +307,43 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                                 .clamp(0.0, 1.0);
                   return Opacity(
                     opacity: opacity,
-                    child: Row(
-                      children: [
-                        ActorAvatar.fromActor(actor: actor, radius: 16),
-                        const SizedBox(width: 16),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              actor.preferredUsername,
-                              style: Theme.of(context).textTheme.bodyLarge!
-                                  .copyWith(fontWeight: FontWeight.w600),
+                    // Two lines fill the bar already. The header above shows
+                    // the same names at the full text size.
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.1,
+                      child: Row(
+                        children: [
+                          ActorAvatar.fromActor(actor: actor, radius: 16),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  actor.preferredUsername,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodyLarge!
+                                      .copyWith(fontWeight: FontWeight.w600),
+                                ),
+                                Text(
+                                  actorHandle(
+                                    actor.preferredUsername,
+                                    actor.domain,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelMedium!
+                                      .copyWith(fontWeight: FontWeight.normal),
+                                ),
+                              ],
                             ),
-                            Text(
-                              actorHandle(
-                                actor.preferredUsername,
-                                actor.domain,
-                              ),
-                              style: Theme.of(context).textTheme.labelMedium!
-                                  .copyWith(fontWeight: FontWeight.normal),
-                            ),
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -611,6 +632,14 @@ class _ListsPreview extends ConsumerWidget {
 
   const _ListsPreview({required this.handle, this.showBlocked});
 
+  /// The height of a mini [ListCard], which grows with its two lines of text.
+  static double _cardHeight(BuildContext context) {
+    const fontSizes = 14.0 + 12.0;
+    const lineHeight = 1.5;
+    final scaled = MediaQuery.textScalerOf(context).scale(fontSizes);
+    return 170 + math.max(0, scaled - fontSizes) * lineHeight;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final listsAsync = ref.watch(
@@ -645,7 +674,7 @@ class _ListsPreview extends ConsumerWidget {
                 ),
               ),
               SizedBox(
-                height: 170,
+                height: _cardHeight(context),
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: lists.length,
@@ -837,39 +866,129 @@ class _StatsRow extends StatelessWidget {
     final l = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: _CountCard(
-              icon: FontAwesomeIcons.userGroup,
-              label: l.followers,
-              count: actor.followerCount,
-              onTap: handle != null
-                  ? () => context.push('/profile/$handle/followers')
-                  : null,
-            ),
+      child: _CardRow(
+        cards: [
+          _CountCard(
+            icon: FontAwesomeIcons.userGroup,
+            label: l.followers,
+            count: actor.followerCount,
+            onTap: handle != null
+                ? () => context.push('/profile/$handle/followers')
+                : null,
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _CountCard(
-              icon: FontAwesomeIcons.userCheck,
-              label: l.following,
-              count: actor.followingCount,
-              onTap: handle != null
-                  ? () => context.push('/profile/$handle/following')
-                  : null,
-            ),
+          _CountCard(
+            icon: FontAwesomeIcons.userCheck,
+            label: l.following,
+            count: actor.followingCount,
+            onTap: handle != null
+                ? () => context.push('/profile/$handle/following')
+                : null,
           ),
-          if (!isOwn && showFollow) ...[
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 100,
-              child: _FollowButton(profileActorId: actor.id),
+        ],
+        button: !isOwn && showFollow
+            ? _FollowButton(profileActorId: actor.id)
+            : null,
+        // Either label can show, so following does not move the button.
+        buttonLabels: [l.follow, l.following],
+      ),
+    );
+  }
+}
+
+/// The width [text] needs without breaking inside a word.
+double _wordWidth(BuildContext context, String text, TextStyle? style) {
+  if (MediaQuery.boldTextOf(context)) {
+    style = style?.copyWith(fontWeight: FontWeight.bold);
+  }
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final width = painter.minIntrinsicWidth;
+  painter.dispose();
+  return width.ceilToDouble();
+}
+
+/// Two count cards and an optional button side by side. Where a label would
+/// not fit, the button moves below the cards, and then the cards stack too.
+class _CardRow extends StatelessWidget {
+  final List<_CountCard> cards;
+  final Widget? button;
+  final List<String> buttonLabels;
+  const _CardRow({
+    required this.cards,
+    this.button,
+    this.buttonLabels = const [],
+  });
+
+  static const _gap = 8.0;
+  static const _minButtonWidth = 100.0;
+
+  /// The margin of the cards, which the button follows at the edge.
+  static const _cardMargin = 4.0;
+
+  /// The padding inside a [WandererButton].
+  static const _buttonPadding = 32.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = this.button;
+    final cardWidth = cards
+        .map((card) => card.minWidth(context))
+        .reduce(math.max);
+    final buttonWidth = buttonLabels
+        .map(
+          (label) =>
+              _wordWidth(
+                context,
+                label,
+                Theme.of(context).textTheme.labelLarge,
+              ) +
+              _buttonPadding +
+              _cardMargin,
+        )
+        .fold(_minButtonWidth, math.max);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cardsWidth = cardWidth * 2 + _gap;
+        final cardsFit = cardsWidth <= constraints.maxWidth;
+        final buttonFits =
+            cardsWidth + _gap + buttonWidth <= constraints.maxWidth;
+
+        final cardRow = cardsFit
+            ? Row(
+                children: [
+                  Expanded(child: cards[0]),
+                  const SizedBox(width: _gap),
+                  Expanded(child: cards[1]),
+                  if (button != null && buttonFits) ...[
+                    const SizedBox(width: _gap),
+                    SizedBox(
+                      width: buttonWidth,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: _cardMargin),
+                        child: button,
+                      ),
+                    ),
+                  ],
+                ],
+              )
+            : Column(children: cards);
+        if (button == null || buttonFits) return cardRow;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            cardRow,
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: _cardMargin),
+              child: button,
             ),
           ],
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -910,30 +1029,25 @@ class _CountsRow extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: _CountCard(
-              icon: FontAwesomeIcons.route,
-              label: localTrailCount != null
-                  ? l10n.trails_on_device
-                  : l10n.trail(2),
-              count: localTrailCount ?? counts?.trailCount,
-              unavailable: unavailable && localTrailCount == null,
-              onTap: () =>
-                  context.push('/profile/$handle/trails', extra: showBlocked),
-            ),
+      child: _CardRow(
+        cards: [
+          _CountCard(
+            icon: FontAwesomeIcons.route,
+            label: localTrailCount != null
+                ? l10n.trails_on_device
+                : l10n.trail(2),
+            count: localTrailCount ?? counts?.trailCount,
+            unavailable: unavailable && localTrailCount == null,
+            onTap: () =>
+                context.push('/profile/$handle/trails', extra: showBlocked),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _CountCard(
-              icon: FontAwesomeIcons.layerGroup,
-              label: l10n.list(2),
-              count: counts?.listCount,
-              unavailable: unavailable,
-              onTap: () =>
-                  context.push('/profile/$handle/lists', extra: showBlocked),
-            ),
+          _CountCard(
+            icon: FontAwesomeIcons.layerGroup,
+            label: l10n.list(2),
+            count: counts?.listCount,
+            unavailable: unavailable,
+            onTap: () =>
+                context.push('/profile/$handle/lists', extra: showBlocked),
           ),
         ],
       ),
@@ -959,6 +1073,35 @@ class _CountCard extends StatelessWidget {
     this.unavailable = false,
   });
 
+  static const _labelStyle = TextStyle(fontSize: 12);
+  static const _countStyle = TextStyle(
+    fontSize: 20,
+    fontWeight: FontWeight.w700,
+  );
+  static const _padding = 12.0;
+  static const _iconSize = 16.0;
+  static const _iconGap = 8.0;
+
+  /// The margin and border of the card.
+  static const _frame = 10.0;
+
+  String get _countText => count == null && unavailable ? '—' : '$count';
+
+  /// The least width at which no word of the card breaks.
+  double minWidth(BuildContext context) {
+    final base = Theme.of(context).textTheme.bodyMedium;
+    // The widest glyphs are a quarter wider than their size.
+    const icon = _iconSize * 1.25;
+    return _frame +
+        _padding * 2 +
+        icon +
+        _iconGap +
+        math.max(
+          _wordWidth(context, label, base?.merge(_labelStyle)),
+          _wordWidth(context, _countText, base?.merge(_countStyle)),
+        );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -972,33 +1115,31 @@ class _CountCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          padding: const EdgeInsets.symmetric(
+            horizontal: _padding,
+            vertical: 14,
+          ),
           child: Row(
             children: [
-              FaIcon(icon, size: 16),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurface
-                          .withValues(alpha: 0.6),
-                    ),
-                  ),
-                  Skeletonizer(
-                    enabled: count == null && !unavailable,
-                    child: Text(
-                      count == null && unavailable ? '—' : '$count',
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
+              FaIcon(icon, size: _iconSize),
+              const SizedBox(width: _iconGap),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: _labelStyle.copyWith(
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.6),
                       ),
                     ),
-                  ),
-                ],
+                    Skeletonizer(
+                      enabled: count == null && !unavailable,
+                      child: Text(_countText, style: _countStyle),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1023,22 +1164,18 @@ class _FollowButton extends ConsumerWidget {
 
     return followAsync.keepingValueOnError.when(
       data: (followState) {
-        return Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: WandererButton(
-            primary: !followState.isFollowing,
-            secondary: followState.isFollowing,
-            loading: followState.isLoading,
-            onPressed: followState.isLoading
-                ? () {}
-                : () => ref
-                      .read(followProvider(profileActorId).notifier)
-                      .toggle(),
-            child: Text(
-              followState.isFollowing
-                  ? AppLocalizations.of(context)!.following
-                  : AppLocalizations.of(context)!.follow,
-            ),
+        return WandererButton(
+          primary: !followState.isFollowing,
+          secondary: followState.isFollowing,
+          loading: followState.isLoading,
+          onPressed: followState.isLoading
+              ? () {}
+              : () =>
+                    ref.read(followProvider(profileActorId).notifier).toggle(),
+          child: Text(
+            followState.isFollowing
+                ? AppLocalizations.of(context)!.following
+                : AppLocalizations.of(context)!.follow,
           ),
         );
       },
