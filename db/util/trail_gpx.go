@@ -1,12 +1,16 @@
 package util
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"math"
 
 	"github.com/pocketbase/pocketbase/core"
 )
+
+// ErrTrailGPXTooLarge reports that ReadTrailGPXWithLimit exceeded its bound.
+var ErrTrailGPXTooLarge = errors.New("GPX exceeds maximum size")
 
 func ReadTrailGPX(app core.App, trail *core.Record) ([]byte, error) {
 	return readTrailGPX(app, trail, 0)
@@ -52,7 +56,7 @@ func readTrailGPX(app core.App, trail *core.Record, maxBytes int64) ([]byte, err
 		return nil, fmt.Errorf("read gpx file %q: %w", path, err)
 	}
 	if maxBytes > 0 && int64(len(content)) > maxBytes {
-		return nil, fmt.Errorf("GPX exceeds maximum size")
+		return nil, ErrTrailGPXTooLarge
 	}
 	return content, nil
 }

@@ -91,6 +91,10 @@ for (const dev of [true, false]) {
                 pluginId: 'device', trailId: 'beta',
             } }]);
             await expect(page.locator('dialog[open]')).toHaveCount(0);
+            expect(await page.evaluate(() => (window as any).toasts)).toEqual([
+                { type: 'success', icon: 'check', text: 'trail-sent' },
+            ]);
+            await expect(page.getByTestId('beta-send')).toBeFocused();
         });
 
         test('merges the second selection and scopes all checkbox labels to that dialog', async ({ page }) => {

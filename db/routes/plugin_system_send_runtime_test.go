@@ -478,7 +478,7 @@ func assertTrailSendOutcome(t *testing.T, response *httptest.ResponseRecorder, s
 	}
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil ||
 		body.OK != (status == "" || status == "complete") || body.Result.Status != status {
-		t.Fatalf("want send status %q, got HTTP %d: %s", status, response.Code, response.Body)
+		t.Fatalf("want send status %q, got HTTP %d: %.1024s", status, response.Code, response.Body)
 	}
 	if strings.Contains(response.Body.String(), "secret-session") || strings.Contains(response.Body.String(), sendFixturePassword) {
 		t.Fatal("send result exposed fixture credentials or provider headers")
@@ -627,6 +627,7 @@ func testTrailSendWASMAdmission(t *testing.T, wasm, scenario string) {
 	response := fixture.send(ctx, queued, trail, "v2", false)
 	waited := time.Since(waitStart)
 	if response.Code != http.StatusBadRequest || !strings.Contains(strings.ToLower(response.Body.String()), "plugin runtime is unavailable") ||
+		!strings.Contains(response.Body.String(), `"code":"send_runtime_unavailable"`) ||
 		waited < 200*time.Millisecond || waited > 2*time.Second || pluginsystem.InstanceBusy(queued.instance.Id) {
 		t.Fatalf("interactive slot wait did not end cleanly: %v, %d %s", waited, response.Code, response.Body)
 	}

@@ -193,7 +193,7 @@ func TestTrailSendV2PreflightRejectsUnsupportedAndUnauthorisedRequests(t *testin
 		t.Fatal(err)
 	}
 	trails := core.NewBaseCollection("trails")
-	trails.Fields.Add(&core.BoolField{Name: "public"}, &core.TextField{Name: "author"}, &core.FileField{Name: "gpx"})
+	trails.Fields.Add(&core.BoolField{Name: "public"}, &core.TextField{Name: "author"}, &core.FileField{Name: "gpx", MaxSelect: 1})
 	if err := app.Save(trails); err != nil {
 		t.Fatal(err)
 	}
@@ -223,6 +223,24 @@ func TestTrailSendV2PreflightRejectsUnsupportedAndUnauthorisedRequests(t *testin
 	if got := request(input, nil); got.Status != 401 {
 		t.Fatalf("unauthenticated status: %+v", got)
 	}
+	for _, test := range []struct{ protocol, message string }{
+		{"v3", "unsupported send protocol"},
+		{"", "waypoints require send protocol v2"},
+		{"v1", "waypoints require send protocol v2"},
+	} {
+		t.Run("invalid-protocol-"+test.protocol, func(t *testing.T) {
+			if test.protocol == "" {
+				delete(input, "protocol")
+			} else {
+				input["protocol"] = test.protocol
+			}
+			got := request(input, owner)
+			if got.Status != 400 || !strings.EqualFold(strings.TrimSuffix(got.Message, "."), test.message) {
+				t.Fatalf("want specific protocol rejection %q, got %+v", test.message, got)
+			}
+		})
+	}
+	input["protocol"] = "v2"
 	if got := request(input, owner); got.Status != 400 || !strings.Contains(strings.ToLower(got.Message), "feature_not_supported") {
 		t.Fatalf("missing support not rejected first: %+v", got)
 	}
@@ -246,36 +264,97 @@ func TestTrailSendV2PreflightRejectsUnsupportedAndUnauthorisedRequests(t *testin
 	if err := app.Save(pluginRecord); err != nil {
 		t.Fatal(err)
 	}
-	if got := request(input, owner); got.Status != 400 || !strings.Contains(strings.ToLower(got.Message), "send auth context is ambiguous") {
-		t.Fatalf("ambiguous auth was not rejected: %+v", got)
+	ambiguous := request(input, owner)
+	if ambiguous.Status != 400 || !strings.Contains(strings.ToLower(ambiguous.Message), "send auth context is ambiguous") {
+		t.Fatalf("ambiguous auth was not rejected: %+v", ambiguous)
 	}
+
+	expectPreflightCode := func(got *router.ApiError, want string) {
+		t.Helper()
+		operation, _ := got.Data["operation"].(map[string]any)
+		if got.Status != 400 || operation["code"] != want {
+			t.Fatalf("expected stable preflight code %q, got %+v (data %v)", want, got, got.Data)
+		}
+	}
+	expectPreflightCode(ambiguous, "send_auth_unavailable")
+
 	manifest.Auth.Contexts = nil
+	manifest.Capabilities = append(manifest.Capabilities, pluginsystem.CapabilityManifest{
+		Name: "prepare_trail_send", Version: "v1", Export: "prepare_trail_send_v1",
+	})
 	pluginRecord.Set("manifest", manifest)
 	if err := app.Save(pluginRecord); err != nil {
 		t.Fatal(err)
 	}
-	file, err := filesystem.NewFileFromBytes([]byte(`<gpx><trk><trkseg><trkpt lat="47" lon="8"/></trkseg></trk></gpx>`), "fixture.gpx")
-	if err != nil {
-		t.Fatal(err)
-	}
 	privateTrail.Set("public", true)
-	privateTrail.Set("gpx", file)
 	if err := app.Save(privateTrail); err != nil {
 		t.Fatal(err)
 	}
-	newSendWaypointCollection(t, app)
-	insertSendFixturePoint(t, app, privateTrail.Id, "budgetfixture01", 47, strings.Repeat("<", pluginsystem.TrailSendMaxInputBytes/6+1))
-	if got := request(input, owner); got.Status != 400 || !strings.Contains(got.Message, "20 MiB plugin limit") {
-		t.Fatalf("expected a specific message for oversized input: %+v", got)
+	delete(input, "includeWaypoints")
+	expectPreflightCode(request(input, owner), "send_gpx_missing")
+	delete(input, "protocol")
+	expectPreflightCode(request(input, owner), "send_gpx_missing")
+
+	setGPX := func(contents string) {
+		t.Helper()
+		gpx, err := filesystem.NewFileFromBytes([]byte(contents), "fixture.gpx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		privateTrail.Set("gpx", gpx)
+		if err := app.Save(privateTrail); err != nil {
+			t.Fatal(err)
+		}
 	}
+	input["protocol"] = "v2"
+	setGPX(`<gpx><trk></gpx>`)
+	expectPreflightCode(request(input, owner), "send_gpx_invalid")
+	setGPX(`<?xml version="1.0" encoding="UTF-16"?><gpx/>`)
+	expectPreflightCode(request(input, owner), "send_gpx_invalid")
+	const validGPX = `<gpx><trk><trkseg><trkpt lat="47" lon="8"/></trkseg></trk></gpx>`
+	setGPX(validGPX)
+	newSendWaypointCollection(t, app)
+	insertSendFixturePoint(t, app, privateTrail.Id, "budgetfixture01", 47, "<")
+	// The only reachable downstream outcome in this fixture is runtime failure:
+	// it cannot start a worker or contact a provider.
+	t.Setenv("WANDERER_PLUGIN_WORKER_BIN", filepath.Join(directory, "missing-worker"))
+	input["includeWaypoints"] = true
+	expectPreflightCode(request(input, owner), "send_runtime_unavailable")
+	// JSON escaping expands this field beyond the real input budget. The
+	// request must be rejected before even trying to reach the runtime.
+	if _, err := app.DB().Update("waypoints", dbx.Params{
+		"description": strings.Repeat("<", pluginsystem.TrailSendMaxInputBytes/6+1),
+	}, dbx.HashExp{"id": "budgetfixture01"}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	expectPreflightCode(request(input, owner), "send_input_too_large")
 	if _, err := app.DB().Update("waypoints", dbx.Params{
 		"description": "ordinary description", "lat": 91,
 	}, dbx.HashExp{"id": "budgetfixture01"}).Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if got := request(input, owner); got.Status != 400 || !strings.EqualFold(strings.TrimSuffix(got.Message, "."), "invalid send waypoints") {
+	if got := request(input, owner); got.Status != 400 ||
+		!strings.EqualFold(strings.TrimSuffix(got.Message, "."), "invalid send waypoints") || got.Data["operation"] != nil {
 		t.Fatalf("invalid coordinates must not be treated as a budget failure: %+v", got)
 	}
+	setGPX(`<gpx><trk></gpx>`)
+	expectPreflightCode(request(input, owner), "send_gpx_invalid")
+	setGPX(validGPX)
+	input["includeWaypoints"] = false
+	expectPreflightCode(request(input, owner), "send_runtime_unavailable")
+	t.Setenv("POCKETBASE_ENCRYPTION_KEY", "")
+	instance.Set("auth", map[string]string{"token": "local-fixture"})
+	if err := app.Save(instance); err != nil {
+		t.Fatal(err)
+	}
+	expectPreflightCode(request(input, owner), "send_auth_unavailable")
+	instance.Set("enabled", false)
+	if err := app.Save(instance); err != nil {
+		t.Fatal(err)
+	}
+	expectPreflightCode(request(input, owner), "plugin_instance_unavailable")
+	delete(input, "protocol")
+	expectPreflightCode(request(input, owner), "plugin_instance_unavailable")
 }
 
 func TestTrailSendWaypointsReadCurrentRouteRecords(t *testing.T) {

@@ -110,6 +110,45 @@ func TestStoredInstanceConfigDoesNotFreezeAdminConnector(t *testing.T) {
 	}
 }
 
+func TestWaypointSendChoiceOnlyComesFromInstanceHost(t *testing.T) {
+	defaults := administrativeConfig("https://a.example", false)
+	HostConfig(defaults)[sendWaypointsKey] = true
+	tests := []struct {
+		name string
+		host any
+		want any
+	}{
+		{"missing", nil, nil},
+		{"other host settings", map[string]any{"planned": false}, nil},
+		{"wrong host type", []any{map[string]any{sendWaypointsKey: true}}, nil},
+		{"string", map[string]any{sendWaypointsKey: "true"}, nil},
+		{"number", map[string]any{sendWaypointsKey: 1}, nil},
+		{"object", map[string]any{sendWaypointsKey: map[string]any{"enabled": true}}, nil},
+		{"off", map[string]any{sendWaypointsKey: false}, false},
+		{"on", map[string]any{sendWaypointsKey: true}, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			current := map[string]any{"host": test.host, sendWaypointsKey: true}
+			for _, config := range []map[string]any{
+				InstanceConfigOverrides(current),
+				MergeInstanceConfigDefaults(defaults, current),
+				mergeEffectiveConfig(defaults, current),
+			} {
+				if got := HostConfig(config)[sendWaypointsKey]; got != test.want {
+					t.Fatalf("waypoint setting = %#v, want %#v", got, test.want)
+				}
+				if _, ok := RuntimeConfig(config)[sendWaypointsKey]; ok {
+					t.Fatal("host preference leaked into runtime config")
+				}
+			}
+			if HostConfig(defaults)[sendWaypointsKey] != true {
+				t.Fatal("projection modified the original defaults")
+			}
+		})
+	}
+}
+
 func administrativeConfig(baseURL string, allowPrivate bool) map[string]any {
 	return map[string]any{
 		"plugin": map[string]any{"url": "https://a.example"},
