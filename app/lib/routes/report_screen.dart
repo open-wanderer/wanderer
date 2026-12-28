@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
@@ -104,6 +105,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   };
   final _categoryGroup = GlobalKey(debugLabel: 'report category group');
   final _commentFocus = FocusNode(debugLabel: 'report comment');
+  final _commentError = GlobalKey(debugLabel: 'report comment error');
   final _sendFocus = FocusNode(debugLabel: 'send report');
   final _imageAddFocus = FocusNode(debugLabel: 'report image add');
   final _imageRemoveFocus = FocusNode(debugLabel: 'report image remove');
@@ -113,6 +115,11 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
 
   /// The account that opened the form; a report goes out only for it.
   late final String? _accountId;
+
+  /// The height the keyboard covers and the size of the screen, to notice the
+  /// keyboard opening and the phone turning.
+  double _keyboardInset = 0;
+  Size? _screenSize;
 
   CancelToken? _sendToken;
   CancelToken? _hostToken;
@@ -144,6 +151,21 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     super.initState();
     _accountId = ref.read(authProvider).value?.id;
     _lookUpForwardHost();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    final size = MediaQuery.sizeOf(context);
+    final lessRoom = inset > _keyboardInset || size != _screenSize;
+    _keyboardInset = inset;
+    _screenSize = size;
+    if (lessRoom && _commentFailure != null && _commentFocus.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _revealCommentError(),
+      );
+    }
   }
 
   @override
@@ -191,8 +213,29 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       if (!mounted || node == null || node.context == null) return;
       node.requestFocus();
       Scrollable.ensureVisible(from?.currentContext ?? node.context!);
+      if (node == _commentFocus) {
+        // Behind the focus change, and so behind the field's own scroll to its
+        // caret, which would win where the two do not fit together.
+        scheduleMicrotask(() {
+          WidgetsBinding.instance
+            ..addPostFrameCallback((_) => _revealCommentError())
+            ..ensureVisualUpdate();
+        });
+      }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Scrolls just far enough to show the error under the comment. The field
+  /// itself keeps only its caret in view when the keyboard opens, which leaves
+  /// the error behind it.
+  void _revealCommentError() {
+    final error = _commentError.currentContext;
+    if (!mounted || error == null || _commentFailure == null) return;
+    Scrollable.ensureVisible(
+      error,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    );
   }
 
   void _close() {
@@ -515,6 +558,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         ),
         const SizedBox(height: 4),
         Row(
+          key: _commentError,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(

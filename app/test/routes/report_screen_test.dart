@@ -25,8 +25,10 @@ import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/components/moderation/report_image_field.dart';
 import 'package:wanderer/routes/report_screen.dart';
 import 'package:wanderer/theme/colors.dart';
+import 'package:wanderer/theme/theme.dart';
 
 import '../provider/moderation/moderation_test_server.dart';
+import '../real_text.dart';
 
 UserEntity _user(String id) => UserEntity(
   id: id,
@@ -110,6 +112,7 @@ ReportTarget _trailBy(
   return ReportTarget.trail(trail)!;
 }
 
+const _commentError = 'Write a comment so the admins know what is wrong.';
 const _lead = 'The admins of this server will review your report.';
 
 void main() {
@@ -127,6 +130,7 @@ void main() {
     Size size = const Size(800, 1600),
     double textScale = 1.0,
     double keyboard = 0,
+    ThemeData? theme,
     bool online = true,
     bool switchableAuth = false,
     ReportImagePicker? imagePicker,
@@ -186,6 +190,7 @@ void main() {
           if (!online) onlineStatusProvider.overrideWith(_Offline.new),
         ],
         child: MaterialApp.router(
+          theme: theme,
           routerConfig: router,
           localizationsDelegates: const [
             AppLocalizations.delegate,
@@ -1019,6 +1024,81 @@ void main() {
         ),
         findsNothing,
       );
+    });
+
+    for (final (name, size, textScale, keyboard) in [
+      ('at normal text size', const Size(402, 874), 1.0, 336.0),
+      ('at 320 dp with large text', const Size(320, 696), 2.0, 260.0),
+      ('in landscape', const Size(874, 402), 1.0, 200.0),
+    ]) {
+      testWidgets('keep the comment error above an opening keyboard $name', (
+        tester,
+      ) async {
+        await loadAppFont();
+        await pumpReport(
+          tester,
+          size: size,
+          textScale: textScale,
+          theme: AppTheme.createTheme(Brightness.light),
+        );
+        await choose(tester, 'Spam');
+        await send(tester);
+        await tester.pumpAndSettle();
+        expect(focused(tester, find.byType(TextField)), isTrue);
+
+        // The keyboard slides in over several frames.
+        for (final part in [0.3, 0.7, 1.0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: keyboard * part);
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await tester.pumpAndSettle();
+
+        final error = find.text(_commentError);
+        expect(error, findsOneWidget);
+        expect(
+          tester.getBottomLeft(error).dy,
+          lessThanOrEqualTo(size.height - keyboard),
+        );
+        expect(error.hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('show the comment error with the keyboard already open '
+          '$name', (tester) async {
+        await loadAppFont();
+        await pumpReport(
+          tester,
+          size: size,
+          textScale: textScale,
+          keyboard: keyboard,
+          theme: AppTheme.createTheme(Brightness.light),
+        );
+        await choose(tester, 'Spam');
+        await send(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.text(_commentError).hitTestable(), findsOneWidget);
+      });
+    }
+
+    testWidgets('keep the comment error in view when the phone turns', (
+      tester,
+    ) async {
+      await loadAppFont();
+      await pumpReport(
+        tester,
+        size: const Size(402, 874),
+        keyboard: 336,
+        theme: AppTheme.createTheme(Brightness.light),
+      );
+      await choose(tester, 'Spam');
+      await send(tester);
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(874, 402);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      await tester.pumpAndSettle();
+
+      expect(find.text(_commentError).hitTestable(), findsOneWidget);
     });
 
     testWidgets('lift the pinned footer above the keyboard', (tester) async {
