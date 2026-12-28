@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
+import 'package:wanderer/components/resume_session_dialog.dart';
 import 'package:wanderer/components/toast_overlay.dart';
 import 'package:wanderer/entities/active_navigation_entity.dart';
 import 'package:wanderer/entities/trail_entity.dart';
@@ -27,6 +28,7 @@ import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/services/tile_proxy_server.dart';
 import 'package:wanderer/services/user_ca_trust.dart';
 import 'package:wanderer/util/image_cache.dart';
+import 'package:wanderer/util/run_after_splash.dart';
 import 'package:wanderer/provider/account_scope_invalidation.dart';
 import 'package:wanderer/store/active_navigation_store.dart' as active_nav;
 import 'package:wanderer/store/local_photo_store.dart';
@@ -165,8 +167,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   final _quickActions = const QuickActions();
   Locale? _shortcutsLocale;
 
-  VoidCallback? _resumeRouteWaiter;
-  GoRouter? _resumeRouteWaiterRouter;
+  VoidCallback? _cancelResumeWait;
 
   @override
   void initState() {
@@ -276,7 +277,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     _onlineStatusSub?.close();
     _contentRefetchSub?.close();
     _shareSub?.cancel();
-    _detachResumeRouteWaiter();
+    _cancelResumeWait?.call();
     super.dispose();
   }
 
@@ -436,83 +437,38 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     final ctx = navigatorKey.currentContext;
     if (ctx == null || !ctx.mounted) return;
 
-    showDialog<bool>(
-      context: ctx,
-      builder: (dialogCtx) => AlertDialog(
-        content: Text(
-          AppLocalizations.of(dialogCtx)!.resume_navigation_prompt(trailName),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: Text(AppLocalizations.of(dialogCtx)!.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: Text(AppLocalizations.of(dialogCtx)!.resume),
-          ),
-        ],
-      ),
-    ).then((accepted) async {
-      if (accepted == true) {
-        await _pushNavigationResume(row, response);
-      } else {
-        // Declined: drop the row AND the native tracking session that
-        // survived termination for it (stopOnTerminate: false).
-        active_nav.clear(store);
-        unawaited(TraceletPositionSource.stopOrphanedTracking());
-      }
-    });
+    final accepted = await showResumeSessionDialog(
+      ctx,
+      prompt: (l10n) => l10n.resume_navigation_prompt(trailName),
+    );
+    if (accepted == true) {
+      await _pushNavigationResume(row, response);
+    } else if (accepted == false) {
+      // Declined: drop the row AND the native tracking session that
+      // survived termination for it (stopOnTerminate: false). Without an
+      // answer the row stays, so the next launch asks again.
+      active_nav.clear(store);
+      unawaited(TraceletPositionSource.stopOrphanedTracking());
+    }
   }
 
-  /// Runs [action] once the router has left the `/` splash for a real route.
+  /// Runs [action] once the router shows a real route instead of the `/`
+  /// splash, see [runAfterSplash].
   ///
-  /// Anything pushed while the splash is still up does not survive: the
-  /// redirect leaves `/` as soon as auth settles and the reveal hold releases,
-  /// and that rebuild discards imperative routes — the same failure
-  /// [_runImportWhenRouterSettled] exists to avoid, and it takes the resume
-  /// dialog with it just as readily as the pushed screen.
-  ///
-  /// Offline this was reliable rather than rare: the connectivity probe in the
-  /// resume path only resolves once its request has timed out, which lands the
-  /// push inside the reveal's 3.5s failsafe window, so the recording screen
-  /// appeared for an instant and was then replaced by `/map`.
-  ///
-  /// The hold is released outright — as the share-import path does, and for
-  /// the same reason: the reveal is decoration on a wait, and here there is a
-  /// real destination to get to. An auth route means the optimistic cached
+  /// The splash hold is released outright, as the share-import path does and
+  /// for the same reason: the reveal is decoration on a wait, and here there is
+  /// a real destination to get to. An auth route means the optimistic cached
   /// session turned out invalid, so the resume is dropped rather than opened
   /// behind a login screen; the row survives for the next launch.
   void _resumeWhenRouterSettled(Future<void> Function() action) {
-    _detachResumeRouteWaiter();
+    _cancelResumeWait?.call();
 
     ref.read(splashRevealProvider.notifier).complete();
 
-    const authRoutes = {'/login', '/register', '/welcome', '/select-server'};
-    final router = ref.read(routerProvider);
-
-    void attempt() {
-      final location = router.routerDelegate.currentConfiguration.uri.path;
-      if (location == '/') return; // Still on the splash — keep waiting.
-
-      _detachResumeRouteWaiter();
-      if (authRoutes.contains(location)) return;
-
-      unawaited(action());
-    }
-
-    _resumeRouteWaiter = attempt;
-    _resumeRouteWaiterRouter = router;
-    router.routerDelegate.addListener(attempt);
-    attempt();
-  }
-
-  void _detachResumeRouteWaiter() {
-    final waiter = _resumeRouteWaiter;
-    if (waiter == null) return;
-    _resumeRouteWaiterRouter?.routerDelegate.removeListener(waiter);
-    _resumeRouteWaiter = null;
-    _resumeRouteWaiterRouter = null;
+    _cancelResumeWait = runAfterSplash(
+      ref.read(routerProvider),
+      () => unawaited(action()),
+    );
   }
 
   /// Reopens a navigation session, re-probing connectivity first.
@@ -599,31 +555,19 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     final ctx = navigatorKey.currentContext;
     if (ctx == null || !ctx.mounted) return;
 
-    showDialog<bool>(
-      context: ctx,
-      builder: (dialogCtx) => AlertDialog(
-        content: Text(AppLocalizations.of(dialogCtx)!.resume_recording_prompt),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: Text(AppLocalizations.of(dialogCtx)!.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: Text(AppLocalizations.of(dialogCtx)!.resume),
-          ),
-        ],
-      ),
-    ).then((accepted) async {
-      if (accepted == true) {
-        await _pushRecordingResume(row);
-      } else {
-        // Declined: drop the row AND the native tracking session that
-        // survived termination for it (stopOnTerminate: false).
-        active_nav.clear(store);
-        unawaited(TraceletPositionSource.stopOrphanedTracking());
-      }
-    });
+    final accepted = await showResumeSessionDialog(
+      ctx,
+      prompt: (l10n) => l10n.resume_recording_prompt,
+    );
+    if (accepted == true) {
+      await _pushRecordingResume(row);
+    } else if (accepted == false) {
+      // Declined: drop the row AND the native tracking session that
+      // survived termination for it (stopOnTerminate: false). Without an
+      // answer the row stays, so the next launch asks again.
+      active_nav.clear(store);
+      unawaited(TraceletPositionSource.stopOrphanedTracking());
+    }
   }
 
   @override
