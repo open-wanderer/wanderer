@@ -35,6 +35,7 @@ export enum Collection {
     user_category_preferences = "user_category_preferences",
     user_subcategory_preferences = "user_subcategory_preferences",
     summit_logs = "summit_logs",
+    timeline_summit_logs = "timeline_summit_logs",
     trail_like = "trail_like",
     trail_share = "trail_share",
     trail_link_share = "trail_link_share",

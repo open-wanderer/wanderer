@@ -16,7 +16,7 @@ export type TimelinePage = {
  */
 export const TIMELINE_CURSOR = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\|([A-Za-z0-9_-]+)$/;
 
-type TimelineRecord = FeedItem["expand"]["item"] & { id: string; created: string };
+type TimelineRecord = FeedItem["expand"]["item"] & { id: string; created: string; expand?: { log?: TimelineRecord } };
 
 function cursorOf(item: FeedItem): string {
     return `${item.created}|${item.item}`;
@@ -38,10 +38,12 @@ function newestFirst(a: FeedItem, b: FeedItem): number {
     return a.item < b.item ? 1 : a.item > b.item ? -1 : 0;
 }
 
+// Summit logs come from a view that holds only those on public trails, without
+// the copies made by someone else's merge. Each row expands to the log itself.
 const SOURCES = [
     { type: "trail", collection: Collection.trails, visible: "public = true", expand: "author,category,subcategory" },
     { type: "list", collection: Collection.lists, visible: "public = true", expand: "author" },
-    { type: "summit_log", collection: Collection.summit_logs, visible: "trail.public = true", expand: "author,trail,trail.author" },
+    { type: "summit_log", collection: Collection.timeline_summit_logs, visible: "", expand: "log,log.author,log.trail,log.trail.author" },
 ] as const;
 
 /**
@@ -115,7 +117,7 @@ export async function timelinePage(
     const pages = await Promise.all(
         SOURCES.flatMap((source) => authors.map((author) => ({ source, author }))).map(async ({ source, author }) => {
             const page = await pb.collection(source.collection).getList<TimelineRecord>(1, perPage, {
-                filter: `${source.visible} && ${author}${cursor}`,
+                filter: `${source.visible && source.visible + " && "}${author}${cursor}`,
                 sort: "-created,-id",
                 expand: source.expand,
                 skipTotal: true,
@@ -133,7 +135,7 @@ export async function timelinePage(
                 item: record.id,
                 type: source.type,
                 created: record.created,
-                expand: { item: record },
+                expand: { item: (source.type === "summit_log" && record.expand?.log) || record },
             })),
         )
         .sort(newestFirst);

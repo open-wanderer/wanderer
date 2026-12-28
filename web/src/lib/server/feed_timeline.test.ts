@@ -39,18 +39,20 @@ function fakePb(data: Record<string, Row[]>, follows: { domain: string }[] = [],
 }
 
 const at = (minute: number) => `2026-12-16 10:${String(minute).padStart(2, "0")}:00.000Z`;
+/** A row of the timeline view with the summit log it points to. */
+const logRow = (id: string, created: string) => ({ id, created, expand: { log: { id, created, text: `log ${id}` } } });
 
 describe("timelinePage", () => {
     it("merges trails, lists and summit logs newest first and pages with a cursor", async () => {
         const { pb } = fakePb({
             trails: [{ id: "t1", created: at(50) }, { id: "t2", created: at(20) }],
             lists: [{ id: "l1", created: at(40) }],
-            summit_logs: [{ id: "s1", created: at(45) }, { id: "s2", created: at(10) }],
+            timeline_summit_logs: [logRow("s1", at(45)), logRow("s2", at(10))],
         });
 
         const first = await timelinePage(pb, "local", 3);
         expect(first.items.map((i) => i.id)).toEqual(["trail:t1", "summit_log:s1", "list:l1"]);
-        expect(first.items[1]).toMatchObject({ type: "summit_log", item: "s1", created: at(45) });
+        expect(first.items[1]).toMatchObject({ type: "summit_log", item: "s1", created: at(45), expand: { item: { text: "log s1" } } });
         expect(first.next).toBe(`${at(40)}|l1`);
 
         const second = await timelinePage(pb, "local", 3, first.next!);
@@ -62,7 +64,7 @@ describe("timelinePage", () => {
         const { pb } = fakePb({
             trails: [{ id: "ta", created: at(30) }, { id: "tc", created: at(30) }],
             lists: [{ id: "lb", created: at(30) }],
-            summit_logs: [{ id: "sd", created: at(30) }],
+            timeline_summit_logs: [logRow("sd", at(30))],
         });
 
         const seen: string[] = [];
@@ -86,7 +88,8 @@ describe("timelinePage", () => {
         const filters = Object.fromEntries(calls.map((c) => [c.collection, c.filter]));
         expect(filters.trails).toBe("public = true && author.is_local = true");
         expect(filters.lists).toBe("public = true && author.is_local = true");
-        expect(filters.summit_logs).toBe("trail.public = true && author.is_local = true");
+        expect(filters.timeline_summit_logs).toBe("author.is_local = true");
+        expect(filters.summit_logs).toBeUndefined();
     });
 
     it("limits the connected scope to the domains of accepted instance follows", async () => {
