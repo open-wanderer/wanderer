@@ -291,6 +291,28 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('puts the notice, the bar and the name of the list below the '
+        'status bar and the app bar', (tester) async {
+      tester.view.padding = const FakeViewPadding(top: 62);
+      tester.view.viewPadding = const FakeViewPadding(top: 62);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      await pump(tester);
+
+      final appBar = tester.getBottomLeft(find.byType(AppBar)).dy;
+      expect(appBar, 62 + kToolbarHeight);
+      expect(tester.getTopLeft(find.byType(BlockedNotice)).dy, appBar + 16);
+
+      await showAnyway(tester);
+
+      expect(tester.getTopLeft(find.byType(BlockedRevealBar)).dy, appBar + 16);
+      expect(
+        tester.getTopLeft(find.text('list_of_bob')).dy,
+        greaterThan(appBar),
+      );
+      await unmount(tester);
+    });
+
     testWidgets('has a menu with Report list and Unblock user only', (
       tester,
     ) async {

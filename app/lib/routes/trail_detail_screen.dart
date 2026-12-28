@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wanderer/components/async_loader.dart';
+import 'package:wanderer/components/base/app_bar_spacer.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/moderation/blocked_content_state.dart';
 import 'package:wanderer/components/moderation/blocked_notice.dart';
@@ -325,7 +326,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: kToolbarHeight + 16),
+          const AppBarSpacer(),
           BlockedNotice(
             kind: BlockedContentKind.trail,
             acct: acct,

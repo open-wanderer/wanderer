@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
+import 'package:wanderer/components/base/app_bar_spacer.dart';
 import 'package:wanderer/components/base/trail_map.dart';
 import 'package:wanderer/components/trail/comment_list.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
@@ -269,7 +270,7 @@ class TrailPanel extends ConsumerWidget {
             children: [
               if (banner != null ||
                   (trail.localPhotos.isEmpty && webPhotos.isEmpty))
-                const SizedBox(height: kToolbarHeight + 16),
+                const AppBarSpacer(),
               ?banner,
               if (trail.localPhotos.isNotEmpty || webPhotos.isNotEmpty)
                 PhotoCollage(

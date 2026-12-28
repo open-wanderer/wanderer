@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:wanderer/components/base/app_bar_spacer.dart';
 import 'package:wanderer/components/map/map_ui_controls.dart';
 import 'package:duration/duration.dart';
 import 'package:flutter/material.dart';
@@ -321,7 +322,7 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: kToolbarHeight + 16),
+        const AppBarSpacer(),
         BlockedNotice(
           kind: BlockedContentKind.list,
           acct: acct,
@@ -393,8 +394,7 @@ class _ListHeader extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (avatarUrl == null || revealBar != null)
-          const SizedBox(height: kToolbarHeight + 16),
+        if (avatarUrl == null || revealBar != null) const AppBarSpacer(),
         ?revealBar,
         if (avatarUrl != null)
           AspectRatio(
