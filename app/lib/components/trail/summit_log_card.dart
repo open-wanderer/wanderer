@@ -176,8 +176,6 @@ class SummitLogCard extends ConsumerWidget {
                                 fontWeight: FontWeight.bold,
                                 fontSize: 15,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           if (summitLog.gpx?.isNotEmpty == true)

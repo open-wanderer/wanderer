@@ -3,6 +3,7 @@
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -359,6 +360,24 @@ void main() {
       expect(button, findsOneWidget);
       expect(tester.getSize(button).width, greaterThanOrEqualTo(48));
       expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+      await unmount(tester);
+    });
+
+    testWidgets('shows the whole date at a large text size', (tester) async {
+      await pump(tester, size: const Size(402, 3000), textScale: 2.0);
+
+      final dates = find.descendant(
+        of: find.byType(SummitLogCard),
+        matching: find.textContaining(RegExp(r'^[A-Z][a-z]+ \d+, \d{4}$')),
+      );
+      expect(dates, findsNWidgets(3));
+      for (final element in dates.evaluate()) {
+        final text = find.byElementPredicate((e) => e == element);
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: text, matching: find.byType(RichText)),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+      }
       await unmount(tester);
     });
 
