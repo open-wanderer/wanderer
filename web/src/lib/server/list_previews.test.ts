@@ -64,4 +64,19 @@ describe("withListPreviews", () => {
 
         expect(previewOf(items[0])).toEqual([]);
     });
+
+    it("skips lists the viewer can no longer read", async () => {
+        const { pb } = fakePb(["a"]);
+        // The feed keeps the row of a list whose share was revoked, without the
+        // expanded item and, if nothing else is expanded, without expand.
+        const revoked = { id: "r1", type: "list", item: "r1" } as unknown as FeedItem;
+        const revokedWithActor = { id: "r2", type: "list", item: "r2", expand: { actor: {} } } as unknown as FeedItem;
+        const items = [revoked, listEntry("l1", ["a"]), revokedWithActor];
+
+        await withListPreviews(pb, items);
+
+        expect(previewOf(items[1])).toEqual(["a"]);
+        expect(revoked.expand).toBeUndefined();
+        expect(revokedWithActor.expand).toEqual({ actor: {} });
+    });
 });

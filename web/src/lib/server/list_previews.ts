@@ -17,10 +17,13 @@ const CANDIDATES = LIST_PREVIEW_TRAILS * 2;
  * previews carry only a few trail fields, so they stay out of `expand.trails`,
  * which API clients read as complete trails. All lists
  * of the page are read in one request. Without the previews the entries still
- * show, so a failed request leaves the items as they are.
+ * show, so a failed request leaves the items as they are. The feed keeps rows
+ * the viewer can no longer read, without the expanded item; they are skipped.
  */
 export async function withListPreviews(pb: Client, items: FeedItem[]): Promise<FeedItem[]> {
-    const lists = items.filter((entry) => entry.type === "list").map((entry) => entry.expand.item as List);
+    const lists = items.flatMap((entry) =>
+        entry.type === "list" && entry.expand?.item ? [entry.expand.item as List] : [],
+    );
     const ids = [...new Set(lists.flatMap((list) => (list.trails ?? []).slice(0, CANDIDATES)))];
     if (ids.length === 0) {
         return items;
