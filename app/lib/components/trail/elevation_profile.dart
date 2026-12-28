@@ -105,8 +105,10 @@ class _ElevationProfileState extends ConsumerState<ElevationProfile> {
     final yMin = (minElev / 100).floor() * 100.0;
     final yMax = ((maxElev + 100) / 50).ceil() * 50.0;
 
-    final xInterval = _niceInterval(maxDist, 5);
-    final yInterval = _niceInterval(yMax - yMin, 4);
+    // Larger labels need more room each, so there are fewer of them.
+    final labelScale = _axisLabelScale;
+    final xInterval = _niceInterval(maxDist, (5 / labelScale).round());
+    final yInterval = _niceInterval(yMax - yMin, (4 / labelScale).round());
 
     final showScrubStats =
         _selectedIndex != null &&
@@ -116,32 +118,29 @@ class _ElevationProfileState extends ConsumerState<ElevationProfile> {
     final Widget statsHeader;
     if (showScrubStats) {
       final pt = _points[_selectedIndex!];
-      statsHeader = Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildStatText(
-            pt.duration.pretty(
-              abbreviated: true,
-              tersity: DurationTersity.minute,
-            ),
-            FontAwesomeIcons.clock,
+      statsHeader = _buildStatsHeader([
+        _buildStatText(
+          pt.duration.pretty(
+            abbreviated: true,
+            tersity: DurationTersity.minute,
           ),
-          _buildStatText(
-            formatDistance(pt.distanceM, unit: ref.read(unitProvider)),
-            FontAwesomeIcons.ruler,
-          ),
-          _buildStatText(
-            formatElevation(pt.elevationM, unit: ref.read(unitProvider)),
-            FontAwesomeIcons.mountain,
-          ),
-          _buildStatText(
-            '${pt.gradient >= 0 ? '+' : ''}${pt.gradient.toStringAsFixed(1)}%',
-            pt.gradient >= 0
-                ? FontAwesomeIcons.arrowTrendUp
-                : FontAwesomeIcons.arrowTrendDown,
-          ),
-        ],
-      );
+          FontAwesomeIcons.clock,
+        ),
+        _buildStatText(
+          formatDistance(pt.distanceM, unit: ref.read(unitProvider)),
+          FontAwesomeIcons.ruler,
+        ),
+        _buildStatText(
+          formatElevation(pt.elevationM, unit: ref.read(unitProvider)),
+          FontAwesomeIcons.mountain,
+        ),
+        _buildStatText(
+          '${pt.gradient >= 0 ? '+' : ''}${pt.gradient.toStringAsFixed(1)}%',
+          pt.gradient >= 0
+              ? FontAwesomeIcons.arrowTrendUp
+              : FontAwesomeIcons.arrowTrendDown,
+        ),
+      ]);
     } else {
       final trail = widget.trail;
       final double elevationGain;
@@ -154,27 +153,24 @@ class _ElevationProfileState extends ConsumerState<ElevationProfile> {
         elevationGain = metrics.elevationGain;
         elevationLoss = metrics.elevationLoss;
       }
-      statsHeader = Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildStatText(
-            maxDur.pretty(abbreviated: true, tersity: DurationTersity.minute),
-            FontAwesomeIcons.clock,
-          ),
-          _buildStatText(
-            formatDistance(maxDist, unit: ref.read(unitProvider)),
-            FontAwesomeIcons.ruler,
-          ),
-          _buildStatText(
-            formatElevation(elevationGain, unit: ref.read(unitProvider)),
-            FontAwesomeIcons.arrowTrendUp,
-          ),
-          _buildStatText(
-            formatElevation(elevationLoss, unit: ref.read(unitProvider)),
-            FontAwesomeIcons.arrowTrendDown,
-          ),
-        ],
-      );
+      statsHeader = _buildStatsHeader([
+        _buildStatText(
+          maxDur.pretty(abbreviated: true, tersity: DurationTersity.minute),
+          FontAwesomeIcons.clock,
+        ),
+        _buildStatText(
+          formatDistance(maxDist, unit: ref.read(unitProvider)),
+          FontAwesomeIcons.ruler,
+        ),
+        _buildStatText(
+          formatElevation(elevationGain, unit: ref.read(unitProvider)),
+          FontAwesomeIcons.arrowTrendUp,
+        ),
+        _buildStatText(
+          formatElevation(elevationLoss, unit: ref.read(unitProvider)),
+          FontAwesomeIcons.arrowTrendDown,
+        ),
+      ]);
     }
 
     return Column(
@@ -195,21 +191,45 @@ class _ElevationProfileState extends ConsumerState<ElevationProfile> {
     );
   }
 
+  /// The stats in one line, or in more when large text leaves no room.
+  Widget _buildStatsHeader(List<Widget> stats) {
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceAround,
+        spacing: 8,
+        runSpacing: 4,
+        children: stats,
+      ),
+    );
+  }
+
   Widget _buildStatText(String text, FaIconData icon) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         FaIcon(icon, size: 16),
         SizedBox(width: 4),
-        Text(text, style: Theme.of(context).textTheme.labelLarge),
+        Flexible(
+          child: Text(text, style: Theme.of(context).textTheme.labelLarge),
+        ),
       ],
     );
   }
 
   // Must match leftTitles reservedSize so icon X positions align with the
-  // plot area — a private State field (not local) since both _buildChart
+  // plot area — a private member (not local) since both _buildChart
   // and _lineChart need it.
-  static const _leftAxisWidth = 36.0;
+  double get _leftAxisWidth => 36.0 * _axisLabelScale;
+
+  /// How much the axis labels grow with the text size. They stop at half as
+  /// large again, or little of the chart would be left on a small phone.
+  double get _axisLabelScale =>
+      (MediaQuery.textScalerOf(context).scale(_axisFontSize) / _axisFontSize)
+          .clamp(1.0, 1.5);
+
+  static const _axisFontSize = 10.0;
   static const _iconSize = 14.0;
 
   Widget _buildChart(
@@ -413,12 +433,18 @@ class _ElevationProfileState extends ConsumerState<ElevationProfile> {
                 if (value == meta.min || value == meta.max) {
                   return const SizedBox.shrink();
                 }
-                return Text(
-                  formatElevation(value, unit: ref.read(unitProvider)),
-                  style: const TextStyle(
-                    color: Color(0xFF888899),
-                    fontSize: 10,
-                    fontFamily: 'monospace',
+                // Four digits and more are wider than the axis.
+                return FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    formatElevation(value, unit: ref.read(unitProvider)),
+                    maxLines: 1,
+                    textScaler: TextScaler.linear(_axisLabelScale),
+                    style: const TextStyle(
+                      color: Color(0xFF888899),
+                      fontSize: _axisFontSize,
+                      fontFamily: 'monospace',
+                    ),
                   ),
                 );
               },
@@ -427,7 +453,7 @@ class _ElevationProfileState extends ConsumerState<ElevationProfile> {
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 22,
+              reservedSize: 22 * _axisLabelScale,
               interval: xInterval,
               getTitlesWidget: (value, meta) {
                 if (value == meta.max) return const SizedBox.shrink();
@@ -435,9 +461,10 @@ class _ElevationProfileState extends ConsumerState<ElevationProfile> {
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     formatDistance(value, unit: ref.read(unitProvider)),
+                    textScaler: TextScaler.linear(_axisLabelScale),
                     style: const TextStyle(
                       color: Color(0xFF888899),
-                      fontSize: 10,
+                      fontSize: _axisFontSize,
                       fontFamily: 'monospace',
                     ),
                   ),

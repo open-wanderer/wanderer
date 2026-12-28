@@ -4,13 +4,17 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:gpx/gpx.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
+import 'package:wanderer/theme/theme.dart';
 import 'package:wanderer/util/gpx/conversion.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
+
+import '../../real_text.dart';
 
 /// A track on a true, constant 10% grade sampled every ~1.5 m — roughly what a
 /// 1 Hz recording at walking pace produces.
@@ -355,6 +359,83 @@ void main() {
       expect(find.byType(LineChart), findsNothing);
       expect(tester.getSize(find.byType(ElevationProfile)).height, 120);
     });
+  });
+
+  group('the stats above the chart', () {
+    setUpAll(loadAppFont);
+
+    Future<List<double>> tops(
+      WidgetTester tester,
+      double width,
+      double scale,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [unitProvider.overrideWithValue('metric')],
+          child: MaterialApp(
+            theme: AppTheme.createTheme(Brightness.light),
+            home: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+              child: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: width,
+                    child: SingleChildScrollView(
+                      child: ElevationProfile(
+                        gpx: _constantGradeTrack(points: 6000),
+                        enableLineTouch: false,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      return [
+        for (final icon in [
+          FontAwesomeIcons.clock,
+          FontAwesomeIcons.ruler,
+          FontAwesomeIcons.arrowTrendUp,
+          FontAwesomeIcons.arrowTrendDown,
+        ])
+          tester.getCenter(find.byIcon(icon.data)).dy,
+      ];
+    }
+
+    testWidgets('share one line at normal text size', (tester) async {
+      expect((await tops(tester, 370, 1)).toSet(), hasLength(1));
+    });
+
+    testWidgets('wrap instead of overflowing with large text', (tester) async {
+      expect((await tops(tester, 288, 2)).toSet().length, greaterThan(1));
+    });
+
+    for (final (width, scale) in [(370.0, 1.0), (288.0, 1.0), (288.0, 2.0)]) {
+      testWidgets('leaves the axis labels apart at $width dp and text scale '
+          '$scale', (tester) async {
+        await tops(tester, width, scale);
+
+        final labels = find.descendant(
+          of: find.byType(LineChart),
+          matching: find.byType(Text),
+        );
+        final boxes = [
+          for (final e in labels.evaluate())
+            tester.getRect(find.byWidget(e.widget)),
+        ];
+        expect(boxes.length, greaterThan(2));
+        for (var i = 0; i < boxes.length; i++) {
+          expect(lineCount(tester, labels.at(i)), 1);
+          for (var j = i + 1; j < boxes.length; j++) {
+            expect(boxes[i].overlaps(boxes[j]), isFalse);
+          }
+        }
+      });
+    }
   });
 
   group('live position marker', () {
