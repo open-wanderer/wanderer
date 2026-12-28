@@ -4,28 +4,36 @@
     import ListCard from "#lib/components/list/list_card.svelte";
     import type { List } from "#lib/models/list.ts";
     import { profile_lists_index } from "#lib/stores/profile_store.ts";
-    import { untrack } from "svelte";
     import { _ } from "svelte-i18n";
 
     let { data } = $props();
 
-    let lists: List[] = $state(untrack(() => data.lists?.items ?? []));
-    let pageNumber = $state(untrack(() => data.lists?.page ?? 1));
-    let totalPages = $state(untrack(() => data.lists?.totalPages ?? 0));
-    let failed = $state(untrack(() => data.lists === null));
+    // Reset by a new load: another profile, or the root layout's refresh after
+    // signing in or out, which can also happen in another tab.
+    let lists: List[] = $derived(data.lists?.items ?? []);
+    let pageNumber = $derived(data.lists?.page ?? 0);
+    let totalPages = $derived(data.lists?.totalPages ?? 0);
+    let failed = $derived(data.lists === null);
     let loading = $state(false);
 
     async function loadMore() {
+        // A page requested before a new load must not be added to its lists.
+        const current = lists;
         loading = true;
         failed = false;
         try {
             const next = await profile_lists_index(page.params.handle!, data.filter, pageNumber + 1, data.perPage);
-            lists = [...lists, ...next.items];
+            if (lists !== current) {
+                return;
+            }
+            lists = [...current, ...next.items];
             pageNumber = next.page;
             totalPages = next.totalPages;
         } catch (e) {
             console.error(e);
-            failed = true;
+            if (lists === current) {
+                failed = true;
+            }
         } finally {
             loading = false;
         }
@@ -44,13 +52,13 @@
             </li>
         {/each}
     </ul>
-{:else if !failed}
+{:else if !failed && !loading}
     <p class="profile-lists-empty">
         {$_("empty-lists", { values: { username: page.data.profile.preferredUsername } })}
     </p>
 {/if}
 
-{#if failed || pageNumber < totalPages}
+{#if failed || loading || pageNumber < totalPages}
     <div class="profile-lists-more">
         <LoadMoreButton
             {loading}
