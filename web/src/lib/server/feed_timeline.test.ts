@@ -20,8 +20,10 @@ function fakePb(data: Record<string, Row[]>, follows: { domain: string }[] = [],
                     const cursor = opts.filter.match(/created < "([^"]+)".*id < "([^"]+)"/);
                     const after = (r: Row) =>
                         !cursor || r.created < cursor[1] || (r.created === cursor[1] && r.id < cursor[2]);
+                    const domains = [...opts.filter.matchAll(/author\.domain = "([^"]+)"/g)].map((m) => m[1]);
                     const rows = (data[name] ?? [])
                         .filter(after)
+                        .filter((r) => !r.domain || domains.includes(r.domain as string))
                         .sort((a, b) => (a.created !== b.created ? (a.created < b.created ? 1 : -1) : a.id < b.id ? 1 : -1))
                         .slice(0, perPage);
                     return { items: rows };
@@ -94,6 +96,24 @@ describe("timelinePage", () => {
         expect(trails.filter).toBe('public = true && author.is_local = false && (author.domain = "a.example" || author.domain = "b.example")');
         const follows = calls.find((c) => c.collection === "follows")!;
         expect(follows.filter).toBe('follower = "instanceactor00" && status = "accepted"');
+    });
+
+    it("splits many connected domains over filters PocketBase accepts and still pages newest first", async () => {
+        const domains = Array.from({ length: 200 }, (_, i) => `peer-${String(i).padStart(3, "0")}.example`);
+        const trails = domains.map((domain, i) => ({ id: `t${String(i).padStart(3, "0")}`, created: at(i % 60), domain }));
+        const { pb, calls } = fakePb({ trails }, domains.map((domain) => ({ domain })));
+
+        const seen: string[] = [];
+        let next: string | undefined;
+        do {
+            const page: TimelinePage = await timelinePage(pb, "connected", 7, next);
+            seen.push(...page.items.map((i) => i.item));
+            next = page.next ?? undefined;
+        } while (next);
+
+        const newestFirst = [...trails].sort((a, b) => (`${a.created}|${a.id}` < `${b.created}|${b.id}` ? 1 : -1));
+        expect(seen).toEqual(newestFirst.map((t) => t.id));
+        expect(Math.max(...calls.map((c) => Buffer.byteLength(c.filter)))).toBeLessThanOrEqual(3500);
     });
 
     it("returns an empty page without reading content when no instance is connected", async () => {

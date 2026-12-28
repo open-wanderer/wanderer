@@ -70,20 +70,34 @@ export async function connectedInstanceDomains(pb: Client): Promise<string[]> {
     return [...new Set(domains)].sort();
 }
 
-function authorFilter(pb: Client, scope: TimelineScope, domains: string[]): string {
+/**
+ * PocketBase rejects filters longer than 3500 bytes. The domains get most of
+ * that and leave room for the visibility and cursor clauses.
+ */
+const MAX_DOMAINS_FILTER_BYTES = 3000;
+
+/** The author filters that together cover the scope, one query each per source. */
+function authorFilters(pb: Client, scope: TimelineScope, domains: string[]): string[] {
     if (scope === "local") {
-        return "author.is_local = true";
+        return ["author.is_local = true"];
     }
-    const anyDomain = domains
-        .map((domain, i) => pb.filter(`author.domain = {:d${i}}`, { [`d${i}`]: domain }))
-        .join(" || ");
-    return `author.is_local = false && (${anyDomain})`;
+    const groups: string[] = [];
+    for (const domain of domains) {
+        const clause = pb.filter("author.domain = {:domain}", { domain });
+        const extended = groups.length ? `${groups[groups.length - 1]} || ${clause}` : clause;
+        if (groups.length && Buffer.byteLength(extended) <= MAX_DOMAINS_FILTER_BYTES) {
+            groups[groups.length - 1] = extended;
+        } else {
+            groups.push(clause);
+        }
+    }
+    return groups.map((anyDomain) => `author.is_local = false && (${anyDomain})`);
 }
 
 /**
  * Public trails, lists and summit logs by local authors or by authors on
  * connected instances, newest first. Each source is read with the viewer's
- * own access rules, then the three are merged on their creation time.
+ * own access rules, then the results are merged on their creation time.
  */
 export async function timelinePage(
     pb: Client,
@@ -95,11 +109,11 @@ export async function timelinePage(
     if (scope === "connected" && domains.length === 0) {
         return { items: [], next: null };
     }
-    const author = authorFilter(pb, scope, domains);
+    const authors = authorFilters(pb, scope, domains);
     const cursor = before ? " && " + cursorFilter(pb, before) : "";
 
     const pages = await Promise.all(
-        SOURCES.map(async (source) => {
+        SOURCES.flatMap((source) => authors.map((author) => ({ source, author }))).map(async ({ source, author }) => {
             const page = await pb.collection(source.collection).getList<TimelineRecord>(1, perPage, {
                 filter: `${source.visible} && ${author}${cursor}`,
                 sort: "-created,-id",
