@@ -65,7 +65,7 @@
   "background_location_confirm": "Otevřít nastavení",
   "background_location_title": "Pokračovat v zaznamenávání na pozadí",
   "basic_info": "Základní informace",
-  "before": "Před",
+  "before": "Od",
   "@before": {
     "description": "Label above the date picker that filters for trails dated before the chosen day. Pairs with the 'after' string."
   },
@@ -104,8 +104,8 @@
   "completion_status": "Stav dokončení",
   "confirm_deletion": "Potvrdit odstranění",
   "couldnt_start_navigation": "Navigaci se nepodařilo spustit. Zkontrolujte připojení a zkuste to znovu.",
-  "location_services_disabled": "Polohové služby jsou vypnuté. Chcete-li používat navigaci, zapněte GPS.",
-  "location_permission_denied": "Navigace vyžaduje oprávnění k poloze.",
+  "location_services_disabled": "Polohové služby jsou vypnuté. Zapněte GPS.",
+  "location_permission_denied": "Povolte aplikaci přístup k poloze.",
   "location_permission_permanently_denied": "Přístup k poloze je trvale zamítnut. Povolte jej v nastavení.",
   "location_unavailable": "Vaši polohu se nepodařilo určit. Zkuste to znovu.",
   "copy_link": "Kopírovat odkaz",
@@ -124,14 +124,14 @@
     "description": "Verb. Menu action that opens a downloaded trail from the library. Not the adjective 'open' and not the opposite of 'closed'."
   },
   "delete_account": "Odstranit účet",
-  "delete_trail_confirm": "Doopravdy chcete tuto trasu smazat? Tuto akci nelze vrátit zpět.",
+  "delete_trail_confirm": "Opravdu chcete tuto trasu smazat? Tuto akci nelze vrátit zpět.",
   "delete_blocked_while_uploading": "Tato trasa se právě nahrává. Počkejte na dokončení nahrávání a poté to zkuste znovu.",
   "delete_unsynced_trail_confirm": "Smazat tuto trasu? Ještě nebyla nahrána, takže tuto akci nelze vrátit zpět.",
   "delete_needs_connection": "Tato trasa již je na serveru. Chcete-li ji smazat, připojte se k internetu.",
   "description": "Popis",
   "difficult": "Náročné",
   "difficulty": "Obtížnost",
-  "directions": "Navigovat",
+  "directions": "Navigovat na začátek trasy",
   "distance": "Vzdálenost",
   "download": "Stáhnout",
   "duration": "Doba trvání",
@@ -145,16 +145,16 @@
   },
   "elevation_gain": "Stoupání",
   "elevation_loss": "Klesání",
-  "elevation_no_terrain_data": "There is no usable terrain data for this track. Nothing was changed.",
+  "elevation_no_terrain_data": "Pro tuto trasu nejsou k dispozici použitelná výšková data terénu. Nic se nezměnilo.",
   "@elevation_no_terrain_data": {
     "description": "Toast after choosing 'Update elevation with terrain data' from the trail or summit log menu when the server has no terrain data for the track. The correction was refused and nothing was changed."
   },
   "elevation_profile": "Výškový profil",
-  "elevation_update_failed": "The elevation could not be updated. Nothing was changed.",
+  "elevation_update_failed": "Výškové údaje se nepodařilo aktualizovat. Nic se nezměnilo.",
   "@elevation_update_failed": {
     "description": "Toast when changing the elevation of a trail or summit log from its menu failed for any reason other than missing terrain data. Nothing was changed."
   },
-  "elevation_updated": "Elevation updated",
+  "elevation_updated": "Výškové údaje byly aktualizovány",
   "@elevation_updated": {
     "description": "Success toast after the trail or summit log menu switched the stored elevation gain and loss to terrain data or back to the file's heights."
   },
@@ -169,8 +169,8 @@
   "explore": "Objevování",
   "exit_navigation": "Ukončit",
   "stop_navigation_confirm": "Zastavit navigaci a vrátit se k trase?",
-  "stop_recording": "Zastavit nahrávání",
-  "stop_recording_confirm": "Zastavit nahrávání?",
+  "stop_recording": "Zastavit záznam",
+  "stop_recording_confirm": "Zastavit záznam trasy?",
   "search_this_area": "Hledat v této oblasti",
   "filter_category_deselect_hint": "Dlouhým stisknutím kategorie zrušíte její výběr",
   "@filter_category_deselect_hint": {
@@ -187,26 +187,26 @@
   "followers": "Sledující",
   "following": "Sleduji",
   "from_photos": "Z fotografií",
-  "gpx_error_malformed": "The GPX file could not be read.",
+  "gpx_error_malformed": "Soubor GPX se nepodařilo přečíst.",
   "@gpx_error_malformed": {
     "description": "Shown when the server rejects a GPX file with the validation_gpx_malformed code, for example while importing a file or saving a trail."
   },
-  "gpx_error_too_complex": "The GPX track is too complex to process.",
+  "gpx_error_too_complex": "Trasa v souboru GPX je příliš složitá a nelze ji zpracovat.",
   "@gpx_error_too_complex": {
     "description": "Shown when the server rejects a GPX file with the validation_gpx_too_complex code, for example while importing a file or saving a trail."
   },
-  "gpx_error_too_large": "The GPX file is too large.",
+  "gpx_error_too_large": "Soubor GPX je příliš velký.",
   "@gpx_error_too_large": {
     "description": "Shown when the server rejects a GPX file with the validation_gpx_too_large code, for example while importing a file or saving a trail."
   },
-  "gpx_error_truncated": "The GPX file is incomplete. Export it again and try once more.",
+  "gpx_error_truncated": "Soubor GPX je neúplný. Exportujte ho znovu a opakujte pokus.",
   "@gpx_error_truncated": {
     "description": "Shown when the server rejects a GPX file with the validation_gpx_truncated code, for example while importing a file or saving a trail."
   },
   "help": "Nápověda",
   "hiking": "Turistika",
   "home": "Hlavní stránka",
-  "icon": "Ikonka",
+  "icon": "Ikona",
   "@icon": {
     "description": "Noun. Label of the icon picker field in the waypoint form — which symbol to show for this waypoint on the map."
   },
@@ -215,7 +215,7 @@
   "language": "Jazyk",
   "latitude": "Zeměpisná šířka",
   "like_status": "Status „Líbí se mi“",
-  "liked": "Líbilo se",
+  "liked": "Líbí se mi",
   "@liked": {
     "description": "Adjective. Filter toggle that narrows the list to trails you have liked."
   },
@@ -330,7 +330,7 @@
   "reached_end_of_trail": "Dorazili jste na konec trasy.",
   "register": "Registrace",
   "reorder_photos_hint": "Dlouhým stisknutím a přetažením změníte pořadí fotografií.",
-  "reset": "Obnovit",
+  "reset": "Zrušit filtry",
   "@reset": {
     "description": "Verb. Button that clears every active filter back to its default. Not 'restart' and not 'reset password'."
   },
@@ -343,7 +343,7 @@
       }
     }
   },
-  "resume_recording_prompt": "Obnovit nahrávání?",
+  "resume_recording_prompt": "Pokračovat v záznamu trasy?",
   "route": "{n, plural, =1 {Trasa} few {Trasy} other {Tras}}",
   "@route": {
     "placeholders": {
@@ -355,12 +355,12 @@
   },
   "follow_roads": "Vést po cestách",
   "follow_roads_description": "Přizpůsobit zaznamenanou trasu nejbližším silnicím a stezkám.",
-  "follow_roads_saved_description": "Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.",
+  "follow_roads_saved_description": "Přizpůsobit uloženou trasu nejbližším silnicím a stezkám. Původní výškové údaje se nahradí hodnotami z mapy.",
   "recalculate_heights": "Přepočítat nadmořské výšky",
   "recalculate_heights_description": "Nahradit zaznamenané údaje o nadmořské výšce z GPS přesnějšími hodnotami z mapy.",
-  "recalculate_heights_on_upload": "The server replaces the elevation with values from the map when the trail is uploaded.",
-  "recalculate_heights_follow_roads": "Always on with Follow roads: snapped points have no elevation of their own.",
-  "trail_saved_elevation_failed": "Trail saved, but the elevation could not be updated.",
+  "recalculate_heights_on_upload": "Při nahrání trasy server nahradí původní výškové údaje hodnotami z mapy.",
+  "recalculate_heights_follow_roads": "S volbou „Vést po cestách“ je přepočet vždy zapnutý. Body přesunuté na cesty nemají vlastní údaj o nadmořské výšce.",
+  "trail_saved_elevation_failed": "Trasa byla uložena, ale výškové údaje se nepodařilo aktualizovat.",
   "track_transform_failed": "Trasu se nepodařilo upravit. Zkontrolujte připojení a zkuste to znovu.",
   "save": "Uložit",
   "save_track": "Uložit trasu",
@@ -385,7 +385,7 @@
   "settings_privacy_trails_public": "Vaše trasy jsou ve výchozím nastavení veřejné. Uvidí je kdokoli. Toto nastavení můžete u jednotlivých tras kdykoli změnit.",
   "share": "Sdílet",
   "share_profile": "Sdílet profil",
-  "shared": "Sdíleno",
+  "shared": "Sdíleno se mnou",
   "@shared": {
     "description": "Adjective. Filter toggle that narrows the list to trails other users have shared with you."
   },
@@ -455,7 +455,7 @@
   "trail_uploaded_reopen_to_edit": "Nahrávání této trasy bylo dokončeno. Chcete-li pokračovat v úpravách, znovu ji otevřete ze svých tras.",
   "some_waypoints_failed_to_save": "Trasa byla uložena, některé body trasy se však nepodařilo uložit",
   "units": "Jednotky",
-  "update_elevation_with_terrain_data": "Update elevation with terrain data",
+  "update_elevation_with_terrain_data": "Přepočítat výškové údaje podle terénu",
   "@update_elevation_with_terrain_data": {
     "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards. Replaces the track's stored elevation gain and loss with values computed from terrain data."
   },
@@ -507,7 +507,7 @@
   "you_have_arrived": "Dorazili jste",
   "settings_categories_confirm_disable_title": "Skrýt tuto kategorii?",
   "settings_categories_confirm_disable_subcategory_title": "Skrýt tuto podkategorii?",
-  "settings_categories_confirm_disable_body": "Počet vašich tras používajících tuto kategorii: {count}. Trasy zůstanou zveřejněné, ale tento filtr bude skrytý.",
+  "settings_categories_confirm_disable_body": "Počet dotčených tras: {count}. Trasy zůstanou zveřejněné, ale tento filtr bude skrytý.",
   "@settings_categories_confirm_disable_body": {
     "placeholders": {
       "count": {
@@ -567,7 +567,7 @@
   "@show_less": {
     "description": "Button label that collapses an expanded profile bio back to its truncated form"
   },
-  "feed": "Kanál",
+  "feed": "Přehled aktivit",
   "profile_feed_empty_own": "Zatím nemáte žádnou aktivitu.",
   "@profile_feed_empty_own": {
     "description": "Shown under the Feed heading on your own profile when it has no activity yet. A New Trail button follows it."
@@ -637,7 +637,7 @@
     }
   },
   "use_custom_url_instead": "Místo toho použít vlastní URL",
-  "reset_elevation_data": "Reset elevation data",
+  "reset_elevation_data": "Obnovit původní výškové údaje",
   "@reset_elevation_data": {
     "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards, shown once the elevation was replaced with terrain data. Resets the elevation gain and loss to the values computed from the heights recorded in the track file."
   },
@@ -794,23 +794,23 @@
   "@show_track": {
     "description": "Label of an on/off button on the navigation map that shows or hides the planned trail with its markers, not the track being recorded."
   },
-  "add_comment": "Add a comment",
+  "add_comment": "Přidat komentář",
   "@add_comment": {
     "description": "Label of the field on a trail's comments tab that opens the comment editor, and title of that editor."
   },
-  "edit_comment": "Edit comment",
-  "post_comment": "Post",
+  "edit_comment": "Upravit komentář",
+  "post_comment": "Zveřejnit",
   "@post_comment": {
     "description": "Verb. Button that publishes a new comment."
   },
-  "delete_comment_confirm": "Delete this comment? This can't be undone.",
-  "discard_comment_confirm": "Discard your comment?",
+  "delete_comment_confirm": "Smazat tento komentář? Tuto akci nelze vrátit zpět.",
+  "discard_comment_confirm": "Zahodit rozepsaný komentář?",
   "@discard_comment_confirm": {
     "description": "Asked when leaving the comment editor with text that was not posted or saved. Answered with 'Discard' or 'Cancel'."
   },
-  "error_saving_comment": "Your comment could not be saved. Try again.",
-  "error_deleting_comment": "Error deleting comment",
-  "comment_placeholder": "Write a comment…",
+  "error_saving_comment": "Komentář se nepodařilo uložit. Zkuste to znovu.",
+  "error_deleting_comment": "Chyba při mazání komentáře",
+  "comment_placeholder": "Napište komentář…",
   "@comment_placeholder": {
     "description": "Hint shown inside the empty text editor for a trail comment."
   }
