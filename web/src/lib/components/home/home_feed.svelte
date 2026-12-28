@@ -39,7 +39,8 @@
         actor: string;
         /** When the account was created; a day-old account is greeted as new. */
         joined?: string;
-        feed: ListResult<FeedItem>;
+        /** The first page of the user's feed; null when it could not be loaded. */
+        feed: ListResult<FeedItem> | null;
         connected: boolean;
         instanceName?: string;
         settings: Settings | null | undefined;
@@ -61,19 +62,23 @@
     }
 
     let tabs: Record<Tab, TabState> = $state({
-        following: untrack(() => ({
-            ...freshTab(),
-            items: appendFeedItems([], feed.items),
-            loaded: true,
-            page: 1,
-            done: feed.page >= feed.totalPages,
-        })),
+        following: untrack(() =>
+            feed
+                ? {
+                      ...freshTab(),
+                      items: appendFeedItems([], feed.items),
+                      loaded: true,
+                      page: 1,
+                      done: feed.page >= feed.totalPages,
+                  }
+                : freshTab(),
+        ),
         local: freshTab(),
         connected: freshTab(),
     });
 
     // A member who follows nobody yet starts on this instance's posts.
-    let selected: Tab = $state(untrack(() => (tabs.following.items.length === 0 ? "local" : "following")));
+    let selected: Tab = $state(untrack(() => (feed && tabs.following.items.length === 0 ? "local" : "following")));
     let current = $derived(tabs[selected]);
 
     // Anything that depends on the browser (screen width, time zone) waits
@@ -104,7 +109,7 @@
         ];
     });
 
-    let newToday = $derived(countPostedToday(feed.items, actor, !mounted));
+    let newToday = $derived(countPostedToday(feed?.items ?? [], actor, !mounted));
 
     let localLabel = $derived(instanceName || $_("this-instance"));
 
