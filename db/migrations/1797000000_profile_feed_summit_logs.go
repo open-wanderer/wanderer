@@ -10,6 +10,10 @@ import (
 // when newer entries arrive and a client paging through the feed can tell
 // entries apart.
 //
+// A log that a merge copied to another trail is left out when its author did
+// not run the merge: they did not post it there, and it is not announced to
+// their followers either.
+//
 // Clients list the view filtered by actor. Without a window function, UNION
 // or ORDER BY in the view, SQLite pushes that filter into every branch and
 // reads only the actor's rows through the author indexes. Selecting the actor
@@ -32,7 +36,7 @@ FROM (
     SELECT summit_logs.author AS actor, summit_logs.id AS item, 'summit_log' AS type, summit_logs.created
     FROM summit_logs
     JOIN trails ON trails.id = summit_logs.trail
-    WHERE trails.public = TRUE
+    WHERE trails.public = TRUE AND summit_logs.federation_suppressed = FALSE
 ) feed
 JOIN activitypub_actors a ON a.id = feed.actor`
 

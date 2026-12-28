@@ -180,6 +180,10 @@ func TestProfileFeedListsSummitLogsOnPublicTrails(t *testing.T) {
 	saveRulesTestRecord(t, app, "summit_logs", map[string]any{
 		"author": actor.Id, "trail": privateTrail.Id, "date": "2026-12-02 00:00:00.000Z",
 	})
+	// Copied here by someone else's trail merge.
+	saveRulesTestRecord(t, app, "summit_logs", map[string]any{
+		"author": actor.Id, "trail": publicTrail.Id, "date": "2026-12-03 00:00:00.000Z", "federation_suppressed": true,
+	})
 
 	type entry struct {
 		ID   string `json:"id"`
