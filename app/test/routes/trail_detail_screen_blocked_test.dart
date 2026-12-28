@@ -40,8 +40,10 @@ import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/routes/trail_detail_screen.dart';
 import 'package:wanderer/store/active_navigation_store.dart' as session;
+import 'package:wanderer/theme/theme.dart';
 
 import '../provider/moderation/moderation_test_server.dart';
+import '../real_text.dart';
 
 UserEntity _user(String id) => UserEntity(
   id: id,
@@ -264,6 +266,7 @@ void main() {
     String location = '/trail/trail_of_bob',
     Size size = const Size(800, 3000),
     double textScale = 1.0,
+    ThemeData? theme,
     List<Override> overrides = const [],
     Duration? Function(int, Object)? retry,
   }) async {
@@ -323,6 +326,7 @@ void main() {
           trailSyncProvider.overrideWith(() => _StubTrailSync()),
         ],
         child: MaterialApp.router(
+          theme: theme,
           routerConfig: router,
           localizationsDelegates: const [
             AppLocalizations.delegate,
@@ -1964,6 +1968,45 @@ void main() {
       await openTab(tester, 'Comments');
       expect(hiddenInComments(tester), isNull);
       expect(find.text('Comment by bob'), findsOneWidget);
+      await unmount(tester);
+    });
+  });
+
+  group('the bars of a trail', () {
+    setUpAll(loadAppFont);
+
+    testWidgets(
+      'keep the button labels on one line at 320 dp with large text',
+      (tester) async {
+        await pump(
+          tester,
+          location: '/trail/trail_of_eve',
+          size: const Size(320, 1200),
+          textScale: 2.0,
+          theme: AppTheme.createTheme(Brightness.light),
+        );
+
+        for (final label in ['Download', 'Navigate']) {
+          expect(lineCount(tester, find.text(label)), 1, reason: label);
+        }
+        // The page leaves 72 px for the bar.
+        expect(
+          tester.getTopLeft(bottomBar).dy,
+          greaterThanOrEqualTo(1200 - 72),
+        );
+        await unmount(tester);
+      },
+    );
+
+    testWidgets('name the back button for screen readers', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, theme: AppTheme.createTheme(Brightness.light));
+
+      expect(
+        tester.getSemantics(find.byType(BackButtonIcon)),
+        isSemantics(label: 'Back', isButton: true),
+      );
+      semantics.dispose();
       await unmount(tester);
     });
   });

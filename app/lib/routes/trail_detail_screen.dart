@@ -484,7 +484,9 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
                                 }
                               },
                               icon: const FaIcon(FontAwesomeIcons.pen),
-                              label: Text(AppLocalizations.of(context)!.edit),
+                              label: _BarLabel(
+                                AppLocalizations.of(context)!.edit,
+                              ),
                             ),
                           ),
                         ]
@@ -517,7 +519,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
                                             .colorScheme
                                             .onSurface,
                                       ),
-                                label: Text(
+                                label: _BarLabel(
                                   AppLocalizations.of(context)!.download,
                                   style: TextStyle(
                                     color: Theme.of(context)
@@ -556,7 +558,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
                                   : const FaIcon(
                                       FontAwesomeIcons.locationArrow,
                                     ),
-                              label: Text(
+                              label: _BarLabel(
                                 AppLocalizations.of(context)!.navigate,
                               ),
                             ),
@@ -569,4 +571,19 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen>
       ),
     );
   }
+}
+
+/// The label of a button in the bottom bar. It shrinks to one line where large
+/// text has no room, so the bar keeps the height the page leaves for it.
+class _BarLabel extends StatelessWidget {
+  const _BarLabel(this.text, {this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(text, style: style, maxLines: 1),
+  );
 }
