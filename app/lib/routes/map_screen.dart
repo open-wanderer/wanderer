@@ -14,6 +14,7 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/async_loader.dart';
 import 'package:wanderer/components/base/trail_collection_map.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
+import 'package:wanderer/components/base/wanderer_offline_banner.dart';
 import 'package:wanderer/components/map/cluster_layer.dart';
 import 'package:wanderer/components/map/center_on_location_button.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
@@ -27,6 +28,7 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/global_search_models.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
 import 'package:wanderer/models/trail.dart';
+import 'package:wanderer/models/trail_summary.dart';
 import 'package:wanderer/provider/foreground_position_stream_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_camera_provider.dart';
@@ -34,15 +36,20 @@ import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/settings_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/trail/map_cluster_search_provider.dart';
+import 'package:wanderer/provider/trail/map_library_provider.dart';
 import 'package:wanderer/provider/trail/map_trail_search_provider.dart';
+import 'package:wanderer/provider/trail/map_viewport_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
+import 'package:wanderer/provider/trail/trail_library_provider.dart'
+    show downloadedTrailIdsProvider;
 import 'package:wanderer/provider/trail/trail_polyline_provider.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/gpx/conversion.dart' show haversineMeters;
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
 import 'package:wanderer/util/map/sheet_metrics.dart';
+import 'package:wanderer/util/trail/route_location.dart';
 
 /// Zoom used when centering on a specific point (GPS fix or saved home
 /// location).
@@ -50,6 +57,11 @@ const double _kPointZoom = 13.0;
 
 /// World-view zoom for the (0,0) fallback when no other location is known.
 const double _kWorldZoom = 3.0;
+
+const Map<String, dynamic> _kEmptyFeatureCollection = {
+  'type': 'FeatureCollection',
+  'features': <Object>[],
+};
 
 class MapScreen extends ConsumerStatefulWidget {
   final ml.Geographic? initialCenter;
@@ -78,7 +90,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   ml.MapController? _controller;
   bool _initialSearchDone = false;
 
-  TrailSearchResult? _selectedTrail;
+  /// The tapped trail, taken from the library offline and from the server's
+  /// results online.
+  TrailSummary? _selectedTrail;
   List<ml.Geographic>? _selectedPolyline;
 
   /// A tapped empty spot on the map, marked with a pin and offered as a
@@ -86,6 +100,18 @@ class _MapScreenState extends ConsumerState<MapScreen>
   ml.Geographic? _selectedLocation;
 
   bool get _hasSelection => _selectedTrail != null || _selectedLocation != null;
+
+  /// True from the moment the connection returns until the first search
+  /// issued after that has ended. The cluster search provider still holds the
+  /// answer from before the drop and keeps it while loading, so without the
+  /// flag that answer would show as if it were fresh. The search ends the wait
+  /// however it ends (answer, error, rebuilt provider), never by what the
+  /// provider's value happens to do.
+  bool _serverClustersPending = false;
+
+  /// The same for the server's trail list search; see
+  /// [_serverClustersPending].
+  bool _serverTrailsPending = false;
 
   /// A GPS fix resolved after first build, used to re-center the camera once
   /// available. Only takes effect when there is neither an explicit
@@ -187,20 +213,66 @@ class _MapScreenState extends ConsumerState<MapScreen>
     }
   }
 
-  /// Searches trails and clusters in the area the map currently shows.
+  /// Records the area the map currently shows and, while online, searches
+  /// trails and clusters there. Offline the library answers from the recorded
+  /// area instead.
   void _searchVisibleArea() {
     final controller = _controller;
     if (controller == null) return;
     final bounds = controller.getVisibleRegion();
     final zoom = controller.getCamera().zoom;
-    ref
+    ref.read(mapViewportProvider.notifier).set(bounds, zoom);
+    if (!ref.read(onlineStatusProvider)) return;
+    final clusters = ref
         .read(
           mapClusterSearchProvider(authorId: null, filterId: 'map').notifier,
         )
         .searchInBounds(bounds, zoom);
-    ref
+    final trails = ref
         .read(mapTrailSearchProvider(authorId: null, filterId: 'map').notifier)
         .searchInBounds(bounds);
+    // A search issued while the results from before the drop are hidden is
+    // the one that brings the new ones. Without a map there is no area to
+    // search, so the first search of the map takes over.
+    if (_serverClustersPending) clusters.whenComplete(_endClustersWait);
+    if (_serverTrailsPending) trails.whenComplete(_endTrailsWait);
+  }
+
+  void _endClustersWait() {
+    if (!mounted || !_serverClustersPending) return;
+    setState(() => _serverClustersPending = false);
+    _pushClusterSource().ignore();
+  }
+
+  void _endTrailsWait() {
+    if (!mounted || !_serverTrailsPending) return;
+    setState(() => _serverTrailsPending = false);
+  }
+
+  /// What the native cluster source holds right now: the library's clusters
+  /// offline, the server's answer online, and nothing while that answer is
+  /// still on its way after a reconnect.
+  String _clusterGeojson() {
+    final Map<String, dynamic>? data = !ref.read(onlineStatusProvider)
+        ? ref.read(mapLibraryViewProvider('map'))?.featureCollection
+        : _serverClustersPending
+        ? null
+        : ref
+              .read(mapClusterSearchProvider(authorId: null, filterId: 'map'))
+              .value;
+    return jsonEncode(data ?? _kEmptyFeatureCollection);
+  }
+
+  /// Writes [_clusterGeojson] into the live cluster source. A failure is
+  /// logged, never thrown: the map must survive a bad answer.
+  Future<void> _pushClusterSource() async {
+    final style = _controller?.style;
+    if (style == null) return;
+    try {
+      await updateClusterSource(style, _clusterGeojson());
+    } catch (e) {
+      debugPrint('map_screen: failed to update the cluster source — $e');
+    }
   }
 
   void _onSheetSizeChanged() {
@@ -241,18 +313,25 @@ class _MapScreenState extends ConsumerState<MapScreen>
     super.dispose();
   }
 
-  /// Fetch-then-fit trail selection: selects [trailId] immediately (metadata
-  /// resolved from the parallel `mapTrailSearchProvider` results via
-  /// `firstWhereOrNull`, since the id is untrusted input), then fits the
-  /// camera to the trail's polyline once it resolves.
+  /// Selects [trailId] at once, then fits the camera to its route line once
+  /// that resolves.
+  ///
+  /// The trail's metadata comes from the active source only: the library in
+  /// view offline, the server's results online. The id is untrusted input, so
+  /// an id that source does not hold selects nothing. The line comes from the
+  /// stored copy of a library trail first; a trail without a usable line stays
+  /// selected, without one.
   void _selectTrail(String trailId) {
-    final trails =
-        ref
-            .read(mapTrailSearchProvider(authorId: null, filterId: 'map'))
-            .value ??
-        [];
+    final List<TrailSummary> trails = ref.read(onlineStatusProvider)
+        ? ref
+                  .read(mapTrailSearchProvider(authorId: null, filterId: 'map'))
+                  .value ??
+              const []
+        : ref.read(mapLibraryViewProvider('map'))?.inView ?? const [];
+    final selected = trails.firstWhereOrNull((t) => t.id == trailId);
+    if (selected == null) return;
     setState(() {
-      _selectedTrail = trails.firstWhereOrNull((t) => t.id == trailId);
+      _selectedTrail = selected;
       _selectedPolyline = null;
       _selectedLocation = null;
     });
@@ -300,60 +379,103 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
   }
 
-  /// Offline stand-in for the trail-results list inside the draggable sheet.
+  /// The trail list inside the draggable sheet, for the server's results
+  /// online and the library's trails in view offline.
   ///
-  /// MUST attach [scrollController] and stay scrollable: the sheet drives its
-  /// drag from the attached scroll position, so a non-scrollable child (which
-  /// is what `AsyncLoader` substitutes on error — a bare `WandererError`) leaves
-  /// the sheet frozen as well as showing a raw exception. Carries no retry CTA:
-  /// the map and the searches recover by themselves when the connection
-  /// returns.
-  Widget _buildSheetOfflineState(ScrollController scrollController) {
+  /// MUST attach [scrollController] and stay scrollable in every state, empty
+  /// included: the sheet drives its drag from the attached scroll position.
+  /// Built with `.builder`, not children: the list can hold the whole library,
+  /// and pre-constructing every row on each sheet rebuild would scale with it
+  /// instead of with the visible slice. Index 0 is the header; the remainder
+  /// is one row per trail, or the single empty state.
+  Widget _buildSheetList(
+    BuildContext context,
+    List<TrailSummary> trails,
+    ScrollController scrollController, {
+    required bool offline,
+    required double shellBottom,
+  }) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
-    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.5);
 
-    return ListView(
+    return ListView.builder(
+      padding: EdgeInsets.fromLTRB(16, 8, 16, shellBottom + 24),
       controller: scrollController,
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        16,
-        8,
-        16,
-        MediaQuery.paddingOf(context).bottom + 24,
-      ),
-      children: [
-        Center(
-          child: Container(
-            width: 30,
-            height: 5,
-            margin: const EdgeInsets.only(top: 4),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.outline,
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 64),
-          child: Column(
-            children: [
-              FaIcon(FontAwesomeIcons.linkSlash, size: 32, color: muted),
-              const SizedBox(height: 16),
-              Text(
-                l10n.offline_title,
-                style: theme.textTheme.labelLarge!.copyWith(color: muted),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                l10n.offline_trail_search_body,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(color: muted),
-              ),
-            ],
-          ),
-        ),
-      ],
+      itemCount: 1 + (trails.isEmpty ? 1 : trails.length),
+      itemBuilder: (context, index) {
+        if (index > 0) {
+          if (trails.isEmpty) return _buildSheetEmptyState(context);
+          final t = trails[index - 1];
+          return TrailCard(
+            key: ValueKey(t.id),
+            trail: t,
+            onTrailSelect: () {
+              final location = trailDetailLocation(t);
+              if (location != null) context.push(location);
+            },
+          );
+        }
+        return ValueListenableBuilder<double>(
+          valueListenable: _sheetSize,
+          builder: (context, size, child) {
+            final opacity = sheetHeaderOpacity(
+              size,
+              sheetMediumsize: sheetMediumsize,
+            );
+            final count = trails.length;
+
+            return Column(
+              children: [
+                Opacity(
+                  opacity: opacity,
+                  child: Column(
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 30,
+                          height: 5,
+                          margin: const EdgeInsets.only(top: 4),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.outline,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(8.0),
+                        child: Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Opacity(
+                                opacity: trails.isNotEmpty
+                                    ? 1
+                                    : (1 - size / sheetMediumsize).clamp(0, 1),
+                                child: Text(
+                                  "$count${!offline && count == 100 ? '+' : ''} ${l10n.trail(count)}",
+                                  style: theme.textTheme.labelLarge,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  height: dynamicSheetPadding(
+                    size,
+                    sheetMinSize: sheetMinSize,
+                    sheetMediumsize: sheetMediumsize,
+                    sheetMaxSize: sheetMaxSize,
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -389,20 +511,59 @@ class _MapScreenState extends ConsumerState<MapScreen>
       fallbackZoom = _kPointZoom;
     }
 
+    // The camera is never touched by a connection change; only the results
+    // behind the map and the sheet switch.
     ref.listen(onlineStatusProvider, (previous, online) {
-      if (previous == false && online) _searchVisibleArea();
+      if (previous == false && online) {
+        // The server results from before the drop stay out of sight until
+        // the new answers arrive.
+        setState(() {
+          _serverClustersPending = true;
+          _serverTrailsPending = true;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _pushClusterSource().ignore();
+        });
+        _searchVisibleArea();
+      }
+      if (previous == true && !online) {
+        final selected = _selectedTrail;
+        // A subscription rather than a read: the library is released as soon
+        // as nothing listens, and the rebuild that follows reads the same
+        // instance instead of loading the library a second time.
+        final library = selected == null
+            ? null
+            : ref.listenManual(downloadedTrailIdsProvider, (_, _) {});
+        setState(() {
+          _serverClustersPending = false;
+          _serverTrailsPending = false;
+          _selectedLocation = null;
+          // A trail that is not in the library cannot be opened offline.
+          if (selected != null && !library!.read().contains(selected.id)) {
+            _selectedTrail = null;
+            _selectedPolyline = null;
+          }
+        });
+        // After the build that first watches the library view, so the index
+        // is built once for it.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          library?.close();
+          if (mounted) _pushClusterSource().ignore();
+        });
+      }
     });
 
     // Swap the native cluster source's data in place on every new
     // mapClusterSearchProvider result — never remove and re-add the source.
+    // An answer that arrives after the connection dropped is ignored, so it
+    // cannot replace the library's clusters.
     ref.listen(mapClusterSearchProvider(authorId: null, filterId: 'map'), (
       previous,
       next,
     ) {
-      final style = _controller?.style;
-      final data = next.value;
-      if (style == null || data == null || next.isLoading) return;
-      updateClusterSource(style, jsonEncode(data)).ignore();
+      if (!ref.read(onlineStatusProvider)) return;
+      if (next.value == null || next.isLoading) return;
+      _pushClusterSource().ignore();
     });
 
     // `_selectedTrail` is local state, so the providers splicing the deleted
@@ -427,11 +588,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
         ? _countActiveFilters(
             filterAsync.value!,
             ref.read(trailFilterProvider('map').notifier).defaultFilter,
+            online: isOnline,
           )
         : 0;
 
-    // mapTrailSearchProvider still powers the bottom-sheet TrailCard list and
-    // the tapped-trail metadata lookup — the cluster endpoint's
+    // Online, mapTrailSearchProvider powers the bottom-sheet TrailCard list
+    // and the tapped-trail metadata lookup — the cluster endpoint's
     // attributesToRetrieve only includes id/_geo/bounding_box_diagonal.
     final searchResultAsync = ref.watch(
       mapTrailSearchProvider(authorId: null, filterId: 'map'),
@@ -440,19 +602,47 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final allCategories = ref.watch(categoryProvider).value ?? [];
     final allSubcategories = ref.watch(subcategoryProvider);
 
-    // mapClusterSearchProvider drives the native cluster circle/count layers
-    // (cluster_layer.dart) AND the unclustered category-icon WidgetLayer
-    // markers below.
+    // Online, mapClusterSearchProvider drives the native cluster circle/count
+    // layers (cluster_layer.dart) AND the unclustered category-icon
+    // WidgetLayer markers below.
     final clusterAsync = ref.watch(
       mapClusterSearchProvider(authorId: null, filterId: 'map'),
     );
-    final featureCollection = clusterAsync.value;
+
+    // Offline the library takes the place of both providers above. It is only
+    // watched then, so the library stays out of memory while online.
+    final libraryView = isOnline
+        ? null
+        : ref.watch(mapLibraryViewProvider('map'));
+    if (!isOnline) {
+      ref.listen(mapLibraryViewProvider('map'), (previous, next) {
+        _pushClusterSource().ignore();
+      });
+      // The library view above already holds the library, so this adds no
+      // second build. A trail that leaves the library while it is selected
+      // can no longer be opened offline.
+      ref.listen(downloadedTrailIdsProvider, (previous, ids) {
+        final selected = _selectedTrail;
+        if (selected == null || ids.contains(selected.id)) return;
+        setState(() {
+          _selectedTrail = null;
+          _selectedPolyline = null;
+        });
+      });
+    }
+
+    final featureCollection = isOnline
+        ? (_serverClustersPending ? null : clusterAsync.value)
+        : libraryView?.featureCollection;
     final features =
         (featureCollection?['features'] as List<dynamic>?) ?? const [];
+    final List<TrailSummary> markerTrails = isOnline
+        ? (_serverTrailsPending ? const <TrailSummary>[] : trails)
+        : libraryView?.inView ?? const <TrailSummary>[];
 
     final unclusteredMarkers = buildUnclusteredTrailMarkers(
       features: features,
-      trails: trails,
+      trails: markerTrails,
       categories: allCategories,
       subcategories: allSubcategories,
       context: context,
@@ -478,17 +668,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
               // Fail soft on a malformed/oversized cluster response — never
               // crash the map.
               try {
-                final data =
-                    ref
-                        .read(
-                          mapClusterSearchProvider(
-                            authorId: null,
-                            filterId: 'map',
-                          ),
-                        )
-                        .value ??
-                    const {'type': 'FeatureCollection', 'features': <Object>[]};
-                await addClusterLayers(style, jsonEncode(data));
+                await addClusterLayers(style, _clusterGeojson());
               } catch (e) {
                 debugPrint('map_screen: failed to add cluster layers — $e');
               }
@@ -519,6 +699,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   layerIds: const ['clusters'],
                 );
                 if (clusterHits.isNotEmpty) {
+                  // Offline this only records the new area, which the
+                  // library's clusters and the sheet list are drawn from.
                   final currentZoom = controller.getCamera().zoom;
                   controller
                       .animateCamera(
@@ -550,17 +732,23 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   });
                   return;
                 }
+                // Planning a route from a tapped place needs the instance.
+                if (!ref.read(onlineStatusProvider)) return;
                 setState(() => _selectedLocation = event.point);
                 return;
               }
 
               if (event is ml.MapEventCameraIdle) {
                 ref.read(onlineStatusProvider.notifier).recheckAfterMapMoved();
-                final camera = _controller?.getCamera();
-                if (camera != null) {
+                final controller = _controller;
+                if (controller != null) {
+                  final camera = controller.getCamera();
                   ref
                       .read(mapCameraProvider.notifier)
                       .save(camera.center, camera.zoom);
+                  ref
+                      .read(mapViewportProvider.notifier)
+                      .set(controller.getVisibleRegion(), camera.zoom);
                 }
               }
             },
@@ -624,10 +812,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
         // Rides up with the sheet as it drags from min to medium size, then
         // holds still at that height and gets covered as the sheet expands
-        // past medium. Hidden while offline — neither the FAB nor the
-        // search-this-area button below it can do anything useful without
-        // connectivity.
-        if (!_hasSelection && isOnline)
+        // past medium. The center button needs only the GPS, so it stays
+        // offline; the search-this-area button below it needs the instance.
+        if (!_hasSelection)
           ValueListenableBuilder<double>(
             valueListenable: _sheetSize,
             builder: (context, sheetSize, child) {
@@ -723,116 +910,37 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     ),
                     child: child,
                   ),
-                  // Keyed on connectivity alone, deliberately NOT on
-                  // `searchResultAsync.hasError`: `mapTrailSearchProvider` is
-                  // keepAlive, so returning to this screen offline after an
-                  // online visit replays the previous results with no error set
-                  // — stale trails of an earlier search. This also matches
-                  // list_screen, which gates on connectivity alone.
-                  child: !isOnline
-                      ? _buildSheetOfflineState(scrollController)
-                      : AsyncLoader(
-                          asyncValue: searchResultAsync,
-                          mockData: List.generate(
-                            5,
-                            (_) => TrailSearchResult.mock(),
+                  // The list's source follows the connection alone, deliberately
+                  // NOT `searchResultAsync.hasError`: `mapTrailSearchProvider`
+                  // is keepAlive, so returning to this screen offline after an
+                  // online visit replays the previous results with no error
+                  // set, stale trails of an earlier search. Offline the list
+                  // stays loading until the library view exists, so an unknown
+                  // view never reads as an empty one.
+                  child: AsyncLoader<List<TrailSummary>>(
+                    asyncValue: isOnline
+                        ? _serverTrailsPending
+                              ? const AsyncLoading<List<TrailSummary>>()
+                              : searchResultAsync.whenData<List<TrailSummary>>(
+                                  (results) => results,
+                                )
+                        : libraryView == null
+                        ? const AsyncValue<List<TrailSummary>>.loading()
+                        : AsyncValue<List<TrailSummary>>.data(
+                            libraryView.inView,
                           ),
-                          // .builder, not children: the result list accumulates
-                          // across pages, and pre-constructing every row widget
-                          // on each sheet rebuild scaled with the whole result
-                          // set instead of the visible slice. Index 0 is the
-                          // header; the remainder is one row per trail (or the
-                          // single empty state).
-                          builder: (trails) => ListView.builder(
-                            padding: EdgeInsets.fromLTRB(
-                              16,
-                              8,
-                              16,
-                              shellBottom + 24,
-                            ),
-                            controller: scrollController,
-                            itemCount: 1 + (trails.isEmpty ? 1 : trails.length),
-                            itemBuilder: (context, index) {
-                              if (index > 0) {
-                                if (trails.isEmpty) {
-                                  return _buildSheetEmptyState(context);
-                                }
-                                final t = trails[index - 1];
-                                return TrailCard(
-                                  key: ValueKey(t.id),
-                                  trail: t,
-                                  onTrailSelect: () =>
-                                      context.push("/trail/${t.id}", extra: t),
-                                );
-                              }
-                              return ValueListenableBuilder<double>(
-                                valueListenable: _sheetSize,
-                                builder: (context, size, child) {
-                                  final opacity = sheetHeaderOpacity(
-                                    size,
-                                    sheetMediumsize: sheetMediumsize,
-                                  );
-
-                                  return Column(
-                                    children: [
-                                      Opacity(
-                                        opacity: opacity,
-                                        child: Column(
-                                          children: [
-                                            Center(
-                                              child: Container(
-                                                width: 30,
-                                                height: 5,
-                                                margin: const EdgeInsets.only(
-                                                  top: 4,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .outline,
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                ),
-                                              ),
-                                            ),
-
-                                            Padding(
-                                              padding: const EdgeInsets.all(
-                                                8.0,
-                                              ),
-                                              child: Center(
-                                                child: Opacity(
-                                                  opacity: trails.isNotEmpty
-                                                      ? 1
-                                                      : (1 - size / sheetMediumsize)
-                                                            .clamp(0, 1),
-                                                  child: Text(
-                                                    "${trails.length}${trails.length == 100 ? '+' : ''} ${AppLocalizations.of(context)!.trail(trails.length)}",
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .labelLarge,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      SizedBox(
-                                        height: dynamicSheetPadding(
-                                          size,
-                                          sheetMinSize: sheetMinSize,
-                                          sheetMediumsize: sheetMediumsize,
-                                          sheetMaxSize: sheetMaxSize,
-                                        ),
-                                      ),
-                                    ],
-                                  );
-                                },
-                              );
-                            },
-                          ),
-                        ),
+                    mockData: List<TrailSummary>.generate(
+                      5,
+                      (_) => TrailSearchResult.mock(),
+                    ),
+                    builder: (trails) => _buildSheetList(
+                      context,
+                      trails,
+                      scrollController,
+                      offline: !isOnline,
+                      shellBottom: shellBottom,
+                    ),
+                  ),
                 );
               },
             ),
@@ -848,39 +956,50 @@ class _MapScreenState extends ConsumerState<MapScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  GestureDetector(
-                    onTap: () => context.push('/search'),
-                    child: Material(
-                      color: Theme.of(context).colorScheme.surface,
-                      elevation: 4,
-                      shadowColor: Colors.black26,
-                      borderRadius: BorderRadius.circular(30),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 13,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.search,
-                              color: Theme.of(context).colorScheme.onSurface,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                AppLocalizations.of(context)!.search,
-                                style: const TextStyle(
-                                  color: Colors.grey,
-                                  fontSize: 16,
+                  // Searching needs the instance, so offline the banner takes
+                  // the bar's place. It absorbs taps so they reach no marker
+                  // or cluster behind it.
+                  if (isOnline)
+                    GestureDetector(
+                      onTap: () => context.push('/search'),
+                      child: Material(
+                        color: Theme.of(context).colorScheme.surface,
+                        elevation: 4,
+                        shadowColor: Colors.black26,
+                        borderRadius: BorderRadius.circular(30),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 13,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search,
+                                color: Theme.of(context).colorScheme.onSurface,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  AppLocalizations.of(context)!.search,
+                                  style: const TextStyle(
+                                    color: Colors.grey,
+                                    fontSize: 16,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
+                    )
+                  else
+                    AbsorbPointer(
+                      child: WandererOfflineBanner(
+                        message: AppLocalizations.of(context)!.offline_title,
+                        floating: true,
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -993,7 +1112,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
               child: TrailListItem(
                 trail: _selectedTrail!,
                 onTrailSelect: () {
-                  context.push('/trail/${_selectedTrail!.id}');
+                  final trail = _selectedTrail;
+                  final location = trail == null
+                      ? null
+                      : trailDetailLocation(trail);
+                  if (location != null) context.push(location);
                 },
               ),
             ),
@@ -1116,16 +1239,22 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
   }
 
-  int _countActiveFilters(TrailFilter current, TrailFilter defaultFilter) {
+  /// How many filters narrow the map. Offline the terms that only the
+  /// instance can apply are left out.
+  int _countActiveFilters(
+    TrailFilter current,
+    TrailFilter defaultFilter, {
+    required bool online,
+  }) {
     int count = 0;
     if (current.category.isNotEmpty) count++;
-    if (current.tags.isNotEmpty) count++;
+    if (online && current.tags.isNotEmpty) count++;
     if (current.hasDifficultyFilter) count++;
-    if (current.author != null) count++;
-    if (current.public != defaultFilter.public) count++;
-    if (current.private != defaultFilter.private) count++;
-    if (current.shared != defaultFilter.shared) count++;
-    if (current.liked != defaultFilter.liked) count++;
+    if (online && current.author != null) count++;
+    if (online && current.public != defaultFilter.public) count++;
+    if (online && current.private != defaultFilter.private) count++;
+    if (online && current.shared != defaultFilter.shared) count++;
+    if (online && current.liked != defaultFilter.liked) count++;
     if (current.distanceMin > 0) count++;
     if (current.distanceMax < current.distanceLimit) count++;
     if (current.elevationGainMin > 0) count++;

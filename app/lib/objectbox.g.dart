@@ -446,7 +446,7 @@ final _entities = <obx_int.ModelEntity>[
   obx_int.ModelEntity(
     id: const obx_int.IdUid(6, 5034082009762803572),
     name: 'TrailEntity',
-    lastPropertyId: const obx_int.IdUid(45, 3969347461912766966),
+    lastPropertyId: const obx_int.IdUid(46, 7466819507617464422),
     flags: 0,
     properties: <obx_int.ModelProperty>[
       obx_int.ModelProperty(
@@ -706,6 +706,12 @@ final _entities = <obx_int.ModelEntity>[
       obx_int.ModelProperty(
         id: const obx_int.IdUid(45, 3969347461912766966),
         name: 'stagedElevationSource',
+        type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(46, 7466819507617464422),
+        name: 'polyline',
         type: 9,
         flags: 0,
       ),
@@ -1859,7 +1865,10 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final stagedElevationSourceOffset = object.stagedElevationSource == null
             ? null
             : fbb.writeString(object.stagedElevationSource!);
-        fbb.startTable(46);
+        final polylineOffset = object.polyline == null
+            ? null
+            : fbb.writeString(object.polyline!);
+        fbb.startTable(47);
         fbb.addInt64(0, object.obxId);
         fbb.addOffset(1, idOffset);
         fbb.addOffset(2, nameOffset);
@@ -1902,6 +1911,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
         fbb.addBool(41, object.trackFollowsRoads);
         fbb.addOffset(43, syncErrorCodeOffset);
         fbb.addOffset(44, stagedElevationSourceOffset);
+        fbb.addOffset(45, polylineOffset);
         fbb.finish(fbb.endTable());
         return object.obxId;
       },
@@ -2108,7 +2118,9 @@ obx_int.ModelDefinition getObjectBoxModel() {
                   .vTableGetNullable(buffer, rootOffset, 90)
               ..stagedElevationSource = const fb.StringReader(
                 asciiOptimization: true,
-              ).vTableGetNullable(buffer, rootOffset, 92);
+              ).vTableGetNullable(buffer, rootOffset, 92)
+              ..polyline = const fb.StringReader(asciiOptimization: true)
+                  .vTableGetNullable(buffer, rootOffset, 94);
         object.author.targetId = const fb.Int64Reader().vTableGet(
           buffer,
           rootOffset,
@@ -3315,6 +3327,11 @@ class TrailEntity_ {
   /// See [TrailEntity.stagedElevationSource].
   static final stagedElevationSource = obx.QueryStringProperty<TrailEntity>(
     _entities[4].properties[41],
+  );
+
+  /// See [TrailEntity.polyline].
+  static final polyline = obx.QueryStringProperty<TrailEntity>(
+    _entities[4].properties[42],
   );
 
   /// see [TrailEntity.waypoints]
