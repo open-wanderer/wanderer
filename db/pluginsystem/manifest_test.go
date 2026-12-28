@@ -1,8 +1,10 @@
 package pluginsystem
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -289,5 +291,117 @@ func writePluginDir(t *testing.T, root string, id string) {
 	writeManifest(t, dir, manifest)
 	if err := os.WriteFile(filepath.Join(dir, "plugin.wasm"), []byte("wasm"), 0o600); err != nil {
 		t.Fatalf("write wasm: %v", err)
+	}
+}
+
+func TestSendCapabilitySharedFixtures(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "plugins", "sdk", "manifestcheck", "testdata", "send_capabilities.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixtures []struct {
+		Name     string
+		Valid    bool
+		Manifest json.RawMessage
+	}
+	if err := json.Unmarshal(data, &fixtures); err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range fixtures {
+		t.Run(fixture.Name, func(t *testing.T) {
+			manifest := hammerheadManifestForTest()
+			err := json.Unmarshal(fixture.Manifest, &manifest)
+			if err == nil {
+				err = ValidateManifest(manifest)
+			}
+			if (err == nil) != fixture.Valid {
+				t.Fatalf("valid=%t, error=%v", fixture.Valid, err)
+			}
+		})
+	}
+}
+
+func TestSendCapabilitiesNegotiation(t *testing.T) {
+	v1 := CapabilityManifest{Name: "prepare_trail_send", Version: "v1", Export: "send_v1"}
+	v2 := CapabilityManifest{Name: "prepare_trail_send", Version: "v2", Export: "send_v2"}
+	withWaypoints := v2
+	withWaypoints.Supports = &CapabilitySupport{Waypoints: &struct{}{}}
+	cases := []struct {
+		name         string
+		capabilities []CapabilityManifest
+		authContexts int
+		protocol     string
+		waypoints    bool
+	}{
+		{name: "no_send"},
+		{name: "legacy", capabilities: []CapabilityManifest{v1}, authContexts: 1, protocol: "v1"},
+		{name: "v2_route_only", capabilities: []CapabilityManifest{v2}, protocol: "v2"},
+		{name: "v2_single_context", capabilities: []CapabilityManifest{withWaypoints}, authContexts: 1, protocol: "v2", waypoints: true},
+		{name: "v2_preferred_after_v1", capabilities: []CapabilityManifest{v1, withWaypoints}, authContexts: 1, protocol: "v2", waypoints: true},
+		{name: "v2_preferred_before_v1", capabilities: []CapabilityManifest{withWaypoints, v1}, authContexts: 1, protocol: "v2", waypoints: true},
+		{name: "ambiguous_v2", capabilities: []CapabilityManifest{withWaypoints}, authContexts: 2},
+		{name: "ambiguous_legacy_fallback", capabilities: []CapabilityManifest{withWaypoints, v1}, authContexts: 2, protocol: "v1"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			manifest := Manifest{Capabilities: test.capabilities, Auth: AuthManifest{Contexts: map[string]AuthContext{}}}
+			for index := 0; index < test.authContexts; index++ {
+				manifest.Auth.Contexts[string(rune('a'+index))] = AuthContext{}
+			}
+			got := SendCapabilities(manifest)
+			if test.protocol == "" {
+				if got != nil {
+					t.Fatalf("unexpected capability: %#v", got)
+				}
+				return
+			}
+			if got == nil || got.Protocol != test.protocol || got.Waypoints != test.waypoints {
+				t.Fatalf("got %#v, want %s / waypoints=%t", got, test.protocol, test.waypoints)
+			}
+		})
+	}
+}
+
+func TestTrailSendV2SharedWire(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "plugins", "sdk", "manifestcheck", "testdata", "send_v2_wire.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Input  json.RawMessage
+		Output json.RawMessage
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	var input TrailSendV2Input
+	var output TrailSendV2Output
+	if err := json.Unmarshal(fixture.Input, &input); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(fixture.Output, &output); err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range []struct {
+		name     string
+		value    any
+		expected json.RawMessage
+	}{{"input", input, fixture.Input}, {"output", output, fixture.Output}} {
+		t.Run(pair.name, func(t *testing.T) {
+			got, err := json.Marshal(pair.value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var gotJSON, expectedJSON any
+			if err := json.Unmarshal(got, &gotJSON); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(pair.expected, &expectedJSON); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(gotJSON, expectedJSON) {
+				t.Fatalf("wire payload changed: got %s, want %s", got, pair.expected)
+			}
+		})
 	}
 }

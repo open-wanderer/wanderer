@@ -283,6 +283,12 @@ func TestHostRequestBudgetConstantsMatchDocumentedContract(t *testing.T) {
 }
 
 func TestWorkerCallFailsWhenPluginSwallowsHostRequestBudgetError(t *testing.T) {
+	t.Run("normal", func(t *testing.T) { testHostRequestBudgetError(t, false) })
+	t.Run("pure_planner", func(t *testing.T) { testHostRequestBudgetError(t, true) })
+}
+
+func testHostRequestBudgetError(t *testing.T, blockHTTP bool) {
+	t.Helper()
 	var workerOutput bytes.Buffer
 	writeWorkerHostRequestForTest(t, &workerOutput)
 	writeWorkerHostRequestForTest(t, &workerOutput)
@@ -302,7 +308,7 @@ func TestWorkerCallFailsWhenPluginSwallowsHostRequestBudgetError(t *testing.T) {
 		requestMaxBytes:  defaultWorkerRequestMaxBytes,
 		responseMaxBytes: defaultWorkerResponseMaxBytes,
 	}
-	outcome := session.call(context.Background(), "list_routes_v1", nil, RuntimeCallOptions{MaxHostRequests: 1})
+	outcome := session.call(context.Background(), "fixture_export", nil, RuntimeCallOptions{MaxHostRequests: 1, BlockHostHTTP: blockHTTP})
 	var budgetErr HostRequestBudgetError
 	if !errors.As(outcome.err, &budgetErr) || budgetErr.Limit != 1 {
 		t.Fatalf("error = %v, want HostRequestBudgetError with limit 1", outcome.err)

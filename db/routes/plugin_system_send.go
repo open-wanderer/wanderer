@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 
+	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
@@ -19,9 +21,11 @@ import (
 )
 
 type pluginSystemTrailSendRequest struct {
-	PluginID string `json:"pluginId"`
-	TrailID  string `json:"trailId"`
-	Share    string `json:"share,omitempty"`
+	PluginID         string `json:"pluginId"`
+	TrailID          string `json:"trailId"`
+	Share            string `json:"share,omitempty"`
+	Protocol         string `json:"protocol,omitempty"`
+	IncludeWaypoints bool   `json:"includeWaypoints,omitempty"`
 }
 
 type pluginSystemTrailSendInput struct {
@@ -47,6 +51,13 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	if data.PluginID == "" || data.TrailID == "" {
 		return apis.NewBadRequestError("pluginId and trailId are required", nil)
 	}
+	version := cmp.Or(data.Protocol, "v1")
+	if version != "v1" && version != "v2" {
+		return apis.NewBadRequestError("unsupported send protocol", nil)
+	}
+	if data.IncludeWaypoints && version != "v2" {
+		return apis.NewBadRequestError("waypoints require send protocol v2", nil)
+	}
 
 	instance, err := e.App.FindFirstRecordByFilter(
 		"plugin_instances",
@@ -56,10 +67,17 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	if err != nil {
 		return apis.NewBadRequestError("no enabled plugin instance configured for this plugin", nil)
 	}
-
-	plugin, capability, err := localPluginCapability(e.App, data.PluginID, "prepare_trail_send", "v1")
+	plugin, capability, err := localPluginCapability(e.App, data.PluginID, "prepare_trail_send", version)
 	if err != nil {
 		return err
+	}
+	if version == "v2" {
+		if !plugin.Manifest.HasUnambiguousV2SendAuth() {
+			return apis.NewBadRequestError("send auth context is ambiguous", nil)
+		}
+		if data.IncludeWaypoints && !capability.SupportsSendWaypoints() {
+			return apis.NewBadRequestError("feature_not_supported", nil)
+		}
 	}
 
 	trail, err := e.App.FindRecordById("trails", data.TrailID)
@@ -68,6 +86,25 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	}
 	if !util.TrailViewableByUser(e.App, trail, e.Auth.Id, data.Share) {
 		return apis.NewForbiddenError("not allowed to send this trail", nil)
+	}
+	// Acquire in the same order as sync (instance, then worker). Sending does
+	// not consume a sync slot, but must not race another operation on its own
+	// connection, including a v1 send that may refresh stored OAuth credentials.
+	unlock, ok := pluginsystem.TryLockInstance(instance.Id)
+	if !ok {
+		const msg = "plugin instance is busy"
+		return apis.NewApiError(http.StatusConflict, msg, validation.Errors{"operation": validation.NewError("plugin_instance_busy", msg)})
+	}
+	defer unlock()
+
+	// The lookup above could have raced a sync or a settings write before we
+	// took the lock. Read the latest config and credentials before any export.
+	instance, err = e.App.FindRecordById("plugin_instances", instance.Id)
+	if err != nil || !instance.GetBool("enabled") || instance.GetString("user") != e.Auth.Id || instance.GetString("plugin_id") != plugin.Manifest.ID {
+		return apis.NewBadRequestError("no enabled plugin instance configured for this plugin", nil)
+	}
+	if version == "v2" {
+		return pluginSystemTrailSendV2(e, data, instance, trail, plugin, capability)
 	}
 
 	gpx, err := util.ReadTrailGPX(e.App, trail)
@@ -113,9 +150,7 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		_ = session.Close(context.Background())
-	}()
+	defer session.Close(e.Request.Context())
 	output, err := session.Call(e.Request.Context(), capability.Export, inputBytes, pluginsystem.RuntimeCallOptions{MaxHostRequests: pluginsystem.TrailSendMaxHostRequestsPerCall})
 	if err != nil {
 		return err
