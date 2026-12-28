@@ -42,7 +42,7 @@ export async function withListPreviews(pb: Client, items: FeedItem[]): Promise<F
         const pages = await Promise.all(groups.map((group) => pb.collection(Collection.trails).getFullList<Trail>({
             filter: group.map((id) => pb.filter("id = {:id}", { id })).join(" || "),
             expand: "author",
-            fields: "id,collectionId,name,distance,elevation_gain,photos,thumbnail,expand.author.preferred_username,expand.author.domain",
+            fields: "id,iri,collectionId,name,distance,elevation_gain,photos,thumbnail,expand.author.preferred_username,expand.author.domain",
             requestKey: null,
         })));
         trails = pages.flat();

@@ -14,6 +14,17 @@ import { ClientResponseError, type ListResult } from 'pocketbase';
 const MAX_REMOTE_FEED_BYTES = 8 * 1024 * 1024;
 
 /**
+ * A trail in a remote feed may belong to a third instance, or to this one. Links
+ * combine its author's handle with its id there, not with the id of the remote's copy.
+ */
+function useOriginalId(trail: Trail | undefined) {
+    const id = trail?.iri?.match(/\/api\/v1\/trail\/([^/?#]+)$/)?.[1]
+    if (trail && id) {
+        trail.id = id
+    }
+}
+
+/**
  * @swagger
  * /api/v1/profile/{handle}/feed:
  *   get:
@@ -88,13 +99,7 @@ export async function GET(event: RequestEvent) {
                         `${origin}/api/v1/files/trails/${f.item}/${p}`
                     )
                 } else if (f.type == "summit_log") {
-                    // The trail may belong to a third instance, or to this one. Links combine its
-                    // author's handle with its id there, not with the id of the remote's copy.
-                    const trail = (f.expand?.item as SummitLog | undefined)?.expand?.trail
-                    const id = trail?.iri?.match(/\/api\/v1\/trail\/([^/?#]+)$/)?.[1]
-                    if (trail && id) {
-                        trail.id = id
-                    }
+                    useOriginalId((f.expand?.item as SummitLog | undefined)?.expand?.trail)
                 } else if (f.type == "list") {
                     const list = f.expand.item as List
                     if (list.avatar) {
@@ -102,6 +107,8 @@ export async function GET(event: RequestEvent) {
                     }
                     list.preview_trails?.forEach(trail => {
                         trail.photos = trail.photos?.map(p => `${origin}/api/v1/files/trails/${trail.id}/${p}`) ?? []
+                        // After the photos, which are read from the remote's copy.
+                        useOriginalId(trail)
                     })
                 }
             })
