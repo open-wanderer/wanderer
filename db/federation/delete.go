@@ -584,7 +584,7 @@ func processDeleteTrailActivity(app core.App, actor *core.Record, activity pub.A
 		rememberInboxRetractionItem(key, inboxRetractionItem{collection: "trails", id: trail.Id})
 	}
 
-	err = util.DeleteFromFeed(app, trail.Id)
+	err = util.DeleteFromFeed(app, trail.Id, util.TrailFeed)
 	if err != nil {
 		return err
 	}
@@ -650,7 +650,7 @@ func processDeleteListActivity(app core.App, actor *core.Record, activity pub.Ac
 		rememberInboxRetractionItem(key, inboxRetractionItem{collection: "lists", id: list.Id})
 	}
 
-	err = util.DeleteFromFeed(app, list.Id)
+	err = util.DeleteFromFeed(app, list.Id, util.ListFeed)
 	if err != nil {
 		return err
 	}

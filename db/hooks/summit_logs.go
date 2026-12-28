@@ -106,7 +106,7 @@ func DeleteSummitLogHandler(client meilisearch.ServiceManager) func(e *core.Reco
 		err := errors.Join(
 			federation.CreateSummitLogDeleteActivity(e.App, e.Record),
 			federation.StripObjectActivities(e.App, e.Record.GetString("iri")),
-			util.DeleteFromFeed(e.App, e.Record.Id),
+			util.DeleteFromFeed(e.App, e.Record.Id, util.SummitLogFeed),
 		)
 		if err != nil {
 			return err

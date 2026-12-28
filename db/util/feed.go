@@ -71,8 +71,10 @@ func InsertIntoFeed(app core.App, actorId string, authorId string, itemId string
 	return record, nil
 }
 
-func DeleteFromFeed(app core.App, itemId string) error {
-	records, err := app.FindAllRecords("feed", dbx.HashExp{"item": itemId})
+// DeleteFromFeed removes an item from every actor's feed. Entries of another
+// feed type that share the item's id belong to a different record and stay.
+func DeleteFromFeed(app core.App, itemId string, feedType FeedType) error {
+	records, err := app.FindAllRecords("feed", dbx.HashExp{"item": itemId, "type": string(feedType)})
 	if err != nil {
 		return err
 	}
