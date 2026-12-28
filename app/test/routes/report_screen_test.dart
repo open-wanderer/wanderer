@@ -353,6 +353,28 @@ void main() {
       expect(puts(), isEmpty);
     });
 
+    for (final (name, size, textScale) in const [
+      ('a phone', Size(402, 874), 1.0),
+      ('a phone at 200 percent', Size(402, 874), 2.0),
+      ('a small phone at 200 percent', Size(320, 568), 2.0),
+      ('a phone on its side', Size(874, 402), 1.0),
+    ]) {
+      testWidgets('an empty form shows the category line on $name', (
+        tester,
+      ) async {
+        await pumpReport(tester, size: size, textScale: textScale);
+
+        await send(tester);
+        await tester.pumpAndSettle();
+
+        final view = tester.getRect(find.byType(SingleChildScrollView).first);
+        final line = tester.getRect(find.text('Choose what is wrong.'));
+        expect(line.top, greaterThanOrEqualTo(view.top));
+        expect(line.bottom, lessThanOrEqualTo(view.bottom));
+        expect(focused(tester, categoryRow('Spam')), isTrue);
+      });
+    }
+
     testWidgets('a category alone leaves only the comment line and its focus', (
       tester,
     ) async {

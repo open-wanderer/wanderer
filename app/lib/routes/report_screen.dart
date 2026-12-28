@@ -102,6 +102,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     for (final category in ReportCategory.values)
       category: FocusNode(debugLabel: 'report category ${category.name}'),
   };
+  final _categoryGroup = GlobalKey(debugLabel: 'report category group');
   final _commentFocus = FocusNode(debugLabel: 'report comment');
   final _sendFocus = FocusNode(debugLabel: 'send report');
   final _imageAddFocus = FocusNode(debugLabel: 'report image add');
@@ -183,12 +184,13 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   }
 
   /// Moves focus to [node] once the form has been rebuilt with its inputs
-  /// enabled again, and scrolls it into view.
-  void _focusAndReveal(FocusNode? node) {
+  /// enabled again, and scrolls it into view. [from] names a widget around
+  /// [node] to scroll to instead, for a message that stands above the input.
+  void _focusAndReveal(FocusNode? node, {GlobalKey? from}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || node == null || node.context == null) return;
       node.requestFocus();
-      Scrollable.ensureVisible(node.context!);
+      Scrollable.ensureVisible(from?.currentContext ?? node.context!);
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -269,7 +271,10 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       _commentFailure = commentMissing ? ReportFailure.commentRequired : null;
     });
     if (category == null) {
-      _focusAndReveal(_categoryFocus[ReportCategory.values.first]);
+      _focusAndReveal(
+        _categoryFocus[ReportCategory.values.first],
+        from: _categoryGroup,
+      );
       return;
     }
     if (commentMissing) {
@@ -422,6 +427,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       _TargetBox(target: widget.target),
       const SizedBox(height: 24),
       ReportCategoryGroup(
+        key: _categoryGroup,
         value: _category,
         focusNodes: _categoryFocus,
         enabled: !_sending,
