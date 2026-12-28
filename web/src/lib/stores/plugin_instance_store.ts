@@ -6,6 +6,20 @@ import { currentUser } from "./user_store";
 
 export const pluginInstances: Writable<PluginInstance[]> = writable([]);
 
+export const SEND_WAYPOINTS_KEY = "sendWaypoints";
+
+export function instanceSendWaypoints(
+    instance: PluginInstance | undefined,
+    userId: string | undefined,
+    pluginId: string,
+): boolean | undefined {
+    if (!userId || !instance?.id || instance.user !== userId || instance.plugin_id !== pluginId) return;
+    const host = instance.config?.host;
+    if (!host || typeof host !== "object" || Array.isArray(host)) return;
+    const value = (host as Record<string, unknown>)[SEND_WAYPOINTS_KEY];
+    return typeof value === "boolean" ? value : undefined;
+}
+
 export async function plugin_instances_index(
     f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch,
 ) {
@@ -49,8 +63,22 @@ export async function plugin_instances_create(
     return (await r.json()) as PluginInstance;
 }
 
+export async function readScopedPluginInstance(
+    target: { id: string; user: string; plugin_id: string },
+): Promise<PluginInstance> {
+    if (get(currentUser)?.id !== target.user) throw Error("Plugin instance owner changed");
+    const r = await fetch("/api/v1/plugin-instance/" + target.id, { cache: "no-store" });
+    if (!r.ok) throw new APIError(r.status, r.statusText);
+    const instance: PluginInstance = await r.json();
+    if (get(currentUser)?.id !== target.user || instance.id !== target.id ||
+        instance.user !== target.user || instance.plugin_id !== target.plugin_id) {
+        throw Error("Plugin instance scope changed");
+    }
+    return instance;
+}
+
 export async function plugin_instances_update(
-    instance: PluginInstance,
+    instance: Partial<PluginInstance>,
     f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch,
 ) {
     if (!instance.id) {

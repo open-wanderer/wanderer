@@ -1,5 +1,7 @@
 package sdk
 
+import "encoding/json"
+
 const (
 	HostRequestBodyTypeJSON      = "json"
 	HostRequestBodyTypeForm      = "form"
@@ -212,4 +214,81 @@ type TrailSendInput struct {
 
 type TrailSendPlan struct {
 	Request HostRequestSpec `json:"request"`
+}
+
+type TrailSendWaypoint struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Lat         float64  `json:"lat"`
+	Lon         float64  `json:"lon"`
+	Ele         *float64 `json:"ele,omitempty"`
+	Icon        string   `json:"icon,omitempty"`
+}
+
+type TrailSendRequested struct {
+	Waypoints bool `json:"waypoints"`
+}
+
+type TrailSendV2Input struct {
+	Instance         InstanceRef         `json:"instance"`
+	Auth             map[string]any      `json:"auth,omitempty"`
+	Config           map[string]any      `json:"config,omitempty"`
+	Name             string              `json:"name,omitempty"`
+	Trail            Track               `json:"trail"`
+	Waypoints        []TrailSendWaypoint `json:"waypoints"`
+	Requested        TrailSendRequested  `json:"requested"`
+	State            json.RawMessage     `json:"state,omitempty"`
+	PreviousResponse *TrailSendResponse  `json:"previousResponse,omitempty"`
+	PreviousError    *TrailSendStepError `json:"previousError,omitempty"`
+}
+
+type TrailSendResponse struct {
+	Status       int                 `json:"status"`
+	HeaderValues map[string][]string `json:"headerValues,omitempty"`
+	BodyBase64   string              `json:"bodyBase64,omitempty"`
+}
+
+type TrailSendStepError struct {
+	Code      string `json:"code"`
+	Execution string `json:"execution"`
+}
+
+type TrailSendV2Output struct {
+	State       json.RawMessage  `json:"state,omitempty"`
+	NextRequest *HostRequestSpec `json:"nextRequest,omitempty"`
+	Result      *TrailSendResult `json:"result,omitempty"`
+	Progress    *TrailSendResult `json:"progress,omitempty"`
+}
+
+type TrailSendRemoteResource struct {
+	ID  string `json:"id"`
+	URL string `json:"url,omitempty"`
+}
+
+type TrailSendComponentResult struct {
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type TrailSendWaypointResult struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type TrailSendWaypointCounts struct {
+	Requested   int `json:"requested"`
+	Transferred int `json:"transferred"`
+	Skipped     int `json:"skipped"`
+	Unknown     int `json:"unknown"`
+}
+
+type TrailSendResult struct {
+	Status          string                    `json:"status"`
+	RemoteResource  *TrailSendRemoteResource  `json:"remoteResource,omitempty"`
+	Route           TrailSendComponentResult  `json:"route"`
+	WaypointResults []TrailSendWaypointResult `json:"waypointResults"`
+	WaypointCounts  TrailSendWaypointCounts   `json:"waypointCounts"`
+	Warnings        []string                  `json:"warnings,omitempty"`
 }

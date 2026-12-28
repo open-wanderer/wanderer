@@ -15,8 +15,11 @@
         pluginInstances,
         plugin_instances_update,
         plugin_sync,
+        readScopedPluginInstance,
     } from "#lib/stores/plugin_instance_store.ts";
+    import { supportsWaypointSend } from "#lib/stores/plugin_store.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
     import {
         pluginDescription as localizedPluginDescription,
         pluginInformation as localizedPluginInformation,
@@ -47,6 +50,8 @@
     let categoryRemapConfirmModal: ConfirmModal | undefined = $state();
     let selectedPlugin: PluginProvider | undefined = $state();
     let infoPlugin: PluginProvider | undefined = $state();
+    let ownerId = $derived($currentUser === undefined ? data.user?.id : $currentUser?.id);
+    let settingsOpenRequest = 0;
     let pendingCategoryRemap:
         | {
               instanceId: string;
@@ -55,12 +60,14 @@
               backfilledSinceMapping: number;
               backfilledOnly: boolean;
               beforeSave?: boolean;
-              onresolve?: (confirmed: boolean) => void;
+              dismissal?: { id: string; user: string; plugin_id: string; mapping: string };
+              onresolve?: (confirmed: boolean, apply?: boolean) => void;
           }
         | undefined = $state();
     let currentTheme: "dark" | "light" = $state("light");
-    const applyRemapAfterSave = new Set<string>();
-    const suppressRemapPromptAfterSave = new Set<string>();
+    // A confirmation belongs to the submitted form, not a future save of
+    // this instance if the fresh settings read fails or the form is replaced.
+    const applyRemapAfterSave = new WeakSet<Partial<PluginInstance>>();
     let pluginGroups = $derived.by(() => {
         const groups: { type: PluginProvider["type"]; plugins: PluginProvider[] }[] = [];
         for (const plugin of plugins) {
@@ -109,16 +116,16 @@
     });
 
     async function savePluginInstance(instance: Partial<PluginInstance>) {
+        const owner = ownerId;
         let saved: PluginInstance;
         try {
             if (instance.id) {
-                saved = await plugin_instances_update(
-                    instance as PluginInstance,
-                );
+                saved = await plugin_instances_update(instance);
             } else {
                 saved = await plugin_instances_create(instance);
             }
 
+            if (owner !== ownerId) return saved;
             instances = replaceInstance(saved);
 
             show_toast({
@@ -137,8 +144,8 @@
             throw e;
         }
 
-        if (saved.id && applyRemapAfterSave.has(saved.id)) {
-            applyRemapAfterSave.delete(saved.id);
+        if (saved.id && applyRemapAfterSave.has(instance)) {
+            applyRemapAfterSave.delete(instance);
             try {
                 await applyCategoryRemap(saved.id);
             } catch (e) {
@@ -148,8 +155,6 @@
                     type: "error",
                 });
             }
-        } else if (saved.id && suppressRemapPromptAfterSave.has(saved.id)) {
-            suppressRemapPromptAfterSave.delete(saved.id);
         }
         return saved;
     }
@@ -179,7 +184,7 @@
 
         try {
             const saved = await plugin_instances_update({
-                ...instance,
+                id: instance.id,
                 enabled: value,
                 status: plugin.auth.type === "oauth2" || value ? "configured" : "disabled",
             });
@@ -212,13 +217,16 @@
         plugin: PluginProvider | undefined,
         options: { backfilledOnly?: boolean } = {},
     ) {
-        if (!instance.id || !plugin) {
+        if (!instance.id || !plugin || instance.user !== ownerId) {
             return;
         }
+        const dismissal = options.backfilledOnly
+            ? { id: instance.id, user: instance.user, plugin_id: instance.plugin_id, mapping: mappingVersion(instance) }
+            : undefined;
         try {
             const preview = await plugin_category_remap_preview(instance.id);
             const backfilledSinceMapping = preview.backfilledSinceMapping ?? 0;
-            if (preview.count <= 0 || (options.backfilledOnly && backfilledSinceMapping <= 0)) {
+            if (ownerId !== instance.user || preview.count <= 0 || (options.backfilledOnly && backfilledSinceMapping <= 0)) {
                 return;
             }
             pendingCategoryRemap = {
@@ -227,6 +235,7 @@
                 count: preview.count,
                 backfilledSinceMapping,
                 backfilledOnly: options.backfilledOnly ?? false,
+                dismissal,
             };
             await tick();
             categoryRemapConfirmModal?.openModal();
@@ -255,12 +264,7 @@
             return;
         }
         if (pendingCategoryRemap.beforeSave) {
-            if (pendingCategoryRemap.count > 0) {
-                applyRemapAfterSave.add(pendingCategoryRemap.instanceId);
-            } else {
-                suppressRemapPromptAfterSave.add(pendingCategoryRemap.instanceId);
-            }
-            pendingCategoryRemap.onresolve?.(true);
+            pendingCategoryRemap.onresolve?.(true, pendingCategoryRemap.count > 0);
             pendingCategoryRemap = undefined;
             return;
         }
@@ -281,53 +285,54 @@
         if (!pendingCategoryRemap?.beforeSave) {
             return;
         }
-        suppressRemapPromptAfterSave.add(pendingCategoryRemap.instanceId);
         pendingCategoryRemap.onresolve?.(true);
         pendingCategoryRemap = undefined;
     }
 
+    function mappingVersion(instance: PluginInstance) {
+        const host = instance.config?.host as Record<string, unknown> | undefined;
+        return JSON.stringify([host?.categoryMappingUpdatedAt, host?.categoryMapping]);
+    }
+
     async function dismissCategoryRemap() {
-        if (!pendingCategoryRemap) {
+        const pending = pendingCategoryRemap;
+        pendingCategoryRemap = undefined;
+        if (!pending) return;
+        if (pending.beforeSave) {
+            pending.onresolve?.(false);
             return;
         }
-        if (pendingCategoryRemap.beforeSave) {
-            pendingCategoryRemap.onresolve?.(false);
-            pendingCategoryRemap = undefined;
-            return;
-        }
-        const instance = instances.find(
-            (candidate) => candidate.id === pendingCategoryRemap?.instanceId,
-        );
-        if (!instance || !pendingCategoryRemap.backfilledOnly) {
-            pendingCategoryRemap = undefined;
-            return;
-        }
+        const target = pending.dismissal;
+        if (!target || target.user !== ownerId) return;
 
         try {
+            const latest = await readScopedPluginInstance(target);
+            if (target.user !== ownerId || !instances.some((item) =>
+                item.id === target.id && item.user === target.user && item.plugin_id === target.plugin_id)) return;
+            if (mappingVersion(latest) !== target.mapping) return;
             const saved = await plugin_instances_update({
-                ...instance,
+                id: target.id,
                 config: {
-                    ...(instance.config ?? {}),
+                    ...(latest.config ?? {}),
                     host: {
-                        ...((instance.config?.host as Record<string, unknown> | undefined) ?? {}),
+                        ...((latest.config?.host as Record<string, unknown> | undefined) ?? {}),
                         categoryRemapDismissedAt: new Date().toISOString(),
                     },
                 },
             });
-            instances = replaceInstance(saved);
+            if (target.user === ownerId) instances = replaceInstance(saved);
         } catch (e) {
+            if (target.user !== ownerId) return;
             show_toast({
                 text: $_("plugin-category-remap-dismiss-error"),
                 icon: "close",
                 type: "error",
             });
-        } finally {
-            pendingCategoryRemap = undefined;
         }
     }
 
     function instanceForPlugin(plugin: PluginProvider) {
-        return instances.find((instance) => instance.plugin_id == plugin.id);
+        return instances.find((instance) => instance.plugin_id === plugin.id && instance.user === ownerId);
     }
 
     function pluginForInstance(instance: PluginInstance) {
@@ -368,6 +373,7 @@
 
         try {
             const preview = await plugin_category_remap_preview(candidate.id, candidate.config);
+            if (candidate.user !== ownerId) return false;
 
             let resolvePrompt: (confirmed: boolean) => void = () => {};
             const result = new Promise<boolean>((resolve) => {
@@ -380,7 +386,10 @@
                 backfilledSinceMapping: 0,
                 backfilledOnly: false,
                 beforeSave: true,
-                onresolve: resolvePrompt,
+                onresolve: (confirmed, apply) => {
+                    if (confirmed && apply) applyRemapAfterSave.add(candidate);
+                    resolvePrompt(confirmed);
+                },
             };
             await tick();
             categoryRemapConfirmModal?.openModal();
@@ -438,9 +447,25 @@
     }
 
     async function openPluginSettings(plugin: PluginProvider) {
+        const request = ++settingsOpenRequest;
+        const owner = $currentUser?.id;
+        if (supportsWaypointSend(plugin)) {
+            const beforeRefresh = instances;
+            try {
+                const refreshed = await plugin_instances_index((url, options) => fetch(url, { ...options, cache: "no-store" }));
+                if (request !== settingsOpenRequest || owner !== $currentUser?.id) return;
+                if (instances === beforeRefresh) instances = refreshed;
+                else pluginInstances.set(instances);
+            } catch {
+                if (request === settingsOpenRequest && owner === $currentUser?.id) {
+                    show_toast({ text: $_("plugin-settings-load-failed"), icon: "close", type: "error" });
+                }
+                return;
+            }
+        }
         selectedPlugin = plugin;
         await tick();
-        pluginSettingsModal?.openModal();
+        if (request === settingsOpenRequest && owner === $currentUser?.id) pluginSettingsModal?.openModal();
     }
 
     async function openPluginInfo(plugin: PluginProvider) {
@@ -565,7 +590,7 @@
 
     function pluginSettingsModalKey(plugin: PluginProvider) {
         const instance = instanceForPlugin(plugin);
-        return `${plugin.id}:${instance?.id ?? "new"}:${JSON.stringify(instance?.config ?? {})}`;
+        return JSON.stringify([ownerId, plugin.id, instance?.id]);
     }
 
 </script>

@@ -28,6 +28,8 @@ var instanceHostConfigKeys = []string{
 
 var instanceMergeConfigKeys = []string{"enabled"}
 
+const sendWaypointsKey = "sendWaypoints"
+
 func EffectiveConfig(app core.App, pluginID string, instance *core.Record) map[string]any {
 	instanceConfig := map[string]any{}
 	if instance != nil {
@@ -51,6 +53,9 @@ func InstanceConfigOverrides(config map[string]any) map[string]any {
 		return projected
 	}
 	projectedHost := projectConfigKeys(hostConfig, instanceHostConfigKeys)
+	if sendWaypoints, ok := hostConfig[sendWaypointsKey].(bool); ok {
+		projectedHost[sendWaypointsKey] = sendWaypoints
+	}
 	if mergeConfig := projectNestedConfig(hostConfig, "merge", instanceMergeConfigKeys); mergeConfig != nil {
 		projectedHost["merge"] = mergeConfig
 	}
@@ -65,12 +70,18 @@ func InstanceConfigOverrides(config map[string]any) map[string]any {
 // connector config is never copied into a user-owned record.
 func MergeInstanceConfigDefaults(defaults map[string]any, current map[string]any) map[string]any {
 	merged := InstanceConfigOverrides(defaults)
+	// Sharing waypoint data is an explicit instance choice, never a default.
+	delete(HostConfig(merged), sendWaypointsKey)
+	if len(HostConfig(merged)) == 0 {
+		delete(merged, "host")
+	}
 	pluginsystem.MergePluginConfig(merged, InstanceConfigOverrides(current))
 	return merged
 }
 
 func mergeEffectiveConfig(installed map[string]any, instance map[string]any) map[string]any {
 	merged := pluginsystem.CloneJSONMap(installed)
+	delete(HostConfig(merged), sendWaypointsKey)
 	pluginsystem.MergePluginConfig(merged, InstanceConfigOverrides(instance))
 	return merged
 }
