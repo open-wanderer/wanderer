@@ -63,8 +63,8 @@ func TestReadTrailGPXWithLimit(t *testing.T) {
 	if got, err := ReadTrailGPXWithLimit(app, trail, int64(len(gpx))); err != nil || string(got) != gpx {
 		t.Fatalf("read at the limit = %q, %v", got, err)
 	}
-	if got, err := ReadTrailGPXWithLimit(app, trail, int64(len(gpx)-1)); err == nil || got != nil {
-		t.Fatalf("oversized file was accepted: %q, %v", got, err)
+	if got, err := ReadTrailGPXWithLimit(app, trail, int64(len(gpx)-1)); !errors.Is(err, ErrTrailGPXTooLarge) || got != nil {
+		t.Fatalf("oversized file = %q, %v; want the size error", got, err)
 	}
 }
 

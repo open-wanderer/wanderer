@@ -5,7 +5,9 @@ import de from "#lib/i18n/locales/de.json";
 import en from "#lib/i18n/locales/en.json";
 import type { PluginInstance } from "#lib/models/plugin_instance.ts";
 import type { PluginProvider } from "#lib/models/plugin_provider.ts";
+import type { User } from "#lib/models/user.ts";
 import { pluginInstances } from "#lib/stores/plugin_instance_store.ts";
+import { currentUser } from "#lib/stores/user_store.ts";
 import Page from "./+page.svelte";
 
 vi.mock("$app/env/public", () => ({
@@ -75,6 +77,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+    currentUser.set({ id: incomplete.user } as User);
     locale.set("en");
     vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => {
         if (url === remapPreview) return Response.json({ count: 0 });
@@ -85,6 +88,7 @@ beforeEach(() => {
 afterEach(async () => {
     await Promise.all(mounted.splice(0).map((component) => unmount(component)));
     pluginInstances.set([]);
+    currentUser.set(null);
     document.body.replaceChildren();
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -170,6 +174,10 @@ it("hides the warning during a new sync, restores it after polling, and hides it
 
     toggle.click();
     await vi.waitFor(() => expect(getSyncButton()).toBeNull());
+    const toggleRequest = vi.mocked(fetch).mock.calls.find(([url]) => url === `/api/v1/plugin-instance/${incomplete.id}`);
+    expect(JSON.parse(String(toggleRequest?.[1]?.body))).toEqual({
+        id: incomplete.id, enabled: false, status: "configured",
+    });
     expect(toggle.checked).toBe(false);
     expect(card.textContent).not.toContain(warning);
 });
@@ -190,6 +198,7 @@ it("keeps a queued sync busy and polling after ignoring the category remap", asy
     let polls = 0;
     vi.mocked(fetch).mockImplementation(async (url, options) => {
         if (url === remapPreview) return Response.json({ count: 1, backfilledSinceMapping: 1 });
+        if (url === updateUrl && options?.method !== "POST") return Response.json(saved);
         if (url === updateUrl) {
             const { config } = JSON.parse(String(options?.body));
             saved = { ...saved, config };
@@ -219,10 +228,10 @@ it("keeps a queued sync busy and polling after ignoring the category remap", asy
         expect(ignore).toBeDefined();
         ignore!.click();
         await vi.waitFor(() => expect(getDialog()).toBeNull());
-        expect(fetch).toHaveBeenCalledWith(updateUrl, expect.objectContaining({
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(updateUrl, expect.objectContaining({
             method: "POST",
             body: expect.stringContaining('"categoryRemapDismissedAt":'),
-        }));
+        })));
         expect(getSyncButton()?.disabled).toBe(true);
         expect(card.textContent).not.toContain(warning);
 
@@ -239,5 +248,82 @@ it("keeps a queued sync busy and polling after ignoring the category remap", asy
     } finally {
         dialogPrototype.showModal = showModal;
         dialogPrototype.close = close;
+    }
+});
+
+it.each([
+    { old: true, remote: false, action: "ignore" },
+    { old: undefined, remote: true, action: "escape" },
+    { old: true, remote: false, action: "failed read" },
+    { old: true, remote: false, action: "changed mapping" },
+    { old: true, remote: false, action: "mismatched record" },
+])("keeps the server waypoint choice on a stale category dismissal ($action)", async ({ old, remote, action }) => {
+    const proto = HTMLDialogElement.prototype;
+    const { showModal, close } = proto;
+    proto.showModal = function () { this.open = true; };
+    proto.close = function () { this.open = false; };
+    vi.stubGlobal("scrollTo", vi.fn());
+    const mapping = { hiking: { category: "test-category" } };
+    const initial = { ...incomplete, config: { host: {
+        sendWaypoints: old, categoryMapping: mapping, categoryMappingUpdatedAt: "2026-01-02T00:00:00Z",
+    } } };
+    const fresh = {
+        ...initial,
+        user: action === "mismatched record" ? "other-user" : initial.user,
+        config: { plugin: { custom: "updated" }, host: {
+            sendWaypoints: remote, categoryMapping: mapping, privacy: "settings",
+            categoryMappingUpdatedAt: action === "changed mapping" ? "2026-01-03T00:00:00Z" : initial.config.host.categoryMappingUpdatedAt,
+        } },
+    };
+    const url = `/api/v1/plugin-instance/${initial.id}`;
+    const writes: Record<string, any>[] = [];
+    const saved = vi.fn();
+    vi.mocked(fetch).mockImplementation(async (input, options) => {
+        if (input === remapPreview) return Response.json({ count: 1, backfilledSinceMapping: 1 });
+        if (input === url && options?.cache === "no-store") {
+            return action === "failed read" ? new Response(null, { status: 503 }) : Response.json(fresh);
+        }
+        if (input === url && options?.method === "POST") {
+            const write = JSON.parse(String(options.body));
+            writes.push(write);
+            saved();
+            return Response.json({ ...fresh, config: write.config, status: "needs_reauth" });
+        }
+        throw new Error(`Unexpected plugin request: ${input}`);
+    });
+    try {
+        const card = renderPage(initial);
+        const getDialog = () => card.querySelector<HTMLDialogElement>("dialog#plugin-category-remap-confirm");
+        await vi.waitFor(() => expect(getDialog()?.open).toBe(true));
+        if (action === "escape") {
+            getDialog()!.open = false;
+            getDialog()!.dispatchEvent(new Event("close"));
+        } else {
+            [...getDialog()!.querySelectorAll("button")].find(
+                (button) => button.textContent?.trim() === en["plugin-category-remap-ignore"],
+            )!.click();
+        }
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(url, { cache: "no-store" }));
+        await vi.waitFor(() => expect(getDialog()).toBeNull());
+        if (action === "ignore" || action === "escape") {
+            await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+            expect(writes).toEqual([{ id: initial.id, config: {
+                ...fresh.config, host: { ...fresh.config.host, categoryRemapDismissedAt: expect.any(String) },
+            } }]);
+            await vi.waitFor(() => expect(card.querySelector<HTMLInputElement>(".plugin-card-toggle input")?.disabled).toBe(true));
+        } else {
+            const { show_toast } = await import("#lib/stores/toast_store.svelte.ts");
+            if (action !== "changed mapping") {
+                await vi.waitFor(() => expect(show_toast).toHaveBeenCalledWith(expect.objectContaining({
+                    text: en["plugin-category-remap-dismiss-error"],
+                })));
+            }
+            // Let the mocked response body and dismissal continuation settle.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            expect(writes).toEqual([]);
+        }
+    } finally {
+        proto.showModal = showModal;
+        proto.close = close;
     }
 });
