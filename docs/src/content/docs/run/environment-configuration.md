@@ -45,8 +45,9 @@ Since we use an unmodified installation of meilisearch you can use all variables
 | OIDC2_TRUST_EMAIL              | Same as `OIDC_TRUST_EMAIL`, for the `oidc2` provider                                                              | false                |
 | OIDC3_TRUST_EMAIL              | Same as `OIDC_TRUST_EMAIL`, for the `oidc3` provider                                                              | false                |
 | REGION_ARCHIVE_CRON_SCHEDULE   | Valid cron expression (UTC). Sets when offline [region archives](/run/backend-configuration/region-catalogue) are rebuilt | 0 3 * * *             |
-| REGION_ARCHIVE_EXTRACT_TIMEOUT | Maximum duration a single region archive extraction may take, as a Go duration string (e.g. `45m`)                | 30m                   |
+| REGION_ARCHIVE_EXTRACT_TIMEOUT | Maximum duration a single archive extraction may take, as a Go duration string (e.g. `45m`)                       | 30m                   |
 | REGION_ARCHIVE_REBUILD_DAYS    | Age in days at which a region's vector archive is rebuilt from a newer Protomaps build                            | 7                     |
+| REGION_ARCHIVE_WORLD           | `true` or `false`. Set to `false` to skip building the [world map archive](/run/backend-configuration/region-catalogue#world-map-archive), a download of about 45 MB from `build.protomaps.com` at the first start. An existing file is still served | true                  |
 
 Manual sync limits apply within one backend process. Restarting it resets the cooldowns.
 
