@@ -46,6 +46,20 @@ describe("withListPreviews", () => {
         expect(items.map((entry) => listOf(entry).expand?.trails)).toEqual([undefined, undefined]);
     });
 
+    it("previews every list of a page with more trails than one filter may name", async () => {
+        const trailsOf = (l: number) => Array.from({ length: 8 }, (_, t) => `trail${String(l * 8 + t).padStart(10, "0")}`);
+        const items = Array.from({ length: 50 }, (_, l) => listEntry(`l${l}`, trailsOf(l)));
+        const { pb, requests } = fakePb(items.flatMap((_, l) => trailsOf(l)));
+
+        await withListPreviews(pb, items);
+
+        expect(items.map(previewOf)).toEqual(items.map((_, l) => trailsOf(l).slice(0, 4)));
+        for (const filter of requests) {
+            expect(Buffer.byteLength(filter)).toBeLessThanOrEqual(3500);
+            expect(filter.split(" || ").length).toBeLessThanOrEqual(200);
+        }
+    });
+
     it("leaves pages without list trails alone", async () => {
         const { pb, requests } = fakePb([]);
         const trail = { id: "t1", type: "trail", item: "t1", expand: { item: { id: "t1" } } } as unknown as FeedItem;

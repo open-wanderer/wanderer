@@ -11,12 +11,16 @@ export const LIST_PREVIEW_TRAILS = 4;
 // read than are shown.
 const CANDIDATES = LIST_PREVIEW_TRAILS * 2;
 
+// PocketBase rejects filters longer than 3500 bytes or with more than 200
+// expressions. One id takes about 26 bytes.
+const MAX_IDS_PER_REQUEST = 100;
+
 /**
  * Puts the first trails of each list entry, as far as the viewer may see
  * them, into the list's `preview_trails`, in the order of the list. The
  * previews carry only a few trail fields, so they stay out of `expand.trails`,
- * which API clients read as complete trails. All lists
- * of the page are read in one request. Without the previews the entries still
+ * which API clients read as complete trails. The trails of all lists of the
+ * page are read together, in as few requests as the filter limit allows. Without the previews the entries still
  * show, so a failed request leaves the items as they are. The feed keeps rows
  * the viewer can no longer read, without the expanded item; they are skipped.
  */
@@ -29,15 +33,19 @@ export async function withListPreviews(pb: Client, items: FeedItem[]): Promise<F
         return items;
     }
 
-    const params = Object.fromEntries(ids.map((id, i) => [`t${i}`, id]));
+    const groups: string[][] = [];
+    for (let i = 0; i < ids.length; i += MAX_IDS_PER_REQUEST) {
+        groups.push(ids.slice(i, i + MAX_IDS_PER_REQUEST));
+    }
     let trails: Trail[];
     try {
-        trails = await pb.collection(Collection.trails).getFullList<Trail>({
-            filter: pb.filter(ids.map((_, i) => `id = {:t${i}}`).join(" || "), params),
+        const pages = await Promise.all(groups.map((group) => pb.collection(Collection.trails).getFullList<Trail>({
+            filter: group.map((id) => pb.filter("id = {:id}", { id })).join(" || "),
             expand: "author",
             fields: "id,collectionId,name,distance,elevation_gain,photos,thumbnail,expand.author.preferred_username,expand.author.domain",
             requestKey: null,
-        });
+        })));
+        trails = pages.flat();
     } catch (e) {
         console.warn("list previews failed", e);
         return items;
