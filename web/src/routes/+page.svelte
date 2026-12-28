@@ -215,26 +215,29 @@
 
 {#if page.data.user}
     <div class="home home-signed-in">
-        <HomeFeed
-            username={page.data.user.username ?? ""}
-            actor={page.data.user.actor ?? ""}
-            joined={page.data.user.created}
-            feed={data.feed}
-            connected={data.connected ?? false}
-            {instanceName}
-            settings={page.data.settings}
-        >
-            {#snippet searchBar()}
-                <Search
-                    ariaLabel={$_("search-for-trails-places")}
-                    onupdate={search}
-                    onclick={handleSearchClick}
-                    clearAfterSelect={false}
-                    placeholder="{$_('search-for-trails-places')}..."
-                    items={searchDropdownItems}
-                ></Search>
-            {/snippet}
-        </HomeFeed>
+        <!-- The feed keeps the pages it has loaded; another account must not see them. -->
+        {#key data.user?.id}
+            <HomeFeed
+                username={page.data.user.username ?? ""}
+                actor={page.data.user.actor ?? ""}
+                joined={page.data.user.created}
+                feed={data.feed}
+                connected={data.connected ?? false}
+                {instanceName}
+                settings={page.data.settings}
+            >
+                {#snippet searchBar()}
+                    <Search
+                        ariaLabel={$_("search-for-trails-places")}
+                        onupdate={search}
+                        onclick={handleSearchClick}
+                        clearAfterSelect={false}
+                        placeholder="{$_('search-for-trails-places')}..."
+                        items={searchDropdownItems}
+                    ></Search>
+                {/snippet}
+            </HomeFeed>
+        {/key}
     </div>
 {:else}
     <div class="home">
