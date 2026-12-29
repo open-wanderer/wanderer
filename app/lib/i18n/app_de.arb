@@ -637,7 +637,7 @@
     }
   },
   "profile_lists_empty_own_title": "No lists yet",
-  "profile_lists_empty_own_body": "Lists group trails into collections, like a multi-day trek or your local favorites. You can create them in the web app.",
+  "profile_lists_empty_own_body": "Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.",
   "profile_lists_empty_other_title": "No public lists yet",
   "profile_lists_empty_other_body": "Lists {username} makes public will appear here.",
   "@profile_lists_empty_other_body": {
@@ -857,5 +857,55 @@
   "comment_placeholder": "Schreibe einen Kommentar…",
   "@comment_placeholder": {
     "description": "Hint shown inside the empty text editor for a trail comment."
-  }
+  },
+  "create": "Erstellen",
+  "@create": {
+    "description": "Title of the screen behind the plus button, with a section each for a new trail and a new list."
+  },
+  "new_list": "Neue Liste",
+  "edit_list": "Liste bearbeiten",
+  "create_list": "Liste erstellen",
+  "create_list_description": "Fasse Routen zu einer Sammlung zusammen, etwa eine Mehrtagestour oder deine Lieblingsrouten.",
+  "list_image_add": "Bild hinzufügen",
+  "list_image_change": "Bild ändern",
+  "list_image_remove": "Bild entfernen",
+  "list_image_too_large": "Dieses Bild ist zu groß. Wähle eines unter 5 MB.",
+  "list_add_trails": "Routen hinzufügen",
+  "list_reorder_trails_hint": "Lange drücken und ziehen, um Routen neu zu ordnen.",
+  "manage_lists": "Listen verwalten",
+  "no_own_lists": "Du hast noch keine Listen",
+  "list_no_trails": "Diese Liste enthält noch keine Routen.",
+  "list_hidden_trails": "{count, plural, =1 {Diese Liste enthält auch 1 Route, die du nicht sehen kannst. Sie bleibt in der Liste.} other {Diese Liste enthält auch {count} Routen, die du nicht sehen kannst. Sie bleiben in der Liste.}}",
+  "@list_hidden_trails": {
+    "description": "Below the trails in the list editor, when others added private trails that are not shared with the user.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "search_trails": "Routen suchen…",
+  "your_trails": "Deine Routen",
+  "@your_trails": {
+    "description": "Heading above the trails offered for a list before the user types a search."
+  },
+  "public_federation_hint": "Öffentliche Inhalte werden auch an deine Follower auf anderen Servern geschickt. Stellst du sie wieder auf privat, bleiben diese Kopien bestehen. Nur Löschen entfernt sie.",
+  "private_federation_hint": "Bereits an andere Server geschickte Kopien bleiben dort bestehen. Nur Löschen entfernt sie.",
+  "list_private_trails_confirm": "{count, plural, =1 {Diese Liste ist öffentlich, aber 1 deiner Routen darin ist privat. Andere sehen diese Route nur, wenn du sie auch veröffentlichst.} other {Diese Liste ist öffentlich, aber {count} deiner Routen darin sind privat. Andere sehen diese Routen nur, wenn du sie auch veröffentlichst.}}",
+  "@list_private_trails_confirm": {
+    "description": "Asked when saving a public list. Answered with 'Cancel', 'Keep private' or 'Make public'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "keep_private": "Privat lassen",
+  "make_public": "Veröffentlichen",
+  "list_saved_successfully": "Liste gespeichert",
+  "error_saving_list": "Fehler beim Speichern der Liste",
+  "error_loading_list": "Die Liste konnte nicht geladen werden.",
+  "error_deleting_list": "Fehler beim Löschen der Liste",
+  "delete_list_confirm": "Möchtest du diese Liste wirklich löschen? Die Routen in der Liste sind danach weiterhin verfügbar.",
+  "discard_list_confirm": "Deine Änderungen an dieser Liste verwerfen?"
 }
