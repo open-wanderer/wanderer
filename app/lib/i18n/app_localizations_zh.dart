@@ -424,6 +424,38 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get forgot_password => 'Forgot your password?';
+
+  @override
+  String get forgot_password_text =>
+      'We will send a link to your email address that lets you set a new password.';
+
+  @override
+  String get forgot_password_send => 'Send link';
+
+  @override
+  String get forgot_password_error =>
+      'The email could not be requested. Check your connection and try again.';
+
+  @override
+  String get forgot_password_sent_title => 'Check your inbox';
+
+  @override
+  String forgot_password_sent_text(String email, String server) {
+    return 'If there is an account for $email on $server, you will get an email shortly. Open the link in it to set a new password, then log in here.';
+  }
+
+  @override
+  String get forgot_password_sent_hint =>
+      'Nothing arrived? Check your spam folder. If it is not there either, ask the administrator of your server.';
+
+  @override
+  String get forgot_password_other_address => 'Use another address';
+
+  @override
+  String get back_to_login => 'Back to login';
+
+  @override
   String get login => '登录';
 
   @override

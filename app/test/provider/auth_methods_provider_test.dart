@@ -30,4 +30,23 @@ void main() {
     expect(methods.signupDisabled, isFalse);
     expect(methods.oauthProviders, isEmpty);
   });
+
+  test('password login is only off if the server says so', () {
+    AuthMethods methods(Map<String, dynamic> json) =>
+        AuthMethods.fromJson({'oauth2': <String, dynamic>{}, ...json});
+
+    expect(methods({}).passwordEnabled, isTrue);
+    expect(
+      methods({
+        'password': {'enabled': true},
+      }).passwordEnabled,
+      isTrue,
+    );
+    expect(
+      methods({
+        'password': {'enabled': false},
+      }).passwordEnabled,
+      isFalse,
+    );
+  });
 }
