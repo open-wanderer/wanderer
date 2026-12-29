@@ -1127,7 +1127,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get profile_lists_empty_own_body =>
-      'Lists group trails into collections, like a multi-day trek or your local favorites. You can create them in the web app.';
+      'Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.';
 
   @override
   String get profile_lists_empty_other_title => 'No public lists yet';
@@ -1418,4 +1418,107 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get comment_placeholder => 'Schreibe einen Kommentar…';
+
+  @override
+  String get create => 'Erstellen';
+
+  @override
+  String get new_list => 'Neue Liste';
+
+  @override
+  String get edit_list => 'Liste bearbeiten';
+
+  @override
+  String get create_list => 'Liste erstellen';
+
+  @override
+  String get create_list_description =>
+      'Fasse Routen zu einer Sammlung zusammen, etwa eine Mehrtagestour oder deine Lieblingsrouten.';
+
+  @override
+  String get list_image_add => 'Bild hinzufügen';
+
+  @override
+  String get list_image_change => 'Bild ändern';
+
+  @override
+  String get list_image_remove => 'Bild entfernen';
+
+  @override
+  String get list_image_too_large =>
+      'Dieses Bild ist zu groß. Wähle eines unter 5 MB.';
+
+  @override
+  String get list_add_trails => 'Routen hinzufügen';
+
+  @override
+  String get list_reorder_trails_hint =>
+      'Lange drücken und ziehen, um Routen neu zu ordnen.';
+
+  @override
+  String get list_no_trails => 'Diese Liste enthält noch keine Routen.';
+
+  @override
+  String list_hidden_trails(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Diese Liste enthält auch $count Routen, die du nicht sehen kannst. Sie bleiben in der Liste.',
+      one: 'Diese Liste enthält auch 1 Route, die du nicht sehen kannst. Sie bleibt in der Liste.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get search_trails => 'Routen suchen…';
+
+  @override
+  String get your_trails => 'Deine Routen';
+
+  @override
+  String get public_federation_hint =>
+      'Öffentliche Inhalte werden auch an deine Follower auf anderen Servern geschickt. Stellst du sie wieder auf privat, bleiben diese Kopien bestehen. Nur Löschen entfernt sie.';
+
+  @override
+  String get private_federation_hint =>
+      'Bereits an andere Server geschickte Kopien bleiben dort bestehen. Nur Löschen entfernt sie.';
+
+  @override
+  String list_private_trails_confirm(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Diese Liste ist öffentlich, aber $count deiner Routen darin sind privat. Andere sehen diese Routen nur, wenn du sie auch veröffentlichst.',
+      one: 'Diese Liste ist öffentlich, aber 1 deiner Routen darin ist privat. Andere sehen diese Route nur, wenn du sie auch veröffentlichst.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get keep_private => 'Privat lassen';
+
+  @override
+  String get make_public => 'Veröffentlichen';
+
+  @override
+  String get list_saved_successfully => 'Liste gespeichert';
+
+  @override
+  String get error_saving_list => 'Fehler beim Speichern der Liste';
+
+  @override
+  String get error_loading_list => 'Die Liste konnte nicht geladen werden.';
+
+  @override
+  String get error_deleting_list => 'Fehler beim Löschen der Liste';
+
+  @override
+  String get delete_list_confirm =>
+      'Möchtest du diese Liste wirklich löschen? Die Routen in der Liste sind danach weiterhin verfügbar.';
+
+  @override
+  String get discard_list_confirm =>
+      'Deine Änderungen an dieser Liste verwerfen?';
 }

@@ -110,6 +110,10 @@ class _ListScreenState extends ConsumerState<ListScreen> {
               ),
             ),
             const ListQuickFilterBar(filterId: 'lists'),
+            // A search, or a list that was just saved, reloads behind the
+            // lists it keeps on screen.
+            if (searchState.isLoading && searchState.hasValue)
+              const LinearProgressIndicator(minHeight: 2),
             Expanded(
               child: RefreshIndicator(
                 color: Theme.of(context).colorScheme.onSurface,
@@ -124,6 +128,7 @@ class _ListScreenState extends ConsumerState<ListScreen> {
                     : AsyncLoader<ListSearchState>(
                         asyncValue: searchState,
                         mockData: ListSearchState.mock(),
+                        keepValueWhileLoading: true,
                         builder: (state) {
                           if (state.lists.isEmpty) {
                             return Center(child: Text(l10n.no_lists_found));

@@ -3,7 +3,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'pending_trail_import_provider.g.dart';
 
 /// Path of a trail file handed to the app by the OS ("Open with" or the share
-/// sheet), waiting for `TrailSourceSelectScreen` to import it.
+/// sheet), waiting for `CreateScreen` to import it.
 ///
 /// The router's post-splash redirect reads this to land on `/trail/create`
 /// instead of `/map`, so an inbound file goes through the same screen and

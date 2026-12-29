@@ -273,7 +273,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Hands an inbound file to `TrailSourceSelectScreen` through
+  /// Hands an inbound file to `CreateScreen` through
   /// [pendingTrailImportProvider], so it is imported from the same screen and
   /// with the same loading state as + → Import file.
   void _handleShare(List<SharedMediaFile> files) {

@@ -1999,7 +1999,7 @@ abstract class AppLocalizations {
   /// No description provided for @profile_lists_empty_own_body.
   ///
   /// In en, this message translates to:
-  /// **'Lists group trails into collections, like a multi-day trek or your local favorites. You can create them in the web app.'**
+  /// **'Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.'**
   String get profile_lists_empty_own_body;
 
   /// No description provided for @profile_lists_empty_other_title.
@@ -2499,6 +2499,162 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Write a comment…'**
   String get comment_placeholder;
+
+  /// Title of the screen behind the plus button, with a section each for a new trail and a new list.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get create;
+
+  /// No description provided for @new_list.
+  ///
+  /// In en, this message translates to:
+  /// **'New List'**
+  String get new_list;
+
+  /// No description provided for @edit_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit List'**
+  String get edit_list;
+
+  /// No description provided for @create_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Create list'**
+  String get create_list;
+
+  /// No description provided for @create_list_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Group trails into a collection, like a multi-day trek or your local favorites.'**
+  String get create_list_description;
+
+  /// No description provided for @list_image_add.
+  ///
+  /// In en, this message translates to:
+  /// **'Add image'**
+  String get list_image_add;
+
+  /// No description provided for @list_image_change.
+  ///
+  /// In en, this message translates to:
+  /// **'Change image'**
+  String get list_image_change;
+
+  /// No description provided for @list_image_remove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove image'**
+  String get list_image_remove;
+
+  /// No description provided for @list_image_too_large.
+  ///
+  /// In en, this message translates to:
+  /// **'This image is too large. Choose one below 5 MB.'**
+  String get list_image_too_large;
+
+  /// No description provided for @list_add_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'Add trails'**
+  String get list_add_trails;
+
+  /// No description provided for @list_reorder_trails_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Long-press and drag to reorder trails.'**
+  String get list_reorder_trails_hint;
+
+  /// No description provided for @list_no_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'This list has no trails yet.'**
+  String get list_no_trails;
+
+  /// Below the trails in the list editor, when others added private trails that are not shared with the user.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1 {This list also holds 1 trail you can\'t see. It stays in the list.} other {This list also holds {count} trails you can\'t see. They stay in the list.}}'**
+  String list_hidden_trails(int count);
+
+  /// No description provided for @search_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'Search trails…'**
+  String get search_trails;
+
+  /// Heading above the trails offered for a list before the user types a search.
+  ///
+  /// In en, this message translates to:
+  /// **'Your trails'**
+  String get your_trails;
+
+  /// No description provided for @public_federation_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Public content is also sent to your followers on other servers. Setting it back to private does not remove those copies. Only deleting it does.'**
+  String get public_federation_hint;
+
+  /// No description provided for @private_federation_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Copies already sent to other servers stay there. Only deleting removes them.'**
+  String get private_federation_hint;
+
+  /// Asked when saving a public list. Answered with 'Cancel', 'Keep private' or 'Make public'.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1 {This list is public, but 1 of your trails in it is private. Others won\'t see that trail unless you make it public too.} other {This list is public, but {count} of your trails in it are private. Others won\'t see those trails unless you make them public too.}}'**
+  String list_private_trails_confirm(int count);
+
+  /// No description provided for @keep_private.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep private'**
+  String get keep_private;
+
+  /// No description provided for @make_public.
+  ///
+  /// In en, this message translates to:
+  /// **'Make public'**
+  String get make_public;
+
+  /// No description provided for @list_saved_successfully.
+  ///
+  /// In en, this message translates to:
+  /// **'List saved successfully'**
+  String get list_saved_successfully;
+
+  /// No description provided for @error_saving_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Error saving list'**
+  String get error_saving_list;
+
+  /// No description provided for @error_loading_list.
+  ///
+  /// In en, this message translates to:
+  /// **'The list could not be loaded.'**
+  String get error_loading_list;
+
+  /// No description provided for @error_deleting_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Error deleting list'**
+  String get error_deleting_list;
+
+  /// No description provided for @delete_list_confirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Do you really want to delete this list? The trails in the list will still be available.'**
+  String get delete_list_confirm;
+
+  /// No description provided for @discard_list_confirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your changes to this list?'**
+  String get discard_list_confirm;
 }
 
 class _AppLocalizationsDelegate

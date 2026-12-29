@@ -16,11 +16,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:textfield_tags/textfield_tags.dart';
 import 'package:wanderer/components/base/trail_map.dart';
+import 'package:wanderer/components/base/visibility_picker.dart';
 import 'package:wanderer/components/base/wanderer_autocomplete.dart';
 import 'package:wanderer/components/base/wanderer_button.dart';
 import 'package:wanderer/components/base/wanderer_date_picker.dart';
 import 'package:wanderer/components/base/wanderer_photo_picker.dart';
 import 'package:wanderer/components/base/wanderer_rich_text_editor.dart';
+import 'package:wanderer/components/base/wanderer_segmented_control.dart';
 import 'package:wanderer/components/base/wanderer_text_field.dart';
 import 'package:wanderer/components/trail/category_picker.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
@@ -1681,54 +1683,24 @@ class TrailForm extends ConsumerWidget {
             TrailDifficultyPicker(difficulty: trail.difficulty),
             SizedBox(height: 12),
 
-            FormBuilderField<bool>(
-              name: 'public',
-              initialValue: trail.public,
-              builder: (field) {
-                final isPublic = field.value ?? false;
-                return Material(
-                  type: MaterialType.transparency,
-                  child: SwitchListTile(
-                    secondary: FaIcon(
-                      isPublic ? FontAwesomeIcons.globe : FontAwesomeIcons.lock,
-                      size: 16,
-                    ),
-                    title: Text(isPublic ? l10n.public : l10n.private),
-                    value: isPublic,
-                    activeThumbColor: theme.brightness == Brightness.dark
-                        ? theme.colorScheme.onSurface
-                        : theme.colorScheme.primary,
-                    onChanged: (value) => field.didChange(value),
-                  ),
-                );
-              },
-            ),
+            VisibilityPicker(initialValue: trail.public),
             SizedBox(height: 12),
-            FormBuilderField<bool>(
+            WandererSegmentedControl<bool>(
               name: 'completed',
+              label: l10n.completion_status,
               initialValue: trail.completed,
-              builder: (field) {
-                final isCompleted = field.value ?? false;
-                return Material(
-                  type: MaterialType.transparency,
-                  child: SwitchListTile(
-                    secondary: FaIcon(
-                      isCompleted
-                          ? FontAwesomeIcons.flagCheckered
-                          : FontAwesomeIcons.compassDrafting,
-                      size: 16,
-                    ),
-                    title: Text(
-                      isCompleted ? l10n.completed : l10n.not_completed,
-                    ),
-                    value: isCompleted,
-                    activeThumbColor: theme.brightness == Brightness.dark
-                        ? theme.colorScheme.onSurface
-                        : theme.colorScheme.primary,
-                    onChanged: (value) => field.didChange(value),
-                  ),
-                );
-              },
+              segments: [
+                WandererSegment(
+                  value: false,
+                  label: l10n.not_completed,
+                  icon: FontAwesomeIcons.compassDrafting,
+                ),
+                WandererSegment(
+                  value: true,
+                  label: l10n.completed,
+                  icon: FontAwesomeIcons.flagCheckered,
+                ),
+              ],
             ),
             SizedBox(height: 16),
             Text(l10n.photos, style: theme.textTheme.titleMedium),
