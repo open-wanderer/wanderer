@@ -125,6 +125,9 @@ class _ProfileTrailMapViewState extends ConsumerState<_ProfileTrailMapView>
   final sheetMediumsize = 0.5;
   final sheetMaxSize = 1.0;
 
+  /// For [dispose], where `ref` can't be used.
+  late final ProviderContainer _container;
+
   /// Deliberately the same filter id the profile's trail LIST screen
   /// uses, so a filter set in either view applies to both.
   String get _filterId => 'profile_trail_${widget.handle}';
@@ -132,6 +135,7 @@ class _ProfileTrailMapViewState extends ConsumerState<_ProfileTrailMapView>
   @override
   void initState() {
     super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
     _sheetController.addListener(_onSheetSizeChanged);
     _sheetSize = ValueNotifier<double>(sheetMinSize);
     _mapButtonController = AnimationController(
@@ -185,10 +189,10 @@ class _ProfileTrailMapViewState extends ConsumerState<_ProfileTrailMapView>
     // So keepAlive family instances do not accumulate one pair per visited
     // profile — this screen's own two family instances are invalidated on
     // exit rather than left to live forever.
-    ref.invalidate(
+    _container.invalidate(
       mapTrailSearchProvider(authorId: widget.authorId, filterId: _filterId),
     );
-    ref.invalidate(
+    _container.invalidate(
       mapClusterSearchProvider(authorId: widget.authorId, filterId: _filterId),
     );
     super.dispose();
