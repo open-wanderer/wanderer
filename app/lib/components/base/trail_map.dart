@@ -7,6 +7,7 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/base/platform_view_pop_guard.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
+import 'package:wanderer/components/map/map_skeleton.dart';
 import 'package:wanderer/components/map/trail_layer.dart';
 import 'package:wanderer/components/map/trail_outline.dart';
 import 'package:wanderer/models/trail.dart';
@@ -72,11 +73,20 @@ class TrailMap extends ConsumerStatefulWidget {
   ConsumerState<TrailMap> createState() => _TrailMapState();
 }
 
+/// The last style [_TrailMapState._composeStyle] produced and what it was made
+/// from. The style is a quarter of a megabyte of JSON and takes around 30 ms to
+/// rewrite, too long to repeat for every map and every rebuild of one.
+({String base, String proxy, bool dark, String composed})? _composedStyle;
+
 class _TrailMapState extends ConsumerState<TrailMap>
     with PlatformViewPopGuard<TrailMap> {
   final _trailOutline = TrailOutline();
 
   ml.MapController? _controller;
+
+  /// Whether the map has its style and shows the trail. Until then a
+  /// full-screen map is covered by a [MapSkeleton].
+  bool _ready = false;
 
   /// Buffers a style-loaded event that arrives before [_controller] is set —
   /// the native channel doesn't always fire `onMapCreated` first despite docs.
@@ -114,14 +124,22 @@ class _TrailMapState extends ConsumerState<TrailMap>
     if (composed != null) _lastStyleJson = composed;
     final styleJson = _lastStyleJson;
 
-    if (styleJson == null) {
-      if (error != null) {
-        return Center(child: Text(error.toString()));
-      }
-      return ColoredBox(color: Theme.of(context).colorScheme.surface);
+    if (styleJson == null && error != null) {
+      return Center(child: Text(error.toString()));
     }
 
-    return _buildMap(context, styleJson);
+    final map = styleJson == null
+        ? ColoredBox(color: Theme.of(context).colorScheme.surface)
+        : _buildMap(context, styleJson);
+    if (widget.embedded) return map;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        map,
+        MapSkeleton(visible: !_ready),
+      ],
+    );
   }
 
   /// Composes the style JSON, always via [rewriteStyleForProxy]. Returns null
@@ -133,15 +151,31 @@ class _TrailMapState extends ConsumerState<TrailMap>
   /// tiles once the radio returns, with no widget-level mode to flip.
   String? _composeStyle(String? baseJson) {
     if (baseJson == null) return null;
+    final proxyBaseUrl = ref.read(tileProxyBaseUrlProvider);
+    final dark =
+        effectiveBrightness(ref.read(themeModeProvider)) == Brightness.dark;
+    final last = _composedStyle;
+    if (last != null &&
+        identical(last.base, baseJson) &&
+        last.proxy == proxyBaseUrl &&
+        last.dark == dark) {
+      return last.composed;
+    }
     try {
       final decoded = jsonDecode(baseJson) as Map<String, dynamic>;
       final offlineStyle = rewriteStyleForProxy(
         decoded,
-        proxyBaseUrl: ref.read(tileProxyBaseUrlProvider),
-        dark:
-            effectiveBrightness(ref.read(themeModeProvider)) == Brightness.dark,
+        proxyBaseUrl: proxyBaseUrl,
+        dark: dark,
       );
-      return jsonEncode(offlineStyle);
+      final composed = jsonEncode(offlineStyle);
+      _composedStyle = (
+        base: baseJson,
+        proxy: proxyBaseUrl,
+        dark: dark,
+        composed: composed,
+      );
+      return composed;
     } catch (e) {
       debugPrint('TrailMap: offline style rewrite failed — $e');
       return null;
@@ -163,8 +197,9 @@ class _TrailMapState extends ConsumerState<TrailMap>
     // Drop the native surface as the pop begins so it cannot outlive the
     // transition — see [PlatformViewPopGuard]. Same colour as the map's
     // androidForegroundLoadColor, so the swap reads as the map simply being
-    // covered rather than as a flash.
-    if (platformViewPopping) {
+    // covered rather than as a flash. A full-screen map also waits for its
+    // page to finish sliding in.
+    if (platformViewPopping || (!widget.embedded && platformViewEntering)) {
       return ColoredBox(color: Theme.of(context).colorScheme.surface);
     }
 
@@ -284,7 +319,9 @@ class _TrailMapState extends ConsumerState<TrailMap>
   /// Runs the initial camera fit and binds the trail track, buffered via
   /// [_pendingStyle] if `onStyleLoaded` fires before `onMapCreated`.
   void _onStyleLoaded(ml.StyleController style) {
-    _fitInitialCamera().ignore();
+    _fitInitialCamera().whenComplete(() {
+      if (mounted && !_ready) setState(() => _ready = true);
+    }).ignore();
     _trailOutline.attach(style);
   }
 

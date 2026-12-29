@@ -333,7 +333,12 @@ class _ListHeader extends ConsumerWidget {
                       child: Material(
                         child: Stack(
                           children: [
-                            _ListMap(list: list, trails: trails),
+                            // The native map repaints whatever shares its layer
+                            // on every scrolled frame, so it and the cards
+                            // below each get their own.
+                            RepaintBoundary(
+                              child: _ListMap(list: list, trails: trails),
+                            ),
                             Align(
                               alignment: Alignment.topRight,
                               child: Padding(
@@ -371,9 +376,11 @@ class _ListHeader extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 ...(trails.map(
-                  (t) => TrailListItem(
-                    trail: t,
-                    onTrailSelect: () => context.push('/trail/${t.id}'),
+                  (t) => RepaintBoundary(
+                    child: TrailListItem(
+                      trail: t,
+                      onTrailSelect: () => context.push('/trail/${t.id}'),
+                    ),
                   ),
                 )),
               ],
