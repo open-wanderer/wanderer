@@ -1624,10 +1624,10 @@ abstract class AppLocalizations {
   /// **'Visibility status'**
   String get visibilty_status;
 
-  /// Noun naming a notification delivery channel: notifications shown in the web app, as opposed to push notifications on the phone. Appears as a toggle label under each notification type.
+  /// Noun naming a notification delivery channel: notifications listed in the app and on the web, as opposed to those sent by email. Appears as a toggle label under each notification type.
   ///
   /// In en, this message translates to:
-  /// **'Web'**
+  /// **'App and web'**
   String get web;
 
   /// No description provided for @waypoints.
@@ -2667,6 +2667,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Discard your changes to this list?'**
   String get discard_list_confirm;
+
+  /// No description provided for @no_notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'No notifications'**
+  String get no_notifications;
+
+  /// No description provided for @mark_all_as_read.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark all as read'**
+  String get mark_all_as_read;
+
+  /// No description provided for @notification_unread.
+  ///
+  /// In en, this message translates to:
+  /// **'Unread'**
+  String get notification_unread;
+
+  /// No description provided for @error_marking_notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Not all notifications could be marked as read.'**
+  String get error_marking_notifications;
+
+  /// No description provided for @offline_notifications_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Your notifications will show up here once you are back online.'**
+  String get offline_notifications_body;
+
+  /// No description provided for @notification_trail_share.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} shared a trail with you'**
+  String notification_trail_share(String user);
+
+  /// No description provided for @notification_list_share.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} shared a list with you'**
+  String notification_list_share(String user);
+
+  /// No description provided for @notification_new_follower.
+  ///
+  /// In en, this message translates to:
+  /// **'You have a new follower'**
+  String get notification_new_follower;
+
+  /// No description provided for @notification_trail_comment.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} left a comment on your trail \"{trail}\"'**
+  String notification_trail_comment(String user, String trail);
+
+  /// No description provided for @notification_trail_like.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} liked your trail \"{trail}\"'**
+  String notification_trail_like(String user, String trail);
+
+  /// No description provided for @notification_summit_log_create.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} created a summit log on your trail \"{trail}\"'**
+  String notification_summit_log_create(String user, String trail);
+
+  /// No description provided for @notification_comment_mention.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} mentioned you in a comment'**
+  String notification_comment_mention(String user);
+
+  /// No description provided for @notification_trail_mention.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} mentioned you in a trail'**
+  String notification_trail_mention(String user);
+
+  /// No description provided for @notification_summit_log_mention.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} mentioned you in a summit log'**
+  String notification_summit_log_mention(String user);
+
+  /// No description provided for @notification_unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'New notification from {user}'**
+  String notification_unknown(String user);
 }
 
 class _AppLocalizationsDelegate

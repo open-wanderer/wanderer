@@ -86,7 +86,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "cs": [
@@ -176,7 +191,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "de": [
@@ -298,7 +328,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "eu": [
@@ -388,7 +433,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "fr": [
@@ -478,7 +538,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "hu": [
@@ -568,7 +643,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "it": [
@@ -658,7 +748,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "nl": [
@@ -748,7 +853,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "no": [
@@ -838,7 +958,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "pl": [
@@ -928,7 +1063,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "pt": [
@@ -1018,7 +1168,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "ru": [
@@ -1108,7 +1273,22 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ],
 
   "zh": [
@@ -1198,6 +1378,21 @@
     "error_loading_list",
     "error_deleting_list",
     "delete_list_confirm",
-    "discard_list_confirm"
+    "discard_list_confirm",
+    "no_notifications",
+    "mark_all_as_read",
+    "notification_unread",
+    "error_marking_notifications",
+    "offline_notifications_body",
+    "notification_trail_share",
+    "notification_list_share",
+    "notification_new_follower",
+    "notification_trail_comment",
+    "notification_trail_like",
+    "notification_summit_log_create",
+    "notification_comment_mention",
+    "notification_trail_mention",
+    "notification_summit_log_mention",
+    "notification_unknown"
   ]
 }

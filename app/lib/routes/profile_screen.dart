@@ -12,12 +12,14 @@ import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/base/wanderer_button.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/base/wanderer_offline_state.dart';
+import 'package:wanderer/components/notification/unread_badge.dart';
 import 'package:wanderer/components/profile/timeline_post.dart';
 import 'package:wanderer/components/profile/timeline_spine.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/feed_item.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/notification/unread_notifications_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/follow_provider.dart';
@@ -51,6 +53,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     super.initState();
     _scrollController = ScrollController();
     _scrollController.addListener(_onScroll);
+    if (isOwn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _recountNotifications();
+      });
+    }
+  }
+
+  void _recountNotifications() {
+    final actorId = ref.read(authProvider).value?.actorId;
+    if (actorId != null) ref.invalidate(unreadNotificationsProvider(actorId));
   }
 
   @override
@@ -162,6 +174,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ref.invalidate(profileProvider(widget.handle!));
         } else {
           ref.invalidate(ownProfileProvider);
+          _recountNotifications();
         }
         ref.invalidate(profileCountsProvider);
         if (h != null) {
@@ -229,6 +242,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (isOwn) {
       return [
         IconButton(
+          icon: const UnreadBadge(
+            offset: Offset(10, -8),
+            child: FaIcon(FontAwesomeIcons.solidBell, size: 16),
+          ),
+          tooltip: AppLocalizations.of(context)!.notifications,
+          onPressed: () => context.push('/notifications'),
+        ),
+        IconButton(
           icon: const FaIcon(FontAwesomeIcons.gear, size: 16),
           onPressed: () => context.push('/settings'),
         ),
@@ -276,7 +297,7 @@ class _ProfileHeader extends StatelessWidget {
           actor: actor,
           width: constraints.crossAxisExtent,
           hasLeading: ModalRoute.of(context)?.impliesAppBarDismissal ?? false,
-          actionsWidth: isOwn ? 2 * kMinInteractiveDimension : _pageInset,
+          actionsWidth: isOwn ? 3 * kMinInteractiveDimension : _pageInset,
         );
         return SliverAppBar(
           pinned: true,

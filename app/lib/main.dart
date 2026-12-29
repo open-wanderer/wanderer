@@ -20,6 +20,7 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/cookie_jar_provider.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/provider/notification/unread_notifications_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
@@ -260,6 +261,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
+      ref.invalidate(unreadNotificationsProvider);
     }
   }
 
@@ -386,8 +388,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     // The session's own copy first: it exists for any navigated trail, while
     // the trail cache exists only for one this account downloaded. The cache
     // is the fallback for rows written before sessions carried their route.
-    final response =
-        readSessionNav(row) ?? readCachedNav(store, row.trailId!);
+    final response = readSessionNav(row) ?? readCachedNav(store, row.trailId!);
     if (response == null ||
         response.maneuvers.isEmpty ||
         response.shape.isEmpty) {

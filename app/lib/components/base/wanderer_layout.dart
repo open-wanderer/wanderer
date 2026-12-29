@@ -3,12 +3,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:wanderer/components/notification/unread_badge.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/router_provider.dart';
 import 'package:wanderer/store/avatar_cache.dart';
 import 'package:wanderer/util/image_cache.dart';
+
 import '/i18n/app_localizations.dart';
 
 class WandererLayout extends ConsumerWidget {
@@ -23,9 +25,8 @@ class WandererLayout extends ConsumerWidget {
     final isOnline = ref.watch(onlineStatusProvider);
 
     final int selectedIndex = _calculateSelectedIndex(router.state.uri.path);
-    final unselectedColor = Theme.of(
-      context,
-    ).colorScheme.onSurface.withValues(alpha: 0.5);
+    final unselectedColor = Theme.of(context).colorScheme.onSurface
+        .withValues(alpha: 0.5);
 
     final selectedColor = selectedIndex < 0
         ? unselectedColor
@@ -117,7 +118,10 @@ class WandererLayout extends ConsumerWidget {
                   onTap: () => onTap(2),
                 ),
                 _NavItem(
-                  icon: _NavAvatar(user: user, isOnline: isOnline),
+                  icon: UnreadBadge(
+                    offset: const Offset(8, -4),
+                    child: _NavAvatar(user: user, isOnline: isOnline),
+                  ),
                   label: AppLocalizations.of(context)!.profile,
                   selected: selectedIndex == 3,
                   selectedColor: selectedColor,
@@ -128,8 +132,7 @@ class WandererLayout extends ConsumerWidget {
             ),
           ),
         ),
-        body:
-            child, // Removed Center() to let the child page handle its own layout
+        body: child, // Removed Center() to let the child page handle its own layout
       ),
     );
   }
@@ -179,9 +182,8 @@ class _NavItem extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               label,
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: color),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: color),
             ),
           ],
         ),
@@ -247,9 +249,9 @@ class _NavAvatarState extends State<_NavAvatar> {
   @override
   Widget build(BuildContext context) {
     final user = widget.user;
-    final backgroundColor = Theme.of(
-      context,
-    ).colorScheme.surfaceContainerHighest;
+    final backgroundColor = Theme.of(context)
+        .colorScheme
+        .surfaceContainerHighest;
 
     return FutureBuilder<File?>(
       future: _avatarFuture,

@@ -29,6 +29,7 @@ import 'package:wanderer/routes/location_search_screen.dart';
 import 'package:wanderer/routes/login_screen.dart';
 import 'package:wanderer/routes/map_screen.dart';
 import 'package:wanderer/routes/navigation_screen.dart';
+import 'package:wanderer/routes/notifications_screen.dart';
 import 'package:wanderer/routes/profile_follow_screen.dart';
 import 'package:wanderer/routes/profile_list_screen.dart';
 import 'package:wanderer/routes/profile_screen.dart';
@@ -303,6 +304,10 @@ class Router extends _$Router {
           ],
         ),
         GoRoute(
+          path: '/notifications',
+          builder: (context, state) => const NotificationsScreen(),
+        ),
+        GoRoute(
           path: '/profile/share',
           builder: (context, state) => const ProfileShareScreen(),
         ),
@@ -505,7 +510,10 @@ class Router extends _$Router {
                 builder: (id) => TrailDetailScreen(id: id),
               );
             }
-            return TrailDetailScreen(id: trailId);
+            return TrailDetailScreen(
+              id: trailId,
+              showComments: state.uri.queryParameters['tab'] == 'comments',
+            );
           },
           routes: [
             GoRoute(

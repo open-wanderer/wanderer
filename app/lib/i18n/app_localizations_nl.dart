@@ -1512,4 +1512,69 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get discard_list_confirm => 'Discard your changes to this list?';
+
+  @override
+  String get no_notifications => 'No notifications';
+
+  @override
+  String get mark_all_as_read => 'Mark all as read';
+
+  @override
+  String get notification_unread => 'Unread';
+
+  @override
+  String get error_marking_notifications =>
+      'Not all notifications could be marked as read.';
+
+  @override
+  String get offline_notifications_body =>
+      'Your notifications will show up here once you are back online.';
+
+  @override
+  String notification_trail_share(String user) {
+    return '$user shared a trail with you';
+  }
+
+  @override
+  String notification_list_share(String user) {
+    return '$user shared a list with you';
+  }
+
+  @override
+  String get notification_new_follower => 'You have a new follower';
+
+  @override
+  String notification_trail_comment(String user, String trail) {
+    return '$user left a comment on your trail \"$trail\"';
+  }
+
+  @override
+  String notification_trail_like(String user, String trail) {
+    return '$user liked your trail \"$trail\"';
+  }
+
+  @override
+  String notification_summit_log_create(String user, String trail) {
+    return '$user created a summit log on your trail \"$trail\"';
+  }
+
+  @override
+  String notification_comment_mention(String user) {
+    return '$user mentioned you in a comment';
+  }
+
+  @override
+  String notification_trail_mention(String user) {
+    return '$user mentioned you in a trail';
+  }
+
+  @override
+  String notification_summit_log_mention(String user) {
+    return '$user mentioned you in a summit log';
+  }
+
+  @override
+  String notification_unknown(String user) {
+    return 'New notification from $user';
+  }
 }
