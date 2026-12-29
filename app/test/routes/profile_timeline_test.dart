@@ -406,4 +406,93 @@ void main() {
       },
     );
   }
+
+  /// The header's avatar; the posts repeat a smaller one.
+  Finder headerAvatar() => find.byWidgetPredicate(
+    (widget) => widget is ActorAvatar && widget.radius == 32,
+  );
+
+  Future<void> scrollTo(WidgetTester tester, double offset) async {
+    tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!
+        .jumpTo(offset);
+    await tester.pump();
+  }
+
+  testWidgets('the identity moves into the app bar while scrolling', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      actor: alice,
+      size: const Size(390, 500),
+      feed: _state(_posts(alice)),
+    );
+    final name = find.text(alice.username).first;
+    final handle = find.textContaining('@${alice.username}@');
+
+    expect(tester.getRect(headerAvatar()).width, 64);
+    expect(tester.getRect(headerAvatar()).top, greaterThanOrEqualTo(56));
+    final nameWidth = tester.getRect(name).width;
+
+    // Halfway, everything is between both ends.
+    await scrollTo(tester, 36);
+    final midway = tester.getRect(headerAvatar());
+    expect(midway.width, inExclusiveRange(32, 64));
+    expect(tester.getRect(name).width, lessThan(nameWidth));
+
+    await scrollTo(tester, 200);
+    final bar = Rect.fromLTWH(0, 0, 390, 56);
+    final avatar = tester.getRect(headerAvatar());
+    expect(avatar.width, closeTo(32, 0.01));
+    expect(avatar.center.dy, closeTo(28, 0.01));
+    for (final text in [name, handle]) {
+      final rect = tester.getRect(text);
+      expect(rect.top, greaterThanOrEqualTo(bar.top));
+      expect(rect.bottom, lessThanOrEqualTo(bar.bottom));
+      expect(rect.left, greaterThan(avatar.right));
+    }
+    expect(
+      tester.getRect(name).bottom,
+      lessThanOrEqualTo(tester.getRect(handle).top + 0.01),
+    );
+
+    await scrollTo(tester, 0);
+    expect(tester.getRect(headerAvatar()).width, 64);
+    expect(tester.getRect(name).width, nameWidth);
+  });
+
+  for (final textScale in const [1.0, 2.0]) {
+    testWidgets(
+      'a long identity is shortened in the app bar at ${textScale}x',
+      (tester) async {
+        final long = _actor(
+          'an.unusually.long.username.for.a.hiker',
+          domain: 'trails.and.summits.example.com',
+        );
+        await pump(
+          tester,
+          actor: long,
+          size: const Size(320, 700),
+          textScale: textScale,
+          feed: _state(_posts(long)),
+        );
+        expect(tester.takeException(), isNull);
+        for (final offset in const [40.0, 120.0, 1500.0]) {
+          await scrollTo(tester, offset);
+          expect(tester.takeException(), isNull);
+        }
+        final shortened = find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              widget.data == '@${long.username}@${long.domain}' &&
+              widget.maxLines == 1,
+        );
+        final rect = tester.getRect(shortened);
+        expect(rect.bottom, lessThanOrEqualTo(56));
+        expect(rect.right, lessThanOrEqualTo(320));
+      },
+    );
+  }
 }
