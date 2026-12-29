@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/base/trail_map.dart';
+import 'package:wanderer/components/share/share_indicator.dart';
 import 'package:wanderer/components/trail/comment_list.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/components/trail/photo_collage.dart';
@@ -315,11 +316,17 @@ class TrailPanel extends ConsumerWidget {
                       ],
                     ],
                   ),
-                  Text(
-                    trail.name,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          trail.name,
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      ShareIndicator.trail(trail),
+                    ],
                   ),
                   if (trail.expand?.author != null)
                     InkWell(

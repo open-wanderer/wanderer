@@ -14,6 +14,7 @@ import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/map/trail_layer.dart'
     show TrailLayer, trailPolylineLayers;
+import 'package:wanderer/components/share/share_indicator.dart';
 import 'package:wanderer/components/trail/stat_chip.dart';
 import 'package:wanderer/components/trail/trail_list_item.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
@@ -183,6 +184,7 @@ class _ListHeader extends ConsumerWidget {
                     const SizedBox(width: 8),
                     const FaIcon(FontAwesomeIcons.globe, size: 18),
                   ],
+                  ShareIndicator.list(list),
                 ],
               ),
 

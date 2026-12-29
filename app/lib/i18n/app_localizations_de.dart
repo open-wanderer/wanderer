@@ -1592,4 +1592,121 @@ class AppLocalizationsDe extends AppLocalizations {
   String notification_unknown(String user) {
     return 'Neue Benachrichtigung von $user';
   }
+
+  @override
+  String get share_trail => 'Route teilen';
+
+  @override
+  String get share_list => 'Liste teilen';
+
+  @override
+  String get share_search_hint => 'Name oder @nutzer@server';
+
+  @override
+  String get share_nobody_found => 'Niemand weiteres gefunden';
+
+  @override
+  String get shared_with => 'Geteilt mit';
+
+  @override
+  String get not_shared => 'Mit niemandem geteilt';
+
+  @override
+  String get can_view => 'Ansehen';
+
+  @override
+  String get can_edit => 'Bearbeiten';
+
+  @override
+  String get share_remote_view_only =>
+      'Personen auf anderen Servern können nur ansehen.';
+
+  @override
+  String get share_trail_must_be_public =>
+      'Eine Route muss öffentlich sein, um sie mit Personen auf anderen Servern zu teilen.';
+
+  @override
+  String get share_list_must_be_public =>
+      'Eine Liste muss öffentlich sein, um sie mit Personen auf anderen Servern zu teilen.';
+
+  @override
+  String get share_list_info =>
+      'Wenn du eine Liste teilst, teilst du mit Personen auf deinem Server auch deine privaten Routen darin. Personen auf anderen Servern sehen nur öffentliche Routen.';
+
+  @override
+  String stop_sharing_confirm(String user) {
+    return 'Nicht mehr mit $user teilen?';
+  }
+
+  @override
+  String get stop_sharing_list_note =>
+      'Routen, die mit der Liste geteilt wurden, bleiben geteilt.';
+
+  @override
+  String get public_access => 'Öffentlicher Zugriff';
+
+  @override
+  String get link_access_limited => 'Begrenzt';
+
+  @override
+  String get link_access_limited_description =>
+      'Nur Personen mit Zugriff können den Link öffnen';
+
+  @override
+  String get link_access_everyone => 'Jeder mit dem Link';
+
+  @override
+  String get link_access_everyone_description =>
+      'Jeder im Internet, der den Link hat, kann diese Route sehen';
+
+  @override
+  String get share_public_hint => 'Öffentlich: Jeder kann den Link öffnen.';
+
+  @override
+  String get share_list_private_hint =>
+      'Nur Personen mit Zugriff können den Link öffnen.';
+
+  @override
+  String get link_copied => 'Link kopiert';
+
+  @override
+  String get error_sharing => 'Die Änderung konnte nicht gespeichert werden.';
+
+  @override
+  String get error_loading_shares =>
+      'Es konnte nicht geladen werden, mit wem geteilt wird.';
+
+  @override
+  String get error_sharing_list_trails =>
+      'Die Liste ist geteilt, aber nicht alle deine privaten Routen darin.';
+
+  @override
+  String share_new_trails_confirm(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Diese Liste können auch andere öffnen ($names), die $count privaten Routen, die du hinzufügst, aber nicht. Auch die Routen teilen?',
+      one:
+          'Diese Liste können auch andere öffnen ($names), die private Route, die du hinzufügst, aber nicht. Auch die Route teilen?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dont_share => 'Nicht teilen';
+
+  @override
+  String get error_sharing_trails =>
+      'Die Liste wurde gespeichert, aber die Routen konnten nicht geteilt werden.';
+
+  @override
+  String shared_by_view(String user) {
+    return 'Von $user geteilt. Du kannst sie ansehen.';
+  }
+
+  @override
+  String shared_by_edit(String user) {
+    return 'Von $user geteilt. Du kannst sie bearbeiten.';
+  }
 }

@@ -13,12 +13,24 @@ class WandererActorSearch extends ConsumerStatefulWidget {
   final void Function(ActorSearchResult actor) onSelected;
   final VoidCallback onCleared;
 
+  /// Whether the user can find themselves.
+  final bool includeSelf;
+
+  /// Ids of actors that are not offered.
+  final Set<String> exclude;
+
+  /// Shown when nobody matches. Without it the dropdown just closes.
+  final String? emptyText;
+
   const WandererActorSearch({
     super.key,
     this.hintText,
     this.initialActor,
     required this.onSelected,
     required this.onCleared,
+    this.includeSelf = true,
+    this.exclude = const {},
+    this.emptyText,
   });
 
   @override
@@ -69,10 +81,15 @@ class _WandererActorSearchState extends ConsumerState<WandererActorSearch> {
         offset: const Offset(0, 52),
         child: Align(
           alignment: Alignment.topLeft,
-          child: _DropdownPanel(
-            results: _results,
-            isLoading: _isLoading,
-            onSelect: _onSelect,
+          child: SizedBox(
+            // As wide as the search field.
+            width: _layerLink.leaderSize?.width,
+            child: _DropdownPanel(
+              results: _results,
+              isLoading: _isLoading,
+              emptyText: widget.emptyText,
+              onSelect: _onSelect,
+            ),
           ),
         ),
       ),
@@ -102,10 +119,14 @@ class _WandererActorSearchState extends ConsumerState<WandererActorSearch> {
       final api = ref.read(apiProvider);
       final response = await api.get(
         '/search/actor',
-        queryParameters: {'q': query},
+        queryParameters: {
+          'q': query,
+          if (!widget.includeSelf) 'includeSelf': false,
+        },
       );
       results = ((response.data['hits'] as List<dynamic>?) ?? [])
           .map((e) => ActorSearchResult.fromJson(e as Map<String, dynamic>))
+          .where((actor) => !widget.exclude.contains(actor.id))
           .toList();
     } catch (_) {
       results = [];
@@ -117,7 +138,7 @@ class _WandererActorSearchState extends ConsumerState<WandererActorSearch> {
       _results = results;
     });
 
-    if (results.isEmpty) {
+    if (results.isEmpty && widget.emptyText == null) {
       _removeOverlay();
     } else {
       _showOverlay();
@@ -185,21 +206,34 @@ class _WandererActorSearchState extends ConsumerState<WandererActorSearch> {
 class _DropdownPanel extends StatelessWidget {
   final List<ActorSearchResult> results;
   final bool isLoading;
+  final String? emptyText;
   final void Function(ActorSearchResult) onSelect;
 
   const _DropdownPanel({
     required this.results,
     required this.isLoading,
+    required this.emptyText,
     required this.onSelect,
   });
 
   @override
   Widget build(BuildContext context) {
+    final emptyText = this.emptyText;
+    if (emptyText != null && !isLoading && results.isEmpty) {
+      return Material(
+        elevation: 4,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(emptyText),
+        ),
+      );
+    }
     return Material(
       elevation: 4,
       borderRadius: BorderRadius.circular(12),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 280, maxWidth: 400),
+        constraints: const BoxConstraints(maxHeight: 280),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Skeletonizer(

@@ -13,7 +13,9 @@ import 'package:wanderer/components/list/list_dropdown.dart';
 import 'package:wanderer/components/list/list_trail_tile.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/list.dart';
+import 'package:wanderer/models/list_share.dart';
 import 'package:wanderer/models/settings.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
@@ -223,6 +225,10 @@ void main() {
         GoRoute(
           path: '/list/:id',
           builder: (_, state) => Text('list ${state.pathParameters['id']}'),
+        ),
+        GoRoute(
+          path: '/list/:id/share',
+          builder: (_, state) => Text('share ${state.pathParameters['id']}'),
         ),
         GoRoute(
           path: '/list/:id/edit',
@@ -573,6 +579,136 @@ void main() {
     });
   });
 
+  group('a private trail added to a shared list', () {
+    Map<String, dynamic> actor(String id, {bool local = true}) => {
+      ...Actor.mock().toJson(),
+      'id': id,
+      'username': id,
+      'iri': 'https://example.com/$id',
+      'is_local': local,
+    };
+
+    /// Adds the user's private trail 'found' and saves.
+    Future<void> addAndSave(
+      WidgetTester tester, {
+      WandererList? list,
+      List<Map<String, dynamic>> readers = const [],
+      bool public = false,
+    }) async {
+      server.answer = (request) => switch (request.path) {
+        '/search/trails' => {
+          'hits': [
+            {..._hit('found', 'Found trail'), 'public': public},
+          ],
+        },
+        '/list-share' => {
+          'items': [
+            for (final reader in readers)
+              {
+                'id': 's${reader['id']}',
+                'actor': reader['id'],
+                'list': 'l1',
+                'permission': 'view',
+                'expand': {'actor': reader},
+              },
+          ],
+        },
+        '/trail-share' => {'items': []},
+        _ => {'id': 'l1', 'name': 'Rockies'},
+      };
+      // 'old' is private too, but was in the list before.
+      await pump(
+        tester,
+        ListEditScreen(
+          list: list ?? _list(trails: [_trail('old', public: false)]),
+        ),
+      );
+      await tester.tap(find.text('Add trails'));
+      await settle(tester);
+      await tester.tap(find.text('Found trail'));
+      await settle(tester);
+      await tester.tap(find.byType(BackButton).last);
+      await settle(tester);
+      await save(tester);
+    }
+
+    Iterable<Object?> shared() =>
+        requestsTo('/trail-share')
+            .where((request) => request.method == 'PUT')
+            .map((request) => request.data);
+
+    testWidgets('is shared after a yes with those on this server', (
+      tester,
+    ) async {
+      await addAndSave(
+        tester,
+        readers: [actor('anna'), actor('remo', local: false)],
+      );
+      expect(
+        find.textContaining('anna can open this list, but not the private'),
+        findsOneWidget,
+      );
+      expect(requestsTo('/list/form/l1'), isEmpty);
+
+      await tester.tap(find.text('Share'));
+      await settle(tester);
+      expect(requestsTo('/list/form/l1'), hasLength(1));
+      expect(shared(), [
+        {
+          'actor': 'https://example.com/anna',
+          'trail': 'found',
+          'permission': 'view',
+        },
+      ]);
+      await expireTimers(tester);
+    });
+
+    testWidgets('stays private after a no', (tester) async {
+      await addAndSave(tester, readers: [actor('anna')]);
+      await tester.tap(find.text("Don't share"));
+      await settle(tester);
+      expect(requestsTo('/list/form/l1'), hasLength(1));
+      expect(shared(), isEmpty);
+      await expireTimers(tester);
+    });
+
+    testWidgets('goes back to editing without an answer', (tester) async {
+      await addAndSave(tester, readers: [actor('anna')]);
+      await tester.tapAt(const Offset(5, 5));
+      await settle(tester);
+      expect(requestsTo('/list/form/l1'), isEmpty);
+      expect(find.byType(ListEditScreen), findsOneWidget);
+    });
+
+    testWidgets('is offered to the author of the list', (tester) async {
+      final list = _list(author: 'lena');
+      await addAndSave(
+        tester,
+        list: list.copyWith(
+          expand: list.expand!.copyWith(author: Actor.fromJson(actor('lena'))),
+        ),
+        readers: [actor('me')],
+      );
+      expect(find.textContaining('lena can open this list'), findsOneWidget);
+    });
+
+    testWidgets('asks nothing when the trail is public or nobody is left', (
+      tester,
+    ) async {
+      await addAndSave(tester, readers: [actor('anna')], public: true);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(requestsTo('/list/form/l1'), hasLength(1));
+      await expireTimers(tester);
+
+      server.requests.clear();
+      await tester.pumpWidget(const SizedBox());
+      await addAndSave(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(requestsTo('/list/form/l1'), hasLength(1));
+      await expireTimers(tester);
+    });
+  });
+
   group('the list menu', () {
     Widget page(WandererList list) => Scaffold(
       appBar: AppBar(actions: [ListDropdown(list: list)]),
@@ -581,6 +717,38 @@ void main() {
     testWidgets('is hidden from those who may not edit', (tester) async {
       await pump(tester, page(_list(author: 'other')));
       expect(find.byType(PopupMenuButton<ListAction>), findsNothing);
+    });
+
+    testWidgets('offers to share to the author only', (tester) async {
+      await pump(tester, page(_list()));
+      await tester.tap(find.byType(PopupMenuButton<ListAction>));
+      await settle(tester);
+      await tester.tap(find.text('Share'));
+      await settle(tester);
+      expect(find.text('share l1'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      final list = _list(author: 'other');
+      await pump(
+        tester,
+        page(
+          list.copyWith(
+            expand: list.expand!.copyWith(
+              listShareViaList: const [
+                ListShare(
+                  actor: 'me',
+                  list: 'l1',
+                  permission: ListPermission.edit,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(PopupMenuButton<ListAction>));
+      await settle(tester);
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Share'), findsNothing);
     });
 
     testWidgets('edits a fresh copy', (tester) async {

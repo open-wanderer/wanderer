@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
@@ -18,6 +19,11 @@ import 'package:wanderer/routes/trail_lists_screen.dart';
 class _Server implements HttpClientAdapter {
   final Map<String, List<String>> lists;
   bool refuses = false;
+
+  /// Who the lists are shared with.
+  List<String> readers = const [];
+  bool trailIsPublic = false;
+  String trailAuthor = 'me';
   final List<RequestOptions> requests = [];
 
   _Server(this.lists);
@@ -38,7 +44,31 @@ class _Server implements HttpClientAdapter {
   ) async {
     requests.add(options);
     final Object body;
-    if (options.method == 'GET') {
+    if (options.path == '/list-share') {
+      body = {
+        'items': [
+          for (final name in readers)
+            {
+              'id': 's$name',
+              'actor': name,
+              'permission': 'view',
+              'expand': {
+                'actor': {
+                  ...Actor.mock().toJson(),
+                  'id': name,
+                  'username': name,
+                  'iri': 'https://example.com/$name',
+                  'is_local': true,
+                },
+              },
+            },
+        ],
+      };
+    } else if (options.path == '/trail-share') {
+      body = {'items': []};
+    } else if (options.path == '/trail/t') {
+      body = {'id': 't', 'public': trailIsPublic, 'author': trailAuthor};
+    } else if (options.method == 'GET') {
       body = {
         'items': [for (final id in lists.keys) _json(id)],
       };
@@ -165,7 +195,7 @@ void main() {
 
     await tester.tap(find.text('List a'));
     await tester.pumpAndSettle();
-    expect(server.requests.last.path, '/list/a');
+    expect(server.requests.map((request) => request.path), contains('/list/a'));
     expect(server.lists['a'], ['other', 't']);
     expect(ticked(tester, 'List a'), isTrue);
     expect(top(tester, 'List b'), lessThan(top(tester, 'List a')));
@@ -177,6 +207,45 @@ void main() {
     expect(top(tester, 'List b'), lessThan(top(tester, 'List a')));
     await expireTimers(tester);
     semantics.dispose();
+  });
+
+  testWidgets('a private trail is offered to those who can open the list', (
+    tester,
+  ) async {
+    final server = _Server({'a': []})..readers = ['anna'];
+    await pump(tester, server);
+    await tester.tap(find.text('List a'));
+    // The row shows a spinner behind the question.
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(server.lists['a'], ['t']);
+    expect(find.textContaining('anna can open this list'), findsOneWidget);
+
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    expect(server.requests.last.method, 'PUT');
+    expect(server.requests.last.path, '/trail-share');
+    expect(server.requests.last.data['actor'], 'https://example.com/anna');
+    await expireTimers(tester);
+  });
+
+  testWidgets('public trails and those of others are added without asking', (
+    tester,
+  ) async {
+    for (final (public, author) in [(true, 'me'), (false, 'lena')]) {
+      final server = _Server({'a': []})
+        ..readers = ['anna']
+        ..trailIsPublic = public
+        ..trailAuthor = author;
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester, server);
+      await tester.tap(find.text('List a'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(server.lists['a'], ['t']);
+      await expireTimers(tester);
+    }
   });
 
   testWidgets('a refused change leaves the list as it was', (tester) async {

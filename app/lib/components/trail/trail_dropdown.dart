@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:wanderer/actions/guard_online.dart';
 import 'package:wanderer/components/trail/map_app_sheet.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
@@ -38,6 +39,7 @@ enum TrailAction {
   edit,
   elevation,
   lists,
+  share,
   delete,
 }
 
@@ -312,6 +314,21 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
               contentPadding: EdgeInsets.zero,
             ),
           ),
+          // Only the author may share.
+          if (trail.author == ref.watch(authProvider).value?.actorId)
+            PopupMenuItem<TrailAction>(
+              value: TrailAction.share,
+              onTap: () {
+                if (guardOnline(ref, l18n)) {
+                  context.push('/trail/${trail.id}/share');
+                }
+              },
+              child: ListTile(
+                leading: const FaIcon(FontAwesomeIcons.shareNodes, size: 18),
+                title: Text(l18n.share),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
         ],
         // Hidden entirely (not disabled) when
         // `showDownloadFamily` is false -- see the comment above where it is

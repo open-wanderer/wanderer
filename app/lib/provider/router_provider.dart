@@ -10,6 +10,7 @@ import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/models/list.dart';
+import 'package:wanderer/models/object_share.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/auth_methods_provider.dart';
@@ -55,6 +56,7 @@ import 'package:wanderer/routes/trail_detail_map_screen.dart';
 import 'package:wanderer/routes/trail_detail_screen.dart';
 import 'package:wanderer/routes/remote_record_screen.dart';
 import 'package:wanderer/routes/trail_filter_screen.dart';
+import 'package:wanderer/routes/share_screen.dart';
 import 'package:wanderer/routes/trail_lists_screen.dart';
 import 'package:wanderer/routes/create_screen.dart';
 import 'package:wanderer/routes/trail_sort_screen.dart';
@@ -522,6 +524,13 @@ class Router extends _$Router {
                   TrailListsScreen(trailId: state.pathParameters['id']!),
             ),
             GoRoute(
+              path: 'share',
+              builder: (context, state) => ShareScreen(
+                target: ShareTarget.trail,
+                id: state.pathParameters['id']!,
+              ),
+            ),
+            GoRoute(
               path: 'map',
               pageBuilder: mapPageBuilder((context, state) {
                 final trailId = state.pathParameters['id']!;
@@ -599,6 +608,13 @@ class Router extends _$Router {
                 }
                 return ListEditScreen(list: extra);
               },
+            ),
+            GoRoute(
+              path: 'share',
+              builder: (context, state) => ShareScreen(
+                target: ShareTarget.list,
+                id: state.pathParameters['id']!,
+              ),
             ),
           ],
         ),

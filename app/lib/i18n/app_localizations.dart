@@ -2757,6 +2757,186 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New notification from {user}'**
   String notification_unknown(String user);
+
+  /// No description provided for @share_trail.
+  ///
+  /// In en, this message translates to:
+  /// **'Share trail'**
+  String get share_trail;
+
+  /// No description provided for @share_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Share list'**
+  String get share_list;
+
+  /// No description provided for @share_search_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Name or @user@server'**
+  String get share_search_hint;
+
+  /// No description provided for @share_nobody_found.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody else found'**
+  String get share_nobody_found;
+
+  /// No description provided for @shared_with.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared with'**
+  String get shared_with;
+
+  /// No description provided for @not_shared.
+  ///
+  /// In en, this message translates to:
+  /// **'Not shared with anyone'**
+  String get not_shared;
+
+  /// No description provided for @can_view.
+  ///
+  /// In en, this message translates to:
+  /// **'Can view'**
+  String get can_view;
+
+  /// No description provided for @can_edit.
+  ///
+  /// In en, this message translates to:
+  /// **'Can edit'**
+  String get can_edit;
+
+  /// No description provided for @share_remote_view_only.
+  ///
+  /// In en, this message translates to:
+  /// **'People on other servers can only view.'**
+  String get share_remote_view_only;
+
+  /// No description provided for @share_trail_must_be_public.
+  ///
+  /// In en, this message translates to:
+  /// **'A trail must be public to be shared with people on other servers.'**
+  String get share_trail_must_be_public;
+
+  /// No description provided for @share_list_must_be_public.
+  ///
+  /// In en, this message translates to:
+  /// **'A list must be public to be shared with people on other servers.'**
+  String get share_list_must_be_public;
+
+  /// No description provided for @share_list_info.
+  ///
+  /// In en, this message translates to:
+  /// **'Sharing a list also shares your private trails in it with people on your server. People on other servers only see public trails.'**
+  String get share_list_info;
+
+  /// No description provided for @stop_sharing_confirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop sharing with {user}?'**
+  String stop_sharing_confirm(String user);
+
+  /// No description provided for @stop_sharing_list_note.
+  ///
+  /// In en, this message translates to:
+  /// **'Trails that were shared along with the list stay shared.'**
+  String get stop_sharing_list_note;
+
+  /// No description provided for @public_access.
+  ///
+  /// In en, this message translates to:
+  /// **'Public access'**
+  String get public_access;
+
+  /// No description provided for @link_access_limited.
+  ///
+  /// In en, this message translates to:
+  /// **'Limited'**
+  String get link_access_limited;
+
+  /// No description provided for @link_access_limited_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Only people with access can open the link'**
+  String get link_access_limited_description;
+
+  /// No description provided for @link_access_everyone.
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone with the link'**
+  String get link_access_everyone;
+
+  /// No description provided for @link_access_everyone_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone on the internet who has the link can see this trail'**
+  String get link_access_everyone_description;
+
+  /// No description provided for @share_public_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'This is public: everyone can open the link.'**
+  String get share_public_hint;
+
+  /// No description provided for @share_list_private_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only people with access can open the link.'**
+  String get share_list_private_hint;
+
+  /// No description provided for @link_copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Link copied'**
+  String get link_copied;
+
+  /// No description provided for @error_sharing.
+  ///
+  /// In en, this message translates to:
+  /// **'The change could not be saved.'**
+  String get error_sharing;
+
+  /// No description provided for @error_loading_shares.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load who this is shared with.'**
+  String get error_loading_shares;
+
+  /// No description provided for @error_sharing_list_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'The list is shared, but not all of your private trails in it.'**
+  String get error_sharing_list_trails;
+
+  /// Asked when adding private trails to a shared list. {names} is one or more names. Answered with 'Don't share' or 'Share'.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1 {{names} can open this list, but not the private trail you are adding. Share the trail as well?} other {{names} can open this list, but not the {count} private trails you are adding. Share the trails as well?}}'**
+  String share_new_trails_confirm(int count, String names);
+
+  /// No description provided for @dont_share.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t share'**
+  String get dont_share;
+
+  /// No description provided for @error_sharing_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'The list was saved, but the trails could not be shared.'**
+  String get error_sharing_trails;
+
+  /// No description provided for @shared_by_view.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared by {user}. You can view it.'**
+  String shared_by_view(String user);
+
+  /// No description provided for @shared_by_edit.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared by {user}. You can edit it.'**
+  String shared_by_edit(String user);
 }
 
 class _AppLocalizationsDelegate

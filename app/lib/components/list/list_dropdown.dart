@@ -11,9 +11,9 @@ import 'package:wanderer/provider/list/list_save_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/list_provider.dart';
 
-enum ListAction { edit, delete }
+enum ListAction { edit, share, delete }
 
-/// Edit and delete, for those allowed to. Empty for everyone else.
+/// Edit, share and delete, for those allowed to. Empty for everyone else.
 class ListDropdown extends ConsumerStatefulWidget {
   final WandererList list;
 
@@ -45,6 +45,7 @@ class _ListDropdownState extends ConsumerState<ListDropdown> {
       ),
       onSelected: (action) => switch (action) {
         ListAction.edit => _edit(l10n),
+        ListAction.share => _share(l10n),
         ListAction.delete => _delete(l10n),
       },
       itemBuilder: (_) => [
@@ -57,6 +58,14 @@ class _ListDropdownState extends ConsumerState<ListDropdown> {
           ),
         ),
         if (widget.list.isAuthor(actorId)) ...[
+          PopupMenuItem(
+            value: ListAction.share,
+            child: ListTile(
+              leading: const FaIcon(FontAwesomeIcons.shareNodes, size: 18),
+              title: Text(l10n.share),
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
           const PopupMenuDivider(),
           PopupMenuItem(
             value: ListAction.delete,
@@ -92,6 +101,10 @@ class _ListDropdownState extends ConsumerState<ListDropdown> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _share(AppLocalizations l10n) {
+    if (guardOnline(ref, l10n)) context.push('/list/${widget.list.id}/share');
   }
 
   Future<void> _delete(AppLocalizations l10n) async {

@@ -1588,4 +1588,119 @@ class AppLocalizationsCa extends AppLocalizations {
   String notification_unknown(String user) {
     return 'New notification from $user';
   }
+
+  @override
+  String get share_trail => 'Share trail';
+
+  @override
+  String get share_list => 'Share list';
+
+  @override
+  String get share_search_hint => 'Name or @user@server';
+
+  @override
+  String get share_nobody_found => 'Nobody else found';
+
+  @override
+  String get shared_with => 'Shared with';
+
+  @override
+  String get not_shared => 'Not shared with anyone';
+
+  @override
+  String get can_view => 'Can view';
+
+  @override
+  String get can_edit => 'Can edit';
+
+  @override
+  String get share_remote_view_only => 'People on other servers can only view.';
+
+  @override
+  String get share_trail_must_be_public =>
+      'A trail must be public to be shared with people on other servers.';
+
+  @override
+  String get share_list_must_be_public =>
+      'A list must be public to be shared with people on other servers.';
+
+  @override
+  String get share_list_info =>
+      'Sharing a list also shares your private trails in it with people on your server. People on other servers only see public trails.';
+
+  @override
+  String stop_sharing_confirm(String user) {
+    return 'Stop sharing with $user?';
+  }
+
+  @override
+  String get stop_sharing_list_note =>
+      'Trails that were shared along with the list stay shared.';
+
+  @override
+  String get public_access => 'Public access';
+
+  @override
+  String get link_access_limited => 'Limited';
+
+  @override
+  String get link_access_limited_description =>
+      'Only people with access can open the link';
+
+  @override
+  String get link_access_everyone => 'Everyone with the link';
+
+  @override
+  String get link_access_everyone_description =>
+      'Anyone on the internet who has the link can see this trail';
+
+  @override
+  String get share_public_hint => 'This is public: everyone can open the link.';
+
+  @override
+  String get share_list_private_hint =>
+      'Only people with access can open the link.';
+
+  @override
+  String get link_copied => 'Link copied';
+
+  @override
+  String get error_sharing => 'The change could not be saved.';
+
+  @override
+  String get error_loading_shares => 'Could not load who this is shared with.';
+
+  @override
+  String get error_sharing_list_trails =>
+      'The list is shared, but not all of your private trails in it.';
+
+  @override
+  String share_new_trails_confirm(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$names can open this list, but not the $count private trails you are adding. Share the trails as well?',
+      one:
+          '$names can open this list, but not the private trail you are adding. Share the trail as well?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dont_share => 'Don\'t share';
+
+  @override
+  String get error_sharing_trails =>
+      'The list was saved, but the trails could not be shared.';
+
+  @override
+  String shared_by_view(String user) {
+    return 'Shared by $user. You can view it.';
+  }
+
+  @override
+  String shared_by_edit(String user) {
+    return 'Shared by $user. You can edit it.';
+  }
 }

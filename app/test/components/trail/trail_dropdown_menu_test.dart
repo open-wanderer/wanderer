@@ -554,4 +554,25 @@ void main() {
       );
     }
   });
+
+  testWidgets('offers to share only own trails that are uploaded', (
+    tester,
+  ) async {
+    for (final (trail, offered) in [
+      (synced, true),
+      (syncedOtherAuthor, false),
+      (unsynced, false),
+      (unsyncedNoLocalHandle, false),
+    ]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(_harness(trail));
+      await _openMenu(tester);
+      expect(find.text('Directions'), findsOneWidget);
+      expect(
+        find.text('Share'),
+        offered ? findsOneWidget : findsNothing,
+        reason: trail.name,
+      );
+    }
+  });
 }
