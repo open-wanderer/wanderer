@@ -14,6 +14,13 @@ import { get } from "svelte/store";
 
 const emtpyTrack = new Track({ trkseg: [] })
 
+/**
+ * The instant a drawn route's point times count from. Only the differences between
+ * them mean anything, so they start in 1970 where nobody takes them for a recording.
+ * db/gpx reads no trail date from a track that starts in that year.
+ */
+export const PLANNED_ROUTE_START = Date.UTC(1970, 0, 1);
+
 type RouteHistoryEntry = {
     delta: Changeset,
     reverseDelta: Changeset,
@@ -132,9 +139,7 @@ export async function calculateRouteBetween(startLat: number, startLon: number, 
 
     const heightResponse: ValhallaHeightResponse = await r2.json()
     const points = decodePolyline(shape);
-    const startTime = new Date().getTime();
-
-    const waypoints = points.map((p, i) => new Waypoint({ $: { lat: p[1], lon: p[0] }, ele: heightResponse.height?.[i], time: new Date(startTime + (((duration * 1000) / points.length) * i)) }))
+    const waypoints = points.map((p, i) => new Waypoint({ $: { lat: p[1], lon: p[0] }, ele: heightResponse.height?.[i], time: new Date(PLANNED_ROUTE_START + (((duration * 1000) / points.length) * i)) }))
 
     return waypoints
 }
@@ -282,7 +287,7 @@ export async function splitSegment(index: number, pos: LngLat) {
 }
 
 export function normalizeRouteTime() {
-    let currentTime = new Date();
+    let currentTime = new Date(PLANNED_ROUTE_START);
 
     for (const seg of valhallaStore.route.trk?.at(0)?.trkseg ?? []) {
 
@@ -292,7 +297,9 @@ export function normalizeRouteTime() {
         const baseTime = seg.trkpt[0].time?.getTime() ?? 0;
         for (let i = 0; i < seg.trkpt.length; i++) {
             const wp = seg.trkpt![i];
-            const offset = (wp.time?.getTime() ?? 0) - baseTime;
+            // A reversed leg counts down. Its times still have to run forwards, or
+            // they cancel out the legs after it and reach back before the start.
+            const offset = Math.abs((wp.time?.getTime() ?? 0) - baseTime);
             const adjustedTime = new Date(currentTime.getTime() + offset);
 
             wp.time = adjustedTime

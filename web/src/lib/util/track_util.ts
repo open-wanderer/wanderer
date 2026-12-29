@@ -119,3 +119,59 @@ export function trackStart(track: FeatureCollection): { lat: number; lon: number
   }
   return undefined;
 }
+
+/**
+ * The time of the first point of the first segment, the instant the server takes a
+ * trail's date from. Undefined when that point has no time.
+ */
+export function trackStartTime(track: TrackCollection): Date | undefined {
+  const first = track.features.find((f) => f.geometry?.type === "LineString" && f.geometry.coordinates.length > 0);
+  const time = first?.properties?.coordinateProperties?.times?.[0];
+  if (!time) {
+    return undefined;
+  }
+  const start = new Date(time);
+  return Number.isNaN(start.getTime()) ? undefined : start;
+}
+
+/**
+ * Whether the track's times come from the route planner instead of a recording.
+ * Planned routes used to be saved with times counted from the moment they were
+ * drawn, so they run past the trail's creation. A route of straight lines only has
+ * no duration, which leaves the same time on every point.
+ */
+function hasPlannedTimes(track: TrackCollection, created: string | undefined): boolean {
+  let count = 0;
+  let first = Infinity;
+  let last = -Infinity;
+  for (const feature of track.features) {
+    for (const value of feature.properties?.coordinateProperties?.times ?? []) {
+      const time = value ? Date.parse(value) : NaN;
+      if (Number.isNaN(time)) {
+        continue;
+      }
+      count++;
+      first = Math.min(first, time);
+      last = Math.max(last, time);
+    }
+  }
+  return (count > 1 && first === last) || (!!created && last > new Date(created).getTime());
+}
+
+/**
+ * The start time to show next to a trail's date: the track's start, but only while
+ * the date is still the UTC day the track started on. A date the user changed keeps
+ * no time, since the track's time would no longer belong to it. A route drawn in the
+ * planner has none either, since nobody recorded it.
+ */
+export function startTimeForDate(
+  date: string | undefined,
+  track: TrackCollection | undefined,
+  created?: string,
+): Date | undefined {
+  if (!date || !track || hasPlannedTimes(track, created)) {
+    return undefined;
+  }
+  const start = trackStartTime(track);
+  return start && start.toISOString().slice(0, 10) === date.slice(0, 10) ? start : undefined;
+}
