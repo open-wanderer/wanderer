@@ -18,6 +18,7 @@ import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_state_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
+import 'package:wanderer/provider/profile/profile_feed_provider.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_save_provider.dart';
@@ -760,6 +761,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
       final handle = ref.read(authProvider).value?.preferredUsername;
       if (handle != null) {
         ref.invalidate(profileTrailsProvider('@$handle'));
+        ref.invalidate(profileFeedProvider('@$handle'));
       }
       if (router.canPop()) router.pop();
     } catch (e) {

@@ -50,6 +50,7 @@ import 'package:wanderer/routes/settings_subcategories_screen.dart';
 import 'package:wanderer/routes/trail_create_screen.dart';
 import 'package:wanderer/routes/trail_detail_map_screen.dart';
 import 'package:wanderer/routes/trail_detail_screen.dart';
+import 'package:wanderer/routes/remote_record_screen.dart';
 import 'package:wanderer/routes/trail_filter_screen.dart';
 import 'package:wanderer/routes/trail_source_select_screen.dart';
 import 'package:wanderer/routes/trail_sort_screen.dart';
@@ -493,6 +494,15 @@ class Router extends _$Router {
           path: '/trail/:id',
           builder: (context, state) {
             final trailId = state.pathParameters['id']!;
+            final handle = state.uri.queryParameters['handle'];
+            if (handle != null) {
+              return RemoteRecordScreen(
+                collection: 'trail',
+                id: trailId,
+                handle: handle,
+                builder: (id) => TrailDetailScreen(id: id),
+              );
+            }
             return TrailDetailScreen(id: trailId);
           },
           routes: [
@@ -540,6 +550,15 @@ class Router extends _$Router {
           path: '/list/:id',
           builder: (context, state) {
             final listId = state.pathParameters['id']!;
+            final handle = state.uri.queryParameters['handle'];
+            if (handle != null) {
+              return RemoteRecordScreen(
+                collection: 'list',
+                id: listId,
+                handle: handle,
+                builder: (id) => ListDetailScreen(id: id),
+              );
+            }
             return ListDetailScreen(id: listId);
           },
           routes: [

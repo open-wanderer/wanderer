@@ -16,4 +16,12 @@ class AppColors {
   static final backgroundDark = _rgb(18, 20, 28);
   static final contentDark = _rgb(255, 255, 255);
   static final inputBorderDark = _rgb(50, 54, 64);
+
+  // Profile timeline, as on the web (feed_theme.css)
+  static final timelineCardLight = _rgb(255, 255, 255);
+  static final timelineCardDark = _rgb(30, 32, 40);
+  static final timelineNodeLight = _rgb(239, 241, 246);
+  static final timelineNodeDark = _rgb(36, 39, 52);
+  static final timelineEndLight = _rgb(22, 163, 74);
+  static final timelineEndDark = _rgb(74, 222, 128);
 }

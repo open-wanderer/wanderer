@@ -1900,19 +1900,73 @@ abstract class AppLocalizations {
   /// **'Show less'**
   String get show_less;
 
-  /// No description provided for @feed.
+  /// Heading above the days and posts on a profile.
   ///
   /// In en, this message translates to:
-  /// **'Feed'**
-  String get feed;
+  /// **'Timeline'**
+  String get timeline;
 
-  /// Shown under the Feed heading on your own profile when it has no activity yet. A New Trail button follows it.
+  /// Heading above the timeline posts of the current day.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get today;
+
+  /// Heading above the timeline posts of the day before.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get yesterday;
+
+  /// Follows a username in the timeline, as in: alice shared a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'shared a trail'**
+  String get timeline_shared_trail;
+
+  /// Follows a username in the timeline, as in: alice created a list.
+  ///
+  /// In en, this message translates to:
+  /// **'created a list'**
+  String get timeline_created_list;
+
+  /// Follows a username in the timeline, as in: alice logged a summit.
+  ///
+  /// In en, this message translates to:
+  /// **'logged a summit'**
+  String get timeline_logged_summit;
+
+  /// Below the first trails of a list in the timeline: how many more it holds.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} more'**
+  String timeline_list_more(int count);
+
+  /// At the end of the timeline, once every post has loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'re all caught up.'**
+  String get timeline_end;
+
+  /// At the end of the timeline when the next posts failed to load. A Try again button follows it.
+  ///
+  /// In en, this message translates to:
+  /// **'More posts could not be loaded.'**
+  String get timeline_load_more_failed;
+
+  /// Heading above the bio on a profile.
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get profile_about;
+
+  /// Shown under the Timeline heading on your own profile when it has no activity yet. A New Trail button follows it.
   ///
   /// In en, this message translates to:
   /// **'You have no activity yet.'**
   String get profile_feed_empty_own;
 
-  /// Shown under the Feed heading on another user profile when it has no activity yet.
+  /// Shown under the Timeline heading on another user profile when it has no activity yet.
   ///
   /// In en, this message translates to:
   /// **'{username} has no activity yet.'**

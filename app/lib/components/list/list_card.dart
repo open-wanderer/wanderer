@@ -14,13 +14,11 @@ import 'package:wanderer/util/image_cache.dart';
 
 class ListCard extends ConsumerWidget {
   final ListSummary list;
-  final bool mini;
   final VoidCallback? onListSelect;
 
   const ListCard({
     super.key,
     required this.list,
-    this.mini = false,
     this.onListSelect,
   });
 
@@ -38,7 +36,7 @@ class ListCard extends ConsumerWidget {
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
-      width: mini ? 160 : double.infinity,
+      width: double.infinity,
       child: Material(
         color: Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(20),
@@ -89,9 +87,7 @@ class ListCard extends ConsumerWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.all(12),
-                  child: mini
-                      ? _MiniContent(list: list)
-                      : _FullContent(list: list, unit: unit),
+                  child: _FullContent(list: list, unit: unit),
                 ),
               ],
             ),
@@ -106,36 +102,6 @@ class ListCard extends ConsumerWidget {
       "assets/svgs/empty_state_trail_${Theme.of(context).brightness.name}.svg",
       semanticsLabel: 'wanderer logo',
       height: 80,
-    );
-  }
-}
-
-class _MiniContent extends StatelessWidget {
-  final ListSummary list;
-  const _MiniContent({required this.list});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          list.name,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: 2),
-        Text(
-          '${list.trailCount} trails',
-          style: TextStyle(
-            color: Theme.of(
-              context,
-            ).colorScheme.onSurface.withValues(alpha: 0.6),
-            fontSize: 12,
-          ),
-        ),
-      ],
     );
   }
 }

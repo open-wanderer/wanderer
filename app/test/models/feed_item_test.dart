@@ -19,6 +19,24 @@ Map<String, dynamic> _minimalListJson() => {
       'name': 'Test List',
     };
 
+Map<String, dynamic> _summitLogJson() => {
+  'id': 'summit_loglog-1',
+  'actor': 'actor-1',
+  'type': 'summit_log',
+  'created': '2024-01-01 00:00:00.000Z',
+  'expand': {
+    'item': {
+      'id': 'log-1',
+      'date': '2024-01-01 00:00:00.000Z',
+      'collectionId': 'summit_logs',
+      'collectionName': 'summit_logs',
+      'created': '2024-01-01T00:00:00.000Z',
+      'updated': '2024-01-01T00:00:00.000Z',
+      'expand': {'trail': _minimalTrailJson()},
+    },
+  },
+};
+
 void main() {
   group('FeedItem.fromJson', () {
     test('type "trail" returns FeedItemTrail with Trail', () {
@@ -67,12 +85,6 @@ void main() {
       expect(listItem.list.id, 'list-1');
     });
 
-    // Replaces the old 'summit_log throws UnsupportedError' test.
-    // summit_log items are pre-filtered at the provider level and must never
-    // reach fromJson in production. The meaningful defensive contract is that
-    // a feed entry arriving WITHOUT expand.item (the field the server may omit
-    // for unresolved federated items) throws a typed FormatException — not a
-    // null-pointer crash — so the provider's AsyncValue.guard can catch it.
     test('absent expand.item throws FormatException', () {
       final json = {
         'id': 'feed-3',
@@ -97,6 +109,68 @@ void main() {
       };
 
       expect(() => FeedItem.fromJson(json), throwsUnsupportedError);
+    });
+
+    test('type "list" reads the preview trails and counts all trails', () {
+      final result = FeedItem.fromJson({
+        'id': 'listlist-1',
+        'actor': 'actor-1',
+        'type': 'list',
+        'created': '2024-01-01 00:00:00.000Z',
+        'expand': {
+          'item': {
+            ..._minimalListJson(),
+            'trails': ['a', 'b', 'c'],
+            'preview_trails': [
+              {
+                'id': 'a',
+                'name': 'First',
+                'distance': 1200,
+                'elevation_gain': 30.5,
+                'photos': ['x.jpg'],
+                'thumbnail': 0,
+                'expand': {
+                  'author': {'preferred_username': 'bob', 'domain': 'b.test'},
+                },
+              },
+              {'id': 'b', 'name': 'Second'},
+            ],
+          },
+        },
+      }) as FeedItemList;
+
+      expect(result.list.trailCount, 3);
+      expect(result.previewTrails.map((t) => t.name), ['First', 'Second']);
+      expect(result.previewTrails.first.distance, 1200);
+      expect(result.previewTrails.first.authorUsername, 'bob');
+      expect(result.previewTrails.first.authorDomain, 'b.test');
+      expect(result.previewTrails.last.authorUsername, isNull);
+    });
+
+    test('type "summit_log" returns the log with its trail', () {
+      final result = FeedItem.fromJson(_summitLogJson()) as FeedItemSummitLog;
+
+      expect(result.log.id, 'log-1');
+      expect(result.log.expand?.trail?.name, 'Test Trail');
+    });
+  });
+
+  group('FeedItem.tryParse', () {
+    test('returns a readable item', () {
+      expect(FeedItem.tryParse(_summitLogJson()), isA<FeedItemSummitLog>());
+    });
+
+    test('returns null for an item the viewer may not read', () {
+      expect(
+        FeedItem.tryParse({..._summitLogJson(), 'expand': <String, dynamic>{}}),
+        isNull,
+      );
+      expect(FeedItem.tryParse({..._summitLogJson()}..remove('expand')), isNull);
+    });
+
+    test('returns null for an unknown type and a malformed item', () {
+      expect(FeedItem.tryParse({..._summitLogJson(), 'type': 'new'}), isNull);
+      expect(FeedItem.tryParse({..._summitLogJson(), 'type': 'trail'}), isNull);
     });
   });
 }

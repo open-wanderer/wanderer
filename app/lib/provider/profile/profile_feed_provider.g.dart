@@ -51,7 +51,7 @@ final class ProfileFeedNotifierProvider
 }
 
 String _$profileFeedNotifierHash() =>
-    r'6ecc9546ce7dcb89c3c3862d55bc1d148b014352';
+    r'bf187d08e8e2d2622e3d1e0b1069608ab89010c1';
 
 final class ProfileFeedNotifierFamily extends $Family
     with

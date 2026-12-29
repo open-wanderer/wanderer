@@ -126,4 +126,38 @@ void main() {
       }
     });
   });
+
+  group('recordLocation', () {
+    test('a record of this server is addressed by its id alone', () {
+      expect(recordLocation('/list', 'l1'), '/list/l1');
+    });
+
+    test('a record of another instance keeps its handle through the URI', () {
+      final uri = Uri.parse(
+        recordLocation('/trail', 't1', remoteHandle: '@alice@other.test'),
+      );
+      expect(uri.path, '/trail/t1');
+      expect(uri.queryParameters['handle'], '@alice@other.test');
+    });
+  });
+
+  group('remoteHandleOf', () {
+    const server = 'https://here.test';
+
+    test('is null for accounts of this server', () {
+      expect(remoteHandleOf('@alice', server), isNull);
+      expect(remoteHandleOf('alice', server), isNull);
+      expect(remoteHandleOf('@alice@here.test', server), isNull);
+      expect(remoteHandleOf('@alice@Here.test', server), isNull);
+      expect(
+        remoteHandleOf('@alice@here.test:3000', 'https://here.test:3000'),
+        isNull,
+      );
+    });
+
+    test('is the handle for accounts of another instance', () {
+      expect(remoteHandleOf('@alice@other.test', server), '@alice@other.test');
+      expect(remoteHandleOf('@alice@other.test', null), '@alice@other.test');
+    });
+  });
 }
