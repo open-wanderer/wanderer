@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { buildTrailSearchFixture, mountTrailSearchFixture } from './trail-search-fixture';
 import { trailSearchFilters, type TrailSearchFilterSections } from '../../../src/lib/models/trail_search_settings';
 
@@ -6,6 +6,20 @@ const input = (page: Page) => page.getByRole('searchbox', { name: 'Search trails
 const panel = (page: Page) => page.getByRole('region', { name: 'Filter by', exact: true });
 const applications = (page: Page) => page.evaluate(() => (window as any).searchApplications);
 const appliedFilter = (page: Page) => page.evaluate(() => (window as any).appliedSearchFilter);
+
+async function expectSuggestionVisible(option: Locator) {
+    const message = `Expected ${option} to be visible`;
+    try {
+        // Keep the configured expect timeout, but check more frequently after the real debounce.
+        await expect.poll(() => option.isVisible(), { message, intervals: [20, 50, 100] }).toBe(true);
+    } catch (error) {
+        // Only query presence for diagnostics; don't add a second browser call to each probe.
+        const count = await option.count().catch(() => undefined);
+        if (count !== 0 && count !== 1) throw error;
+        const state = count === 0 ? 'no matching element' : 'element present but not observed visible';
+        throw new Error(`${message}; ${state}.`, { cause: error });
+    }
+}
 
 async function emulateMacPointerFocus(page: Page) {
     await page.addInitScript(() => {
@@ -76,7 +90,7 @@ for (const dev of [true, false]) {
                     await mountTrailSearchFixture(page, bundle, { map });
                     await input(page).fill('Bern');
                     const direct = page.locator('[data-kind="places"] .direct-option').first();
-                    await expect(direct).toBeVisible();
+                    await expectSuggestionVisible(direct);
                     if (keyboard) { await direct.focus(); await direct.press('Enter'); }
                     else await direct.click();
                     if (keyboard) await expect(input(page)).toBeFocused();
@@ -155,7 +169,7 @@ for (const dev of [true, false]) {
                     await mountTrailSearchFixture(page, bundle, { layout });
                     await input(page).fill('St. Gallen');
                     const option = page.locator('[data-kind="places"] .direct-option').nth(1);
-                    await expect(option).toBeVisible();
+                    await expectSuggestionVisible(option);
                     await expect(input(page)).toBeFocused();
                     await option.click();
                     await expect.poll(() => appliedFilter(page)).toMatchObject({ near: { name: 'St. Gallen', lat: 48.37, lon: 9.54 } });
@@ -173,7 +187,7 @@ for (const dev of [true, false]) {
                     fixture.listHits.set('Bern', [{ id: 'list-one', name: 'Bern trails', author_name: 'anna' }]);
                     await input(page).fill('Bern');
                     const link = page.locator('[data-kind="lists"] .direct-option');
-                    await expect(link).toBeVisible();
+                    await expectSuggestionVisible(link);
                     await expect(input(page)).toBeFocused();
                     await link.click();
                     await expect(page).toHaveURL('http://trail-search.test/lists/@anna/list-one');
@@ -184,7 +198,7 @@ for (const dev of [true, false]) {
                         await mountTrailSearchFixture(page, bundle, { layout });
                         await input(page).fill(kind === 'author' ? 'Grat @anna' : 'Grat #alpin');
                         const option = page.locator('.shortcut-option').first();
-                        await expect(option).toBeVisible();
+                        await expectSuggestionVisible(option);
                         await option.click();
                         await expect.poll(() => appliedFilter(page)).toMatchObject(kind === 'author' ? { author: 'anna-local' } : { tags: ['alpin'] });
                         await expect(input(page)).toHaveValue('Grat');
@@ -196,7 +210,7 @@ for (const dev of [true, false]) {
                         await mountTrailSearchFixture(page, bundle, { layout });
                         await input(page).fill(kind === 'author' ? '@anna' : '#alpin');
                         const option = page.locator('.shortcut-option').first();
-                        await expect(option).toBeVisible();
+                        await expectSuggestionVisible(option);
                         await option.focus();
                         await option.press('Enter');
                         const chip = page.locator('.captured-filter');
