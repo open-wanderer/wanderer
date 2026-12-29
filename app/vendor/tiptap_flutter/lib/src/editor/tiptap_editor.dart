@@ -75,6 +75,26 @@ import 'selection/selection_overlay_controls.dart';
 import 'selection/selection_painter.dart';
 import 'selection/selection_text_extractor.dart';
 
+/// Vendored patch: reaches the keyboard connection of the [TiptapEditor] it is
+/// passed to. Does nothing while no editor is attached.
+class TiptapInputHandle {
+  _TiptapEditorState? _state;
+
+  bool get hasFocus => _state?._hasFocus ?? false;
+
+  /// Shows the cursor and the keyboard.
+  void focus() => _state?._gainFocus();
+
+  /// Gives the platform the text around the cursor. Needed after an edit that
+  /// did not come from the keyboard, which otherwise keeps its old idea of the
+  /// text and sends no deletions once that is used up.
+  void sync() {
+    final state = _state;
+    final editorState = state?.widget.controller.editorState;
+    if (state != null && editorState != null) state._syncInputState(editorState);
+  }
+}
+
 /// The core editor content area that renders the document, handles gestures,
 /// paints selections, and manages keyboard input.
 ///
@@ -85,6 +105,10 @@ import 'selection/selection_text_extractor.dart';
 /// This widget does not include a toolbar, scaffold, or debug overlay.
 /// Compose those separately using [TiptapToolbar] and [PerformanceOverlay].
 class TiptapEditor extends StatefulWidget {
+  /// Vendored patch: lets the surrounding UI focus this editor and tell the
+  /// keyboard about changes made through [controller].
+  final TiptapInputHandle? inputHandle;
+
   /// The editor controller that manages the bridge and editor state.
   final EditorController controller;
 
@@ -108,6 +132,7 @@ class TiptapEditor extends StatefulWidget {
   const TiptapEditor({
     super.key,
     required this.controller,
+    this.inputHandle,
     this.padding = const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
     this.placeholder,
     this.loadingBuilder,
@@ -265,6 +290,7 @@ class _TiptapEditorState extends State<TiptapEditor> {
     );
 
     _focusNode.addListener(_onFocusChanged);
+    widget.inputHandle?._state = this;
 
     _subscribe();
   }
@@ -272,6 +298,10 @@ class _TiptapEditorState extends State<TiptapEditor> {
   @override
   void didUpdateWidget(TiptapEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.inputHandle != widget.inputHandle) {
+      oldWidget.inputHandle?._state = null;
+      widget.inputHandle?._state = this;
+    }
     if (oldWidget.controller != widget.controller) {
       _unsubscribe();
       _subscribe();
@@ -351,6 +381,7 @@ class _TiptapEditorState extends State<TiptapEditor> {
 
   @override
   void dispose() {
+    widget.inputHandle?._state = null;
     _unsubscribe();
     _inputHandler.dispose();
     _focusNode.dispose();
@@ -468,13 +499,7 @@ class _TiptapEditorState extends State<TiptapEditor> {
       return;
     }
 
-    Future<void> deleteSequence() async {
-      for (var i = 0; i < count; i++) {
-        await widget.controller.backspace();
-      }
-    }
-
-    deleteSequence();
+    widget.controller.deleteBackward(count);
   }
 
   /// Called when the user presses Enter. With the delta-based model, this

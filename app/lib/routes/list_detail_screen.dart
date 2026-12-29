@@ -2,7 +2,6 @@ import 'package:wanderer/components/list/list_dropdown.dart';
 import 'package:wanderer/components/map/map_ui_controls.dart';
 import 'package:duration/duration.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_html/flutter_html.dart' as html;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +9,7 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/async_loader.dart';
 import 'package:wanderer/components/base/trail_collection_map.dart';
+import 'package:wanderer/components/base/user_html.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/map/trail_layer.dart'
@@ -299,7 +299,7 @@ class _ListHeader extends ConsumerWidget {
                 Skeleton.replace(
                   width: isSkeleton ? double.infinity : null,
                   height: isSkeleton ? 60 : null,
-                  child: html.Html(data: list.description),
+                  child: UserHtml(data: list.description!, author: author),
                 ),
               ],
               Text(

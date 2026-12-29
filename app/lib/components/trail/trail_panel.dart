@@ -1,6 +1,5 @@
 import 'package:duration/duration.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_html/flutter_html.dart' as html;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/base/trail_map.dart';
+import 'package:wanderer/components/base/user_html.dart';
 import 'package:wanderer/components/share/share_indicator.dart';
 import 'package:wanderer/components/trail/comment_list.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
@@ -17,6 +17,7 @@ import 'package:wanderer/components/trail/sync_status_section.dart';
 import 'package:wanderer/components/trail/summit_log_list.dart';
 import 'package:wanderer/components/trail/trail_timeline.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/auth_provider.dart';
@@ -125,7 +126,10 @@ class TrailPanel extends ConsumerWidget {
             Skeleton.replace(
               width: isSkeleton ? double.infinity : null,
               height: isSkeleton ? 60 : null,
-              child: _TrailDescription(description: trail.description),
+              child: _TrailDescription(
+                description: trail.description,
+                author: trail.expand?.author,
+              ),
             ),
           if (isBlankHtml(trail.description))
             Text(
@@ -483,9 +487,10 @@ class TrailPanel extends ConsumerWidget {
 /// Stateful purely to own `_expanded`, which keeps [TrailPanel] a
 /// `ConsumerWidget`. Mirrors `_BioSection` in `routes/profile_screen.dart`.
 class _TrailDescription extends StatefulWidget {
-  const _TrailDescription({required this.description});
+  const _TrailDescription({required this.description, required this.author});
 
   final String description;
+  final Actor? author;
 
   @override
   State<_TrailDescription> createState() => _TrailDescriptionState();
@@ -516,7 +521,7 @@ class _TrailDescriptionState extends State<_TrailDescription> {
             ),
           )
         else
-          html.Html(data: description),
+          UserHtml(data: description, author: widget.author),
         if (preview.truncated)
           TextButton(
             onPressed: () => setState(() => _expanded = !_expanded),

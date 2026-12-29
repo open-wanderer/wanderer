@@ -1228,6 +1228,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get bullet_list => 'Aufzählung';
 
   @override
+  String get mention_someone => 'Jemanden erwähnen';
+
+  @override
   String get ordered_list => 'Geordnete Liste';
 
   @override

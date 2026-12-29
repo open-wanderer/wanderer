@@ -34,7 +34,9 @@ class EditorController {
   /// The underlying bridge that communicates with the headless WebView.
   /// Exposed for advanced use cases (e.g., accessing the WebView widget
   /// for placement in the widget tree, or listening to raw events).
-  final TiptapBridge bridge = TiptapBridge();
+  ///
+  /// Vendored patch: `late`, so that a test can replace it without a WebView.
+  late final TiptapBridge bridge = TiptapBridge();
 
   /// Subscriptions to bridge streams, cancelled on dispose.
   final List<StreamSubscription> _subscriptions = [];
@@ -328,6 +330,15 @@ class EditorController {
     await bridge.backspace();
   }
 
+  /// Vendored patch: delete [count] characters before the cursor, one full
+  /// backspace each. A method of its own so that a subclass sees how much the
+  /// platform deleted at once.
+  Future<void> deleteBackward(int count) async {
+    for (var i = 0; i < count; i++) {
+      await backspace();
+    }
+  }
+
   /// Perform a full Enter operation at the current cursor position.
   /// Handles context-specific behavior like splitting paragraphs, creating
   /// new list items, exiting code blocks, etc.
@@ -352,9 +363,12 @@ class EditorController {
   /// the command actually ran (false for a no-op that could not apply in the
   /// current state). This method does not surface that flag; callers needing
   /// it can parse the raw bridge response with [ExecResult.fromResponse].
+  ///
+  /// Vendored patch: [args] may also be a plain value, for commands such as
+  /// `unsetMark` that take one.
   Future<void> execCommand(
     String commandName, [
-    Map<String, dynamic>? args,
+    Object? args,
   ]) async {
     _ensureReady();
     await bridge.execCommand(commandName, args);

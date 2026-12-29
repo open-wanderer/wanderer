@@ -84,4 +84,7 @@ abstract class MarkAttr {
 
   /// Link destination URL, carried on a `link` mark.
   static const String href = 'href';
+
+  /// Vendored patch: CSS classes of a `link` mark, set on mentions.
+  static const String cssClass = 'class';
 }

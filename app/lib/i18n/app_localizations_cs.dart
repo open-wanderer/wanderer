@@ -1227,6 +1227,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get bullet_list => 'Seznam s odrážkami';
 
   @override
+  String get mention_someone => 'Mention someone';
+
+  @override
   String get ordered_list => 'Číslovaný seznam';
 
   @override
