@@ -208,6 +208,12 @@ abstract class AppLocalizations {
   /// **'Add Bio'**
   String get add_bio;
 
+  /// No description provided for @bio_saved_successfully.
+  ///
+  /// In en, this message translates to:
+  /// **'Bio saved successfully'**
+  String get bio_saved_successfully;
+
   /// No description provided for @add_waypoint.
   ///
   /// In en, this message translates to:
@@ -855,6 +861,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Navigating {trail}'**
   String location_tracking_notification_text_navigating(String trail);
+
+  /// No description provided for @forgot_password.
+  ///
+  /// In en, this message translates to:
+  /// **'Forgot your password?'**
+  String get forgot_password;
+
+  /// No description provided for @forgot_password_text.
+  ///
+  /// In en, this message translates to:
+  /// **'We will send a link to your email address that lets you set a new password.'**
+  String get forgot_password_text;
+
+  /// No description provided for @forgot_password_send.
+  ///
+  /// In en, this message translates to:
+  /// **'Send link'**
+  String get forgot_password_send;
+
+  /// No description provided for @forgot_password_error.
+  ///
+  /// In en, this message translates to:
+  /// **'The email could not be requested. Check your connection and try again.'**
+  String get forgot_password_error;
+
+  /// No description provided for @forgot_password_sent_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your inbox'**
+  String get forgot_password_sent_title;
+
+  /// Shown after requesting a password reset. The server does not reveal whether the account exists, so this must not claim that an email was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'If there is an account for {email} on {server}, you will get an email shortly. Open the link in it to set a new password, then log in here.'**
+  String forgot_password_sent_text(String email, String server);
+
+  /// No description provided for @forgot_password_sent_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing arrived? Check your spam folder. If it is not there either, ask the administrator of your server.'**
+  String get forgot_password_sent_hint;
+
+  /// No description provided for @forgot_password_other_address.
+  ///
+  /// In en, this message translates to:
+  /// **'Use another address'**
+  String get forgot_password_other_address;
+
+  /// No description provided for @back_to_login.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to login'**
+  String get back_to_login;
 
   /// No description provided for @login.
   ///
@@ -1624,10 +1684,10 @@ abstract class AppLocalizations {
   /// **'Visibility status'**
   String get visibilty_status;
 
-  /// Noun naming a notification delivery channel: notifications shown in the web app, as opposed to push notifications on the phone. Appears as a toggle label under each notification type.
+  /// Noun naming a notification delivery channel: notifications listed in the app and on the web, as opposed to those sent by email. Appears as a toggle label under each notification type.
   ///
   /// In en, this message translates to:
-  /// **'Web'**
+  /// **'App and web'**
   String get web;
 
   /// No description provided for @waypoints.
@@ -1900,19 +1960,73 @@ abstract class AppLocalizations {
   /// **'Show less'**
   String get show_less;
 
-  /// No description provided for @feed.
+  /// Heading above the days and posts on a profile.
   ///
   /// In en, this message translates to:
-  /// **'Feed'**
-  String get feed;
+  /// **'Timeline'**
+  String get timeline;
 
-  /// Shown under the Feed heading on your own profile when it has no activity yet. A New Trail button follows it.
+  /// Heading above the timeline posts of the current day.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get today;
+
+  /// Heading above the timeline posts of the day before.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get yesterday;
+
+  /// Follows a username in the timeline, as in: alice shared a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'shared a trail'**
+  String get timeline_shared_trail;
+
+  /// Follows a username in the timeline, as in: alice created a list.
+  ///
+  /// In en, this message translates to:
+  /// **'created a list'**
+  String get timeline_created_list;
+
+  /// Follows a username in the timeline, as in: alice logged a summit.
+  ///
+  /// In en, this message translates to:
+  /// **'logged a summit'**
+  String get timeline_logged_summit;
+
+  /// Below the first trails of a list in the timeline: how many more it holds.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} more'**
+  String timeline_list_more(int count);
+
+  /// At the end of the timeline, once every post has loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'re all caught up.'**
+  String get timeline_end;
+
+  /// At the end of the timeline when the next posts failed to load. A Try again button follows it.
+  ///
+  /// In en, this message translates to:
+  /// **'More posts could not be loaded.'**
+  String get timeline_load_more_failed;
+
+  /// Heading above the bio on a profile.
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get profile_about;
+
+  /// Shown under the Timeline heading on your own profile when it has no activity yet. A New Trail button follows it.
   ///
   /// In en, this message translates to:
   /// **'You have no activity yet.'**
   String get profile_feed_empty_own;
 
-  /// Shown under the Feed heading on another user profile when it has no activity yet.
+  /// Shown under the Timeline heading on another user profile when it has no activity yet.
   ///
   /// In en, this message translates to:
   /// **'{username} has no activity yet.'**
@@ -1945,7 +2059,7 @@ abstract class AppLocalizations {
   /// No description provided for @profile_lists_empty_own_body.
   ///
   /// In en, this message translates to:
-  /// **'Lists group trails into collections, like a multi-day trek or your local favorites. You can create them in the web app.'**
+  /// **'Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.'**
   String get profile_lists_empty_own_body;
 
   /// No description provided for @profile_lists_empty_other_title.
@@ -2169,6 +2283,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Bullet list'**
   String get bullet_list;
+
+  /// No description provided for @mention_someone.
+  ///
+  /// In en, this message translates to:
+  /// **'Mention someone'**
+  String get mention_someone;
 
   /// No description provided for @ordered_list.
   ///
@@ -2499,6 +2619,510 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Write a comment…'**
   String get comment_placeholder;
+
+  /// Title of the screen behind the plus button, with a section each for a new trail and a new list.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get create;
+
+  /// No description provided for @new_list.
+  ///
+  /// In en, this message translates to:
+  /// **'New List'**
+  String get new_list;
+
+  /// No description provided for @edit_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit List'**
+  String get edit_list;
+
+  /// No description provided for @create_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Create list'**
+  String get create_list;
+
+  /// No description provided for @create_list_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Group trails into a collection, like a multi-day trek or your local favorites.'**
+  String get create_list_description;
+
+  /// No description provided for @list_image_add.
+  ///
+  /// In en, this message translates to:
+  /// **'Add image'**
+  String get list_image_add;
+
+  /// No description provided for @list_image_change.
+  ///
+  /// In en, this message translates to:
+  /// **'Change image'**
+  String get list_image_change;
+
+  /// No description provided for @list_image_remove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove image'**
+  String get list_image_remove;
+
+  /// No description provided for @list_image_too_large.
+  ///
+  /// In en, this message translates to:
+  /// **'This image is too large. Choose one below 5 MB.'**
+  String get list_image_too_large;
+
+  /// No description provided for @list_add_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'Add trails'**
+  String get list_add_trails;
+
+  /// No description provided for @list_reorder_trails_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Long-press and drag to reorder trails.'**
+  String get list_reorder_trails_hint;
+
+  /// No description provided for @manage_lists.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage lists'**
+  String get manage_lists;
+
+  /// No description provided for @no_own_lists.
+  ///
+  /// In en, this message translates to:
+  /// **'You have no lists yet'**
+  String get no_own_lists;
+
+  /// No description provided for @list_no_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'This list has no trails yet.'**
+  String get list_no_trails;
+
+  /// Below the trails in the list editor, when others added private trails that are not shared with the user.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1 {This list also holds 1 trail you can\'t see. It stays in the list.} other {This list also holds {count} trails you can\'t see. They stay in the list.}}'**
+  String list_hidden_trails(int count);
+
+  /// No description provided for @search_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'Search trails…'**
+  String get search_trails;
+
+  /// Heading above the trails offered for a list before the user types a search.
+  ///
+  /// In en, this message translates to:
+  /// **'Your trails'**
+  String get your_trails;
+
+  /// No description provided for @public_federation_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Public content is also sent to your followers on other servers. Setting it back to private does not remove those copies. Only deleting it does.'**
+  String get public_federation_hint;
+
+  /// No description provided for @private_federation_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Copies already sent to other servers stay there. Only deleting removes them.'**
+  String get private_federation_hint;
+
+  /// Asked when saving a public list. Answered with 'Cancel', 'Keep private' or 'Make public'.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1 {This list is public, but 1 of your trails in it is private. Others won\'t see that trail unless you make it public too.} other {This list is public, but {count} of your trails in it are private. Others won\'t see those trails unless you make them public too.}}'**
+  String list_private_trails_confirm(int count);
+
+  /// No description provided for @keep_private.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep private'**
+  String get keep_private;
+
+  /// No description provided for @make_public.
+  ///
+  /// In en, this message translates to:
+  /// **'Make public'**
+  String get make_public;
+
+  /// No description provided for @list_saved_successfully.
+  ///
+  /// In en, this message translates to:
+  /// **'List saved successfully'**
+  String get list_saved_successfully;
+
+  /// No description provided for @error_saving_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Error saving list'**
+  String get error_saving_list;
+
+  /// No description provided for @error_loading_list.
+  ///
+  /// In en, this message translates to:
+  /// **'The list could not be loaded.'**
+  String get error_loading_list;
+
+  /// No description provided for @error_deleting_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Error deleting list'**
+  String get error_deleting_list;
+
+  /// No description provided for @delete_list_confirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Do you really want to delete this list? The trails in the list will still be available.'**
+  String get delete_list_confirm;
+
+  /// No description provided for @discard_list_confirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your changes to this list?'**
+  String get discard_list_confirm;
+
+  /// No description provided for @no_notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'No notifications'**
+  String get no_notifications;
+
+  /// No description provided for @mark_all_as_read.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark all as read'**
+  String get mark_all_as_read;
+
+  /// No description provided for @notification_unread.
+  ///
+  /// In en, this message translates to:
+  /// **'Unread'**
+  String get notification_unread;
+
+  /// No description provided for @error_marking_notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Not all notifications could be marked as read.'**
+  String get error_marking_notifications;
+
+  /// No description provided for @offline_notifications_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Your notifications will show up here once you are back online.'**
+  String get offline_notifications_body;
+
+  /// No description provided for @notification_trail_share.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} shared a trail with you'**
+  String notification_trail_share(String user);
+
+  /// No description provided for @notification_list_share.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} shared a list with you'**
+  String notification_list_share(String user);
+
+  /// No description provided for @notification_new_follower.
+  ///
+  /// In en, this message translates to:
+  /// **'You have a new follower'**
+  String get notification_new_follower;
+
+  /// No description provided for @notification_trail_comment.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} left a comment on your trail \"{trail}\"'**
+  String notification_trail_comment(String user, String trail);
+
+  /// No description provided for @notification_trail_like.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} liked your trail \"{trail}\"'**
+  String notification_trail_like(String user, String trail);
+
+  /// No description provided for @notification_summit_log_create.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} created a summit log on your trail \"{trail}\"'**
+  String notification_summit_log_create(String user, String trail);
+
+  /// No description provided for @notification_comment_mention.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} mentioned you in a comment'**
+  String notification_comment_mention(String user);
+
+  /// No description provided for @notification_trail_mention.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} mentioned you in a trail'**
+  String notification_trail_mention(String user);
+
+  /// No description provided for @notification_summit_log_mention.
+  ///
+  /// In en, this message translates to:
+  /// **'{user} mentioned you in a summit log'**
+  String notification_summit_log_mention(String user);
+
+  /// No description provided for @notification_unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'New notification from {user}'**
+  String notification_unknown(String user);
+
+  /// No description provided for @share_trail.
+  ///
+  /// In en, this message translates to:
+  /// **'Share trail'**
+  String get share_trail;
+
+  /// No description provided for @share_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Share list'**
+  String get share_list;
+
+  /// No description provided for @share_search_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Name or @user@server'**
+  String get share_search_hint;
+
+  /// No description provided for @share_nobody_found.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody else found'**
+  String get share_nobody_found;
+
+  /// No description provided for @shared_with.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared with'**
+  String get shared_with;
+
+  /// No description provided for @not_shared.
+  ///
+  /// In en, this message translates to:
+  /// **'Not shared with anyone'**
+  String get not_shared;
+
+  /// No description provided for @can_view.
+  ///
+  /// In en, this message translates to:
+  /// **'Can view'**
+  String get can_view;
+
+  /// No description provided for @can_edit.
+  ///
+  /// In en, this message translates to:
+  /// **'Can edit'**
+  String get can_edit;
+
+  /// No description provided for @share_remote_view_only.
+  ///
+  /// In en, this message translates to:
+  /// **'People on other servers can only view.'**
+  String get share_remote_view_only;
+
+  /// No description provided for @share_trail_must_be_public.
+  ///
+  /// In en, this message translates to:
+  /// **'A trail must be public to be shared with people on other servers.'**
+  String get share_trail_must_be_public;
+
+  /// No description provided for @share_list_must_be_public.
+  ///
+  /// In en, this message translates to:
+  /// **'A list must be public to be shared with people on other servers.'**
+  String get share_list_must_be_public;
+
+  /// No description provided for @share_list_info.
+  ///
+  /// In en, this message translates to:
+  /// **'Sharing a list also shares your private trails in it with people on your server. People on other servers only see public trails.'**
+  String get share_list_info;
+
+  /// No description provided for @stop_sharing_confirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop sharing with {user}?'**
+  String stop_sharing_confirm(String user);
+
+  /// No description provided for @stop_sharing_list_note.
+  ///
+  /// In en, this message translates to:
+  /// **'Trails that were shared along with the list stay shared.'**
+  String get stop_sharing_list_note;
+
+  /// No description provided for @public_access.
+  ///
+  /// In en, this message translates to:
+  /// **'Public access'**
+  String get public_access;
+
+  /// No description provided for @link_access_limited.
+  ///
+  /// In en, this message translates to:
+  /// **'Limited'**
+  String get link_access_limited;
+
+  /// No description provided for @link_access_limited_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Only people with access can open the link'**
+  String get link_access_limited_description;
+
+  /// No description provided for @link_access_everyone.
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone with the link'**
+  String get link_access_everyone;
+
+  /// No description provided for @link_access_everyone_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone on the internet who has the link can see this trail'**
+  String get link_access_everyone_description;
+
+  /// No description provided for @share_public_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'This is public: everyone can open the link.'**
+  String get share_public_hint;
+
+  /// No description provided for @share_list_private_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only people with access can open the link.'**
+  String get share_list_private_hint;
+
+  /// No description provided for @link_copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Link copied'**
+  String get link_copied;
+
+  /// No description provided for @error_sharing.
+  ///
+  /// In en, this message translates to:
+  /// **'The change could not be saved.'**
+  String get error_sharing;
+
+  /// No description provided for @error_loading_shares.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load who this is shared with.'**
+  String get error_loading_shares;
+
+  /// No description provided for @error_sharing_list_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'The list is shared, but not all of your private trails in it.'**
+  String get error_sharing_list_trails;
+
+  /// Asked when adding private trails to a shared list. {names} is one or more names. Answered with 'Don't share' or 'Share'.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1 {{names} can open this list, but not the private trail you are adding. Share the trail as well?} other {{names} can open this list, but not the {count} private trails you are adding. Share the trails as well?}}'**
+  String share_new_trails_confirm(int count, String names);
+
+  /// No description provided for @dont_share.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t share'**
+  String get dont_share;
+
+  /// No description provided for @error_sharing_trails.
+  ///
+  /// In en, this message translates to:
+  /// **'The list was saved, but the trails could not be shared.'**
+  String get error_sharing_trails;
+
+  /// No description provided for @shared_by_view.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared by {user}. You can view it.'**
+  String shared_by_view(String user);
+
+  /// No description provided for @shared_by_edit.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared by {user}. You can edit it.'**
+  String shared_by_edit(String user);
+
+  /// No description provided for @export.
+  ///
+  /// In en, this message translates to:
+  /// **'Export'**
+  String get export;
+
+  /// No description provided for @export_trail.
+  ///
+  /// In en, this message translates to:
+  /// **'Export trail'**
+  String get export_trail;
+
+  /// No description provided for @export_format.
+  ///
+  /// In en, this message translates to:
+  /// **'File format'**
+  String get export_format;
+
+  /// No description provided for @export_include.
+  ///
+  /// In en, this message translates to:
+  /// **'Include'**
+  String get export_include;
+
+  /// No description provided for @export_zip_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'With photos or the summit book you get a ZIP file.'**
+  String get export_zip_hint;
+
+  /// No description provided for @needs_connection.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a connection'**
+  String get needs_connection;
+
+  /// No description provided for @export_saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Trail exported'**
+  String get export_saved;
+
+  /// No description provided for @error_exporting_trail.
+  ///
+  /// In en, this message translates to:
+  /// **'The trail could not be exported.'**
+  String get error_exporting_trail;
+
+  /// No description provided for @select_all.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get select_all;
+
+  /// No description provided for @deselect_all.
+  ///
+  /// In en, this message translates to:
+  /// **'Deselect all'**
+  String get deselect_all;
+
+  /// No description provided for @selected_of_total.
+  ///
+  /// In en, this message translates to:
+  /// **'{selected} of {total} selected'**
+  String selected_of_total(int selected, int total);
 }
 
 class _AppLocalizationsDelegate

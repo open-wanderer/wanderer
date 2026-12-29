@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$ListExpand {
 
- List<Trail>? get trails; Actor? get author;
+ List<Trail>? get trails; Actor? get author;@JsonKey(name: 'list_share_via_list') List<ListShare>? get listShareViaList;
 /// Create a copy of ListExpand
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +30,20 @@ $ListExpandCopyWith<ListExpand> get copyWith => _$ListExpandCopyWithImpl<ListExp
 @override
 bool operator ==(Object other) {
   final _this = this as ListExpand;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ListExpand&&const DeepCollectionEquality().equals(other.trails, _this.trails)&&(identical(other.author, _this.author) || other.author == _this.author));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ListExpand&&const DeepCollectionEquality().equals(other.trails, _this.trails)&&(identical(other.author, _this.author) || other.author == _this.author)&&const DeepCollectionEquality().equals(other.listShareViaList, _this.listShareViaList));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as ListExpand;
-  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.trails),_this.author);
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.trails),_this.author,const DeepCollectionEquality().hash(_this.listShareViaList));
 }
 
 @override
 String toString() {
   final _this = this as ListExpand;
-  return 'ListExpand(trails: ${_this.trails}, author: ${_this.author})';
+  return 'ListExpand(trails: ${_this.trails}, author: ${_this.author}, listShareViaList: ${_this.listShareViaList})';
 }
 
 
@@ -54,7 +54,7 @@ abstract mixin class $ListExpandCopyWith<$Res>  {
   factory $ListExpandCopyWith(ListExpand value, $Res Function(ListExpand) _then) = _$ListExpandCopyWithImpl;
 @useResult
 $Res call({
- List<Trail>? trails, Actor? author
+ List<Trail>? trails, Actor? author,@JsonKey(name: 'list_share_via_list') List<ListShare>? listShareViaList
 });
 
 
@@ -71,11 +71,12 @@ class _$ListExpandCopyWithImpl<$Res>
 
 /// Create a copy of ListExpand
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? trails = freezed,Object? author = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? trails = freezed,Object? author = freezed,Object? listShareViaList = freezed,}) {
   return _then(ListExpand(
 trails: freezed == trails ? _self.trails : trails // ignore: cast_nullable_to_non_nullable
 as List<Trail>?,author: freezed == author ? _self.author : author // ignore: cast_nullable_to_non_nullable
-as Actor?,
+as Actor?,listShareViaList: freezed == listShareViaList ? _self.listShareViaList : listShareViaList // ignore: cast_nullable_to_non_nullable
+as List<ListShare>?,
   ));
 }
 /// Create a copy of ListExpand
@@ -172,10 +173,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<Trail>? trails,  Actor? author)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<Trail>? trails,  Actor? author, @JsonKey(name: 'list_share_via_list')  List<ListShare>? listShareViaList)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ListExpand() when $default != null:
-return $default(_that.trails,_that.author);case _:
+return $default(_that.trails,_that.author,_that.listShareViaList);case _:
   return orElse();
 
 }
@@ -193,10 +194,10 @@ return $default(_that.trails,_that.author);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<Trail>? trails,  Actor? author)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<Trail>? trails,  Actor? author, @JsonKey(name: 'list_share_via_list')  List<ListShare>? listShareViaList)  $default,) {final _that = this;
 switch (_that) {
 case _ListExpand():
-return $default(_that.trails,_that.author);case _:
+return $default(_that.trails,_that.author,_that.listShareViaList);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -213,10 +214,10 @@ return $default(_that.trails,_that.author);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<Trail>? trails,  Actor? author)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<Trail>? trails,  Actor? author, @JsonKey(name: 'list_share_via_list')  List<ListShare>? listShareViaList)?  $default,) {final _that = this;
 switch (_that) {
 case _ListExpand() when $default != null:
-return $default(_that.trails,_that.author);case _:
+return $default(_that.trails,_that.author,_that.listShareViaList);case _:
   return null;
 
 }
@@ -228,7 +229,7 @@ return $default(_that.trails,_that.author);case _:
 @JsonSerializable()
 
 class _ListExpand implements ListExpand {
-  const _ListExpand({ List<Trail>? trails, this.author}): _trails = trails;
+  const _ListExpand({ List<Trail>? trails, this.author, @JsonKey(name: 'list_share_via_list')  List<ListShare>? listShareViaList}): _trails = trails,_listShareViaList = listShareViaList;
   factory _ListExpand.fromJson(Map<String, dynamic> json) => _$ListExpandFromJson(json);
 
  final  List<Trail>? _trails;
@@ -241,6 +242,15 @@ class _ListExpand implements ListExpand {
 }
 
 @override final  Actor? author;
+ final  List<ListShare>? _listShareViaList;
+@override@JsonKey(name: 'list_share_via_list') List<ListShare>? get listShareViaList {
+  final value = _listShareViaList;
+  if (value == null) return null;
+  if (_listShareViaList is EqualUnmodifiableListView) return _listShareViaList;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(value);
+}
+
 
 /// Create a copy of ListExpand
 /// with the given fields replaced by the non-null parameter values.
@@ -255,18 +265,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ListExpand&&const DeepCollectionEquality().equals(other.trails, _trails)&&(identical(other.author, author) || other.author == author));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ListExpand&&const DeepCollectionEquality().equals(other.trails, _trails)&&(identical(other.author, author) || other.author == author)&&const DeepCollectionEquality().equals(other.listShareViaList, _listShareViaList));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_trails),author);
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_trails),author,const DeepCollectionEquality().hash(_listShareViaList));
 }
 
 @override
 String toString() {
-    return 'ListExpand(trails: $trails, author: $author)';
+    return 'ListExpand(trails: $trails, author: $author, listShareViaList: $listShareViaList)';
 }
 
 
@@ -277,7 +287,7 @@ abstract mixin class _$ListExpandCopyWith<$Res> implements $ListExpandCopyWith<$
   factory _$ListExpandCopyWith(_ListExpand value, $Res Function(_ListExpand) _then) = __$ListExpandCopyWithImpl;
 @override @useResult
 $Res call({
- List<Trail>? trails, Actor? author
+ List<Trail>? trails, Actor? author,@JsonKey(name: 'list_share_via_list') List<ListShare>? listShareViaList
 });
 
 
@@ -294,11 +304,12 @@ class __$ListExpandCopyWithImpl<$Res>
 
 /// Create a copy of ListExpand
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? trails = freezed,Object? author = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? trails = freezed,Object? author = freezed,Object? listShareViaList = freezed,}) {
   return _then(_ListExpand(
 trails: freezed == trails ? _self._trails : trails // ignore: cast_nullable_to_non_nullable
 as List<Trail>?,author: freezed == author ? _self.author : author // ignore: cast_nullable_to_non_nullable
-as Actor?,
+as Actor?,listShareViaList: freezed == listShareViaList ? _self._listShareViaList : listShareViaList // ignore: cast_nullable_to_non_nullable
+as List<ListShare>?,
   ));
 }
 

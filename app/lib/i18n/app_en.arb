@@ -46,6 +46,7 @@
   "account_delete_confirm": "You are about to delete your account. All your trails will also be deleted. Do you want to proceed?",
   "account_privacy": "Account privacy",
   "add_bio": "Add Bio",
+  "bio_saved_successfully": "Bio saved successfully",
   "add_waypoint": "Add Waypoint",
   "after": "After",
   "@after": {
@@ -242,6 +243,22 @@
       }
     }
   },
+  "forgot_password": "Forgot your password?",
+  "forgot_password_text": "We will send a link to your email address that lets you set a new password.",
+  "forgot_password_send": "Send link",
+  "forgot_password_error": "The email could not be requested. Check your connection and try again.",
+  "forgot_password_sent_title": "Check your inbox",
+  "forgot_password_sent_text": "If there is an account for {email} on {server}, you will get an email shortly. Open the link in it to set a new password, then log in here.",
+  "@forgot_password_sent_text": {
+    "description": "Shown after requesting a password reset. The server does not reveal whether the account exists, so this must not claim that an email was sent.",
+    "placeholders": {
+      "email": { "type": "String" },
+      "server": { "type": "String" }
+    }
+  },
+  "forgot_password_sent_hint": "Nothing arrived? Check your spam folder. If it is not there either, ask the administrator of your server.",
+  "forgot_password_other_address": "Use another address",
+  "back_to_login": "Back to login",
   "login": "Login",
   "logout": "Logout",
   "longitude": "Longitude",
@@ -463,9 +480,9 @@
   "username": "Username",
   "username_not_unique": "This username is already taken. Please try another.",
   "visibilty_status": "Visibility status",
-  "web": "Web",
+  "web": "App and web",
   "@web": {
-    "description": "Noun naming a notification delivery channel: notifications shown in the web app, as opposed to push notifications on the phone. Appears as a toggle label under each notification type."
+    "description": "Noun naming a notification delivery channel: notifications listed in the app and on the web, as opposed to those sent by email. Appears as a toggle label under each notification type."
   },
   "waypoints": "{n, plural, =1 {Waypoint} other {Waypoints}}",
   "@waypoints": {
@@ -567,14 +584,58 @@
   "@show_less": {
     "description": "Button label that collapses an expanded profile bio back to its truncated form"
   },
-  "feed": "Feed",
+  "timeline": "Timeline",
+  "@timeline": {
+    "description": "Heading above the days and posts on a profile."
+  },
+  "today": "Today",
+  "@today": {
+    "description": "Heading above the timeline posts of the current day."
+  },
+  "yesterday": "Yesterday",
+  "@yesterday": {
+    "description": "Heading above the timeline posts of the day before."
+  },
+  "timeline_shared_trail": "shared a trail",
+  "@timeline_shared_trail": {
+    "description": "Follows a username in the timeline, as in: alice shared a trail."
+  },
+  "timeline_created_list": "created a list",
+  "@timeline_created_list": {
+    "description": "Follows a username in the timeline, as in: alice created a list."
+  },
+  "timeline_logged_summit": "logged a summit",
+  "@timeline_logged_summit": {
+    "description": "Follows a username in the timeline, as in: alice logged a summit."
+  },
+  "timeline_list_more": "{count} more",
+  "@timeline_list_more": {
+    "description": "Below the first trails of a list in the timeline: how many more it holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeline_end": "You're all caught up.",
+  "@timeline_end": {
+    "description": "At the end of the timeline, once every post has loaded."
+  },
+  "timeline_load_more_failed": "More posts could not be loaded.",
+  "@timeline_load_more_failed": {
+    "description": "At the end of the timeline when the next posts failed to load. A Try again button follows it."
+  },
+  "profile_about": "About",
+  "@profile_about": {
+    "description": "Heading above the bio on a profile."
+  },
   "profile_feed_empty_own": "You have no activity yet.",
   "@profile_feed_empty_own": {
-    "description": "Shown under the Feed heading on your own profile when it has no activity yet. A New Trail button follows it."
+    "description": "Shown under the Timeline heading on your own profile when it has no activity yet. A New Trail button follows it."
   },
   "profile_feed_empty_other": "{username} has no activity yet.",
   "@profile_feed_empty_other": {
-    "description": "Shown under the Feed heading on another user profile when it has no activity yet.",
+    "description": "Shown under the Timeline heading on another user profile when it has no activity yet.",
     "placeholders": {
       "username": {
         "type": "String",
@@ -593,7 +654,7 @@
     }
   },
   "profile_lists_empty_own_title": "No lists yet",
-  "profile_lists_empty_own_body": "Lists group trails into collections, like a multi-day trek or your local favorites. You can create them in the web app.",
+  "profile_lists_empty_own_body": "Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.",
   "profile_lists_empty_other_title": "No public lists yet",
   "profile_lists_empty_other_body": "Lists {username} makes public will appear here.",
   "@profile_lists_empty_other_body": {
@@ -709,6 +770,7 @@
   "italic": "Italic",
   "underline": "Underline",
   "bullet_list": "Bullet list",
+  "mention_someone": "Mention someone",
   "ordered_list": "Ordered list",
   "blockquote": "Blockquote",
   "library": "Library",
@@ -854,5 +916,225 @@
   "comment_placeholder": "Write a comment…",
   "@comment_placeholder": {
     "description": "Hint shown inside the empty text editor for a trail comment."
+  },
+  "create": "Create",
+  "@create": {
+    "description": "Title of the screen behind the plus button, with a section each for a new trail and a new list."
+  },
+  "new_list": "New List",
+  "edit_list": "Edit List",
+  "create_list": "Create list",
+  "create_list_description": "Group trails into a collection, like a multi-day trek or your local favorites.",
+  "list_image_add": "Add image",
+  "list_image_change": "Change image",
+  "list_image_remove": "Remove image",
+  "list_image_too_large": "This image is too large. Choose one below 5 MB.",
+  "list_add_trails": "Add trails",
+  "list_reorder_trails_hint": "Long-press and drag to reorder trails.",
+  "manage_lists": "Manage lists",
+  "no_own_lists": "You have no lists yet",
+  "list_no_trails": "This list has no trails yet.",
+  "list_hidden_trails": "{count, plural, =1 {This list also holds 1 trail you can't see. It stays in the list.} other {This list also holds {count} trails you can't see. They stay in the list.}}",
+  "@list_hidden_trails": {
+    "description": "Below the trails in the list editor, when others added private trails that are not shared with the user.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "search_trails": "Search trails…",
+  "your_trails": "Your trails",
+  "@your_trails": {
+    "description": "Heading above the trails offered for a list before the user types a search."
+  },
+  "public_federation_hint": "Public content is also sent to your followers on other servers. Setting it back to private does not remove those copies. Only deleting it does.",
+  "private_federation_hint": "Copies already sent to other servers stay there. Only deleting removes them.",
+  "list_private_trails_confirm": "{count, plural, =1 {This list is public, but 1 of your trails in it is private. Others won't see that trail unless you make it public too.} other {This list is public, but {count} of your trails in it are private. Others won't see those trails unless you make them public too.}}",
+  "@list_private_trails_confirm": {
+    "description": "Asked when saving a public list. Answered with 'Cancel', 'Keep private' or 'Make public'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "keep_private": "Keep private",
+  "make_public": "Make public",
+  "list_saved_successfully": "List saved successfully",
+  "error_saving_list": "Error saving list",
+  "error_loading_list": "The list could not be loaded.",
+  "error_deleting_list": "Error deleting list",
+  "delete_list_confirm": "Do you really want to delete this list? The trails in the list will still be available.",
+  "discard_list_confirm": "Discard your changes to this list?",
+  "no_notifications": "No notifications",
+  "mark_all_as_read": "Mark all as read",
+  "notification_unread": "Unread",
+  "error_marking_notifications": "Not all notifications could be marked as read.",
+  "offline_notifications_body": "Your notifications will show up here once you are back online.",
+  "notification_trail_share": "{user} shared a trail with you",
+  "@notification_trail_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_list_share": "{user} shared a list with you",
+  "@notification_list_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_new_follower": "You have a new follower",
+  "notification_trail_comment": "{user} left a comment on your trail \"{trail}\"",
+  "@notification_trail_comment": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_trail_like": "{user} liked your trail \"{trail}\"",
+  "@notification_trail_like": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_summit_log_create": "{user} created a summit log on your trail \"{trail}\"",
+  "@notification_summit_log_create": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_comment_mention": "{user} mentioned you in a comment",
+  "@notification_comment_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_trail_mention": "{user} mentioned you in a trail",
+  "@notification_trail_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_summit_log_mention": "{user} mentioned you in a summit log",
+  "@notification_summit_log_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_unknown": "New notification from {user}",
+  "@notification_unknown": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "share_trail": "Share trail",
+  "share_list": "Share list",
+  "share_search_hint": "Name or @user@server",
+  "share_nobody_found": "Nobody else found",
+  "shared_with": "Shared with",
+  "not_shared": "Not shared with anyone",
+  "can_view": "Can view",
+  "can_edit": "Can edit",
+  "share_remote_view_only": "People on other servers can only view.",
+  "share_trail_must_be_public": "A trail must be public to be shared with people on other servers.",
+  "share_list_must_be_public": "A list must be public to be shared with people on other servers.",
+  "share_list_info": "Sharing a list also shares your private trails in it with people on your server. People on other servers only see public trails.",
+  "stop_sharing_confirm": "Stop sharing with {user}?",
+  "@stop_sharing_confirm": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "stop_sharing_list_note": "Trails that were shared along with the list stay shared.",
+  "public_access": "Public access",
+  "link_access_limited": "Limited",
+  "link_access_limited_description": "Only people with access can open the link",
+  "link_access_everyone": "Everyone with the link",
+  "link_access_everyone_description": "Anyone on the internet who has the link can see this trail",
+  "share_public_hint": "This is public: everyone can open the link.",
+  "share_list_private_hint": "Only people with access can open the link.",
+  "link_copied": "Link copied",
+  "error_sharing": "The change could not be saved.",
+  "error_loading_shares": "Could not load who this is shared with.",
+  "error_sharing_list_trails": "The list is shared, but not all of your private trails in it.",
+  "share_new_trails_confirm": "{count, plural, =1 {{names} can open this list, but not the private trail you are adding. Share the trail as well?} other {{names} can open this list, but not the {count} private trails you are adding. Share the trails as well?}}",
+  "@share_new_trails_confirm": {
+    "description": "Asked when adding private trails to a shared list. {names} is one or more names. Answered with 'Don't share' or 'Share'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "dont_share": "Don't share",
+  "error_sharing_trails": "The list was saved, but the trails could not be shared.",
+  "shared_by_view": "Shared by {user}. You can view it.",
+  "@shared_by_view": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "shared_by_edit": "Shared by {user}. You can edit it.",
+  "@shared_by_edit": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "export": "Export",
+  "export_trail": "Export trail",
+  "export_format": "File format",
+  "export_include": "Include",
+  "export_zip_hint": "With photos or the summit book you get a ZIP file.",
+  "needs_connection": "Needs a connection",
+  "export_saved": "Trail exported",
+  "error_exporting_trail": "The trail could not be exported.",
+  "select_all": "Select all",
+  "deselect_all": "Deselect all",
+  "selected_of_total": "{selected} of {total} selected",
+  "@selected_of_total": {
+    "placeholders": {
+      "selected": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
   }
 }

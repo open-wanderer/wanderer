@@ -21,6 +21,7 @@ import 'package:wanderer/util/gpx/route_anchor_marks.dart'
 import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
 import 'package:wanderer/actions/import_trail_file.dart';
+import 'package:wanderer/util/route/planned_leg_points.dart';
 import 'package:wanderer/util/route/valhalla.dart';
 
 /// Builds a fresh, ele-merged [Gpx] by zipping [heights] onto [shape]
@@ -382,14 +383,12 @@ Future<Trail> buildDraftTrail(
     expand: (trail.expand ?? const TrailExpand()).copyWith(gpx: finalGpx),
   );
 
-  // A timeless GPX (planner output, or a recording saved through the
-  // height/snap transforms) yields `duration == 0` from the LOCAL
+  // A timeless GPX (a recording saved through the height/snap transforms)
+  // yields `duration == 0` from the LOCAL
   // `trailFromGpx` computation rather than from the server's `gpx2trail`.
   // Fall back to the caller's known-good value only in that case, so a GPX
-  // that carried real timestamps keeps its own GPX-derived duration. This is
-  // the planner's answer to what it writes into `duration`: the Valhalla
-  // estimate is used only when the planned route carries no timestamps at
-  // all, which is always the case for a never-traversed route.
+  // that carried real timestamps keeps its own GPX-derived duration. A planned
+  // route carries its estimate as point times, see [buildFinalPlannedGpx].
   if (durationSeconds != null && durationSeconds > 0 && trail.duration <= 0) {
     trail = trail.copyWith(duration: durationSeconds);
   }
@@ -456,6 +455,11 @@ Future<Trail> buildDraftTrail(
 /// that invariant or the route becomes unreconstructable on re-edit —
 /// silently collapsing every intermediate anchor.
 ///
+/// The points carry the planned duration as times counted from
+/// [plannedRouteStart], like a route drawn on the web, so the profile and other
+/// tools can show how long the route takes. No reader takes them for the date of
+/// a recording.
+///
 /// The height step is gated on connectivity (`onlineStatusProvider`), which
 /// is what makes this function genuinely safe to call with no network access
 /// at all (the offline path): offline it issues ZERO requests, rather than
@@ -500,49 +504,34 @@ Future<Gpx> buildFinalPlannedGpx(WidgetRef ref) async {
     }
   }
 
+  final state = ref.read(routeAnchorsProvider);
+  var legStart = plannedRouteStart;
+  final trksegs = <Trkseg>[];
+  for (var i = 0; i < legs.length; i++) {
+    // A 0-point leg is skipped rather than emitted as an empty
+    // `Trkseg`. `anchorsFromTrack` filters empty segments out, so an
+    // emitted empty one silently deletes that anchor on re-edit — the
+    // exact failure the 1-point special case in [timedLegPoints] already
+    // guards against. An empty leg is reachable through the defensive paths
+    // (`segmentPolylinesFromTrack` can yield a 1-point polyline when
+    // `prevIndex == idx`, and its not-found fallback feeds straight
+    // lines into the tail), so this is not purely hypothetical. An empty
+    // leg is deliberately unrepresentable in the round-trip format:
+    // there is no anchor pair it could describe.
+    if (legPoints[i].isEmpty) continue;
+    final trkpts = timedLegPoints(
+      points: legPoints[i],
+      elevations: legElevations[i],
+      start: legStart,
+      seconds: state.legDurationSeconds(legs[i]),
+      isLast: i == legs.length - 1,
+    );
+    trksegs.add(Trkseg(trkpts: trkpts));
+    legStart = trkpts.last.time!;
+  }
+
   final gpx = Gpx();
-  gpx.trks = [
-    Trk(
-      trksegs: [
-        // A 0-point leg is skipped rather than emitted as an empty
-        // `Trkseg`. `anchorsFromTrack` filters empty segments out, so an
-        // emitted empty one silently deletes that anchor on re-edit — the
-        // exact failure the 1-point special case below already guards
-        // against. An empty leg is reachable through the defensive paths
-        // (`segmentPolylinesFromTrack` can yield a 1-point polyline when
-        // `prevIndex == idx`, and its not-found fallback feeds straight
-        // lines into the tail), so this is not purely hypothetical. An empty
-        // leg is deliberately unrepresentable in the round-trip format:
-        // there is no anchor pair it could describe.
-        for (var i = 0; i < legs.length; i++)
-          if (legPoints[i].isNotEmpty)
-            Trkseg(
-              trkpts: [
-                // Drop the closing point of every leg but the last: it is
-                // the next leg's opening point. A degenerate 1-point leg
-                // keeps its single point rather than emitting an empty
-                // trkseg, which anchorsFromTrack would skip and so lose that
-                // anchor.
-                for (
-                  var j = 0;
-                  j <
-                      (i == legs.length - 1 || legPoints[i].length < 2
-                          ? legPoints[i].length
-                          : legPoints[i].length - 1);
-                  j++
-                )
-                  Wpt(
-                    lat: legPoints[i][j].lat,
-                    lon: legPoints[i][j].lon,
-                    ele: j < (legElevations[i]?.length ?? 0)
-                        ? legElevations[i]![j]
-                        : null,
-                  ),
-              ],
-            ),
-      ],
-    ),
-  ];
+  gpx.trks = [Trk(trksegs: trksegs)];
   return gpx;
 }
 
@@ -733,8 +722,8 @@ Trail mergeRouteIntoTrail(
   final xml = serializePlannedRoute(finalGpx);
   final bounds = finalGpx.getBounds();
   return existing.copyWith(
-    // An edited route's Gpx still carries no `time`, so re-derive `duration`
-    // from the planner's own estimate rather than the stale pre-edit value.
+    // The planner's own estimate, which the Gpx's point times add up to,
+    // rather than the stale pre-edit value.
     duration: estimatedDurationSeconds ?? existing.duration,
     // The geometry just changed, so any recorded moving time no longer
     // describes this track. Left alone it would keep winning the display rule

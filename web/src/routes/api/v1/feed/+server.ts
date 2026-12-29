@@ -1,4 +1,5 @@
 import type { FeedItem } from "#lib/models/feed.ts";
+import { withListPreviews } from "#lib/server/list_previews.ts";
 import { Collection, handleError, list } from "#lib/util/api_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 
@@ -46,6 +47,7 @@ import type { RequestEvent } from "@sveltejs/kit";
 export async function GET(event: RequestEvent) {
     try {
         const r = await list<FeedItem>(event, Collection.feed);
+        await withListPreviews(event.locals.pb, r.items);
         return Response.json(r)
     } catch (e) {
         return handleError(e)

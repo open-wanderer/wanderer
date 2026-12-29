@@ -1,5 +1,8 @@
+import { withListPreviews } from "#lib/server/list_previews.ts";
 import { RecordListOptionsSchema } from '#lib/models/api/base_schema.ts';
 import { type FeedItem } from '#lib/models/feed.ts';
+import type { List } from '#lib/models/list.ts';
+import type { SummitLog } from '#lib/models/summit_log.ts';
 import type { Trail } from '#lib/models/trail.ts';
 import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
 import { Collection, handleError } from '#lib/util/api_util.ts';
@@ -9,6 +12,17 @@ import { ClientResponseError, type ListResult } from 'pocketbase';
 
 // A page of feed items, with their expanded trails and lists.
 const MAX_REMOTE_FEED_BYTES = 8 * 1024 * 1024;
+
+/**
+ * A trail in a remote feed may belong to a third instance, or to this one. Links
+ * combine its author's handle with its id there, not with the id of the remote's copy.
+ */
+function useOriginalId(trail: Trail | undefined) {
+    const id = trail?.iri?.match(/\/api\/v1\/trail\/([^/?#]+)$/)?.[1]
+    if (trail && id) {
+        trail.id = id
+    }
+}
 
 /**
  * @swagger
@@ -67,6 +81,7 @@ export async function GET(event: RequestEvent) {
                     sort: safeSearchParams.sort || "-created,id",
                     filter: `actor='${actor.id}'`,
                 })
+            await withListPreviews(event.locals.pb, feed.items)
         } else {
             const origin = new URL(actor.iri).origin
             const feedURL = `${origin}/api/v1/profile/${actor.preferred_username}/feed?` + event.url.searchParams
@@ -83,8 +98,19 @@ export async function GET(event: RequestEvent) {
                     trail.photos = trail.photos.map(p =>
                         `${origin}/api/v1/files/trails/${f.item}/${p}`
                     )
+                } else if (f.type == "summit_log") {
+                    useOriginalId((f.expand?.item as SummitLog | undefined)?.expand?.trail)
+                } else if (f.type == "list") {
+                    const list = f.expand.item as List
+                    if (list.avatar) {
+                        list.avatar = `${origin}/api/v1/files/lists/${f.item}/${list.avatar}`
+                    }
+                    list.preview_trails?.forEach(trail => {
+                        trail.photos = trail.photos?.map(p => `${origin}/api/v1/files/trails/${trail.id}/${p}`) ?? []
+                        // After the photos, which are read from the remote's copy.
+                        useOriginalId(trail)
+                    })
                 }
-
             })
         }
 

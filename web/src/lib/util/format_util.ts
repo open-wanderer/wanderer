@@ -100,6 +100,26 @@ export function formatSpeed(speed?: number, fractionDigits?: number) {
     }
 }
 
+/**
+ * A recording's start as date and time, both in the viewer's time zone so they
+ * always belong to the same day.
+ */
+export function formatStartDateTime(start: Date, locale?: string, timeZone?: string) {
+    const date = start.toLocaleDateString(locale, {
+        month: "long",
+        day: "2-digit",
+        year: "numeric",
+        timeZone,
+    });
+    const time = start.toLocaleTimeString(locale, {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZoneName: "short",
+        timeZone,
+    });
+    return `${date} · ${time}`;
+}
+
 export function formatTimeSince(date: Date) {
     const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
 

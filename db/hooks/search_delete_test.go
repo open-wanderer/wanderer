@@ -17,6 +17,8 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	pbtests "github.com/pocketbase/pocketbase/tests"
 	"github.com/pocketbase/pocketbase/tools/types"
+
+	"pocketbase/util"
 )
 
 // Exercise both post-commit hooks through PocketBase's DELETE endpoint and
@@ -65,12 +67,13 @@ func newSearchDeleteFixture(t *testing.T, kind string, search *searchDeleteServe
 	}
 	if kind == "trails" {
 		feed := core.NewBaseCollection("feed")
-		feed.Fields.Add(&core.TextField{Name: "item"})
+		feed.Fields.Add(&core.TextField{Name: "item"}, &core.TextField{Name: "type"})
 		if err := f.app.Save(feed); err != nil {
 			t.Fatal(err)
 		}
 		f.feed = core.NewRecord(feed)
 		f.feed.Set("item", f.trail.Id)
+		f.feed.Set("type", string(util.TrailFeed))
 		if err := f.app.Save(f.feed); err != nil {
 			t.Fatal(err)
 		}

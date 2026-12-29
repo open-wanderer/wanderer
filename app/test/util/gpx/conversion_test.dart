@@ -974,6 +974,17 @@ void main() {
       expect(trail.date, isNull);
     });
 
+    test('a planned route, whose times start in 1970, has a duration but no '
+        'date', () {
+      final xml = _gpxXml([
+        '<trkpt lat="47.0" lon="11.0"><time>1970-01-01T00:00:00Z</time></trkpt>',
+        '<trkpt lat="47.001" lon="11.0"><time>1970-01-01T00:30:00Z</time></trkpt>',
+      ]);
+      final trail = trailFromGpx(parseGpxSafely(xml));
+      expect(trail.date, isNull);
+      expect(trail.duration, 1800);
+    });
+
     test('duration equals durationMs / 1000', () {
       final xml = _gpxXml([
         '<trkpt lat="47.0" lon="11.0"><time>2024-01-01T00:00:00Z</time></trkpt>',

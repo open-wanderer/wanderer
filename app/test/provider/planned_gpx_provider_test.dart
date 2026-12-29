@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre/maplibre.dart';
+import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/models/route_anchor.dart';
 import 'package:wanderer/provider/planned_gpx_provider.dart';
 import 'package:wanderer/provider/route_anchor_provider.dart';
@@ -116,6 +117,47 @@ void main() {
 
       final after = container.read(plannedGpxProvider);
       expect(after.allPoints, [_anchorA, _anchorB]);
+    });
+  });
+
+  group('plannedElevationGpxProvider', () {
+    test('the chart gets the elapsed time and distance from the start anchor', () {
+      const mid = Geographic(lat: 47.0005, lon: 9.000);
+      final container = _buildContainer(
+        anchors: const [
+          RouteAnchor(id: _anchorIdA, lat: 47.000, lon: 9.000),
+          RouteAnchor(id: _anchorIdB, lat: 47.001, lon: 9.000),
+          RouteAnchor(id: _anchorIdC, lat: 47.002, lon: 9.000),
+        ],
+        segments: const [
+          RouteSegment(
+            beforeAnchorId: _anchorIdA,
+            afterAnchorId: _anchorIdB,
+            polyline: [_anchorA, mid, _anchorB],
+            state: SegmentState.routed,
+            durationSeconds: 120,
+            elevationProfile: [_anchorA, mid, _anchorB],
+            elevations: [500, 510, 520],
+          ),
+          RouteSegment(
+            beforeAnchorId: _anchorIdB,
+            afterAnchorId: _anchorIdC,
+            polyline: [_anchorB, _anchorC],
+            state: SegmentState.routed,
+            durationSeconds: 60,
+            elevationProfile: [_anchorB, _anchorC],
+            elevations: [520, 530],
+          ),
+        ],
+      );
+
+      final points = buildRawTrackPoints(
+        container.read(plannedElevationGpxProvider),
+      );
+
+      expect([for (final p in points) p.duration.inSeconds], [0, 60, 120, 180]);
+      expect([for (final p in points) p.elevationM], [500, 510, 520, 530]);
+      expect(points.first.distanceM, 0);
     });
   });
 }

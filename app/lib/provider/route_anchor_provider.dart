@@ -84,19 +84,22 @@ class RouteAnchorsState {
     return ordered;
   }
 
-  /// Total estimated travel time across every segment, in seconds: uses each
-  /// routed segment's Valhalla `durationSeconds`, falling back to a
-  /// distance/speed estimate for any segment that never resolved one.
+  /// Estimated travel time of [segment], in seconds: Valhalla's
+  /// `durationSeconds`, or a distance/speed estimate for a segment that never
+  /// resolved one.
+  double legDurationSeconds(RouteSegment segment) =>
+      segment.durationSeconds ??
+      estimateSegmentDurationSeconds(
+        polyline: segment.polyline,
+        travelProfile: travelProfile,
+        costingOptions: costingOptions,
+      );
+
+  /// Total estimated travel time across every segment, in seconds.
   double get estimatedDurationSeconds {
     var total = 0.0;
     for (final segment in segments) {
-      total +=
-          segment.durationSeconds ??
-          estimateSegmentDurationSeconds(
-            polyline: segment.polyline,
-            travelProfile: travelProfile,
-            costingOptions: costingOptions,
-          );
+      total += legDurationSeconds(segment);
     }
     return total;
   }
@@ -124,13 +127,7 @@ class RouteAnchorsState {
 
     for (final seg in orderedSegments) {
       distance += seg.distanceMeters;
-      duration +=
-          seg.durationSeconds ??
-          estimateSegmentDurationSeconds(
-            polyline: seg.polyline,
-            travelProfile: travelProfile,
-            costingOptions: costingOptions,
-          );
+      duration += legDurationSeconds(seg);
       elevationGain += seg.elevationGainMeters;
 
       result[seg.afterAnchorId] = AnchorRouteStats(

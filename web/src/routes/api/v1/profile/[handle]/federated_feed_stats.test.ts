@@ -63,3 +63,44 @@ describe.each([
         expect(await response.json()).toEqual({ message: "remote_instance_unavailable" });
     });
 });
+
+describe("federated feed summit logs", () => {
+    async function trailId(trail: Record<string, unknown>) {
+        external.fetchExternalJson.mockResolvedValue({
+            status: 200,
+            ok: true,
+            json: { items: [{ type: "summit_log", item: "log", expand: { item: { id: "log", expand: { trail } } } }] },
+        });
+        const body = await (await feed(event("feed"))).json();
+        return body.items[0].expand.item.expand.trail.id;
+    }
+
+    it("identifies a trail from another instance by its id there", async () => {
+        expect(await trailId({ id: "copy", iri: "http://localhost/api/v1/trail/original" })).toBe("original");
+    });
+
+    it("keeps the id of a trail without a usable IRI", async () => {
+        expect(await trailId({ id: "own", iri: "" })).toBe("own");
+    });
+});
+
+describe("federated feed list previews", () => {
+    it("identifies trails by their original id and reads photos from the remote's copy", async () => {
+        const preview_trails = [
+            { id: "copy", iri: "http://localhost/api/v1/trail/original", photos: ["a.jpg"] },
+            { id: "own", iri: "", photos: [] },
+        ];
+        external.fetchExternalJson.mockResolvedValue({
+            status: 200,
+            ok: true,
+            json: { items: [{ type: "list", item: "list", expand: { item: { id: "list", preview_trails } } }] },
+        });
+
+        const body = await (await feed(event("feed"))).json();
+
+        expect(body.items[0].expand.item.preview_trails).toMatchObject([
+            { id: "original", photos: ["https://remote.example/api/v1/files/trails/copy/a.jpg"] },
+            { id: "own", photos: [] },
+        ]);
+    });
+});

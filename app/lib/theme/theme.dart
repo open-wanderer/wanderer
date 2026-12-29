@@ -86,6 +86,9 @@ class AppTheme {
         showValueIndicator: ShowValueIndicator.onDrag,
       ),
 
+      // Content scrolls under a plain app bar. By default it turns grey.
+      appBarTheme: const AppBarTheme(scrolledUnderElevation: 0),
+
       // One back arrow on every platform. Without this, AppBar's implied
       // leading and BackButton render the Cupertino chevron on iOS; explicit
       // back buttons use BackButtonIcon so they pick this up too.

@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:wanderer/models/list_share.dart';
 import 'package:wanderer/models/list_summary.dart';
 import 'package:wanderer/models/record.dart';
 import 'package:wanderer/models/trail.dart';
@@ -17,7 +18,11 @@ enum ListFilterSort {
 
 @freezed
 abstract class ListExpand with _$ListExpand {
-  const factory ListExpand({List<Trail>? trails, Actor? author}) = _ListExpand;
+  const factory ListExpand({
+    List<Trail>? trails,
+    Actor? author,
+    @JsonKey(name: 'list_share_via_list') List<ListShare>? listShareViaList,
+  }) = _ListExpand;
 
   factory ListExpand.fromJson(Map<String, dynamic> json) =>
       _$ListExpandFromJson(json);
@@ -45,7 +50,7 @@ abstract class WandererList
   const WandererList._();
 
   @override
-  int get trailCount => expand?.trails?.length ?? 0;
+  int get trailCount => expand?.trails?.length ?? trails.length;
 
   @override
   double? get elevationGain =>
@@ -73,6 +78,21 @@ abstract class WandererList
   String? get summaryAuthorActorId =>
       expand?.author?.id ??
       (author.isNotEmpty && author != "000000000000000" ? author : null);
+
+  /// Whether the actor [actorId] may change this list: its author, or someone
+  /// it is shared with for editing.
+  bool canEdit(String? actorId) =>
+      isAuthor(actorId) ||
+      (actorId != null &&
+          (expand?.listShareViaList?.any(
+                (share) =>
+                    share.actor == actorId &&
+                    share.permission == ListPermission.edit,
+              ) ??
+              false));
+
+  /// Whether [actorId] wrote this list. Only the author can delete it.
+  bool isAuthor(String? actorId) => actorId != null && author == actorId;
 
   /// Placeholder the list detail screen skeletonizes while the real one
   /// loads (`AsyncLoader.mockData`) -- same convention as [Trail.mock].

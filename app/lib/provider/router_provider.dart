@@ -9,6 +9,8 @@ import 'package:wanderer/entities/active_navigation_entity.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/navigate_response.dart';
+import 'package:wanderer/models/list.dart';
+import 'package:wanderer/models/object_share.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/auth_methods_provider.dart';
@@ -22,11 +24,14 @@ import 'package:wanderer/util/map/map_page.dart';
 import 'package:wanderer/routes/library_screen.dart';
 import 'package:wanderer/routes/list_detail_map_screen.dart';
 import 'package:wanderer/routes/list_detail_screen.dart';
+import 'package:wanderer/routes/list_edit_screen.dart';
 import 'package:wanderer/routes/list_screen.dart';
 import 'package:wanderer/routes/location_search_screen.dart';
+import 'package:wanderer/routes/forgot_password_screen.dart';
 import 'package:wanderer/routes/login_screen.dart';
 import 'package:wanderer/routes/map_screen.dart';
 import 'package:wanderer/routes/navigation_screen.dart';
+import 'package:wanderer/routes/notifications_screen.dart';
 import 'package:wanderer/routes/profile_follow_screen.dart';
 import 'package:wanderer/routes/profile_list_screen.dart';
 import 'package:wanderer/routes/profile_screen.dart';
@@ -50,8 +55,11 @@ import 'package:wanderer/routes/settings_subcategories_screen.dart';
 import 'package:wanderer/routes/trail_create_screen.dart';
 import 'package:wanderer/routes/trail_detail_map_screen.dart';
 import 'package:wanderer/routes/trail_detail_screen.dart';
+import 'package:wanderer/routes/remote_record_screen.dart';
 import 'package:wanderer/routes/trail_filter_screen.dart';
-import 'package:wanderer/routes/trail_source_select_screen.dart';
+import 'package:wanderer/routes/share_screen.dart';
+import 'package:wanderer/routes/trail_lists_screen.dart';
+import 'package:wanderer/routes/create_screen.dart';
 import 'package:wanderer/routes/trail_sort_screen.dart';
 import 'package:wanderer/routes/waypoint_create_screen.dart';
 import 'package:wanderer/routes/welcome_screen.dart';
@@ -186,6 +194,7 @@ class Router extends _$Router {
         final authRoutes = [
           '/login',
           '/register',
+          '/forgot-password',
           '/welcome',
           '/select-server',
         ];
@@ -240,6 +249,11 @@ class Router extends _$Router {
         ),
         GoRoute(path: '/login', builder: (context, state) => LoginScreen()),
         GoRoute(
+          path: '/forgot-password',
+          builder: (context, state) =>
+              ForgotPasswordScreen(initialEmail: state.extra as String?),
+        ),
+        GoRoute(
           path: '/register',
           builder: (context, state) => RegisterScreen(),
         ),
@@ -293,10 +307,14 @@ class Router extends _$Router {
             GoRoute(
               path: '/trail/create',
               pageBuilder: _tabPageBuilder(
-                (context, state) => const TrailSourceSelectScreen(),
+                (context, state) => const CreateScreen(),
               ),
             ),
           ],
+        ),
+        GoRoute(
+          path: '/notifications',
+          builder: (context, state) => const NotificationsScreen(),
         ),
         GoRoute(
           path: '/profile/share',
@@ -416,7 +434,7 @@ class Router extends _$Router {
             // _maybeResume rec branch), or a {'lat', 'lon', 'position',
             // 'costing'} map with the real GPS fix and chosen travel
             // profile resolved before starting a fresh recording (see
-            // trail_source_select_screen.dart's _openRecorder) — null for
+            // create_screen.dart's _openRecorder) — null for
             // neither case falls back to NavigationScreen's own default.
             final extra = state.extra;
             final resume = extra is ActiveNavigationEntity ? extra : null;
@@ -430,9 +448,8 @@ class Router extends _$Router {
                 // its last known breadcrumb point instead of falling all the
                 // way through to Geographic(0, 0).
                 : (resume?.breadcrumbPolyline != null
-                      ? PolylineUtil.decode(
-                          resume!.breadcrumbPolyline!,
-                        ).lastOrNull
+                      ? PolylineUtil.decode(resume!.breadcrumbPolyline!)
+                            .lastOrNull
                       : null);
             final seedPosition = extra is Map
                 ? extra['position'] as geo.Position?
@@ -464,7 +481,7 @@ class Router extends _$Router {
             // any, else fall back to the source selector.
             final pending = pendingImportedTrail;
             if (pending != null) return TrailCreateScreen(trail: pending);
-            return const TrailSourceSelectScreen();
+            return const CreateScreen();
           }),
         ),
         GoRoute(
@@ -493,9 +510,33 @@ class Router extends _$Router {
           path: '/trail/:id',
           builder: (context, state) {
             final trailId = state.pathParameters['id']!;
-            return TrailDetailScreen(id: trailId);
+            final handle = state.uri.queryParameters['handle'];
+            if (handle != null) {
+              return RemoteRecordScreen(
+                collection: 'trail',
+                id: trailId,
+                handle: handle,
+                builder: (id) => TrailDetailScreen(id: id),
+              );
+            }
+            return TrailDetailScreen(
+              id: trailId,
+              showComments: state.uri.queryParameters['tab'] == 'comments',
+            );
           },
           routes: [
+            GoRoute(
+              path: 'lists',
+              builder: (context, state) =>
+                  TrailListsScreen(trailId: state.pathParameters['id']!),
+            ),
+            GoRoute(
+              path: 'share',
+              builder: (context, state) => ShareScreen(
+                target: ShareTarget.trail,
+                id: state.pathParameters['id']!,
+              ),
+            ),
             GoRoute(
               path: 'map',
               pageBuilder: mapPageBuilder((context, state) {
@@ -536,10 +577,24 @@ class Router extends _$Router {
             return WaypointCreateScreen(waypoint: extra);
           },
         ),
+        // Before '/list/:id', which would match it.
+        GoRoute(
+          path: '/list/create',
+          builder: (context, state) => const ListEditScreen(),
+        ),
         GoRoute(
           path: '/list/:id',
           builder: (context, state) {
             final listId = state.pathParameters['id']!;
+            final handle = state.uri.queryParameters['handle'];
+            if (handle != null) {
+              return RemoteRecordScreen(
+                collection: 'list',
+                id: listId,
+                handle: handle,
+                builder: (id) => ListDetailScreen(id: id),
+              );
+            }
             return ListDetailScreen(id: listId);
           },
           routes: [
@@ -549,6 +604,24 @@ class Router extends _$Router {
                 final listId = state.pathParameters['id']!;
                 return ListDetailMapScreen(id: listId);
               }),
+            ),
+            GoRoute(
+              path: 'edit',
+              builder: (context, state) {
+                final extra = state.extra;
+                // extra is lost across a process restart.
+                if (extra is! WandererList) {
+                  return ListDetailScreen(id: state.pathParameters['id']!);
+                }
+                return ListEditScreen(list: extra);
+              },
+            ),
+            GoRoute(
+              path: 'share',
+              builder: (context, state) => ShareScreen(
+                target: ShareTarget.list,
+                id: state.pathParameters['id']!,
+              ),
             ),
           ],
         ),

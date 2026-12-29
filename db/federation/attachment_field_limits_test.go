@@ -65,7 +65,7 @@ func TestIncomingAttachmentsUseConfiguredFileSizes(t *testing.T) {
 			case "list":
 				record, err = util.ListFromActivity(activity, f.app, author)
 			case "summit-log":
-				err = processCreateOrUpdateSummitLogActivity(activity, f.app, author)
+				err = processCreateOrUpdateSummitLogActivity(activity, f.app, author, nil)
 				if err == nil {
 					record, err = f.app.FindFirstRecordByData(collection, "iri", object.ID.String())
 				}
@@ -103,7 +103,7 @@ func TestIncomingAttachmentsUseConfiguredFileSizes(t *testing.T) {
 			case "list":
 				record, err = util.ListFromActivity(activity, f.app, author)
 			case "summit-log":
-				err = processCreateOrUpdateSummitLogActivity(activity, f.app, author)
+				err = processCreateOrUpdateSummitLogActivity(activity, f.app, author, nil)
 				if err == nil {
 					record, err = f.app.FindFirstRecordByData(collection, "iri", object.ID.String())
 				}

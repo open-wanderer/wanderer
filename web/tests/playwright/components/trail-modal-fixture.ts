@@ -8,6 +8,14 @@ import { expect, type Page } from '@playwright/test';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
+export const englishI18nFixture = String.raw`
+    import { writable } from 'svelte/store';
+    import messages from '#lib/i18n/locales/en.json';
+    export const _ = writable((key, options) =>
+        messages[key]?.replace(/\{(\w+)\}/g, (_, name) => String(options?.values?.[name] ?? '')) ?? key);
+    export const locale = writable('en');
+`;
+
 // Keep the real dialogs, controls and API stores; replace unrelated app state.
 export async function buildTrailModalFixture(dev: boolean, pairSource?: string, sourceStubs: Record<string, string> = {}) {
     const result = await build({
@@ -156,7 +164,10 @@ export async function mountTrailModalFixture(page: Page, bundle: string) {
             id: 'device', name: 'Test Device', status: 'available',
             capabilities: ['prepare_trail_send.v1'], manifest: { auth: {}, metadata: {} },
         }] };
-        else if (path === '/api/v1/plugin-instance') json = { items: [{ plugin_id: 'device', enabled: true }] };
+        else if (path === '/api/v1/plugin-instance') json = { items: [{
+            id: 'instance0000001', user: 'tester', plugin_id: 'device', enabled: true, status: 'configured',
+        }] };
+        else if (path === '/api/v1/plugin-system/trail-send') json = { ok: true };
         else if (path === '/api/v1/trail-merge/suggest') {
             const { trailIds } = request.postDataJSON();
             json = { targetTrailId: trailIds[0], candidates: trailIds.map((trailId: string) => ({

@@ -513,7 +513,6 @@
   "@show_less": {
     "description": "Button label that collapses an expanded profile bio back to its truncated form"
   },
-  "feed": "Feed",
   "profile_feed_empty_own": "你还没有活动。",
   "@profile_feed_empty_own": {
     "description": "Shown under the Feed heading on your own profile when it has no activity yet. A New Trail button follows it."

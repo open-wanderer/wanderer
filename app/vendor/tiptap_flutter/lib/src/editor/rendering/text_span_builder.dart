@@ -176,6 +176,17 @@ TextStyle _resolveMarkStyles(List<MarkData>? marks, TextStyle baseStyle) {
         );
         break;
 
+      case MarkType.link
+          when '${mark.attrs?[MarkAttr.cssClass] ?? ''}'
+              .split(' ')
+              .contains('mention'):
+
+        /// Vendored patch: mentions are highlighted, not underlined.
+        style = style.copyWith(
+          backgroundColor: TiptapPalette.mentionBackground,
+        );
+        break;
+
       case MarkType.link:
 
         /// Links get an underline and a distinct color.

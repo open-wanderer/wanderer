@@ -7,9 +7,11 @@ const source = `
         import Settings from '#lib/components/settings/plugins/plugin_instance_settings_modal.svelte';
         const plugin = { id: 'example', name: 'Example', type: 'trails', status: 'available', auth: { type: 'oauth2' } };
         const instance = { id: 'example', user: 'tester', plugin_id: 'example', enabled: true, status: 'syncing' };
+        let settings;
         function save(value) { window.modalCalls.push(value); }
     </script>
-    <Settings {plugin} {instance} onsave={save} />
+    <button onclick={() => settings.openModal()}>Open settings</button>
+    <Settings {plugin} {instance} onsave={save} bind:this={settings} />
 `;
 
 for (const dev of [true, false]) {
@@ -17,7 +19,7 @@ for (const dev of [true, false]) {
         const bundle = await buildTrailModalFixture(dev, source);
         await mountTrailModalFixture(page, bundle);
         const dialog = page.locator('dialog');
-        await dialog.evaluate((element: HTMLDialogElement) => element.showModal());
+        await page.getByRole('button', { name: 'Open settings' }).click();
         await expect(dialog).toContainText('plugin-oauth-connected-hint');
         await expect(dialog).not.toContainText('plugin-oauth-needs-connect-hint');
         await dialog.locator('button[name=save]').click();
@@ -122,7 +124,7 @@ test.describe('refused syncs', () => {
     // The browser logs each refused sync request; this test refuses them on purpose.
     test.use({ browserErrorAllowlist: [{
         source: 'console.error',
-        message: /status of (403|429)/,
+        message: /status of (403|409|429)/,
         url: /\/api\/v1\/plugin-system\/sync$/,
         issue: 'https://github.com/open-wanderer/wanderer/pull/1469',
     }] });
@@ -163,5 +165,8 @@ test.describe('refused syncs', () => {
         status = 403;
         await button.click();
         await expect.poll(errors).toEqual(['plugin-sync-too-soon', 'plugin-sync-off']);
+        status = 409;
+        await button.click();
+        await expect.poll(errors).toEqual(['plugin-sync-too-soon', 'plugin-sync-off', 'plugin-sync-running']);
     });
 });

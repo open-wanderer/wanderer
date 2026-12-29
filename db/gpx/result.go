@@ -2,6 +2,10 @@ package gpx
 
 import "time"
 
+// plannedYear is the year the web planner's point times start in. They only carry
+// durations; see PLANNED_ROUTE_START in web/src/lib/stores/valhalla_store.svelte.ts.
+const plannedYear = 1970
+
 // firstPoint is the first stored point of the measured source in file order.
 func firstPoint(tracks []measuredTrack) (LatLon, bool) {
 	for ti := range tracks {
@@ -93,8 +97,9 @@ func (b *builder) deriveTrail(r *Result, fallbackName string) {
 	// four-digit-year date or nothing: the corpus and the stored
 	// date field take YYYY-MM-DD or null, and TS's toISOString().substring(0, 10)
 	// of an expanded-year string such as "+012345-01-01" is not a date.
+	// Nobody recorded a track that starts in plannedYear, so it has no date.
 	if r.firstTimes.start != noTime && r.firstTimes.end != noTime {
-		if t := time.UnixMilli(r.firstTimes.start).UTC(); t.Year() >= 0 && t.Year() <= 9999 {
+		if t := time.UnixMilli(r.firstTimes.start).UTC(); t.Year() >= 0 && t.Year() <= 9999 && t.Year() != plannedYear {
 			r.StartDate = t.Format("2006-01-02")
 			r.StartTime = t
 		}

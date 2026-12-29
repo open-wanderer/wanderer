@@ -21,6 +21,7 @@
         formatDistance,
         formatElevation,
         formatHTMLAsTextPreview,
+        formatStartDateTime,
         formatTimeHHMM,
         trailDisplayDuration,
     } from "#lib/util/format_util.ts";
@@ -73,7 +74,7 @@
         trails_update,
         trails_update_metadata,
     } from "#lib/stores/trail_store.ts";
-    import { withDisplayRoute } from "#lib/util/track_util.ts";
+    import { startTimeForDate, withDisplayRoute } from "#lib/util/track_util.ts";
     import Combobox, { type ComboboxItem } from "../base/combobox.svelte";
     import { tags_index } from "#lib/stores/tag_store.ts";
     import { withShareToken } from "#lib/util/url_util.ts";
@@ -122,6 +123,10 @@
         $_("photos"),
         ...($currentUser ? [$_("comment", { values: { n: 2 } })] : []),
     ];
+
+    const startTime = $derived(
+        startTimeForDate(trail.date, trail.expand?.track, trail.created),
+    );
 
     const trailIsShared = $derived(
         (trail.expand?.trail_share_via_trail?.length ?? 0) > 0,
@@ -733,15 +738,21 @@
                     {/if}
                     {#if trail.date}
                         <h5 class="text-sm text-gray-500">
-                            {new Date(trail.date).toLocaleDateString(
-                                undefined,
-                                {
-                                    month: "long",
-                                    day: "2-digit",
-                                    year: "numeric",
-                                    timeZone: "UTC",
-                                },
-                            )}
+                            {#if startTime}
+                                <time datetime={startTime.toISOString()}
+                                    >{formatStartDateTime(startTime)}</time
+                                >
+                            {:else}
+                                {new Date(trail.date).toLocaleDateString(
+                                    undefined,
+                                    {
+                                        month: "long",
+                                        day: "2-digit",
+                                        year: "numeric",
+                                        timeZone: "UTC",
+                                    },
+                                )}
+                            {/if}
                         </h5>
                     {/if}
                     {#if trail.expand?.author}

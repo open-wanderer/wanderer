@@ -13,6 +13,8 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	pbtests "github.com/pocketbase/pocketbase/tests"
 	"github.com/pocketbase/pocketbase/tools/security"
+
+	"pocketbase/util"
 )
 
 // A remote trail reaches this instance in two ways: delivered to a follower's
@@ -422,7 +424,7 @@ func (f *trailDeleteFixture) feedEntry(t *testing.T, recipient, author, item *co
 	r.Set("actor", recipient.Id)
 	r.Set("author", author.Id)
 	r.Set("item", item.Id)
-	r.Set("type", item.Collection().Name)
+	r.Set("type", string(util.TrailFeed))
 	if err := f.app.Save(r); err != nil {
 		t.Fatal(err)
 	}

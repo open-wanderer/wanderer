@@ -34,6 +34,10 @@ class TiptapPalette {
   /// Link mark color (text + underline).
   static Color link = const Color(0xFF1A73E8);
 
+  /// Mentions: links with the class `mention`, drawn as a highlight instead of
+  /// an underlined link.
+  static Color mentionBackground = const Color(0xFFDBEAFE);
+
   /// Text cursor (caret) and selection highlight. `EditorSelectionOverlay`
   /// defaults these to the same fixed blue as [link] internally; the app
   /// passes these explicitly instead of relying on that default.

@@ -55,6 +55,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get add_bio => 'Bio hinzufügen';
 
   @override
+  String get bio_saved_successfully => 'Bio gespeichert';
+
+  @override
   String get add_waypoint => 'Wegpunkt hinzufügen';
 
   @override
@@ -424,6 +427,38 @@ class AppLocalizationsDe extends AppLocalizations {
   String location_tracking_notification_text_navigating(String trail) {
     return 'Navigation: $trail';
   }
+
+  @override
+  String get forgot_password => 'Passwort vergessen?';
+
+  @override
+  String get forgot_password_text =>
+      'Wir senden dir einen Link an deine E-Mail-Adresse, mit dem du ein neues Passwort festlegen kannst.';
+
+  @override
+  String get forgot_password_send => 'Link senden';
+
+  @override
+  String get forgot_password_error =>
+      'Die E-Mail konnte nicht angefordert werden. Prüfe deine Verbindung und versuche es erneut.';
+
+  @override
+  String get forgot_password_sent_title => 'Schau in dein Postfach';
+
+  @override
+  String forgot_password_sent_text(String email, String server) {
+    return 'Falls es auf $server ein Konto für $email gibt, erhältst du in Kürze eine E-Mail. Öffne den Link darin, um ein neues Passwort festzulegen, und melde dich dann hier an.';
+  }
+
+  @override
+  String get forgot_password_sent_hint =>
+      'Nichts angekommen? Sieh im Spam-Ordner nach. Falls die E-Mail auch dort nicht ist, wende dich an die Administration deines Servers.';
+
+  @override
+  String get forgot_password_other_address => 'Andere Adresse verwenden';
+
+  @override
+  String get back_to_login => 'Zurück zum Login';
 
   @override
   String get login => 'Login';
@@ -897,7 +932,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get visibilty_status => 'Sichtbarkeit';
 
   @override
-  String get web => 'Web';
+  String get web => 'App und Web';
 
   @override
   String waypoints(num n) {
@@ -1071,7 +1106,37 @@ class AppLocalizationsDe extends AppLocalizations {
   String get show_less => 'Weniger anzeigen';
 
   @override
-  String get feed => 'Feed';
+  String get timeline => 'Timeline';
+
+  @override
+  String get today => 'Heute';
+
+  @override
+  String get yesterday => 'Gestern';
+
+  @override
+  String get timeline_shared_trail => 'hat eine Route geteilt';
+
+  @override
+  String get timeline_created_list => 'hat eine Liste erstellt';
+
+  @override
+  String get timeline_logged_summit => 'hat einen Gipfel eingetragen';
+
+  @override
+  String timeline_list_more(int count) {
+    return '$count weitere';
+  }
+
+  @override
+  String get timeline_end => 'Du bist auf dem neuesten Stand.';
+
+  @override
+  String get timeline_load_more_failed =>
+      'Weitere Beiträge konnten nicht geladen werden.';
+
+  @override
+  String get profile_about => 'Über';
 
   @override
   String get profile_feed_empty_own => 'Du hast noch keine Aktivitäten.';
@@ -1097,7 +1162,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get profile_lists_empty_own_body =>
-      'Lists group trails into collections, like a multi-day trek or your local favorites. You can create them in the web app.';
+      'Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.';
 
   @override
   String get profile_lists_empty_other_title => 'No public lists yet';
@@ -1251,6 +1316,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get bullet_list => 'Aufzählung';
+
+  @override
+  String get mention_someone => 'Jemanden erwähnen';
 
   @override
   String get ordered_list => 'Geordnete Liste';
@@ -1443,4 +1511,332 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get comment_placeholder => 'Schreibe einen Kommentar…';
+
+  @override
+  String get create => 'Erstellen';
+
+  @override
+  String get new_list => 'Neue Liste';
+
+  @override
+  String get edit_list => 'Liste bearbeiten';
+
+  @override
+  String get create_list => 'Liste erstellen';
+
+  @override
+  String get create_list_description =>
+      'Fasse Routen zu einer Sammlung zusammen, etwa eine Mehrtagestour oder deine Lieblingsrouten.';
+
+  @override
+  String get list_image_add => 'Bild hinzufügen';
+
+  @override
+  String get list_image_change => 'Bild ändern';
+
+  @override
+  String get list_image_remove => 'Bild entfernen';
+
+  @override
+  String get list_image_too_large =>
+      'Dieses Bild ist zu groß. Wähle eines unter 5 MB.';
+
+  @override
+  String get list_add_trails => 'Routen hinzufügen';
+
+  @override
+  String get list_reorder_trails_hint =>
+      'Lange drücken und ziehen, um Routen neu zu ordnen.';
+
+  @override
+  String get manage_lists => 'Listen verwalten';
+
+  @override
+  String get no_own_lists => 'Du hast noch keine Listen';
+
+  @override
+  String get list_no_trails => 'Diese Liste enthält noch keine Routen.';
+
+  @override
+  String list_hidden_trails(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Diese Liste enthält auch $count Routen, die du nicht sehen kannst. Sie bleiben in der Liste.',
+      one: 'Diese Liste enthält auch 1 Route, die du nicht sehen kannst. Sie bleibt in der Liste.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get search_trails => 'Routen suchen…';
+
+  @override
+  String get your_trails => 'Deine Routen';
+
+  @override
+  String get public_federation_hint =>
+      'Öffentliche Inhalte werden auch an deine Follower auf anderen Servern geschickt. Stellst du sie wieder auf privat, bleiben diese Kopien bestehen. Nur Löschen entfernt sie.';
+
+  @override
+  String get private_federation_hint =>
+      'Bereits an andere Server geschickte Kopien bleiben dort bestehen. Nur Löschen entfernt sie.';
+
+  @override
+  String list_private_trails_confirm(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Diese Liste ist öffentlich, aber $count deiner Routen darin sind privat. Andere sehen diese Routen nur, wenn du sie auch veröffentlichst.',
+      one: 'Diese Liste ist öffentlich, aber 1 deiner Routen darin ist privat. Andere sehen diese Route nur, wenn du sie auch veröffentlichst.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get keep_private => 'Privat lassen';
+
+  @override
+  String get make_public => 'Veröffentlichen';
+
+  @override
+  String get list_saved_successfully => 'Liste gespeichert';
+
+  @override
+  String get error_saving_list => 'Fehler beim Speichern der Liste';
+
+  @override
+  String get error_loading_list => 'Die Liste konnte nicht geladen werden.';
+
+  @override
+  String get error_deleting_list => 'Fehler beim Löschen der Liste';
+
+  @override
+  String get delete_list_confirm =>
+      'Möchtest du diese Liste wirklich löschen? Die Routen in der Liste sind danach weiterhin verfügbar.';
+
+  @override
+  String get discard_list_confirm =>
+      'Deine Änderungen an dieser Liste verwerfen?';
+
+  @override
+  String get no_notifications => 'Keine Benachrichtigungen';
+
+  @override
+  String get mark_all_as_read => 'Alle als gelesen markieren';
+
+  @override
+  String get notification_unread => 'Ungelesen';
+
+  @override
+  String get error_marking_notifications =>
+      'Nicht alle Benachrichtigungen konnten als gelesen markiert werden.';
+
+  @override
+  String get offline_notifications_body =>
+      'Deine Benachrichtigungen erscheinen hier, sobald du wieder online bist.';
+
+  @override
+  String notification_trail_share(String user) {
+    return '$user hat eine Route mit dir geteilt';
+  }
+
+  @override
+  String notification_list_share(String user) {
+    return '$user hat eine Liste mit dir geteilt';
+  }
+
+  @override
+  String get notification_new_follower => 'Du hast einen neuen Follower';
+
+  @override
+  String notification_trail_comment(String user, String trail) {
+    return '$user hat deine Route „$trail“ kommentiert';
+  }
+
+  @override
+  String notification_trail_like(String user, String trail) {
+    return '$user gefällt deine Route „$trail“';
+  }
+
+  @override
+  String notification_summit_log_create(String user, String trail) {
+    return '$user hat einen Gipfelbuch-Eintrag zu deiner Route „$trail“ erstellt';
+  }
+
+  @override
+  String notification_comment_mention(String user) {
+    return '$user hat dich in einem Kommentar erwähnt';
+  }
+
+  @override
+  String notification_trail_mention(String user) {
+    return '$user hat dich in einer Route erwähnt';
+  }
+
+  @override
+  String notification_summit_log_mention(String user) {
+    return '$user hat dich in einem Gipfelbuch-Eintrag erwähnt';
+  }
+
+  @override
+  String notification_unknown(String user) {
+    return 'Neue Benachrichtigung von $user';
+  }
+
+  @override
+  String get share_trail => 'Route teilen';
+
+  @override
+  String get share_list => 'Liste teilen';
+
+  @override
+  String get share_search_hint => 'Name oder @nutzer@server';
+
+  @override
+  String get share_nobody_found => 'Niemand weiteres gefunden';
+
+  @override
+  String get shared_with => 'Geteilt mit';
+
+  @override
+  String get not_shared => 'Mit niemandem geteilt';
+
+  @override
+  String get can_view => 'Ansehen';
+
+  @override
+  String get can_edit => 'Bearbeiten';
+
+  @override
+  String get share_remote_view_only =>
+      'Personen auf anderen Servern können nur ansehen.';
+
+  @override
+  String get share_trail_must_be_public =>
+      'Eine Route muss öffentlich sein, um sie mit Personen auf anderen Servern zu teilen.';
+
+  @override
+  String get share_list_must_be_public =>
+      'Eine Liste muss öffentlich sein, um sie mit Personen auf anderen Servern zu teilen.';
+
+  @override
+  String get share_list_info =>
+      'Wenn du eine Liste teilst, teilst du mit Personen auf deinem Server auch deine privaten Routen darin. Personen auf anderen Servern sehen nur öffentliche Routen.';
+
+  @override
+  String stop_sharing_confirm(String user) {
+    return 'Nicht mehr mit $user teilen?';
+  }
+
+  @override
+  String get stop_sharing_list_note =>
+      'Routen, die mit der Liste geteilt wurden, bleiben geteilt.';
+
+  @override
+  String get public_access => 'Öffentlicher Zugriff';
+
+  @override
+  String get link_access_limited => 'Begrenzt';
+
+  @override
+  String get link_access_limited_description =>
+      'Nur Personen mit Zugriff können den Link öffnen';
+
+  @override
+  String get link_access_everyone => 'Jeder mit dem Link';
+
+  @override
+  String get link_access_everyone_description =>
+      'Jeder im Internet, der den Link hat, kann diese Route sehen';
+
+  @override
+  String get share_public_hint => 'Öffentlich: Jeder kann den Link öffnen.';
+
+  @override
+  String get share_list_private_hint =>
+      'Nur Personen mit Zugriff können den Link öffnen.';
+
+  @override
+  String get link_copied => 'Link kopiert';
+
+  @override
+  String get error_sharing => 'Die Änderung konnte nicht gespeichert werden.';
+
+  @override
+  String get error_loading_shares =>
+      'Es konnte nicht geladen werden, mit wem geteilt wird.';
+
+  @override
+  String get error_sharing_list_trails =>
+      'Die Liste ist geteilt, aber nicht alle deine privaten Routen darin.';
+
+  @override
+  String share_new_trails_confirm(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Diese Liste können auch andere öffnen ($names), die $count privaten Routen, die du hinzufügst, aber nicht. Auch die Routen teilen?',
+      one:
+          'Diese Liste können auch andere öffnen ($names), die private Route, die du hinzufügst, aber nicht. Auch die Route teilen?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dont_share => 'Nicht teilen';
+
+  @override
+  String get error_sharing_trails =>
+      'Die Liste wurde gespeichert, aber die Routen konnten nicht geteilt werden.';
+
+  @override
+  String shared_by_view(String user) {
+    return 'Von $user geteilt. Du kannst sie ansehen.';
+  }
+
+  @override
+  String shared_by_edit(String user) {
+    return 'Von $user geteilt. Du kannst sie bearbeiten.';
+  }
+
+  @override
+  String get export => 'Exportieren';
+
+  @override
+  String get export_trail => 'Route exportieren';
+
+  @override
+  String get export_format => 'Dateiformat';
+
+  @override
+  String get export_include => 'Einschließen';
+
+  @override
+  String get export_zip_hint =>
+      'Mit Fotos oder Gipfelbuch erhältst du eine ZIP-Datei.';
+
+  @override
+  String get needs_connection => 'Braucht eine Verbindung';
+
+  @override
+  String get export_saved => 'Route exportiert';
+
+  @override
+  String get error_exporting_trail =>
+      'Die Route konnte nicht exportiert werden.';
+
+  @override
+  String get select_all => 'Alle auswählen';
+
+  @override
+  String get deselect_all => 'Alle abwählen';
+
+  @override
+  String selected_of_total(int selected, int total) {
+    return '$selected von $total ausgewählt';
+  }
 }

@@ -4,7 +4,7 @@
 // page sizes in one place and ensures the feed and search providers
 // remain consistent with each other.
 
-/// Number of feed items (trails/lists) to fetch per page in
+/// Number of feed items (trails, lists and summit logs) to fetch per page in
 /// [ProfileFeedNotifier].
 const int kProfileFeedPerPage = 10;
 

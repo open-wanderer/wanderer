@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:wanderer/actions/guard_online.dart';
 import 'package:wanderer/components/trail/map_app_sheet.dart';
+import 'package:wanderer/components/trail/trail_export_sheet.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_share.dart';
@@ -18,6 +20,7 @@ import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/trail/trail_deletion_provider.dart';
 import 'package:wanderer/provider/trail/trail_download_state_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
+import 'package:wanderer/provider/profile/profile_feed_provider.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_save_provider.dart';
@@ -36,6 +39,9 @@ enum TrailAction {
   removeDownload,
   edit,
   elevation,
+  lists,
+  share,
+  export,
   delete,
 }
 
@@ -299,6 +305,45 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
               ),
             ),
         ],
+        if (_canManageLists(ref)) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem<TrailAction>(
+            value: TrailAction.lists,
+            onTap: () => context.push('/trail/${trail.id}/lists'),
+            child: ListTile(
+              leading: const FaIcon(FontAwesomeIcons.bookmark, size: 18),
+              title: Text(l18n.manage_lists),
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+          // Only the author may share.
+          if (trail.author == ref.watch(authProvider).value?.actorId)
+            PopupMenuItem<TrailAction>(
+              value: TrailAction.share,
+              onTap: () {
+                if (guardOnline(ref, l18n)) {
+                  context.push('/trail/${trail.id}/share');
+                }
+              },
+              child: ListTile(
+                leading: const FaIcon(FontAwesomeIcons.shareNodes, size: 18),
+                title: Text(l18n.share),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+        ],
+        if (_hasRoute) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem<TrailAction>(
+            value: TrailAction.export,
+            onTap: () => _export(l18n),
+            child: ListTile(
+              leading: const FaIcon(FontAwesomeIcons.fileExport, size: 18),
+              title: Text(l18n.export),
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+        ],
         // Hidden entirely (not disabled) when
         // `showDownloadFamily` is false -- see the comment above where it is
         // computed. This file has no tooltip-on-disabled convention, so a
@@ -506,6 +551,26 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
                   s.actor == user.actorId,
             ) ??
             false);
+  }
+
+  bool get _hasRoute =>
+      (widget.trail.gpx?.isNotEmpty ?? false) || _routeIsOnDevice;
+
+  bool get _routeIsOnDevice =>
+      widget.trail.expand?.gpxData?.isNotEmpty ?? false;
+
+  void _export(AppLocalizations l18n) {
+    if (!_routeIsOnDevice && !guardOnline(ref, l18n)) return;
+    showTrailExportSheet(context, widget.trail);
+  }
+
+  /// Any uploaded trail, whoever wrote it: a list refers to its trails by
+  /// their server id. The web offers this for the user's own trails only.
+  bool _canManageLists(WidgetRef ref) {
+    final trail = widget.trail;
+    return ref.watch(authProvider).value != null &&
+        trailHasServerId(trail.id) &&
+        !isUnsyncedState(trail.syncState);
   }
 
   /// The escape hatch is gated on THIS account owning the
@@ -760,6 +825,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
       final handle = ref.read(authProvider).value?.preferredUsername;
       if (handle != null) {
         ref.invalidate(profileTrailsProvider('@$handle'));
+        ref.invalidate(profileFeedProvider('@$handle'));
       }
       if (router.canPop()) router.pop();
     } catch (e) {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/feed_item.dart';
@@ -20,11 +21,15 @@ abstract class ProfileFeedState with _$ProfileFeedState implements PagedState {
     /// True only while a next-page fetch is actually in flight.
     ///
     /// Distinct from [hasMore], which merely says another page *exists*. The
-    /// feed's trailing spinner is gated on this: keyed on [hasMore] it stayed
-    /// mounted from first paint on any multi-page profile, and since a
-    /// `CircularProgressIndicator` drives a repeating ticker, that scheduled a
-    /// frame every vsync forever on an idle screen.
+    /// feed's trailing skeleton is gated on this: keyed on [hasMore] it stayed
+    /// mounted from first paint on any multi-page profile, and since its
+    /// shimmer drives a repeating ticker, that scheduled a frame every vsync
+    /// forever on an idle screen.
     @Default(false) bool isLoadingMore,
+
+    /// The last next-page fetch failed. Scrolling then stops asking and the
+    /// timeline offers a retry; the entries already loaded stay on screen.
+    @Default(false) bool loadMoreFailed,
   }) = _ProfileFeedState;
 
   const ProfileFeedState._();
@@ -54,18 +59,34 @@ class ProfileFeedNotifier extends _$ProfileFeedNotifier
 
   @override
   ProfileFeedState withLoadingMore(ProfileFeedState current, bool value) =>
-      current.copyWith(isLoadingMore: value);
+      value
+      ? current.copyWith(isLoadingMore: true, loadMoreFailed: false)
+      : current.copyWith(isLoadingMore: false);
 
   @override
   Future<ProfileFeedState> appendPage(
     ProfileFeedState current,
     int nextPage,
   ) async {
-    final responseState = await _fetchPage(handle: _handle, page: nextPage);
+    final ProfileFeedState next;
+    try {
+      next = await _fetchPage(handle: _handle, page: nextPage);
+    } catch (e) {
+      // Kept in the state instead of thrown, so the feed stays on screen.
+      debugPrint('ProfileFeedNotifier: page $nextPage failed: $e');
+      return current.copyWith(loadMoreFailed: true);
+    }
+    // A new post moves older ones to the next page, which repeats them.
+    final seen = {for (final item in current.items) item.id};
     return current.copyWith(
-      items: [...current.items, ...responseState.items],
-      page: responseState.page,
-      totalPages: responseState.totalPages,
+      items: [
+        ...current.items,
+        for (final item in next.items)
+          if (seen.add(item.id)) item,
+      ],
+      page: next.page,
+      totalPages: next.totalPages,
+      loadMoreFailed: false,
     );
   }
 
@@ -90,13 +111,10 @@ class ProfileFeedNotifier extends _$ProfileFeedNotifier
     final data = response.data as Map<String, dynamic>;
 
     final rawItems = (data['items'] as List? ?? []);
-    final List<FeedItem> feedItems = rawItems
-        .where((json) {
-          final type = (json as Map<String, dynamic>)['type'] as String?;
-          return type == 'trail' || type == 'list';
-        })
-        .map((json) => FeedItem.fromJson(json as Map<String, dynamic>))
-        .toList();
+    final feedItems = [
+      for (final json in rawItems)
+        ?FeedItem.tryParse(json as Map<String, dynamic>),
+    ];
 
     return ProfileFeedState(
       items: feedItems,

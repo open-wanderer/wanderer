@@ -25,7 +25,15 @@ class TrailDetailScreen extends ConsumerStatefulWidget {
   /// reads its data from [localTrailProvider] instead of [trailProvider].
   final String? localId;
 
-  const TrailDetailScreen({super.key, required this.id, this.localId});
+  /// Opens on the comments instead of the description.
+  final bool showComments;
+
+  const TrailDetailScreen({
+    super.key,
+    required this.id,
+    this.localId,
+    this.showComments = false,
+  });
 
   @override
   ConsumerState<TrailDetailScreen> createState() => _TrailDetailScreenState();
@@ -148,6 +156,7 @@ class _TrailDetailScreenState extends ConsumerState<TrailDetailScreen> {
         mockData: Trail.mock(),
         builder: (trail) => TrailPanel(
           trail: trail,
+          showComments: widget.showComments,
           scrollController: _scrollController,
           availableOffline: _availableOffline(trail),
         ),

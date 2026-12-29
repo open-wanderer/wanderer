@@ -274,8 +274,17 @@ class _BioSection extends ConsumerStatefulWidget {
 }
 
 class _BioSectionState extends ConsumerState<_BioSection> {
+  final _editorController = WandererRichTextEditorController();
+
+  /// The bio as the server returned it.
   String _persisted = '';
+
+  /// What the editor contained when it was last saved. Differs from
+  /// [_persisted] because the server rewrites the HTML, for example by adding
+  /// `rel` to links.
+  late String _saved;
   late String _current;
+  bool _saving = false;
 
   // Bumped whenever the persisted value changes from under an unedited
   // editor, forcing WandererRichTextEditor to remount with the fresh
@@ -286,7 +295,7 @@ class _BioSectionState extends ConsumerState<_BioSection> {
   void initState() {
     super.initState();
     _persisted = widget.settings?.bio ?? '';
-    _current = _persisted;
+    _saved = _current = _persisted;
   }
 
   @override
@@ -296,41 +305,61 @@ class _BioSectionState extends ConsumerState<_BioSection> {
     if (newPersisted != _persisted) {
       // Only remount (resetting in-progress edits) if the user has not
       // started editing yet.
-      final unedited = _current == _persisted;
+      final unedited = !_hasChanged && !_saving;
       _persisted = newPersisted;
       if (unedited) {
-        _current = newPersisted;
+        _saved = _current = newPersisted;
         _editorGeneration++;
       }
     }
   }
 
-  bool get _hasChanged => _current != _persisted;
+  bool get _hasChanged => _current != _saved;
 
   Future<void> _save() async {
     final settings = widget.settings;
-    if (settings == null) return;
+    if (settings == null || _saving) return;
     if (!guardOnline(ref, widget.l10n)) return;
+    setState(() => _saving = true);
+    final before = _current;
     try {
+      // onChanged is debounced and may miss the last keystrokes.
+      final bio = await _editorController.readHtml() ?? _current;
       await ref
           .read(settingsProvider.notifier)
-          .saveToServer(settings.copyWith(bio: _current));
+          .saveToServer(settings.copyWith(bio: bio));
       // The profile's bio is the actor summary, cached by the keepAlive
       // ownProfileProvider; refresh it so the profile shows the new bio.
       ref.invalidate(ownProfileProvider);
+      if (!mounted) return;
+      setState(() {
+        // Already known here, so didUpdateWidget does not mistake it for a
+        // change from elsewhere.
+        _persisted = ref.read(settingsProvider)?.bio ?? '';
+        // Text typed while saving is still unsaved.
+        if (_current == before) _current = bio;
+        _saved = bio;
+      });
+      _toast(ToastType.success, widget.l10n.bio_saved_successfully);
     } catch (_) {
       if (!mounted) return;
-      ref
-          .read(toastProvider.notifier)
-          .add(
-            ToastMessage(
-              type: ToastType.error,
-              icon: FontAwesomeIcons.circleExclamation,
-              text: widget.l10n.error_saving_settings,
-            ),
-          );
+      _toast(ToastType.error, widget.l10n.error_saving_settings);
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
+
+  void _toast(ToastType type, String text) => ref
+      .read(toastProvider.notifier)
+      .add(
+        ToastMessage(
+          type: type,
+          icon: type == ToastType.success
+              ? FontAwesomeIcons.circleCheck
+              : FontAwesomeIcons.circleExclamation,
+          text: text,
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -345,12 +374,19 @@ class _BioSectionState extends ConsumerState<_BioSection> {
             key: ValueKey(_editorGeneration),
             initialValue: _persisted,
             label: widget.l10n.add_bio,
+            controller: _editorController,
             onChanged: (html) => setState(() => _current = html),
           ),
           const SizedBox(height: 8),
           ElevatedButton(
-            onPressed: (_hasChanged && online) ? _save : null,
-            child: Text(widget.l10n.save),
+            onPressed: (_hasChanged && online && !_saving) ? _save : null,
+            child: _saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(widget.l10n.save),
           ),
         ],
       ),

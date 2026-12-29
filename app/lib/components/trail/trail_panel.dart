@@ -1,6 +1,5 @@
 import 'package:duration/duration.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_html/flutter_html.dart' as html;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +7,8 @@ import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/base/trail_map.dart';
+import 'package:wanderer/components/base/user_html.dart';
+import 'package:wanderer/components/share/share_indicator.dart';
 import 'package:wanderer/components/trail/comment_list.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/components/trail/photo_collage.dart';
@@ -16,6 +17,7 @@ import 'package:wanderer/components/trail/sync_status_section.dart';
 import 'package:wanderer/components/trail/summit_log_list.dart';
 import 'package:wanderer/components/trail/trail_timeline.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_sync_state.dart';
 import 'package:wanderer/provider/auth_provider.dart';
@@ -47,11 +49,15 @@ class TrailPanel extends ConsumerWidget {
     required this.trail,
     required this.scrollController,
     this.availableOffline = false,
+    this.showComments = false,
   });
 
   final Trail trail;
   final bool availableOffline;
   final ScrollController scrollController;
+
+  /// Starts on the comments tab, when there is one.
+  final bool showComments;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -120,7 +126,10 @@ class TrailPanel extends ConsumerWidget {
             Skeleton.replace(
               width: isSkeleton ? double.infinity : null,
               height: isSkeleton ? 60 : null,
-              child: _TrailDescription(description: trail.description),
+              child: _TrailDescription(
+                description: trail.description,
+                author: trail.expand?.author,
+              ),
             ),
           if (isBlankHtml(trail.description))
             Text(
@@ -227,13 +236,16 @@ class TrailPanel extends ConsumerWidget {
 
     return DefaultTabController(
       length: showsServerTabs ? 3 : 1,
+      initialIndex: showComments && showsServerTabs ? 2 : 0,
       child: SingleChildScrollView(
         controller: scrollController,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (trail.localPhotos.isEmpty && webPhotos.isEmpty)
-              const SizedBox(height: kToolbarHeight + 16),
+              // The page extends behind the app bar. Its top padding is the
+              // app bar's full height, status bar included.
+              SizedBox(height: MediaQuery.paddingOf(context).top),
             if (trail.localPhotos.isNotEmpty || webPhotos.isNotEmpty)
               PhotoCollage(
                 webPhotos: webPhotos,
@@ -308,11 +320,17 @@ class TrailPanel extends ConsumerWidget {
                       ],
                     ],
                   ),
-                  Text(
-                    trail.name,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          trail.name,
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      ShareIndicator.trail(trail),
+                    ],
                   ),
                   if (trail.expand?.author != null)
                     InkWell(
@@ -334,9 +352,13 @@ class TrailPanel extends ConsumerWidget {
                               radius: 16,
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              "@${trail.expand!.author!.preferredUsername}@${trail.expand!.author!.domain}",
-                              style: Theme.of(context).textTheme.labelLarge,
+                            Flexible(
+                              child: Text(
+                                "@${trail.expand!.author!.preferredUsername}@${trail.expand!.author!.domain}",
+                                style: Theme.of(context).textTheme.labelLarge,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ],
                         ),
@@ -465,9 +487,10 @@ class TrailPanel extends ConsumerWidget {
 /// Stateful purely to own `_expanded`, which keeps [TrailPanel] a
 /// `ConsumerWidget`. Mirrors `_BioSection` in `routes/profile_screen.dart`.
 class _TrailDescription extends StatefulWidget {
-  const _TrailDescription({required this.description});
+  const _TrailDescription({required this.description, required this.author});
 
   final String description;
+  final Actor? author;
 
   @override
   State<_TrailDescription> createState() => _TrailDescriptionState();
@@ -498,7 +521,7 @@ class _TrailDescriptionState extends State<_TrailDescription> {
             ),
           )
         else
-          html.Html(data: description),
+          UserHtml(data: description, author: widget.author),
         if (preview.truncated)
           TextButton(
             onPressed: () => setState(() => _expanded = !_expanded),
@@ -534,6 +557,7 @@ class _TabContentState extends State<_TabContent> {
       _controller?.removeListener(_onTabChanged);
       _controller = controller;
       _controller!.addListener(_onTabChanged);
+      _index = controller.index;
     }
   }
 

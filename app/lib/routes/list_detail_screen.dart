@@ -1,7 +1,7 @@
+import 'package:wanderer/components/list/list_dropdown.dart';
 import 'package:wanderer/components/map/map_ui_controls.dart';
 import 'package:duration/duration.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_html/flutter_html.dart' as html;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
@@ -9,10 +9,12 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/async_loader.dart';
 import 'package:wanderer/components/base/trail_collection_map.dart';
+import 'package:wanderer/components/base/user_html.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/map/trail_layer.dart'
     show TrailLayer, trailPolylineLayers;
+import 'package:wanderer/components/share/share_indicator.dart';
 import 'package:wanderer/components/trail/stat_chip.dart';
 import 'package:wanderer/components/trail/trail_list_item.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
@@ -96,6 +98,9 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
             ),
           ),
         ),
+        actions: [
+          if (listAsync.value case final list?) ListDropdown(list: list),
+        ],
         backgroundColor: theme.colorScheme.surface.withValues(
           alpha: _appBarOpacity,
         ),
@@ -146,7 +151,10 @@ class _ListHeader extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (avatarUrl == null) const SizedBox(height: kToolbarHeight + 16),
+        // The page extends behind the app bar. Its top padding is the app bar's
+        // full height, status bar included.
+        if (avatarUrl == null)
+          SizedBox(height: MediaQuery.paddingOf(context).top),
         if (avatarUrl != null)
           AspectRatio(
             aspectRatio: 16 / 9,
@@ -163,16 +171,20 @@ class _ListHeader extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text(
-                    list.name,
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      list.name,
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                  if (list.public) FaIcon(FontAwesomeIcons.globe, size: 18),
+                  if (list.public) ...[
+                    const SizedBox(width: 8),
+                    const FaIcon(FontAwesomeIcons.globe, size: 18),
+                  ],
+                  ShareIndicator.list(list),
                 ],
               ),
 
@@ -190,9 +202,13 @@ class _ListHeader extends ConsumerWidget {
                       children: [
                         ActorAvatar.fromActor(actor: author, radius: 16),
                         const SizedBox(width: 6),
-                        Text(
-                          "@${author.preferredUsername}@${author.domain}",
-                          style: theme.textTheme.labelLarge,
+                        Flexible(
+                          child: Text(
+                            "@${author.preferredUsername}@${author.domain}",
+                            style: theme.textTheme.labelLarge,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                     ),
@@ -283,7 +299,7 @@ class _ListHeader extends ConsumerWidget {
                 Skeleton.replace(
                   width: isSkeleton ? double.infinity : null,
                   height: isSkeleton ? 60 : null,
-                  child: html.Html(data: list.description),
+                  child: UserHtml(data: list.description!, author: author),
                 ),
               ],
               Text(

@@ -4,6 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"pocketbase/util"
+
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -11,6 +14,25 @@ import (
 // own: the log author's followers, who received it when it was created and
 // need not follow the trail's author. The delete hook used to return early
 // when the trail was gone, so they were never told.
+
+// ensureFeedCollection adds the feed collection that the delete handler
+// clears, unless the fixture already has one.
+func ensureFeedCollection(t *testing.T, app core.App) {
+	t.Helper()
+	if _, err := app.FindCollectionByNameOrId("feed"); err == nil {
+		return
+	}
+	feed := core.NewBaseCollection("feed")
+	feed.Fields.Add(
+		&core.TextField{Name: "actor"},
+		&core.TextField{Name: "author"},
+		&core.TextField{Name: "item"},
+		&core.TextField{Name: "type"},
+	)
+	if err := app.Save(feed); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestDeleteSummitLogHandlerLegacyIRI(t *testing.T) {
 	for _, tc := range []struct {
@@ -23,6 +45,7 @@ func TestDeleteSummitLogHandlerLegacyIRI(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := setupActorDeleteHooksTestApp(t)
+			ensureFeedCollection(t, app)
 			inbox := newInboxCounter(t)
 			app.OnRecordAfterDeleteSuccess("summit_logs").BindFunc(DeleteSummitLogHandler(nil))
 
@@ -103,6 +126,7 @@ func TestDeleteSummitLogHandlerLegacyIRI(t *testing.T) {
 
 func TestDeleteSummitLogHandlerCascadedByTrail(t *testing.T) {
 	app := setupActorDeleteHooksTestApp(t)
+	ensureFeedCollection(t, app)
 	inbox := newInboxCounter(t)
 
 	// No Meilisearch client: with the trail gone there is nothing to reindex,
@@ -145,6 +169,11 @@ func TestDeleteSummitLogHandlerCascadedByTrail(t *testing.T) {
 	if err := app.Save(log); err != nil {
 		t.Fatal(err)
 	}
+	for _, actor := range []string{author.Id, trailAuthor.Id} {
+		if _, err := util.InsertIntoFeed(app, actor, author.Id, log.Id, util.SummitLogFeed); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	// Deleting the trail cascades to the log, whose post-commit hook then runs
 	// with no trail left to look up.
@@ -158,5 +187,13 @@ func TestDeleteSummitLogHandlerCascadedByTrail(t *testing.T) {
 
 	if got := inbox.waitForHits(1, 5*time.Second); got != 1 {
 		t.Fatalf("the log author's follower should receive the log's Delete, got %d delivery(ies)", got)
+	}
+
+	entries, err := app.FindAllRecords("feed", dbx.HashExp{"item": log.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("the deleted log left %d feed entries behind", len(entries))
 	}
 }

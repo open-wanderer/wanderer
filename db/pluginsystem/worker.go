@@ -321,7 +321,15 @@ func (s *workerRuntimeSession) call(ctx context.Context, export string, input []
 				}
 				continue
 			}
-			if err := s.handleHostHTTPRequest(ctx, msg); err != nil {
+			var err error
+			if options.BlockHostHTTP {
+				err = s.writeHostHTTPResponse(hostHTTPResponse{
+					Error: &PluginError{Code: "http_not_allowed", Message: "planning exports must return their next request"},
+				})
+			} else {
+				err = s.handleHostHTTPRequest(ctx, msg)
+			}
+			if err != nil {
 				s.markFatal("host http rpc failed")
 				s.kill()
 				return workerCallOutcome{err: RuntimeSessionFatalError{Err: s.withStderr(err)}}

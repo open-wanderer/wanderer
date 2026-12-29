@@ -53,8 +53,9 @@ func buildNodeInfoDiscovery(origin string) map[string]any {
 // buildNodeInfo21 returns the NodeInfo 2.1 payload with live user and post
 // counts and the optional features this server offers.
 // It queries the trails collection for local public trails and the users collection
-// for total user count. The version field is overwritten by the SvelteKit proxy at
-// /.well-known/nodeinfo/2.1, which injects the version from web/package.json.
+// for total user count. The version and openRegistrations fields are overwritten by
+// the SvelteKit proxy at /.well-known/nodeinfo/2.1, which knows the version from
+// web/package.json and whether PUBLIC_DISABLE_SIGNUP is set.
 func buildNodeInfo21(app core.App) (map[string]any, error) {
 	// localPosts = public trails authored by local actors only. Federated trails
 	// (is_local=false actors) are excluded so the count reflects what this instance

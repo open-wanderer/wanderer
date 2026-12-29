@@ -1,10 +1,10 @@
 import 'package:duration/duration.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
+import 'package:wanderer/components/base/user_html.dart';
 import 'package:wanderer/components/base/wanderer_photo.dart';
 import 'package:wanderer/components/trail/photo_collage.dart';
 import 'package:wanderer/components/trail/stat_chip.dart';
@@ -186,7 +186,7 @@ class SummitLogCard extends ConsumerWidget {
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
-                                '${author.username} (${author.preferredUsername}@${author.preferredUsername})',
+                                '${author.username} (${author.preferredUsername}${(author.domain?.isNotEmpty ?? false) ? '@${author.domain}' : ''})',
                                 style: TextStyle(
                                   color: Colors.grey[500],
                                   fontSize: 11,
@@ -201,7 +201,7 @@ class SummitLogCard extends ConsumerWidget {
                       ],
 
                       if (summitLog.text.isNotEmpty) ...[
-                        Html(data: summitLog.text),
+                        UserHtml(data: summitLog.text, author: author),
                         const SizedBox(height: 6),
                       ],
 

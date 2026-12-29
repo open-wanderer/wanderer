@@ -96,6 +96,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
   ml.Geographic? _resolvedGpsCenter;
   StreamSubscription<LocationMarkerPosition?>? _gpsSub;
 
+  /// Holds the receiver for [_gpsSub]. A field because `ref` can't be used in
+  /// [dispose].
+  ForegroundPositionStream? _gps;
+
   final DraggableScrollableController _sheetController =
       DraggableScrollableController();
   late final ValueNotifier<double> _sheetSize;
@@ -148,7 +152,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
       // Held open until the seed fix lands (or the screen goes away), then
       // released — see _cancelGpsSeed. Without the pairing the receiver
       // would keep running for the rest of the app session.
-      ref.read(foregroundPositionStreamProvider.notifier).acquire();
+      final gps = ref.read(foregroundPositionStreamProvider.notifier);
+      gps.acquire();
+      _gps = gps;
       _gpsSub = ref.read(foregroundPositionStreamProvider).listen((position) {
         if (position == null || _resolvedGpsCenter != null) return;
         _cancelGpsSeed();
@@ -251,7 +257,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
     if (sub == null) return;
     _gpsSub = null;
     sub.cancel();
-    ref.read(foregroundPositionStreamProvider.notifier).release();
+    _gps?.release();
+    _gps = null;
   }
 
   @override

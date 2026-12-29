@@ -48,7 +48,7 @@ func TestFetchTrailAttributesToTrailAuthor(t *testing.T) {
 	}
 	for _, name := range []string{"tags", "feed"} {
 		c := core.NewBaseCollection(name)
-		c.Fields.Add(&core.TextField{Name: "name"}, &core.TextField{Name: "item"})
+		c.Fields.Add(&core.TextField{Name: "name"}, &core.TextField{Name: "item"}, &core.TextField{Name: "type"})
 		if err := app.Save(c); err != nil {
 			t.Fatal(err)
 		}

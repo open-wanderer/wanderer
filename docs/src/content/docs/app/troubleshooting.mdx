@@ -20,6 +20,9 @@ The instance is running a version that doesn't support the app yet. This affects
 **Login fails with the right password.**
 Log in on the web once to rule out the account itself, then try again. If your instance uses a third-party login (Google, GitHub, …), use the same button in the app.
 
+**The password reset email doesn't arrive.**
+Check your spam folder and that you selected the right instance: your account only exists there. The app can't tell whether an account belongs to the address you entered, or whether the instance can send emails at all. If nothing arrives, ask your instance's administrator to check its [SMTP settings](/run/backend-configuration/smtp).
+
 **I want to use a different instance or account.**
 Log out from the bottom of the [settings](/app/settings#log-out). The welcome screen lets you pick another instance.
 

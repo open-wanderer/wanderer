@@ -543,6 +543,11 @@ Trail trailFromGpxIsolate(
   );
 }
 
+/// The year a planned route's point times start in. They only carry durations.
+/// The same rule as `plannedYear` in db/gpx/result.go; the web's planner counts
+/// from `PLANNED_ROUTE_START` in web/src/lib/stores/valhalla_store.svelte.ts.
+const plannedRouteYear = 1970;
+
 /// Top-level `compute()` entry point for GPX serialization — the writer walk
 /// over a full track is pure CPU that must not run on the UI thread at the
 /// recording-Stop / planner-Finish / import moments that call it.
@@ -627,7 +632,10 @@ Trail trailFromGpx(
     // date. Constructing from local time would drift by a day near
     // midnight, so convert to UTC first.
     final u = startTime.toUtc();
-    date = DateTime.utc(u.year, u.month, u.day);
+    // Nobody recorded a track that starts in plannedRouteYear, so it has no date.
+    if (u.year != plannedRouteYear) {
+      date = DateTime.utc(u.year, u.month, u.day);
+    }
   }
 
   final metrics = computeTrailMetrics(gpx);

@@ -13,9 +13,11 @@ import 'package:wanderer/components/welcome/server_compatibility_alert.dart';
 import 'package:wanderer/components/welcome/server_selctor.dart';
 import 'package:wanderer/components/welcome/topography_background.dart';
 import 'package:wanderer/models/api_error.dart';
+import 'package:wanderer/provider/auth_methods_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
+import 'package:wanderer/provider/welcome/server_selection_provider.dart';
 import 'package:wanderer/util/server_compatibility.dart';
 
 import '/i18n/app_localizations.dart';
@@ -29,6 +31,26 @@ class LoginScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final loginState = ref.watch(authProvider);
     final isServerIncompatible = ref.watch(selectedServerIncompatibleProvider);
+
+    final serverUrl = ref
+        .watch(serverSelectionProvider)
+        .value
+        ?.selectedServer
+        ?.url;
+    final canResetPassword =
+        serverUrl != null &&
+        (ref.watch(authMethodsProvider(serverUrl)).value?.passwordEnabled ??
+            true);
+
+    void openPasswordReset() {
+      // Only an email address is of use there, not a username.
+      final login = '${_formKey.currentState?.fields['username']?.value ?? ''}'
+          .trim();
+      context.push(
+        '/forgot-password',
+        extra: login.contains('@') ? login : null,
+      );
+    }
 
     void submit() {
       if (isServerIncompatible) return;
@@ -152,6 +174,18 @@ class LoginScreen extends ConsumerWidget {
                               FormBuilderValidators.minLength(8),
                             ]),
                           ),
+                          if (canResetPassword)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: loginState.isLoading
+                                    ? null
+                                    : openPasswordReset,
+                                child: Text(
+                                  AppLocalizations.of(context)!.forgot_password,
+                                ),
+                              ),
+                            ),
 
                           SizedBox(
                             width: double.infinity,

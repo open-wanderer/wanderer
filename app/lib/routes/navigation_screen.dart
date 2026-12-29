@@ -37,6 +37,7 @@ import 'package:wanderer/provider/navigation_provider.dart';
 import 'package:wanderer/provider/navigation_stats_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
+import 'package:wanderer/provider/profile/profile_feed_provider.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/provider/subcategory_preference_provider.dart';
@@ -107,7 +108,7 @@ class NavigationScreen extends ConsumerStatefulWidget {
 
   /// Initial map camera center for a fresh recording session (recording mode
   /// has no `response.shape` to derive one from). Resolved by the caller
-  /// (`trail_source_select_screen.dart`'s `_openRecorder`) from a real GPS
+  /// (`create_screen.dart`'s `_openRecorder`) from a real GPS
   /// fix before pushing `/record`, so the map never opens at the
   /// `Geographic(0, 0)` fallback. Ignored outside recording mode.
   final ml.Geographic? initialCenter;
@@ -982,7 +983,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       //
       // Precision limit: `_recordingCosting` only ever carries the binary
       // `'bicycle'`/`'pedestrian'` Valhalla costing string (captured via
-      // `bucket.costing` in trail_source_select_screen's `_openRecorder`),
+      // `bucket.costing` in create_screen's `_openRecorder`),
       // not the full RouteTravelBucket — so a recording started on
       // MTB/Gravel/Road collapses to the generic Hybrid bike bucket here.
       // That is a pre-existing limitation, not a new regression: widening it
@@ -1063,6 +1064,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       final username = ref.read(authProvider).value?.preferredUsername;
       if (username != null) {
         ref.invalidate(profileTrailsProvider('@$username'));
+        ref.invalidate(profileFeedProvider('@$username'));
       }
 
       pendingImportedTrail = draftTrail;

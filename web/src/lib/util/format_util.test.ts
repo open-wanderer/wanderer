@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { formatHTMLAsText, formatHTMLAsTextPreview } from "./format_util";
+import { formatHTMLAsText, formatHTMLAsTextPreview, formatStartDateTime } from "./format_util";
+
+describe("formatStartDateTime", () => {
+    // 6 PM on July 4 in California, already July 5 in UTC.
+    const start = new Date("2025-07-05T01:00:00.000Z");
+
+    it("shows the date and the time in the same time zone", () => {
+        const text = formatStartDateTime(start, "en-US", "America/Los_Angeles");
+        expect(text).toMatch(/^July 04, 2025 · 06:00\sPM PDT$/);
+    });
+
+    it("moves both to the next day for a viewer further east", () => {
+        const text = formatStartDateTime(start, "en-US", "UTC");
+        expect(text).toMatch(/^July 05, 2025 · 01:00\sAM UTC$/);
+    });
+});
 
 describe("formatHTMLAsText", () => {
     it("returns an empty string for missing input", () => {

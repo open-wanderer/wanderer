@@ -17,7 +17,7 @@ db-build:
 	cd db && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o pocketbase_amd64
 
 .PHONY: db-build-docker
-db-build-docker: db-build
+db-build-docker:
 	docker buildx build db/ --no-cache -t flomp/wanderer-db:latest
 
 ## Web
