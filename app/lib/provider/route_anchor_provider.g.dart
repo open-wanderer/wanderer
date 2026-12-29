@@ -71,7 +71,7 @@ final class RouteAnchorsProvider
   }
 }
 
-String _$routeAnchorsHash() => r'eebf45c97eb768113c30ca7da9cc605d3e016308';
+String _$routeAnchorsHash() => r'8a1d38f2165f76f1caef3e12590a4dee20380bfb';
 
 /// Route-planner state provider: owns the ordered anchor list, the
 /// per-segment Valhalla routing engine (with a race-guard against

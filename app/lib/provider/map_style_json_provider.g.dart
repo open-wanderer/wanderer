@@ -14,12 +14,17 @@ part of 'map_style_json_provider.dart';
 /// resolves from the network when reachable and from its persisted copy when
 /// not — so this provider never blocks on connectivity.
 ///
-/// Watches [themeModeProvider] so the provider re-runs on theme change,
+/// Watches [themeModeProvider] and, while that follows the system,
+/// [platformBrightnessProvider], so the provider re-runs on theme change,
 /// enabling a live theme swap.
 ///
 /// The assets embed three unique sentinel tokens (`__TILE_URL__`,
 /// `__GLYPH_URL__`, `__SPRITE_URL__`); a plain [String.replaceAll] on each is
 /// lossless because the tokens never collide with legitimate style content.
+/// The dark style loads its icons as a named sprite (`dark:arrow`): MapLibre
+/// keeps icons by name, so with equal names a swapped map would go on showing
+/// some of the other theme's.
+///
 /// The three sentinels are always filled with the real operator values, even
 /// though the composed style is subsequently rewritten to loopback URLs by
 /// `rewriteStyleForProxy` — the operator values are exactly what the proxy
@@ -34,12 +39,17 @@ final mapStyleJsonProvider = MapStyleJsonProvider._();
 /// resolves from the network when reachable and from its persisted copy when
 /// not — so this provider never blocks on connectivity.
 ///
-/// Watches [themeModeProvider] so the provider re-runs on theme change,
+/// Watches [themeModeProvider] and, while that follows the system,
+/// [platformBrightnessProvider], so the provider re-runs on theme change,
 /// enabling a live theme swap.
 ///
 /// The assets embed three unique sentinel tokens (`__TILE_URL__`,
 /// `__GLYPH_URL__`, `__SPRITE_URL__`); a plain [String.replaceAll] on each is
 /// lossless because the tokens never collide with legitimate style content.
+/// The dark style loads its icons as a named sprite (`dark:arrow`): MapLibre
+/// keeps icons by name, so with equal names a swapped map would go on showing
+/// some of the other theme's.
+///
 /// The three sentinels are always filled with the real operator values, even
 /// though the composed style is subsequently rewritten to loopback URLs by
 /// `rewriteStyleForProxy` — the operator values are exactly what the proxy
@@ -54,12 +64,17 @@ final class MapStyleJsonProvider
   /// resolves from the network when reachable and from its persisted copy when
   /// not — so this provider never blocks on connectivity.
   ///
-  /// Watches [themeModeProvider] so the provider re-runs on theme change,
+  /// Watches [themeModeProvider] and, while that follows the system,
+  /// [platformBrightnessProvider], so the provider re-runs on theme change,
   /// enabling a live theme swap.
   ///
   /// The assets embed three unique sentinel tokens (`__TILE_URL__`,
   /// `__GLYPH_URL__`, `__SPRITE_URL__`); a plain [String.replaceAll] on each is
   /// lossless because the tokens never collide with legitimate style content.
+  /// The dark style loads its icons as a named sprite (`dark:arrow`): MapLibre
+  /// keeps icons by name, so with equal names a swapped map would go on showing
+  /// some of the other theme's.
+  ///
   /// The three sentinels are always filled with the real operator values, even
   /// though the composed style is subsequently rewritten to loopback URLs by
   /// `rewriteStyleForProxy` — the operator values are exactly what the proxy
@@ -89,4 +104,4 @@ final class MapStyleJsonProvider
   }
 }
 
-String _$mapStyleJsonHash() => r'153afd3e727c8270d857c1d1ec0d874cbb8a6bab';
+String _$mapStyleJsonHash() => r'8b0f0499ec1e78bffb45722e262f5cd22015c515';

@@ -76,12 +76,8 @@ class RoutePlannerScreen extends ConsumerStatefulWidget {
 }
 
 class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
-  // Instance field, not static: RouteSegmentLayer tracks whether its layers
-  // were added to the CURRENT native style via its own `_added` flag. A
-  // static field would go stale across remounts — the second time this
-  // screen opens there's a fresh style with no layers yet, but a stale
-  // `_added == true` would silently skip re-adding them, leaving segments
-  // permanently unrendered.
+  // Instance field, not static: it holds on to the native style its layers
+  // were added to, which must not outlive this screen.
   final _segmentLayer = RouteSegmentLayer();
 
   ml.MapController? _mapController;
@@ -239,6 +235,12 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
       }
     });
 
+    // Swap the style in place on a theme change; `_onStyleLoaded` draws the
+    // segments again.
+    ref.listen(mapStyleJsonProvider, (prev, next) {
+      final json = next.value;
+      if (json != null && json != prev?.value) _mapController?.setStyle(json);
+    });
     final styleJson = ref.watch(mapStyleJsonProvider).value;
 
     final hasUnsavedRoute = _hasUnsavedRoute(state);
@@ -488,7 +490,7 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
   }
 
   /// (Re)runs the style-loaded work: caches the resolved style and adds all
-  /// native segment layers for the first time. Buffered/replayed via
+  /// native segment layers to it. Buffered/replayed via
   /// [_pendingStyle] if `onStyleLoaded` fires before `onMapCreated`.
   void _onStyleLoaded(ml.StyleController style) {
     _resolvedStyle = style;

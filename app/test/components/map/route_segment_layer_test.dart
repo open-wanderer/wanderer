@@ -89,6 +89,20 @@ void main() {
     },
   );
 
+  test('a new style, as after a theme change, gets the layers again', () async {
+    final route = _segment('a', 'b');
+    await layer.update(style, [route]);
+
+    final next = _RecordingStyle();
+    await layer.update(next, [route]);
+    expect(next.count('addSource'), 1);
+    expect(next.count('addLayer'), 5);
+
+    await layer.update(next, [_segment('a', 'c')]);
+    expect(next.count('addSource'), 1);
+    expect(next.count('upload'), 1);
+  });
+
   test('an elevation result for unchanged geometry is not uploaded again '
       '(it carries no GeoJSON the map has not already got)', () async {
     final route = _segment('a', 'b');
@@ -169,19 +183,6 @@ void main() {
       buildSegmentsGeoJson([route]),
     ]);
   });
-
-  test(
-    'a different style is never skipped (it has none of our layers yet)',
-    () async {
-      final route = _segment('a', 'b');
-      await layer.update(style, [route]);
-
-      final reloaded = _RecordingStyle();
-      await layer.update(reloaded, [route]);
-
-      expect(reloaded.count('upload'), 1);
-    },
-  );
 
   test(
     'after remove() the next update starts over instead of being skipped',

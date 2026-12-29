@@ -172,6 +172,10 @@ class RouteAnchors extends _$RouteAnchors {
   final Map<String, CancelToken> _inFlight = {};
   final Map<String, int> _generation = {};
 
+  /// Segments whose line still leads to where a dragged anchor used to be. It
+  /// stays up until the new route arrives, but must not outlive a failure.
+  final Set<String> _outdatedLines = {};
+
   // Same cancel/generation bookkeeping, keyed by anchor id for per-anchor
   // reverse-geocode requests — each anchor's location search is independent,
   // so a drag on one anchor never blocks/queues behind another's.
@@ -210,8 +214,8 @@ class RouteAnchors extends _$RouteAnchors {
   /// than applied over a newer request's result.
   ///
   /// On failure, the segment is marked [SegmentState.blocked] and its prior
-  /// polyline is left untouched — never silently falls back to a straight
-  /// line while auto-routing is on.
+  /// polyline is left untouched — unless one of its anchors was dragged since,
+  /// which makes it a straight line, still blocked, to the new position.
   Future<void> _resolveSegment(
     String beforeAnchorId,
     String afterAnchorId,
@@ -285,6 +289,22 @@ class RouteAnchors extends _$RouteAnchors {
   }
 
   void _markBlocked(String key) {
+    if (_outdatedLines.contains(key)) {
+      final segment = state.segments.firstWhereOrNull(
+        (s) => segmentKey(s.beforeAnchorId, s.afterAnchorId) == key,
+      );
+      final a = _anchorById(segment?.beforeAnchorId);
+      final b = _anchorById(segment?.afterAnchorId);
+      if (a != null && b != null) {
+        _applySegment(
+          key,
+          points: [a.point, b.point],
+          segmentState: SegmentState.blocked,
+        );
+        return;
+      }
+    }
+
     final segments = [
       for (final segment in state.segments)
         if (segmentKey(segment.beforeAnchorId, segment.afterAnchorId) == key)
@@ -294,6 +314,9 @@ class RouteAnchors extends _$RouteAnchors {
     ];
     state = state.copyWith(segments: segments);
   }
+
+  RouteAnchor? _anchorById(String? id) =>
+      state.anchors.firstWhereOrNull((a) => a.id == id);
 
   /// Replaces [key]'s geometry with [points] and re-fetches its heights.
   ///
@@ -320,6 +343,7 @@ class RouteAnchors extends _$RouteAnchors {
     required SegmentState segmentState,
     double? durationSeconds,
   }) {
+    _outdatedLines.remove(key);
     final segments = [
       for (final segment in state.segments)
         if (segmentKey(segment.beforeAnchorId, segment.afterAnchorId) == key)
@@ -525,6 +549,7 @@ class RouteAnchors extends _$RouteAnchors {
     }
     _inFlight.clear();
     _generation.clear();
+    _outdatedLines.clear();
     for (final token in _locationInFlight.values) {
       token.cancel();
     }
@@ -590,6 +615,7 @@ class RouteAnchors extends _$RouteAnchors {
     }
     _inFlight.clear();
     _generation.clear();
+    _outdatedLines.clear();
     for (final token in _locationInFlight.values) {
       token.cancel();
     }
@@ -726,7 +752,9 @@ class RouteAnchors extends _$RouteAnchors {
     for (final segment in touched) {
       final a = anchorsById[segment.beforeAnchorId]!;
       final b = anchorsById[segment.afterAnchorId]!;
+      final key = segmentKey(segment.beforeAnchorId, segment.afterAnchorId);
       if (state.autoRoutingEnabled) {
+        _outdatedLines.add(key);
         _resolveSegment(
           segment.beforeAnchorId,
           segment.afterAnchorId,
@@ -735,7 +763,7 @@ class RouteAnchors extends _$RouteAnchors {
         ).ignore();
       } else {
         _applySegment(
-          segmentKey(segment.beforeAnchorId, segment.afterAnchorId),
+          key,
           points: [a.point, b.point],
           segmentState: SegmentState.straight,
         );
@@ -968,6 +996,7 @@ class RouteAnchors extends _$RouteAnchors {
     final stack = state.undoStack;
     if (stack.isEmpty) return;
 
+    _outdatedLines.clear();
     final previous = stack.last;
     final redoSnapshot = RouteAnchorsSnapshot(
       anchors: state.anchors,
@@ -987,6 +1016,7 @@ class RouteAnchors extends _$RouteAnchors {
     final stack = state.redoStack;
     if (stack.isEmpty) return;
 
+    _outdatedLines.clear();
     final next = stack.last;
     final undoSnapshot = RouteAnchorsSnapshot(
       anchors: state.anchors,
