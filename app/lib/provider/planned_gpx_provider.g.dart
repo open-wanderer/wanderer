@@ -105,6 +105,10 @@ String _$plannedGpxHash() => r'320a52783e92694b1083a6f969764792d988c813';
 /// [RouteSegment.polyline] while a segment's height fetch is pending) paired
 /// with [RouteSegment.elevations]; `ele` stays `null` for points not yet
 /// fetched, which the chart treats as `0` until that segment resolves.
+///
+/// The points carry the planned duration as times, so that the chart can show
+/// the elapsed time at a touched point. Every leg keeps its closing point here,
+/// hence `isLast: true`.
 
 @ProviderFor(plannedElevationGpx)
 final plannedElevationGpxProvider = PlannedElevationGpxProvider._();
@@ -119,6 +123,10 @@ final plannedElevationGpxProvider = PlannedElevationGpxProvider._();
 /// [RouteSegment.polyline] while a segment's height fetch is pending) paired
 /// with [RouteSegment.elevations]; `ele` stays `null` for points not yet
 /// fetched, which the chart treats as `0` until that segment resolves.
+///
+/// The points carry the planned duration as times, so that the chart can show
+/// the elapsed time at a touched point. Every leg keeps its closing point here,
+/// hence `isLast: true`.
 
 final class PlannedElevationGpxProvider
     extends $FunctionalProvider<Gpx, Gpx, Gpx>
@@ -133,6 +141,10 @@ final class PlannedElevationGpxProvider
   /// [RouteSegment.polyline] while a segment's height fetch is pending) paired
   /// with [RouteSegment.elevations]; `ele` stays `null` for points not yet
   /// fetched, which the chart treats as `0` until that segment resolves.
+  ///
+  /// The points carry the planned duration as times, so that the chart can show
+  /// the elapsed time at a touched point. Every leg keeps its closing point here,
+  /// hence `isLast: true`.
   PlannedElevationGpxProvider._()
     : super(
         from: null,
@@ -167,4 +179,4 @@ final class PlannedElevationGpxProvider
 }
 
 String _$plannedElevationGpxHash() =>
-    r'8635ffebb4dc7148db335134b5e6ced66557dac1';
+    r'cd19e6db17ee700f0bdb74d9cb18e5b11cbccaac';

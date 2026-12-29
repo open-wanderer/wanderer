@@ -1,6 +1,7 @@
 import 'package:gpx/gpx.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/provider/route_anchor_provider.dart';
+import 'package:wanderer/util/route/planned_leg_points.dart';
 
 part 'planned_gpx_provider.g.dart';
 
@@ -58,6 +59,10 @@ Gpx plannedGpx(Ref ref) {
 /// [RouteSegment.polyline] while a segment's height fetch is pending) paired
 /// with [RouteSegment.elevations]; `ele` stays `null` for points not yet
 /// fetched, which the chart treats as `0` until that segment resolves.
+///
+/// The points carry the planned duration as times, so that the chart can show
+/// the elapsed time at a touched point. Every leg keeps its closing point here,
+/// hence `isLast: true`.
 @riverpod
 Gpx plannedElevationGpx(Ref ref) {
   final state = ref.watch(routeAnchorsProvider);
@@ -66,32 +71,36 @@ Gpx plannedElevationGpx(Ref ref) {
   if (state.anchors.isEmpty) return gpx;
 
   final first = state.anchors.first;
-  // Heights live on segments, not anchors, so the seed anchor's elevation
-  // is always unknown; `ele: null` degrades the same as any unfetched point.
+  final legs = state.orderedSegments;
+  // Heights live on segments, not anchors, so the seed anchor's elevation is
+  // that of the first leg's first point. Without it the chart skips the start
+  // and counts distance and time from the second point.
   final trackSegments = <Trkseg>[
     Trkseg(
-      trkpts: [Wpt(lat: first.lat, lon: first.lon)],
+      trkpts: [
+        Wpt(
+          lat: first.lat,
+          lon: first.lon,
+          ele: legs.firstOrNull?.elevations?.firstOrNull,
+          time: plannedRouteStart,
+        ),
+      ],
     ),
   ];
 
-  for (final seg in state.orderedSegments) {
-    final points = seg.elevationProfile ?? seg.polyline;
-    final elevations = seg.elevations;
-
-    trackSegments.add(
-      Trkseg(
-        trkpts: [
-          for (var i = 1; i < points.length; i++)
-            Wpt(
-              lat: points[i].lat,
-              lon: points[i].lon,
-              ele: elevations != null && i < elevations.length
-                  ? elevations[i]
-                  : null,
-            ),
-        ],
-      ),
+  var legStart = plannedRouteStart;
+  for (final seg in legs) {
+    final points = timedLegPoints(
+      points: seg.elevationProfile ?? seg.polyline,
+      elevations: seg.elevations,
+      start: legStart,
+      seconds: state.legDurationSeconds(seg),
+      isLast: true,
     );
+    if (points.isEmpty) continue;
+
+    trackSegments.add(Trkseg(trkpts: points.skip(1).toList()));
+    legStart = points.last.time!;
   }
 
   gpx.trks = [Trk(trksegs: trackSegments)];

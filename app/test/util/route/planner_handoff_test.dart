@@ -12,6 +12,7 @@ import 'package:wanderer/provider/route_anchor_provider.dart';
 import 'package:wanderer/util/gpx/conversion.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/util/gpx/route_anchor_marks.dart';
+import 'package:wanderer/util/route/planned_leg_points.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
 
 // Tests for the pure handoff helpers (no network/navigation), plus

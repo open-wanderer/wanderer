@@ -15,16 +15,13 @@ import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/subcategory_preference_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/util/gpx/conversion.dart'
-    show
-        firstMeasuredTrack,
-        measuredTracks,
-        plannedRouteYear,
-        serializeGpxToXml;
+    show firstMeasuredTrack, measuredTracks, serializeGpxToXml;
 import 'package:wanderer/util/gpx/route_anchor_marks.dart'
     show serializePlannedRoute;
 import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
 import 'package:wanderer/actions/import_trail_file.dart';
+import 'package:wanderer/util/route/planned_leg_points.dart';
 import 'package:wanderer/util/route/valhalla.dart';
 
 /// Builds a fresh, ele-merged [Gpx] by zipping [heights] onto [shape]
@@ -458,8 +455,8 @@ Future<Trail> buildDraftTrail(
 /// that invariant or the route becomes unreconstructable on re-edit —
 /// silently collapsing every intermediate anchor.
 ///
-/// The points carry the planned duration as times counted from the start of
-/// [plannedRouteYear], like a route drawn on the web, so the profile and other
+/// The points carry the planned duration as times counted from
+/// [plannedRouteStart], like a route drawn on the web, so the profile and other
 /// tools can show how long the route takes. No reader takes them for the date of
 /// a recording.
 ///
@@ -508,7 +505,7 @@ Future<Gpx> buildFinalPlannedGpx(WidgetRef ref) async {
   }
 
   final state = ref.read(routeAnchorsProvider);
-  var legStart = DateTime.utc(plannedRouteYear);
+  var legStart = plannedRouteStart;
   final trksegs = <Trkseg>[];
   for (var i = 0; i < legs.length; i++) {
     // A 0-point leg is skipped rather than emitted as an empty
@@ -526,13 +523,7 @@ Future<Gpx> buildFinalPlannedGpx(WidgetRef ref) async {
       points: legPoints[i],
       elevations: legElevations[i],
       start: legStart,
-      seconds:
-          legs[i].durationSeconds ??
-          estimateSegmentDurationSeconds(
-            polyline: legs[i].polyline,
-            travelProfile: state.travelProfile,
-            costingOptions: state.costingOptions,
-          ),
+      seconds: state.legDurationSeconds(legs[i]),
       isLast: i == legs.length - 1,
     );
     trksegs.add(Trkseg(trkpts: trkpts));
@@ -542,78 +533,6 @@ Future<Gpx> buildFinalPlannedGpx(WidgetRef ref) async {
   final gpx = Gpx();
   gpx.trks = [Trk(trksegs: trksegs)];
   return gpx;
-}
-
-/// The track points of one planned leg, with [seconds] spread over them by
-/// distance from [start].
-///
-/// Drops the closing point of every leg but the last: it is the next leg's
-/// opening point. A degenerate 1-point leg keeps its single point rather than
-/// emitting an empty trkseg, which [anchorsFromTrack] would skip and so lose
-/// that anchor.
-///
-/// Every reader measures a leg from its first to its last own point, so the last
-/// emitted point carries the full [seconds]; the hop to the next anchor counts
-/// for neither leg. A straight leg would be left with one point and lose its
-/// duration, so it gets a second one just before the anchor.
-@visibleForTesting
-List<Wpt> timedLegPoints({
-  required List<ml.Geographic> points,
-  required List<double>? elevations,
-  required DateTime start,
-  required double seconds,
-  required bool isLast,
-}) {
-  double? eleAt(int i) => i < (elevations?.length ?? 0) ? elevations![i] : null;
-
-  final leg = [
-    for (var i = 0; i < points.length; i++)
-      Wpt(lat: points[i].lat, lon: points[i].lon, ele: eleAt(i)),
-  ];
-  if (!isLast && leg.length > 1) {
-    final end = leg.removeLast();
-    if (leg.length == 1 && seconds > 0) {
-      leg.add(_justBefore(end, from: leg.first));
-    }
-  }
-
-  final distances = [0.0];
-  for (var i = 1; i < leg.length; i++) {
-    distances.add(
-      distances.last +
-          ml.SphericalGreatCircle(
-            ml.Geographic(lat: leg[i - 1].lat!, lon: leg[i - 1].lon!),
-          ).distanceTo(ml.Geographic(lat: leg[i].lat!, lon: leg[i].lon!)),
-    );
-  }
-  final total = distances.last;
-  for (var i = 0; i < leg.length; i++) {
-    final share = i == 0
-        ? 0.0
-        : i == leg.length - 1 || total <= 0
-        ? 1.0
-        : distances[i] / total;
-    leg[i].time = start.add(
-      Duration(milliseconds: (seconds * 1000 * share).round()),
-    );
-  }
-  return leg;
-}
-
-/// The point 99% of the way along the straight line to [end], the short way
-/// round the 180th meridian.
-Wpt _justBefore(Wpt end, {required Wpt from}) {
-  const share = 0.99;
-  final dLon = (end.lon! - from.lon! + 540) % 360 - 180;
-  final startEle = from.ele;
-  final endEle = end.ele;
-  return Wpt(
-    lat: from.lat! + (end.lat! - from.lat!) * share,
-    lon: (from.lon! + dLon * share + 540) % 360 - 180,
-    ele: startEle == null || endEle == null
-        ? null
-        : startEle + (endEle - startEle) * share,
-  );
 }
 
 /// Orchestrates the Route Planner's "Finish planning" handoff — the plain
