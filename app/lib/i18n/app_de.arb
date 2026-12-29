@@ -463,9 +463,9 @@
   "username": "Nutzername",
   "username_not_unique": "Dieser Nutzername ist bereits vergeben. Bitte versuche es mit einem anderen.",
   "visibilty_status": "Sichtbarkeit",
-  "web": "Web",
+  "web": "App und Web",
   "@web": {
-    "description": "Noun naming a notification delivery channel: notifications shown in the web app, as opposed to push notifications on the phone. Appears as a toggle label under each notification type."
+    "description": "Noun naming a notification delivery channel: notifications listed in the app and on the web, as opposed to those sent by email. Appears as a toggle label under each notification type."
   },
   "waypoints": "{n, plural, =1 {Wegpunkt} other {Wegpunkte}}",
   "@waypoints": {
@@ -907,5 +907,154 @@
   "error_loading_list": "Die Liste konnte nicht geladen werden.",
   "error_deleting_list": "Fehler beim Löschen der Liste",
   "delete_list_confirm": "Möchtest du diese Liste wirklich löschen? Die Routen in der Liste sind danach weiterhin verfügbar.",
-  "discard_list_confirm": "Deine Änderungen an dieser Liste verwerfen?"
+  "discard_list_confirm": "Deine Änderungen an dieser Liste verwerfen?",
+  "no_notifications": "Keine Benachrichtigungen",
+  "mark_all_as_read": "Alle als gelesen markieren",
+  "notification_unread": "Ungelesen",
+  "error_marking_notifications": "Nicht alle Benachrichtigungen konnten als gelesen markiert werden.",
+  "offline_notifications_body": "Deine Benachrichtigungen erscheinen hier, sobald du wieder online bist.",
+  "notification_trail_share": "{user} hat eine Route mit dir geteilt",
+  "@notification_trail_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_list_share": "{user} hat eine Liste mit dir geteilt",
+  "@notification_list_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_new_follower": "Du hast einen neuen Follower",
+  "notification_trail_comment": "{user} hat deine Route „{trail}“ kommentiert",
+  "@notification_trail_comment": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_trail_like": "{user} gefällt deine Route „{trail}“",
+  "@notification_trail_like": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_summit_log_create": "{user} hat einen Gipfelbuch-Eintrag zu deiner Route „{trail}“ erstellt",
+  "@notification_summit_log_create": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_comment_mention": "{user} hat dich in einem Kommentar erwähnt",
+  "@notification_comment_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_trail_mention": "{user} hat dich in einer Route erwähnt",
+  "@notification_trail_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_summit_log_mention": "{user} hat dich in einem Gipfelbuch-Eintrag erwähnt",
+  "@notification_summit_log_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_unknown": "Neue Benachrichtigung von {user}",
+  "@notification_unknown": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "share_trail": "Route teilen",
+  "share_list": "Liste teilen",
+  "share_search_hint": "Name oder @nutzer@server",
+  "share_nobody_found": "Niemand weiteres gefunden",
+  "shared_with": "Geteilt mit",
+  "not_shared": "Mit niemandem geteilt",
+  "can_view": "Ansehen",
+  "can_edit": "Bearbeiten",
+  "share_remote_view_only": "Personen auf anderen Servern können nur ansehen.",
+  "share_trail_must_be_public": "Eine Route muss öffentlich sein, um sie mit Personen auf anderen Servern zu teilen.",
+  "share_list_must_be_public": "Eine Liste muss öffentlich sein, um sie mit Personen auf anderen Servern zu teilen.",
+  "share_list_info": "Wenn du eine Liste teilst, teilst du mit Personen auf deinem Server auch deine privaten Routen darin. Personen auf anderen Servern sehen nur öffentliche Routen.",
+  "stop_sharing_confirm": "Nicht mehr mit {user} teilen?",
+  "@stop_sharing_confirm": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "stop_sharing_list_note": "Routen, die mit der Liste geteilt wurden, bleiben geteilt.",
+  "public_access": "Öffentlicher Zugriff",
+  "link_access_limited": "Begrenzt",
+  "link_access_limited_description": "Nur Personen mit Zugriff können den Link öffnen",
+  "link_access_everyone": "Jeder mit dem Link",
+  "link_access_everyone_description": "Jeder im Internet, der den Link hat, kann diese Route sehen",
+  "share_public_hint": "Öffentlich: Jeder kann den Link öffnen.",
+  "share_list_private_hint": "Nur Personen mit Zugriff können den Link öffnen.",
+  "link_copied": "Link kopiert",
+  "error_sharing": "Die Änderung konnte nicht gespeichert werden.",
+  "error_loading_shares": "Es konnte nicht geladen werden, mit wem geteilt wird.",
+  "error_sharing_list_trails": "Die Liste ist geteilt, aber nicht alle deine privaten Routen darin.",
+  "share_new_trails_confirm": "{count, plural, =1 {Diese Liste können auch andere öffnen ({names}), die private Route, die du hinzufügst, aber nicht. Auch die Route teilen?} other {Diese Liste können auch andere öffnen ({names}), die {count} privaten Routen, die du hinzufügst, aber nicht. Auch die Routen teilen?}}",
+  "@share_new_trails_confirm": {
+    "description": "Asked when adding private trails to a shared list. {names} is one or more names. Answered with 'Don't share' or 'Share'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "dont_share": "Nicht teilen",
+  "error_sharing_trails": "Die Liste wurde gespeichert, aber die Routen konnten nicht geteilt werden.",
+  "shared_by_view": "Von {user} geteilt. Du kannst sie ansehen.",
+  "@shared_by_view": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "shared_by_edit": "Von {user} geteilt. Du kannst sie bearbeiten.",
+  "@shared_by_edit": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  }
 }
