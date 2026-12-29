@@ -55,6 +55,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get add_bio => 'Add Bio';
 
   @override
+  String get bio_saved_successfully => 'Bio saved successfully';
+
+  @override
   String get add_waypoint => 'Add Waypoint';
 
   @override

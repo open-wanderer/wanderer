@@ -55,6 +55,9 @@ class AppLocalizationsPl extends AppLocalizations {
   String get add_bio => 'Dodaj biogram';
 
   @override
+  String get bio_saved_successfully => 'Bio saved successfully';
+
+  @override
   String get add_waypoint => 'Dodaj Punkt';
 
   @override

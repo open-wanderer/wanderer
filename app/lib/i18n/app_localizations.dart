@@ -208,6 +208,12 @@ abstract class AppLocalizations {
   /// **'Add Bio'**
   String get add_bio;
 
+  /// No description provided for @bio_saved_successfully.
+  ///
+  /// In en, this message translates to:
+  /// **'Bio saved successfully'**
+  String get bio_saved_successfully;
+
   /// No description provided for @add_waypoint.
   ///
   /// In en, this message translates to:

@@ -1,5 +1,6 @@
 {
   "ca": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -147,6 +148,7 @@
   ],
 
   "cs": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -326,6 +328,7 @@
   ],
 
   "es": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -473,6 +476,7 @@
   ],
 
   "eu": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -620,6 +624,7 @@
   ],
 
   "fr": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -767,6 +772,7 @@
   ],
 
   "hu": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -914,6 +920,7 @@
   ],
 
   "it": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -1061,6 +1068,7 @@
   ],
 
   "nl": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -1208,6 +1216,7 @@
   ],
 
   "no": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -1355,6 +1364,7 @@
   ],
 
   "pl": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -1502,6 +1512,7 @@
   ],
 
   "pt": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -1649,6 +1660,7 @@
   ],
 
   "ru": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",
@@ -1796,6 +1808,7 @@
   ],
 
   "zh": [
+    "bio_saved_successfully",
     "elevation_no_terrain_data",
     "elevation_update_failed",
     "elevation_updated",

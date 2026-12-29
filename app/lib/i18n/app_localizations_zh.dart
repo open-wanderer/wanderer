@@ -54,6 +54,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get add_bio => '添加个人信息';
 
   @override
+  String get bio_saved_successfully => 'Bio saved successfully';
+
+  @override
   String get add_waypoint => '添加坐标';
 
   @override

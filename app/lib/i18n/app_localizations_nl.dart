@@ -55,6 +55,9 @@ class AppLocalizationsNl extends AppLocalizations {
   String get add_bio => 'Voeg Bio toe';
 
   @override
+  String get bio_saved_successfully => 'Bio saved successfully';
+
+  @override
   String get add_waypoint => 'Routepunt toevoegen';
 
   @override
