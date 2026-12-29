@@ -46,6 +46,7 @@
   "account_delete_confirm": "Za chwilę usuniesz swoje konto. Wszystkie twoje szlaki zostaną usunięte. Czy chcesz kontynuować?",
   "account_privacy": "Prywatność konta",
   "add_bio": "Dodaj biogram",
+  "bio_saved_successfully": "Bio saved successfully",
   "add_waypoint": "Dodaj Punkt",
   "after": "Po",
   "@after": {
@@ -710,6 +711,7 @@
   "italic": "Italic",
   "underline": "Underline",
   "bullet_list": "Bullet list",
+  "mention_someone": "Mention someone",
   "ordered_list": "Ordered list",
   "blockquote": "Blockquote",
   "library": "Library",
@@ -1054,6 +1056,27 @@
     "placeholders": {
       "user": {
         "type": "String"
+      }
+    }
+  },
+  "export": "Export",
+  "export_trail": "Export trail",
+  "export_format": "File format",
+  "export_include": "Include",
+  "export_zip_hint": "With photos or the summit book you get a ZIP file.",
+  "needs_connection": "Needs a connection",
+  "export_saved": "Trail exported",
+  "error_exporting_trail": "The trail could not be exported.",
+  "select_all": "Select all",
+  "deselect_all": "Deselect all",
+  "selected_of_total": "{selected} of {total} selected",
+  "@selected_of_total": {
+    "placeholders": {
+      "selected": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
       }
     }
   }
