@@ -65,6 +65,23 @@ class ActiveNavigationEntity {
   /// this field existed, which still falls back to the trail cache.
   String? navResponseJson;
 
+  /// The localId the draft of this session will be saved under, minted at
+  /// session start. Photos taken on the way are stored under it right away, so
+  /// saving the draft does not have to move them.
+  ///
+  /// Null for a row persisted before this field existed.
+  String? draftLocalId;
+
+  /// The waypoints added during the session, see `encodeSessionWaypoints`.
+  String? waypointsJson;
+
+  /// Where the user stood when the camera was opened; null while it is closed.
+  ///
+  /// Android can kill the app while the camera is in front. The photo is then
+  /// fetched after the restart and placed here.
+  double? pendingPhotoLat;
+  double? pendingPhotoLon;
+
   double distanceMeters;
   double elevationGainMeters;
   double elevationLossMeters;
@@ -85,6 +102,10 @@ class ActiveNavigationEntity {
     this.elevations,
     this.timestampsUtc,
     this.navResponseJson,
+    this.draftLocalId,
+    this.waypointsJson,
+    this.pendingPhotoLat,
+    this.pendingPhotoLon,
     this.distanceMeters = 0,
     this.elevationGainMeters = 0,
     this.elevationLossMeters = 0,

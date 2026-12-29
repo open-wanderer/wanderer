@@ -797,5 +797,9 @@
   "error_exporting_trail": "Die Route konnte nicht exportiert werden.",
   "select_all": "Alle auswählen",
   "deselect_all": "Alle abwählen",
-  "selected_of_total": "{selected} von {total} ausgewählt"
+  "selected_of_total": "{selected} von {total} ausgewählt",
+  "take_photo": "Foto aufnehmen",
+  "photo_waypoint_failed": "Das Foto konnte nicht hinzugefügt werden.",
+  "camera_unavailable": "Die Kamera konnte nicht geöffnet werden. Prüfe die Kameraberechtigung in den Einstellungen.",
+  "exit_deletes_photos": "{count, plural, =1 {Beim Beenden ohne Speichern wird dein aufgenommenes Foto gelöscht.} other {Beim Beenden ohne Speichern werden deine {count} aufgenommenen Fotos gelöscht.}}"
 }

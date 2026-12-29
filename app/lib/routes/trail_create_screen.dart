@@ -28,7 +28,7 @@ import 'package:wanderer/components/trail/category_picker.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/components/trail/trail_difficulty_picker.dart';
 import 'package:wanderer/components/trail/track_transform_switches.dart';
-import 'package:wanderer/components/trail/waypoint_card.dart';
+import 'package:wanderer/components/trail/waypoint_list_item.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/tag.dart';
 import 'package:wanderer/models/trail.dart';
@@ -1741,13 +1741,14 @@ class TrailForm extends ConsumerWidget {
             SizedBox(height: 12),
             for (final wp in trail.expand?.waypointsViaTrail ?? const [])
               Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: WaypointCard(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: WaypointListItem(
                   waypoint: wp,
                   onEdit: () => onEditWaypoint(context, wp),
                   onDelete: () => onDeleteWaypoint(wp),
                 ),
               ),
+            const SizedBox(height: 8),
             WandererButton(
               secondary: true,
               onPressed: () => onCreateWaypoint(context),

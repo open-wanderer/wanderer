@@ -2,11 +2,13 @@ import 'package:wanderer/components/map/map_ui_controls.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show exp, pi;
+import 'dart:io' show Platform;
 import 'dart:ui' show lerpDouble;
 
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rotation_sensor/flutter_rotation_sensor.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -14,8 +16,10 @@ import 'package:geolocator/geolocator.dart' as geo;
 import 'package:go_router/go_router.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:gpx/gpx.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:maplibre/maplibre.dart' as ml;
 import 'package:objectbox/objectbox.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
 import 'package:wanderer/components/map/next_action_layer.dart';
@@ -48,8 +52,10 @@ import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/store/active_navigation_store.dart' as active_nav;
 import 'package:wanderer/store/current_account.dart';
+import 'package:wanderer/store/local_photo_store.dart';
 import 'package:wanderer/store/local_trail_store.dart';
 import 'package:wanderer/util/local/id.dart';
+import 'package:wanderer/util/local/session_waypoints.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/gpx/conversion.dart' show serializeGpxToXml;
 import 'package:wanderer/util/gpx/gpx.dart';
@@ -62,6 +68,7 @@ import 'package:wanderer/models/route_travel_bucket.dart';
 import 'package:wanderer/services/tracelet_position_source.dart';
 import 'package:wanderer/actions/import_trail_file.dart';
 import 'package:wanderer/util/route/valhalla.dart';
+import 'package:wanderer/util/trail/photo_waypoint_merge.dart';
 
 /// The three actions offered by [_NavigationScreenState._confirmExit]'s
 /// premature-exit dialog.
@@ -356,6 +363,25 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   Waypoint? _selectedWaypoint;
 
+  /// The localId of the draft this session becomes, see
+  /// [ActiveNavigationEntity.draftLocalId].
+  late final String _draftLocalId;
+
+  /// Waypoints added during this session, oldest first. Replaced, never
+  /// mutated.
+  List<Waypoint> _sessionWaypoints = const [];
+
+  /// [_sessionWaypoints] in the form [TrailMarkerLayer] draws; null while
+  /// there are none.
+  Trail? _sessionWaypointsTrail;
+
+  /// See [ActiveNavigationEntity.pendingPhotoLat].
+  ml.Geographic? _pendingPhotoPosition;
+
+  /// The photo being taken or stored. Saving and leaving wait for it, so that
+  /// a photo is never written into a session that has already ended.
+  Future<void>? _photoCapture;
+
   static const _kSheetMinSize = 0.2;
   static const _kSheetStatsSize = 0.3;
   static const _kSheetElevationSize = 0.45;
@@ -425,6 +451,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     _activeRowObxId = resumeSession?.obxId ?? 0;
     _recordingCosting =
         resumeSession?.recordingCosting ?? widget.recordingCosting;
+    _draftLocalId = resumeSession?.draftLocalId ?? mintLocalId();
+    _setSessionWaypoints(decodeSessionWaypoints(resumeSession?.waypointsJson));
+    final pendingLat = resumeSession?.pendingPhotoLat;
+    final pendingLon = resumeSession?.pendingPhotoLon;
+    if (pendingLat != null && pendingLon != null) {
+      _pendingPhotoPosition = ml.Geographic(lat: pendingLat, lon: pendingLon);
+    }
     final resumePos = resumeSession?.breadcrumbPolyline != null
         ? PolylineUtil.decode(resumeSession!.breadcrumbPolyline!)
         : null;
@@ -503,6 +536,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // deferred by one frame.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      if (_pendingPhotoPosition != null) {
+        _runPhotoCapture(_recoverLostPhoto);
+      }
       final localizations = AppLocalizations.of(context)!;
       // Awaited (not fire-and-forget) purely so the rewrite below can never
       // reconfigure the service before it has been configured.
@@ -896,6 +932,12 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       trailId: widget.isRecording ? null : widget.id,
       recordingCosting: widget.isRecording ? _recordingCosting : null,
       navResponseJson: _sessionNavJson,
+      draftLocalId: _draftLocalId,
+      waypointsJson: _sessionWaypoints.isEmpty
+          ? null
+          : encodeSessionWaypoints(_sessionWaypoints),
+      pendingPhotoLat: _pendingPhotoPosition?.lat,
+      pendingPhotoLon: _pendingPhotoPosition?.lon,
       currentManeuverIndex: navState.currentManeuverIndex,
       breadcrumbPolyline: PolylineUtil.encode(
         navState.breadcrumb
@@ -922,6 +964,230 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       updatedAtUtc: DateTime.now().toUtc(),
     );
     _activeRowObxId = active_nav.save(_store, entity);
+  }
+
+  /// The category and subcategory the draft of this session gets.
+  ({String? category, String? subcategory}) _draftCategory() {
+    final originalTrail = ref.read(trailProvider(widget.id)).value;
+
+    // For a real trail, keep its own category/subcategory. For a trail-less
+    // recording, derive a (sub)category from the chosen travel profile
+    // (the same settings-driven pre-fill the route planner uses) rather
+    // than always leaving it unset.
+    //
+    // Precision limit: `_recordingCosting` only ever carries the binary
+    // `'bicycle'`/`'pedestrian'` Valhalla costing string (captured via
+    // `bucket.costing` in create_screen's `_openRecorder`),
+    // not the full RouteTravelBucket — so a recording started on
+    // MTB/Gravel/Road collapses to the generic Hybrid bike bucket here.
+    // That is a pre-existing limitation, not a new regression: widening it
+    // needs ActiveNavigationEntity/router_provider schema changes, which
+    // are out of scope for this task.
+    final recordingBucket = _recordingCosting == null
+        ? null
+        : (_recordingCosting == 'bicycle'
+              ? RouteTravelBucket.bikingHybrid
+              : RouteTravelBucket.hiking);
+    final selection = recordingBucket == null
+        ? null
+        : categorySelectionForBucket(
+            recordingBucket,
+            ref.read(categoryProvider).value ?? const [],
+            ref.read(subcategoryProvider),
+            // Never auto-assign a subcategory the user has hidden.
+            subcategoryPrefs:
+                ref.read(subcategoryPreferenceProvider).value ?? const [],
+          );
+
+    return (
+      category: originalTrail?.categoryId ?? selection?.categoryId,
+      subcategory: originalTrail?.subcategoryId ?? selection?.subcategoryId,
+    );
+  }
+
+  /// How photos of the draft's category are merged into waypoints. Falls back
+  /// to the defaults while the categories are not loaded.
+  PhotoWaypointMerge _photoMerge() {
+    final id = _draftCategory().category;
+    final categories = ref.read(categoryProvider).value;
+    return PhotoWaypointMerge.fromCategorySettings(
+      categories?.firstWhereOrNull((c) => c.id == id)?.settings,
+    );
+  }
+
+  int get _sessionPhotoCount =>
+      _sessionWaypoints.map((w) => w.localPhotos.length).sum;
+
+  void _setSessionWaypoints(List<Waypoint> waypoints) {
+    _sessionWaypoints = waypoints;
+    final now = DateTime.now();
+    _sessionWaypointsTrail = waypoints.isEmpty
+        ? null
+        : Trail(
+            id: '',
+            name: '',
+            created: now,
+            updated: now,
+            expand: TrailExpand(waypointsViaTrail: waypoints),
+          );
+  }
+
+  void _errorToast(String text) {
+    ref
+        .read(toastProvider.notifier)
+        .add(
+          ToastMessage(
+            type: ToastType.error,
+            icon: FontAwesomeIcons.circleExclamation,
+            text: text,
+          ),
+        );
+  }
+
+  /// The latest raw fix, or the end of the recorded track when a resumed
+  /// session has no fix yet.
+  ml.Geographic? _photoPosition() {
+    final lat = _animTargetLat;
+    final lon = _animTargetLon;
+    if (lat != null && lon != null) return ml.Geographic(lat: lat, lon: lon);
+    final last = ref.read(_navProviderInstance).breadcrumb.lastOrNull;
+    return last == null ? null : ml.Geographic(lat: last.lat!, lon: last.lon!);
+  }
+
+  /// Runs one photo capture at a time. [capture] finds the position in
+  /// [_pendingPhotoPosition], which is released once it is done.
+  void _runPhotoCapture(Future<void> Function() capture) {
+    if (_photoCapture != null) return;
+    Future<void> run() async {
+      try {
+        await capture();
+      } catch (e) {
+        debugPrint('NavigationScreen: adding a photo failed — $e');
+        if (mounted) {
+          _errorToast(AppLocalizations.of(context)!.photo_waypoint_failed);
+        }
+      } finally {
+        _pendingPhotoPosition = null;
+        if (mounted) {
+          setState(() => _photoCapture = null);
+          _persistNow();
+        }
+      }
+    }
+
+    // A block: setState rejects a callback that returns a Future.
+    setState(() {
+      _photoCapture = run();
+    });
+  }
+
+  void _onTakePhoto() {
+    final position = _photoPosition();
+    if (position == null) {
+      _errorToast(AppLocalizations.of(context)!.location_unavailable);
+      return;
+    }
+    _pendingPhotoPosition = position;
+    // Written before the camera opens: the app may not survive it.
+    _persistNow();
+    // Starts loading the categories if nothing has yet, for [_photoMerge].
+    ref.read(categoryProvider);
+    _runPhotoCapture(() async {
+      final XFile? photo;
+      try {
+        photo = await ImagePicker().pickImage(source: ImageSource.camera);
+      } on PlatformException catch (e) {
+        debugPrint('NavigationScreen: opening the camera failed — $e');
+        if (mounted) {
+          _errorToast(AppLocalizations.of(context)!.camera_unavailable);
+        }
+        return;
+      }
+      if (photo == null || !mounted) return;
+      // The user may have walked on before pressing the shutter.
+      await _addPhotoWaypoint(photo.path, _photoPosition() ?? position);
+    });
+  }
+
+  /// Fetches the photo of a camera that was open when Android killed the app.
+  Future<void> _recoverLostPhoto() async {
+    final position = _pendingPhotoPosition;
+    if (position == null || !Platform.isAndroid) return;
+    final lost = await ImagePicker().retrieveLostData();
+    final photo = lost.files?.firstOrNull;
+    if (photo == null || !mounted) return;
+    await _addPhotoWaypoint(photo.path, position);
+  }
+
+  /// Copies the photo at [path] into the folder of the later draft and adds it
+  /// to the waypoint of the photos taken around [position], or to a new one.
+  Future<void> _addPhotoWaypoint(String path, ml.Geographic position) async {
+    final accountId = currentAccountId(_store);
+    if (accountId == null) throw StateError('no signed-in account');
+
+    final now = DateTime.now();
+    final distance = ref.read(_statsProviderInstance).distanceMeters;
+    final match = _photoMerge().match(
+      _sessionWaypoints,
+      position: position,
+      time: now,
+    );
+    final key = match?.localKey ?? mintLocalId();
+    final appDir = await getApplicationDocumentsDirectory();
+    final copy = await reconcileLocalPhotos(
+      dir: unsyncedWaypointPhotoDir(appDir.path, accountId, _draftLocalId, key),
+      // The earlier photos too: what is not listed is deleted.
+      desiredPaths: [...?match?.localPhotos, path],
+    );
+    if (copy.failedCount > 0) throw StateError('the photo could not be copied');
+    if (!mounted) return;
+
+    final l10n = AppLocalizations.of(context)!;
+    setState(
+      () => _setSessionWaypoints(
+        match == null
+            ? [
+                ..._sessionWaypoints,
+                Waypoint(
+                  id: '',
+                  localKey: key,
+                  name: '${l10n.waypoints(1)} ${_sessionWaypoints.length + 1}',
+                  lat: position.lat,
+                  lon: position.lon,
+                  distanceFromStart: distance,
+                  icon: photoWaypointIcon(1),
+                  localPhotos: copy.paths,
+                  created: now,
+                  updated: now,
+                ),
+              ]
+            : [
+                for (final wp in _sessionWaypoints)
+                  if (wp.localKey == key)
+                    addPhoto(
+                      wp,
+                      localPhotos: copy.paths,
+                      position: position,
+                      distanceFromStart: distance,
+                      time: now,
+                    )
+                  else
+                    wp,
+              ],
+      ),
+    );
+    _persistNow();
+  }
+
+  /// Ends the session without saving it, along with the photos taken.
+  Future<void> _discardSession() async {
+    await _photoCapture;
+    _persistTimer?.cancel();
+    active_nav.clear(_store);
+    final accountId = currentAccountId(_store);
+    if (accountId != null && _sessionWaypoints.isNotEmpty) {
+      unawaited(deleteUnsyncedPhotoDir(accountId, _draftLocalId));
+    }
   }
 
   /// Whether the recorded breadcrumb has enough points for "Save track" to be
@@ -966,48 +1232,18 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     setState(() => _savingTrack = true);
 
     try {
+      await _photoCapture;
+      if (!context.mounted) return;
+
       final navState = ref.read(_navProviderInstance);
       final navStats = ref.read(_statsProviderInstance);
-
-      final originalTrail = ref.read(trailProvider(widget.id)).value;
 
       // The full recorded breadcrumb, times and all, doubling as the
       // draft's original track.
       final gpx = buildGpxFromPoints(navState.breadcrumb);
       final recordedXml = await compute(serializeGpxToXml, gpx);
 
-      // For a real trail, keep its own category/subcategory. For a trail-less
-      // recording, derive a (sub)category from the chosen travel profile
-      // (the same settings-driven pre-fill the route planner uses) rather
-      // than always leaving it unset.
-      //
-      // Precision limit: `_recordingCosting` only ever carries the binary
-      // `'bicycle'`/`'pedestrian'` Valhalla costing string (captured via
-      // `bucket.costing` in create_screen's `_openRecorder`),
-      // not the full RouteTravelBucket — so a recording started on
-      // MTB/Gravel/Road collapses to the generic Hybrid bike bucket here.
-      // That is a pre-existing limitation, not a new regression: widening it
-      // needs ActiveNavigationEntity/router_provider schema changes, which
-      // are out of scope for this task.
-      final recordingBucket = _recordingCosting == null
-          ? null
-          : (_recordingCosting == 'bicycle'
-                ? RouteTravelBucket.bikingHybrid
-                : RouteTravelBucket.hiking);
-      final selection = recordingBucket == null
-          ? null
-          : categorySelectionForBucket(
-              recordingBucket,
-              ref.read(categoryProvider).value ?? const [],
-              ref.read(subcategoryProvider),
-              // Never auto-assign a subcategory the user has hidden.
-              subcategoryPrefs:
-                  ref.read(subcategoryPreferenceProvider).value ?? const [],
-            );
-
-      final category = originalTrail?.categoryId ?? selection?.categoryId;
-      final subcategory =
-          originalTrail?.subcategoryId ?? selection?.subcategoryId;
+      final (:category, :subcategory) = _draftCategory();
 
       // NavigationStats.elapsed is already moving time — the 1-second
       // tick is a no-op while isPaused || isStationary, and it is already
@@ -1022,7 +1258,15 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         subcategory: subcategory,
         movingDuration: navStats.elapsed,
       );
-      final trail = draft.copyWith(originalGpxData: recordedXml);
+      final trail = draft.copyWith(
+        originalGpxData: recordedXml,
+        expand: (draft.expand ?? const TrailExpand()).copyWith(
+          waypointsViaTrail: [
+            ...?draft.expand?.waypointsViaTrail,
+            ..._sessionWaypoints,
+          ],
+        ),
+      );
 
       // Durability ordering: the draft row is written BEFORE the session row
       // is released, so an OS kill in between can never lose the recording.
@@ -1040,8 +1284,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
             trail: trail,
             ownerAccountId: accountId,
             authorActorId: ref.read(authProvider).value?.actorId,
-            localId: mintLocalId(),
+            localId: _draftLocalId,
             trailLocalPhotos: const [],
+            // Already in the draft's photo folder, and set on the waypoints.
             waypointLocalPhotosByKey: const {},
             asDraft: true,
           );
@@ -1451,6 +1696,12 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                             selectedWaypoint: _selectedWaypoint,
                             onWaypointTap: _onWaypointSelected,
                           ),
+                        if (_sessionWaypointsTrail != null)
+                          TrailMarkerLayer(
+                            trail: _sessionWaypointsTrail!,
+                            selectedWaypoint: _selectedWaypoint,
+                            onWaypointTap: _onWaypointSelected,
+                          ),
                         if (_showTrail &&
                             !widget.isRecording &&
                             maneuvers.isNotEmpty)
@@ -1608,9 +1859,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         content: Text(
-          widget.isRecording
-              ? localizations.stop_recording_confirm
-              : localizations.stop_navigation_confirm,
+          [
+            widget.isRecording
+                ? localizations.stop_recording_confirm
+                : localizations.stop_navigation_confirm,
+            if (_sessionWaypoints.isNotEmpty)
+              localizations.exit_deletes_photos(_sessionPhotoCount),
+          ].join('\n\n'),
         ),
         actions: [
           TextButton(
@@ -1628,14 +1883,14 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
             ),
         ],
       ),
-    ).then((choice) {
+    ).then((choice) async {
       switch (choice) {
         case _NavExitChoice.saveTrack:
           if (context.mounted) _saveRecordedTrack(context);
         case _NavExitChoice.exit:
           // Deliberate exit — best-effort clear so no stale resume prompt
           // appears on next launch.
-          active_nav.clear(_store);
+          await _discardSession();
           if (context.mounted) {
             context.pop();
           }
@@ -2188,6 +2443,35 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
   }
 
+  /// Opens the camera; the photo becomes a waypoint at the current position.
+  /// The badge counts the photos and so confirms a new one: its marker is still under the location
+  /// dot, and a toast would cover this row.
+  Widget _buildCameraFab(AppLocalizations localizations) {
+    final enabled = _photoCapture == null && !_savingTrack;
+    final button = FloatingActionButton.small(
+      heroTag: 'nav_camera',
+      tooltip: localizations.take_photo,
+      shape: const StadiumBorder(),
+      elevation: 2,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      onPressed: enabled ? _onTakePhoto : null,
+      child: FaIcon(
+        FontAwesomeIcons.camera,
+        color: Theme.of(
+          context,
+        ).colorScheme.onSurface.withValues(alpha: enabled ? 1 : 0.4),
+        size: 18,
+      ),
+    );
+    return Badge.count(
+      count: _sessionPhotoCount,
+      isLabelVisible: _sessionWaypoints.isNotEmpty,
+      backgroundColor: Theme.of(context).colorScheme.primary,
+      textColor: Theme.of(context).colorScheme.onPrimary,
+      child: button,
+    );
+  }
+
   Widget _buildButtonRow(BuildContext context, AppLocalizations localizations) {
     if (widget.isRecording) {
       return Padding(
@@ -2222,6 +2506,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                   : const FaIcon(FontAwesomeIcons.stop),
             ),
 
+            _buildCameraFab(localizations),
+
             // Right — toggle between additional stats and elevation profile.
             _buildElevationFab(localizations),
           ],
@@ -2251,6 +2537,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
           // Center — dominant Pause/Resume.
           _buildPauseFab(localizations),
+
+          _buildCameraFab(localizations),
 
           // Right — toggle between additional stats and elevation profile.
           _buildElevationFab(localizations),

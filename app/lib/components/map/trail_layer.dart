@@ -303,7 +303,7 @@ class TrailMarkerLayer extends StatefulWidget {
 }
 
 class _TrailMarkerLayerState extends State<TrailMarkerLayer> {
-  String? _draggingWaypointId;
+  String? _draggingWaypointKey;
   Offset? _dragOffset;
 
   /// Memoized waypoint markers and the inputs they were built from — the
@@ -315,7 +315,7 @@ class _TrailMarkerLayerState extends State<TrailMarkerLayer> {
   /// `Widget` instances lets element diffing skip the subtrees entirely.
   List<ml.Marker>? _cachedWaypointMarkers;
   List<Waypoint>? _cachedWaypoints;
-  String? _cachedSelectedId;
+  String? _cachedSelectedKey;
   Color? _cachedPrimary;
 
   /// Start/finish pin children never depend on theme or camera — built once.
@@ -338,7 +338,7 @@ class _TrailMarkerLayerState extends State<TrailMarkerLayer> {
 
   void _clearDrag() {
     setState(() {
-      _draggingWaypointId = null;
+      _draggingWaypointKey = null;
       _dragOffset = null;
       _cachedWaypointMarkers = null;
     });
@@ -375,7 +375,7 @@ class _TrailMarkerLayerState extends State<TrailMarkerLayer> {
                 final c = ml.MapController.maybeOf(context);
                 if (c == null) return;
                 setState(() {
-                  _draggingWaypointId = wp.id;
+                  _draggingWaypointKey = wp.listKey;
                   _dragOffset = c.toScreenLocation(
                     ml.Geographic(lon: wp.lon, lat: wp.lat),
                   );
@@ -385,7 +385,7 @@ class _TrailMarkerLayerState extends State<TrailMarkerLayer> {
         onPanUpdate: !isDraggable
             ? null
             : (details) {
-                if (_draggingWaypointId != wp.id || _dragOffset == null) {
+                if (_draggingWaypointKey != wp.listKey || _dragOffset == null) {
                   return;
                 }
                 setState(() => _dragOffset = _dragOffset! + details.delta);
@@ -393,7 +393,7 @@ class _TrailMarkerLayerState extends State<TrailMarkerLayer> {
         onPanEnd: !isDraggable
             ? null
             : (details) {
-                if (_draggingWaypointId != wp.id) return;
+                if (_draggingWaypointKey != wp.listKey) return;
                 final c = ml.MapController.maybeOf(context);
                 final offset = _dragOffset;
                 _clearDrag();
@@ -404,7 +404,7 @@ class _TrailMarkerLayerState extends State<TrailMarkerLayer> {
         onPanCancel: !isDraggable
             ? null
             : () {
-                if (_draggingWaypointId == wp.id) _clearDrag();
+                if (_draggingWaypointKey == wp.listKey) _clearDrag();
               },
         child: AnimatedScale(
           scale: (isSelected || isDragging) ? 1.0 : 0.875,
@@ -430,10 +430,10 @@ class _TrailMarkerLayerState extends State<TrailMarkerLayer> {
     // A drag re-projects a fixed screen offset through the live camera, so
     // its markers rebuild per frame. Only the static case caches.
     final cached = _cachedWaypointMarkers;
-    if (_draggingWaypointId == null &&
+    if (_draggingWaypointKey == null &&
         cached != null &&
         identical(waypoints, _cachedWaypoints) &&
-        _cachedSelectedId == widget.selectedWaypoint?.id &&
+        _cachedSelectedKey == widget.selectedWaypoint?.listKey &&
         _cachedPrimary == primary) {
       return cached;
     }
@@ -446,11 +446,11 @@ class _TrailMarkerLayerState extends State<TrailMarkerLayer> {
       for (final wp in waypoints)
         _buildWaypointMarker(
           wp,
-          isSelected: widget.selectedWaypoint?.id == wp.id,
-          isDragging: _draggingWaypointId == wp.id,
+          isSelected: widget.selectedWaypoint?.listKey == wp.listKey,
+          isDragging: _draggingWaypointKey == wp.listKey,
           isDraggable: isDraggable,
           point:
-              (_draggingWaypointId == wp.id &&
+              (_draggingWaypointKey == wp.listKey &&
                   controller != null &&
                   _dragOffset != null)
               ? controller.toLngLat(_dragOffset!)
@@ -459,10 +459,10 @@ class _TrailMarkerLayerState extends State<TrailMarkerLayer> {
         ),
     ];
 
-    if (_draggingWaypointId == null) {
+    if (_draggingWaypointKey == null) {
       _cachedWaypointMarkers = markers;
       _cachedWaypoints = waypoints;
-      _cachedSelectedId = widget.selectedWaypoint?.id;
+      _cachedSelectedKey = widget.selectedWaypoint?.listKey;
       _cachedPrimary = primary;
     } else {
       _cachedWaypointMarkers = null;
