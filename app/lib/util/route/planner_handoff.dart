@@ -15,7 +15,11 @@ import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/subcategory_preference_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/util/gpx/conversion.dart'
-    show firstMeasuredTrack, measuredTracks, serializeGpxToXml;
+    show
+        firstMeasuredTrack,
+        measuredTracks,
+        plannedRouteYear,
+        serializeGpxToXml;
 import 'package:wanderer/util/gpx/route_anchor_marks.dart'
     show serializePlannedRoute;
 import 'package:wanderer/util/gpx/gpx.dart';
@@ -382,14 +386,12 @@ Future<Trail> buildDraftTrail(
     expand: (trail.expand ?? const TrailExpand()).copyWith(gpx: finalGpx),
   );
 
-  // A timeless GPX (planner output, or a recording saved through the
-  // height/snap transforms) yields `duration == 0` from the LOCAL
+  // A timeless GPX (a recording saved through the height/snap transforms)
+  // yields `duration == 0` from the LOCAL
   // `trailFromGpx` computation rather than from the server's `gpx2trail`.
   // Fall back to the caller's known-good value only in that case, so a GPX
-  // that carried real timestamps keeps its own GPX-derived duration. This is
-  // the planner's answer to what it writes into `duration`: the Valhalla
-  // estimate is used only when the planned route carries no timestamps at
-  // all, which is always the case for a never-traversed route.
+  // that carried real timestamps keeps its own GPX-derived duration. A planned
+  // route carries its estimate as point times, see [buildFinalPlannedGpx].
   if (durationSeconds != null && durationSeconds > 0 && trail.duration <= 0) {
     trail = trail.copyWith(duration: durationSeconds);
   }
@@ -456,6 +458,11 @@ Future<Trail> buildDraftTrail(
 /// that invariant or the route becomes unreconstructable on re-edit —
 /// silently collapsing every intermediate anchor.
 ///
+/// The points carry the planned duration as times counted from the start of
+/// [plannedRouteYear], like a route drawn on the web, so the profile and other
+/// tools can show how long the route takes. No reader takes them for the date of
+/// a recording.
+///
 /// The height step is gated on connectivity (`onlineStatusProvider`), which
 /// is what makes this function genuinely safe to call with no network access
 /// at all (the offline path): offline it issues ZERO requests, rather than
@@ -500,50 +507,113 @@ Future<Gpx> buildFinalPlannedGpx(WidgetRef ref) async {
     }
   }
 
+  final state = ref.read(routeAnchorsProvider);
+  var legStart = DateTime.utc(plannedRouteYear);
+  final trksegs = <Trkseg>[];
+  for (var i = 0; i < legs.length; i++) {
+    // A 0-point leg is skipped rather than emitted as an empty
+    // `Trkseg`. `anchorsFromTrack` filters empty segments out, so an
+    // emitted empty one silently deletes that anchor on re-edit — the
+    // exact failure the 1-point special case in [timedLegPoints] already
+    // guards against. An empty leg is reachable through the defensive paths
+    // (`segmentPolylinesFromTrack` can yield a 1-point polyline when
+    // `prevIndex == idx`, and its not-found fallback feeds straight
+    // lines into the tail), so this is not purely hypothetical. An empty
+    // leg is deliberately unrepresentable in the round-trip format:
+    // there is no anchor pair it could describe.
+    if (legPoints[i].isEmpty) continue;
+    final trkpts = timedLegPoints(
+      points: legPoints[i],
+      elevations: legElevations[i],
+      start: legStart,
+      seconds:
+          legs[i].durationSeconds ??
+          estimateSegmentDurationSeconds(
+            polyline: legs[i].polyline,
+            travelProfile: state.travelProfile,
+            costingOptions: state.costingOptions,
+          ),
+      isLast: i == legs.length - 1,
+    );
+    trksegs.add(Trkseg(trkpts: trkpts));
+    legStart = trkpts.last.time!;
+  }
+
   final gpx = Gpx();
-  gpx.trks = [
-    Trk(
-      trksegs: [
-        // A 0-point leg is skipped rather than emitted as an empty
-        // `Trkseg`. `anchorsFromTrack` filters empty segments out, so an
-        // emitted empty one silently deletes that anchor on re-edit — the
-        // exact failure the 1-point special case below already guards
-        // against. An empty leg is reachable through the defensive paths
-        // (`segmentPolylinesFromTrack` can yield a 1-point polyline when
-        // `prevIndex == idx`, and its not-found fallback feeds straight
-        // lines into the tail), so this is not purely hypothetical. An empty
-        // leg is deliberately unrepresentable in the round-trip format:
-        // there is no anchor pair it could describe.
-        for (var i = 0; i < legs.length; i++)
-          if (legPoints[i].isNotEmpty)
-            Trkseg(
-              trkpts: [
-                // Drop the closing point of every leg but the last: it is
-                // the next leg's opening point. A degenerate 1-point leg
-                // keeps its single point rather than emitting an empty
-                // trkseg, which anchorsFromTrack would skip and so lose that
-                // anchor.
-                for (
-                  var j = 0;
-                  j <
-                      (i == legs.length - 1 || legPoints[i].length < 2
-                          ? legPoints[i].length
-                          : legPoints[i].length - 1);
-                  j++
-                )
-                  Wpt(
-                    lat: legPoints[i][j].lat,
-                    lon: legPoints[i][j].lon,
-                    ele: j < (legElevations[i]?.length ?? 0)
-                        ? legElevations[i]![j]
-                        : null,
-                  ),
-              ],
-            ),
-      ],
-    ),
-  ];
+  gpx.trks = [Trk(trksegs: trksegs)];
   return gpx;
+}
+
+/// The track points of one planned leg, with [seconds] spread over them by
+/// distance from [start].
+///
+/// Drops the closing point of every leg but the last: it is the next leg's
+/// opening point. A degenerate 1-point leg keeps its single point rather than
+/// emitting an empty trkseg, which [anchorsFromTrack] would skip and so lose
+/// that anchor.
+///
+/// Every reader measures a leg from its first to its last own point, so the last
+/// emitted point carries the full [seconds]; the hop to the next anchor counts
+/// for neither leg. A straight leg would be left with one point and lose its
+/// duration, so it gets a second one just before the anchor.
+@visibleForTesting
+List<Wpt> timedLegPoints({
+  required List<ml.Geographic> points,
+  required List<double>? elevations,
+  required DateTime start,
+  required double seconds,
+  required bool isLast,
+}) {
+  double? eleAt(int i) => i < (elevations?.length ?? 0) ? elevations![i] : null;
+
+  final leg = [
+    for (var i = 0; i < points.length; i++)
+      Wpt(lat: points[i].lat, lon: points[i].lon, ele: eleAt(i)),
+  ];
+  if (!isLast && leg.length > 1) {
+    final end = leg.removeLast();
+    if (leg.length == 1 && seconds > 0) {
+      leg.add(_justBefore(end, from: leg.first));
+    }
+  }
+
+  final distances = [0.0];
+  for (var i = 1; i < leg.length; i++) {
+    distances.add(
+      distances.last +
+          ml.SphericalGreatCircle(
+            ml.Geographic(lat: leg[i - 1].lat!, lon: leg[i - 1].lon!),
+          ).distanceTo(ml.Geographic(lat: leg[i].lat!, lon: leg[i].lon!)),
+    );
+  }
+  final total = distances.last;
+  for (var i = 0; i < leg.length; i++) {
+    final share = i == 0
+        ? 0.0
+        : i == leg.length - 1 || total <= 0
+        ? 1.0
+        : distances[i] / total;
+    leg[i].time = start.add(
+      Duration(milliseconds: (seconds * 1000 * share).round()),
+    );
+  }
+  return leg;
+}
+
+/// The point 99% of the way along the straight line to [end], the short way
+/// round the 180th meridian.
+Wpt _justBefore(Wpt end, {required Wpt from}) {
+  const share = 0.99;
+  final dLon = (end.lon! - from.lon! + 540) % 360 - 180;
+  final startEle = from.ele;
+  final endEle = end.ele;
+  return Wpt(
+    lat: from.lat! + (end.lat! - from.lat!) * share,
+    lon: (from.lon! + dLon * share + 540) % 360 - 180,
+    ele: startEle == null || endEle == null
+        ? null
+        : startEle + (endEle - startEle) * share,
+  );
 }
 
 /// Orchestrates the Route Planner's "Finish planning" handoff — the plain
@@ -733,8 +803,8 @@ Trail mergeRouteIntoTrail(
   final xml = serializePlannedRoute(finalGpx);
   final bounds = finalGpx.getBounds();
   return existing.copyWith(
-    // An edited route's Gpx still carries no `time`, so re-derive `duration`
-    // from the planner's own estimate rather than the stale pre-edit value.
+    // The planner's own estimate, which the Gpx's point times add up to,
+    // rather than the stale pre-edit value.
     duration: estimatedDurationSeconds ?? existing.duration,
     // The geometry just changed, so any recorded moving time no longer
     // describes this track. Left alone it would keep winning the display rule
