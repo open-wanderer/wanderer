@@ -1,5 +1,6 @@
 import { RecordListOptionsSchema } from '#lib/models/api/base_schema.ts';
 import { type FeedItem } from '#lib/models/feed.ts';
+import type { SummitLog } from '#lib/models/summit_log.ts';
 import type { Trail } from '#lib/models/trail.ts';
 import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
 import { Collection, handleError } from '#lib/util/api_util.ts';
@@ -83,6 +84,14 @@ export async function GET(event: RequestEvent) {
                     trail.photos = trail.photos.map(p =>
                         `${origin}/api/v1/files/trails/${f.item}/${p}`
                     )
+                } else if (f.type == "summit_log") {
+                    // The trail may belong to a third instance, or to this one. Links combine its
+                    // author's handle with its id there, not with the id of the remote's copy.
+                    const trail = (f.expand?.item as SummitLog | undefined)?.expand?.trail
+                    const id = trail?.iri?.match(/\/api\/v1\/trail\/([^/?#]+)$/)?.[1]
+                    if (trail && id) {
+                        trail.id = id
+                    }
                 }
 
             })
