@@ -11,9 +11,7 @@
 /// distinctly from `library/` (downloaded trails, see
 /// `trail_download_service.dart`) so [deleteUnsyncedPhotoDir] and
 /// [sweepOrphanedUnsyncedPhotos] can target it without ever touching a
-/// downloaded trail's files -- `account_data_purge.dart`'s
-/// `accountScopedDirNames` doc comment reasons about
-/// `library`/`regions`/`map_cache` the same way.
+/// downloaded trail's files.
 ///
 /// The `<accountId>` segment exists because a destructive action must be
 /// scoped by the identity it actually destroys. An earlier layout had no
