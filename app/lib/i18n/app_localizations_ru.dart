@@ -55,6 +55,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get add_bio => 'Рассказать о себе';
 
   @override
+  String get bio_saved_successfully => 'Bio saved successfully';
+
+  @override
   String get add_waypoint => 'Добавить путевую точку';
 
   @override

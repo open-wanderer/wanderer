@@ -46,6 +46,7 @@
   "account_delete_confirm": "Du bist dabei, dein Konto zu löschen. Alle deine Routen werden ebenfalls gelöscht. Möchtest du fortfahren?",
   "account_privacy": "Privatsphäre des Kontos",
   "add_bio": "Bio hinzufügen",
+  "bio_saved_successfully": "Bio gespeichert",
   "add_waypoint": "Wegpunkt hinzufügen",
   "after": "Nach",
   "@after": {

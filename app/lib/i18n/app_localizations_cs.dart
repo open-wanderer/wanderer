@@ -55,6 +55,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get add_bio => 'Přidat informace o mně';
 
   @override
+  String get bio_saved_successfully => 'Bio saved successfully';
+
+  @override
   String get add_waypoint => 'Přidat bod trasy';
 
   @override

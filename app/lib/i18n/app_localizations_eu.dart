@@ -55,6 +55,9 @@ class AppLocalizationsEu extends AppLocalizations {
   String get add_bio => 'Gehitu bio';
 
   @override
+  String get bio_saved_successfully => 'Bio saved successfully';
+
+  @override
   String get add_waypoint => 'Gehitu bidepuntua';
 
   @override

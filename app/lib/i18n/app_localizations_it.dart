@@ -55,6 +55,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get add_bio => 'Aggiungere Biografia';
 
   @override
+  String get bio_saved_successfully => 'Bio saved successfully';
+
+  @override
   String get add_waypoint => 'Aggiungi un punto di passaggio';
 
   @override
