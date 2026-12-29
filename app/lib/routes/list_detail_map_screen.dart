@@ -80,19 +80,15 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
         final allCategories = ref.watch(categoryProvider).value ?? [];
         final allSubcategories = ref.watch(subcategoryProvider);
 
-        final polylines = trails
-            .where((t) => t.polyline != null && t.polyline!.isNotEmpty)
-            .map(
-              (t) => ml.Feature<ml.LineString>(
-                geometry: ml.LineString.from(PolylineUtil.decode(t.polyline!)),
-              ),
-            )
-            .toList();
-
         final lines = trails
             .where((t) => t.polyline != null && t.polyline!.isNotEmpty)
             .map((t) => PolylineUtil.decode(t.polyline!))
             .toList();
+
+        final polylines = [
+          for (final line in lines)
+            ml.Feature<ml.LineString>(geometry: ml.LineString.from(line)),
+        ];
 
         final markers = trails.where((t) => t.lat != null && t.lon != null).map(
           (t) {
@@ -160,22 +156,23 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
           body: Stack(
             children: [
               TrailCollectionMap(
+                showSkeleton: true,
                 onMapCreated: (controller) => _controller = controller,
-                onStyleLoaded: (style) {
+                onStyleLoaded: (style) async {
+                  _trailLayer.addArrows(style, lines).ignore();
                   final bounds = combinedBounds;
                   final controller = _controller;
                   if (bounds != null && controller != null) {
                     // fitBoundsReliably: the first fit after style load silently no-ops on iOS.
-                    fitBoundsReliably(
+                    await fitBoundsReliably(
                       controller,
                       bounds: bounds,
                       padding: const EdgeInsets.all(40),
                       // Duration.zero crashes the Android native binding
                       // (animateCamera receives a null duration).
                       nativeDuration: const Duration(milliseconds: 1),
-                    ).ignore();
+                    );
                   }
-                  _trailLayer.addArrows(style, lines).ignore();
                 },
                 onMapEvent: (event) {
                   if (event is ml.MapEventClick) _deselect();

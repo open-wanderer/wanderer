@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Tears down a Hybrid Composition platform view before its route pops.
@@ -20,9 +21,18 @@ import 'package:flutter/material.dart';
 /// views under Hybrid Composition do not render into `RepaintBoundary`
 /// captures. The replacement has to be a flat fill, so use the same colour
 /// as the map's `androidForegroundLoadColor` to keep the swap invisible.
+///
+/// The way in has a similar problem on Android: creating the native map blocks
+/// the UI thread, so doing it while the route slides in drops frames.
+/// [platformViewEntering] lets a full-screen map wait until that is over.
 mixin PlatformViewPopGuard<T extends StatefulWidget> on State<T> {
   ModalRoute<dynamic>? _route;
   bool _popping = false;
+  bool _entered = defaultTargetPlatform != TargetPlatform.android;
+
+  /// Whether the enclosing route is still animating in for the first time.
+  /// Always false on platforms other than Android.
+  bool get platformViewEntering => !_entered;
 
   /// Whether the platform view should be replaced by a placeholder because
   /// the enclosing route is currently popping.
@@ -32,15 +42,41 @@ mixin PlatformViewPopGuard<T extends StatefulWidget> on State<T> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
-    if (identical(route, _route)) return;
+    if (identical(route, _route)) {
+      // Also the way in for a widget that is not hosted in a route.
+      _updateEntered();
+      return;
+    }
     _route?.animation?.removeStatusListener(_onRouteStatus);
     _route = route;
     // Null when this widget is not hosted in a route (e.g. embedded in a
     // tab or a sheet) — nothing to guard against in that case.
     _route?.animation?.addStatusListener(_onRouteStatus);
+    _updateEntered();
+  }
+
+  void _updateEntered() {
+    if (_entered) return;
+    final route = _route;
+    // To measure heroes, a pushed route is laid out offstage for one frame, and
+    // its animation claims to be completed meanwhile. Look again afterwards: a
+    // route without an animation reports no status change that would tell.
+    if (route != null && route.offstage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _updateEntered();
+        if (_entered) setState(() {});
+      });
+      return;
+    }
+    _entered = route?.animation?.isCompleted ?? true;
   }
 
   void _onRouteStatus(AnimationStatus status) {
+    if (!_entered && status == AnimationStatus.completed && mounted) {
+      _updateEntered();
+      if (_entered) setState(() {});
+    }
     final popping = status == AnimationStatus.reverse;
     if (popping == _popping || !mounted) return;
     setState(() => _popping = popping);

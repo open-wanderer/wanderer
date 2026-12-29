@@ -41,7 +41,9 @@ class TrailTimeline extends ConsumerWidget {
       child: Stack(
         children: [
           Positioned.fill(
-            child: CustomPaint(painter: _ContinuousLinePainter()),
+            child: RepaintBoundary(
+              child: CustomPaint(painter: _ContinuousLinePainter()),
+            ),
           ),
 
           Column(
@@ -49,7 +51,11 @@ class TrailTimeline extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (int i = 0; i < rows.length; i++) ...[
-                _TimelineRow(data: rows[i], unit: unit),
+                // One per row, so rows outside the screen cost nothing while
+                // the page scrolls.
+                RepaintBoundary(
+                  child: _TimelineRow(data: rows[i], unit: unit),
+                ),
                 if (i < rows.length - 1) const SizedBox(height: _kRowGap),
               ],
             ],

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:wanderer/components/map/map_ui_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/base/platform_view_pop_guard.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
+import 'package:wanderer/components/map/map_skeleton.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
 
 /// A lightweight, trail-agnostic native MapLibre GL map host.
@@ -26,11 +29,16 @@ class TrailCollectionMap extends ConsumerStatefulWidget {
   /// Init-only: it is read once, when the native view is created, so flipping
   /// it on a live map has no effect.
   final bool embedded;
+
+  /// For a full-screen map on a page that slides in: creates the native map
+  /// only once the page has arrived (see [PlatformViewPopGuard]), and shows a
+  /// [MapSkeleton] until [onStyleLoaded] has completed.
+  final bool showSkeleton;
   final ml.Geographic? initCenter;
   final double? initZoom;
   final bool disabled;
   final void Function(ml.MapController controller)? onMapCreated;
-  final void Function(ml.StyleController style)? onStyleLoaded;
+  final FutureOr<void> Function(ml.StyleController style)? onStyleLoaded;
   final void Function(ml.MapEvent event)? onMapEvent;
 
   /// Declarative style layers (e.g. [ml.PolylineLayer]) forwarded to
@@ -46,6 +54,7 @@ class TrailCollectionMap extends ConsumerStatefulWidget {
     this.initZoom,
     this.disabled = false,
     this.embedded = false,
+    this.showSkeleton = false,
     this.onMapCreated,
     this.onStyleLoaded,
     this.onMapEvent,
@@ -60,6 +69,9 @@ class TrailCollectionMap extends ConsumerStatefulWidget {
 class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
     with PlatformViewPopGuard<TrailCollectionMap> {
   ml.MapController? _controller;
+
+  /// Whether the first [TrailCollectionMap.onStyleLoaded] has completed.
+  bool _ready = false;
 
   /// Buffers a style-loaded event that arrives before [_controller] is set.
   /// The native platform channel does not always fire `onMapCreated` before
@@ -94,11 +106,28 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
       if (error != null) {
         return Center(child: Text(error.toString()));
       }
-      return ColoredBox(color: Theme.of(context).colorScheme.surface);
+    } else {
+      _lastStyleJson = baseJson;
     }
 
-    _lastStyleJson = baseJson;
-    return _buildMap(context, baseJson);
+    final map = baseJson == null
+        ? ColoredBox(color: Theme.of(context).colorScheme.surface)
+        : _buildMap(context, baseJson);
+    if (!widget.showSkeleton) return map;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        map,
+        MapSkeleton(visible: !_ready),
+      ],
+    );
+  }
+
+  void _onStyleLoaded(ml.StyleController style) {
+    Future<void>.sync(() => widget.onStyleLoaded?.call(style)).whenComplete(() {
+      if (mounted && !_ready) setState(() => _ready = true);
+    }).ignore();
   }
 
   void _swapStyle() {
@@ -113,8 +142,9 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
 
   Widget _buildMap(BuildContext context, String styleJson) {
     // See [PlatformViewPopGuard] — drop the native surface as the pop begins
-    // so it cannot outlive the transition.
-    if (platformViewPopping) {
+    // so it cannot outlive the transition. With a skeleton, the map also waits
+    // for its page to finish sliding in.
+    if (platformViewPopping || (widget.showSkeleton && platformViewEntering)) {
       return ColoredBox(color: Theme.of(context).colorScheme.surface);
     }
 
@@ -132,7 +162,10 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
             : const ml.MapGestures.all(),
         androidForegroundLoadColor: Theme.of(context).colorScheme.surface,
         // See TrailMap for why an interactive map takes SurfaceView + `hc`
-        // and an embedded one takes TextureView + `tlhc_hc`.
+        // and an embedded one takes TextureView + `tlhc_hc`. The maps under a
+        // draggable sheet stay on `hc` too, although the sheet moves a little
+        // less smoothly over it: with a TextureView, panning drew 50% more
+        // power on a Pixel 6 and its surface reached 42 °C instead of 35-38.
         androidTextureMode: widget.embedded,
         androidMode: widget.embedded
             ? ml.AndroidPlatformViewMode.tlhc_hc
@@ -148,7 +181,7 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
         final pending = _pendingStyle;
         if (pending != null) {
           _pendingStyle = null;
-          widget.onStyleLoaded?.call(pending);
+          _onStyleLoaded(pending);
         }
       },
       onStyleLoaded: (style) {
@@ -156,7 +189,7 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
           _pendingStyle = style;
           return;
         }
-        widget.onStyleLoaded?.call(style);
+        _onStyleLoaded(style);
       },
       onEvent: (event) => widget.onMapEvent?.call(event),
       layers: widget.layers ?? const [],

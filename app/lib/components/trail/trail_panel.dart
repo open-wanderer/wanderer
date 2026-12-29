@@ -145,48 +145,53 @@ class TrailPanel extends ConsumerWidget {
           ),
           if (trail.expand?.gpx != null) ...{
             SizedBox(height: 16),
-            Stack(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.all(Radius.circular(16)),
-                  child: SizedBox(
-                    height: 200,
-                    child: Material(
-                      child: TrailMap(
-                        trail: trail,
-                        disabled: true,
-                        // Inside a SingleChildScrollView — picks the
-                        // texture-layer composition mode so the native
-                        // surface scrolls in sync with the rest of the
-                        // panel. See TrailMap's build site.
-                        embedded: true,
-                        onTap: mapLocation == null
+            // The page repaints on every scrolled pixel. The boundaries here, on
+            // the chart below and in [TrailTimeline] keep the waypoint markers,
+            // icons and cards from being drawn again each time.
+            RepaintBoundary(
+              child: Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.all(Radius.circular(16)),
+                    child: SizedBox(
+                      height: 200,
+                      child: Material(
+                        child: TrailMap(
+                          trail: trail,
+                          disabled: true,
+                          // Inside a SingleChildScrollView — picks the
+                          // texture-layer composition mode so the native
+                          // surface scrolls in sync with the rest of the
+                          // panel. See TrailMap's build site.
+                          embedded: true,
+                          onTap: mapLocation == null
+                              ? null
+                              : (_) => context.push(mapLocation),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8.0),
+                      child: IconButton(
+                        style: IconButton.styleFrom(
+                          backgroundColor: Theme.of(context).canvasColor,
+                        ),
+                        icon: FaIcon(
+                          FontAwesomeIcons.upRightAndDownLeftFromCenter,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                        onPressed: mapLocation == null
                             ? null
-                            : (_) => context.push(mapLocation),
+                            : () => context.push(mapLocation),
                       ),
                     ),
                   ),
-                ),
-                Align(
-                  alignment: Alignment.topRight,
-                  child: Padding(
-                    padding: const EdgeInsets.all(8.0),
-                    child: IconButton(
-                      style: IconButton.styleFrom(
-                        backgroundColor: Theme.of(context).canvasColor,
-                      ),
-                      icon: FaIcon(
-                        FontAwesomeIcons.upRightAndDownLeftFromCenter,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                      onPressed: mapLocation == null
-                          ? null
-                          : () => context.push(mapLocation),
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
             if (showsElevationChart(trail)) ...{
               SizedBox(height: 16),
@@ -194,10 +199,12 @@ class TrailPanel extends ConsumerWidget {
                 onTap: mapLocation == null
                     ? null
                     : () => context.push(mapLocation),
-                child: ElevationProfile(
-                  trail: trail,
-                  gpx: trail.expand!.gpx!,
-                  enableLineTouch: false,
+                child: RepaintBoundary(
+                  child: ElevationProfile(
+                    trail: trail,
+                    gpx: trail.expand!.gpx!,
+                    enableLineTouch: false,
+                  ),
                 ),
               ),
               SizedBox(height: 16),
