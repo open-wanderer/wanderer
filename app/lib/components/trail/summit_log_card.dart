@@ -186,7 +186,7 @@ class SummitLogCard extends ConsumerWidget {
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
-                                '${author.username} (${author.preferredUsername}@${author.preferredUsername})',
+                                '${author.username} (${author.preferredUsername}${(author.domain?.isNotEmpty ?? false) ? '@${author.domain}' : ''})',
                                 style: TextStyle(
                                   color: Colors.grey[500],
                                   fontSize: 11,

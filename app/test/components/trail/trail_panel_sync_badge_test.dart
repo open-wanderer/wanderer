@@ -116,6 +116,7 @@ Widget _harness(
   Trail trail, {
   required ScrollController scrollController,
   bool availableOffline = false,
+  PreferredSizeWidget? appBar,
   Set<String> inFlight = const {},
   void Function(String)? onRetry,
 }) {
@@ -138,6 +139,8 @@ Widget _harness(
       supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('en'),
       home: Scaffold(
+        extendBodyBehindAppBar: appBar != null,
+        appBar: appBar,
         body: TrailPanel(
           trail: trail,
           scrollController: scrollController,
@@ -436,5 +439,32 @@ void main() {
 
     final l10n = AppLocalizations.of(tester.element(find.byType(TrailPanel)))!;
     expect(find.text(l10n.no_description_for_now), findsOneWidget);
+  });
+
+  testWidgets('a trail without a photo starts below the app bar', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(402, 874);
+    tester.view.padding = const FakeViewPadding(top: 59);
+    addTearDown(tester.view.reset);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      _harness(
+        baseFixture.copyWith(name: 'Lake', date: DateTime(2026, 8, 8)),
+        scrollController: controller,
+        appBar: AppBar(),
+      ),
+    );
+    await tester.pump();
+
+    final appBar = tester.getRect(find.byType(AppBar));
+    expect(appBar.bottom, 59 + kToolbarHeight);
+    expect(
+      tester.getRect(find.text('August 8, 2026')).top,
+      greaterThanOrEqualTo(appBar.bottom),
+    );
   });
 }
