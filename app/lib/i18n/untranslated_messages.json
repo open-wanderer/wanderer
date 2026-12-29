@@ -131,7 +131,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "cs": [
@@ -266,7 +277,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "de": [
@@ -433,7 +455,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "eu": [
@@ -568,7 +601,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "fr": [
@@ -703,7 +747,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "hu": [
@@ -838,7 +893,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "it": [
@@ -973,7 +1039,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "nl": [
@@ -1108,7 +1185,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "no": [
@@ -1243,7 +1331,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "pl": [
@@ -1378,7 +1477,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "pt": [
@@ -1513,7 +1623,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "ru": [
@@ -1648,7 +1769,18 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ],
 
   "zh": [
@@ -1783,6 +1915,17 @@
     "dont_share",
     "error_sharing_trails",
     "shared_by_view",
-    "shared_by_edit"
+    "shared_by_edit",
+    "export",
+    "export_trail",
+    "export_format",
+    "export_include",
+    "export_zip_hint",
+    "needs_connection",
+    "export_saved",
+    "error_exporting_trail",
+    "select_all",
+    "deselect_all",
+    "selected_of_total"
   ]
 }

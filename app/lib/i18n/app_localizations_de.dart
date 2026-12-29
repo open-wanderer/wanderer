@@ -1709,4 +1709,41 @@ class AppLocalizationsDe extends AppLocalizations {
   String shared_by_edit(String user) {
     return 'Von $user geteilt. Du kannst sie bearbeiten.';
   }
+
+  @override
+  String get export => 'Exportieren';
+
+  @override
+  String get export_trail => 'Route exportieren';
+
+  @override
+  String get export_format => 'Dateiformat';
+
+  @override
+  String get export_include => 'Einschließen';
+
+  @override
+  String get export_zip_hint =>
+      'Mit Fotos oder Gipfelbuch erhältst du eine ZIP-Datei.';
+
+  @override
+  String get needs_connection => 'Braucht eine Verbindung';
+
+  @override
+  String get export_saved => 'Route exportiert';
+
+  @override
+  String get error_exporting_trail =>
+      'Die Route konnte nicht exportiert werden.';
+
+  @override
+  String get select_all => 'Alle auswählen';
+
+  @override
+  String get deselect_all => 'Alle abwählen';
+
+  @override
+  String selected_of_total(int selected, int total) {
+    return '$selected von $total ausgewählt';
+  }
 }
