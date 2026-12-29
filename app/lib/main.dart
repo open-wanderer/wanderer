@@ -72,6 +72,9 @@ void main() async {
   );
   WandererImageCacheManager.cookieJar = jar;
 
+  // Avatars used to be saved here; they are in the image cache now.
+  Directory(p.join(appDocDir.path, 'avatars')).delete(recursive: true).ignore();
+
   // Fire-and-forget: the setting persists in MapLibre's own database, and a
   // map surfacing before it lands only misses caching for the first tiles.
   unawaited(_raiseAmbientTileCacheSize());
