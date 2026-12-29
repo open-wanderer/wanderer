@@ -15,6 +15,7 @@ import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/provider/trail/list_provider.dart';
 import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/util/list/form_data.dart';
+import 'package:wanderer/util/share/trail_access.dart';
 
 part 'list_save_provider.g.dart';
 
@@ -123,6 +124,17 @@ class ListSave extends _$ListSave {
       final username = ref.read(authProvider).value?.preferredUsername;
       if (username != null) {
         ref.invalidate(profileTrailsProvider('@$username'));
+      }
+    }
+  }
+
+  /// Lets the people in [missing] view the trails they are missing.
+  Future<void> shareTrails(List<MissingAccess> missing) async {
+    try {
+      await grantMissingAccess(ref.read(apiProvider), missing);
+    } finally {
+      for (final trailId in {for (final entry in missing) entry.trailId}) {
+        ref.invalidate(trailProvider(trailId));
       }
     }
   }

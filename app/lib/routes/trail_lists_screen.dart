@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
+import 'package:wanderer/actions/confirm_share_trails.dart';
 import 'package:wanderer/components/base/wanderer_empty_state.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/base/wanderer_no_results.dart';
@@ -10,9 +11,13 @@ import 'package:wanderer/components/base/wanderer_photo.dart';
 import 'package:wanderer/components/base/wanderer_searchbar.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/list.dart';
+import 'package:wanderer/models/object_share.dart';
+import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/provider/list/list_save_provider.dart';
 import 'package:wanderer/provider/list/own_lists_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
+import 'package:wanderer/util/share/trail_access.dart';
 
 /// The user's lists, ticked where they contain the trail [trailId]. A tap
 /// adds the trail to a list or takes it out, and is saved at once.
@@ -42,10 +47,12 @@ class _TrailListsScreenState extends ConsumerState<TrailListsScreen> {
     setState(() {});
     final l10n = AppLocalizations.of(context)!;
     final toasts = ref.read(toastProvider.notifier);
+    final adding = !_contains(list);
     try {
       await ref
           .read(ownListsProvider.notifier)
-          .setTrail(list.id, widget.trailId, included: !_contains(list));
+          .setTrail(list.id, widget.trailId, included: adding);
+      if (adding) await _offerToShare(list);
     } catch (e) {
       debugPrint('trail_lists_screen: changing list ${list.id} failed: $e');
       toasts.add(
@@ -58,6 +65,48 @@ class _TrailListsScreenState extends ConsumerState<TrailListsScreen> {
     } finally {
       _saving.remove(list.id);
       if (mounted) setState(() {});
+    }
+  }
+
+  /// Asks whether those who can open [list] should see the trail too, if it is
+  /// a private one of the user. The trail is in the list either way.
+  Future<void> _offerToShare(WandererList list) async {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    final api = ref.read(apiProvider);
+    final toasts = ref.read(toastProvider.notifier);
+    final saving = ref.read(listSaveProvider.notifier);
+    final List<MissingAccess> missing;
+    try {
+      final readers = localReaders(
+        await fetchShares(api, ShareTarget.list, list.id),
+      );
+      if (readers.isEmpty) return;
+      final trail = (await api.get('/trail/${widget.trailId}')).data;
+      // The lists on this page are all the user's own.
+      if (trail['public'] == true || trail['author'] != list.author) return;
+      missing = await findMissingAccess(
+        api,
+        readers: readers,
+        trailIds: [widget.trailId],
+      );
+    } catch (e) {
+      debugPrint('trail_lists_screen: checking access failed: $e');
+      return;
+    }
+    if (missing.isEmpty || !mounted) return;
+    if (await confirmShareTrails(context, missing) != true) return;
+    try {
+      await saving.shareTrails(missing);
+    } catch (e) {
+      debugPrint('trail_lists_screen: sharing the trail failed: $e');
+      toasts.add(
+        ToastMessage(
+          type: ToastType.error,
+          icon: FontAwesomeIcons.xmark,
+          text: l10n.error_sharing_trails,
+        ),
+      );
     }
   }
 

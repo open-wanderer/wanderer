@@ -9,6 +9,7 @@ import 'package:form_builder_validators/form_builder_validators.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:wanderer/actions/confirm_discard_trail.dart';
+import 'package:wanderer/actions/confirm_share_trails.dart';
 import 'package:wanderer/actions/guard_online.dart';
 import 'package:wanderer/components/base/visibility_picker.dart';
 import 'package:wanderer/components/base/wanderer_rich_text_editor.dart';
@@ -17,7 +18,9 @@ import 'package:wanderer/components/list/list_image_picker.dart';
 import 'package:wanderer/components/list/list_trail_tile.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/list.dart';
+import 'package:wanderer/models/object_share.dart';
 import 'package:wanderer/models/trail_summary.dart';
+import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/list/list_save_provider.dart';
 import 'package:wanderer/provider/settings_provider.dart';
@@ -25,6 +28,7 @@ import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/routes/list_trail_picker_screen.dart';
 import 'package:wanderer/util/image_cache.dart';
 import 'package:wanderer/util/list/hidden_trails.dart';
+import 'package:wanderer/util/share/trail_access.dart';
 
 /// Edits [list], or creates a new one when it is null.
 class ListEditScreen extends ConsumerStatefulWidget {
@@ -158,6 +162,9 @@ class _ListEditScreenState extends ConsumerState<ListEditScreen> {
       publish = answer;
     }
 
+    final missingAccess = await _askToShare(actorId, published: publish);
+    if (missingAccess == null || !mounted) return;
+
     setState(() => _saving = true);
     try {
       final values = _formKey.currentState!.value;
@@ -200,8 +207,20 @@ class _ListEditScreenState extends ConsumerState<ListEditScreen> {
         createdId = null;
       }
 
+      var shared = true;
+      if (missingAccess.isNotEmpty) {
+        try {
+          await notifier.shareTrails(missingAccess);
+        } catch (e) {
+          debugPrint('list_edit_screen: sharing trails failed: $e');
+          shared = false;
+        }
+      }
+
       if (!mounted) return;
-      _toast(ToastType.success, l10n.list_saved_successfully);
+      shared
+          ? _toast(ToastType.success, l10n.list_saved_successfully)
+          : _toast(ToastType.error, l10n.error_sharing_trails);
       if (createdId != null) {
         context.pushReplacement('/list/$createdId');
       } else {
@@ -213,6 +232,57 @@ class _ListEditScreenState extends ConsumerState<ListEditScreen> {
       setState(() => _saving = false);
       _toast(ToastType.error, l10n.error_saving_list);
     }
+  }
+
+  /// Offers to share the user's private trails that this edit adds with those
+  /// who can open the list. Null to go back to editing.
+  Future<List<MissingAccess>?> _askToShare(
+    String actorId, {
+    required bool published,
+  }) async {
+    final list = _list;
+    if (list == null || published) return const [];
+    final added = [
+      for (final trail in _trails)
+        if (!trail.public &&
+            trail.summaryAuthorActorId == actorId &&
+            !_initialTrailIds.contains(trail.id))
+          trail.id,
+    ];
+    if (added.isEmpty) return const [];
+
+    setState(() => _saving = true);
+    final api = ref.read(apiProvider);
+    final List<MissingAccess> missing;
+    try {
+      // Someone who only edits the list doesn't see who else it is shared
+      // with, but its author can always open it.
+      final author = list.expand?.author;
+      missing = await findMissingAccess(
+        api,
+        readers: [
+          if (author != null && author.id != actorId && author.isLocal)
+            (id: author.id, iri: author.iri, name: author.username),
+          for (final reader in localReaders(
+            await fetchShares(api, ShareTarget.list, list.id),
+          ))
+            if (reader.id != actorId) reader,
+        ],
+        trailIds: added,
+      );
+    } catch (e) {
+      debugPrint('list_edit_screen: checking access failed: $e');
+      return const [];
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (missing.isEmpty) return const [];
+    if (!mounted) return null;
+    return switch (await confirmShareTrails(context, missing)) {
+      null => null,
+      true => missing,
+      false => const [],
+    };
   }
 
   /// Whether to make the user's [count] private trails public along with the
