@@ -37,6 +37,7 @@ enum TrailAction {
   removeDownload,
   edit,
   elevation,
+  lists,
   delete,
 }
 
@@ -300,6 +301,18 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
               ),
             ),
         ],
+        if (_canManageLists(ref)) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem<TrailAction>(
+            value: TrailAction.lists,
+            onTap: () => context.push('/trail/${trail.id}/lists'),
+            child: ListTile(
+              leading: const FaIcon(FontAwesomeIcons.bookmark, size: 18),
+              title: Text(l18n.manage_lists),
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+        ],
         // Hidden entirely (not disabled) when
         // `showDownloadFamily` is false -- see the comment above where it is
         // computed. This file has no tooltip-on-disabled convention, so a
@@ -507,6 +520,15 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
                   s.actor == user.actorId,
             ) ??
             false);
+  }
+
+  /// Any uploaded trail, whoever wrote it: a list refers to its trails by
+  /// their server id. The web offers this for the user's own trails only.
+  bool _canManageLists(WidgetRef ref) {
+    final trail = widget.trail;
+    return ref.watch(authProvider).value != null &&
+        trailHasServerId(trail.id) &&
+        !isUnsyncedState(trail.syncState);
   }
 
   /// The escape hatch is gated on THIS account owning the

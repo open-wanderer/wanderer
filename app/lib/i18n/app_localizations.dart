@@ -2566,6 +2566,18 @@ abstract class AppLocalizations {
   /// **'Long-press and drag to reorder trails.'**
   String get list_reorder_trails_hint;
 
+  /// No description provided for @manage_lists.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage lists'**
+  String get manage_lists;
+
+  /// No description provided for @no_own_lists.
+  ///
+  /// In en, this message translates to:
+  /// **'You have no lists yet'**
+  String get no_own_lists;
+
   /// No description provided for @list_no_trails.
   ///
   /// In en, this message translates to:

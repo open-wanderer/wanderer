@@ -870,6 +870,8 @@
   "list_image_too_large": "This image is too large. Choose one below 5 MB.",
   "list_add_trails": "Add trails",
   "list_reorder_trails_hint": "Long-press and drag to reorder trails.",
+  "manage_lists": "Manage lists",
+  "no_own_lists": "You have no lists yet",
   "list_no_trails": "This list has no trails yet.",
   "list_hidden_trails": "{count, plural, =1 {This list also holds 1 trail you can't see. It stays in the list.} other {This list also holds {count} trails you can't see. They stay in the list.}}",
   "@list_hidden_trails": {
