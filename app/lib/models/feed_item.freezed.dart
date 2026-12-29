@@ -13,7 +13,7 @@ part of 'feed_item.dart';
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
-mixin _$FeedItem {
+mixin _$FeedItem implements DiagnosticableTreeMixin {
 
  String get id; String get actor; String get type; String get created;
 /// Create a copy of FeedItem
@@ -23,6 +23,13 @@ mixin _$FeedItem {
 $FeedItemCopyWith<FeedItem> get copyWith => _$FeedItemCopyWithImpl<FeedItem>(this as FeedItem, _$identity);
 
 
+@override
+void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+  final _this = this as FeedItem;
+  properties
+    ..add(DiagnosticsProperty('type', 'FeedItem'))
+    ..add(DiagnosticsProperty('id', _this.id))..add(DiagnosticsProperty('actor', _this.actor))..add(DiagnosticsProperty('type', _this.type))..add(DiagnosticsProperty('created', _this.created));
+}
 
 @override
 bool operator ==(Object other) {
@@ -38,7 +45,7 @@ int get hashCode {
 }
 
 @override
-String toString() {
+String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
   final _this = this as FeedItem;
   return 'FeedItem(id: ${_this.id}, actor: ${_this.actor}, type: ${_this.type}, created: ${_this.created})';
 }
@@ -95,12 +102,13 @@ extension FeedItemPatterns on FeedItem {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( FeedItemTrail value)?  trail,TResult Function( FeedItemList value)?  list,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( FeedItemTrail value)?  trail,TResult Function( FeedItemList value)?  list,TResult Function( FeedItemSummitLog value)?  summitLog,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case FeedItemTrail() when trail != null:
 return trail(_that);case FeedItemList() when list != null:
-return list(_that);case _:
+return list(_that);case FeedItemSummitLog() when summitLog != null:
+return summitLog(_that);case _:
   return orElse();
 
 }
@@ -118,12 +126,13 @@ return list(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( FeedItemTrail value)  trail,required TResult Function( FeedItemList value)  list,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( FeedItemTrail value)  trail,required TResult Function( FeedItemList value)  list,required TResult Function( FeedItemSummitLog value)  summitLog,}){
 final _that = this;
 switch (_that) {
 case FeedItemTrail():
 return trail(_that);case FeedItemList():
-return list(_that);}
+return list(_that);case FeedItemSummitLog():
+return summitLog(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -137,12 +146,13 @@ return list(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( FeedItemTrail value)?  trail,TResult? Function( FeedItemList value)?  list,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( FeedItemTrail value)?  trail,TResult? Function( FeedItemList value)?  list,TResult? Function( FeedItemSummitLog value)?  summitLog,}){
 final _that = this;
 switch (_that) {
 case FeedItemTrail() when trail != null:
 return trail(_that);case FeedItemList() when list != null:
-return list(_that);case _:
+return list(_that);case FeedItemSummitLog() when summitLog != null:
+return summitLog(_that);case _:
   return null;
 
 }
@@ -159,11 +169,12 @@ return list(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String id,  String actor,  String type,  String created,  Trail trail)?  trail,TResult Function( String id,  String actor,  String type,  String created,  WandererList list)?  list,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String id,  String actor,  String type,  String created,  Trail trail)?  trail,TResult Function( String id,  String actor,  String type,  String created,  WandererList list,  List<ListPreviewTrail> previewTrails)?  list,TResult Function( String id,  String actor,  String type,  String created,  SummitLog log)?  summitLog,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case FeedItemTrail() when trail != null:
 return trail(_that.id,_that.actor,_that.type,_that.created,_that.trail);case FeedItemList() when list != null:
-return list(_that.id,_that.actor,_that.type,_that.created,_that.list);case _:
+return list(_that.id,_that.actor,_that.type,_that.created,_that.list,_that.previewTrails);case FeedItemSummitLog() when summitLog != null:
+return summitLog(_that.id,_that.actor,_that.type,_that.created,_that.log);case _:
   return orElse();
 
 }
@@ -181,11 +192,12 @@ return list(_that.id,_that.actor,_that.type,_that.created,_that.list);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String id,  String actor,  String type,  String created,  Trail trail)  trail,required TResult Function( String id,  String actor,  String type,  String created,  WandererList list)  list,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String id,  String actor,  String type,  String created,  Trail trail)  trail,required TResult Function( String id,  String actor,  String type,  String created,  WandererList list,  List<ListPreviewTrail> previewTrails)  list,required TResult Function( String id,  String actor,  String type,  String created,  SummitLog log)  summitLog,}) {final _that = this;
 switch (_that) {
 case FeedItemTrail():
 return trail(_that.id,_that.actor,_that.type,_that.created,_that.trail);case FeedItemList():
-return list(_that.id,_that.actor,_that.type,_that.created,_that.list);}
+return list(_that.id,_that.actor,_that.type,_that.created,_that.list,_that.previewTrails);case FeedItemSummitLog():
+return summitLog(_that.id,_that.actor,_that.type,_that.created,_that.log);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -199,11 +211,12 @@ return list(_that.id,_that.actor,_that.type,_that.created,_that.list);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String id,  String actor,  String type,  String created,  Trail trail)?  trail,TResult? Function( String id,  String actor,  String type,  String created,  WandererList list)?  list,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String id,  String actor,  String type,  String created,  Trail trail)?  trail,TResult? Function( String id,  String actor,  String type,  String created,  WandererList list,  List<ListPreviewTrail> previewTrails)?  list,TResult? Function( String id,  String actor,  String type,  String created,  SummitLog log)?  summitLog,}) {final _that = this;
 switch (_that) {
 case FeedItemTrail() when trail != null:
 return trail(_that.id,_that.actor,_that.type,_that.created,_that.trail);case FeedItemList() when list != null:
-return list(_that.id,_that.actor,_that.type,_that.created,_that.list);case _:
+return list(_that.id,_that.actor,_that.type,_that.created,_that.list,_that.previewTrails);case FeedItemSummitLog() when summitLog != null:
+return summitLog(_that.id,_that.actor,_that.type,_that.created,_that.log);case _:
   return null;
 
 }
@@ -214,7 +227,7 @@ return list(_that.id,_that.actor,_that.type,_that.created,_that.list);case _:
 /// @nodoc
 
 
-class FeedItemTrail implements FeedItem {
+class FeedItemTrail with DiagnosticableTreeMixin implements FeedItem {
   const FeedItemTrail({required this.id, required this.actor, required this.type, required this.created, required this.trail});
   
 
@@ -231,6 +244,12 @@ class FeedItemTrail implements FeedItem {
 $FeedItemTrailCopyWith<FeedItemTrail> get copyWith => _$FeedItemTrailCopyWithImpl<FeedItemTrail>(this, _$identity);
 
 
+@override
+void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    properties
+    ..add(DiagnosticsProperty('type', 'FeedItem.trail'))
+    ..add(DiagnosticsProperty('id', id))..add(DiagnosticsProperty('actor', actor))..add(DiagnosticsProperty('type', type))..add(DiagnosticsProperty('created', created))..add(DiagnosticsProperty('trail', trail));
+}
 
 @override
 bool operator ==(Object other) {
@@ -244,7 +263,7 @@ int get hashCode {
 }
 
 @override
-String toString() {
+String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
     return 'FeedItem.trail(id: $id, actor: $actor, type: $type, created: $created, trail: $trail)';
 }
 
@@ -299,8 +318,8 @@ $TrailCopyWith<$Res> get trail {
 /// @nodoc
 
 
-class FeedItemList implements FeedItem {
-  const FeedItemList({required this.id, required this.actor, required this.type, required this.created, required this.list});
+class FeedItemList with DiagnosticableTreeMixin implements FeedItem {
+  const FeedItemList({required this.id, required this.actor, required this.type, required this.created, required this.list,  List<ListPreviewTrail> previewTrails = const []}): _previewTrails = previewTrails;
   
 
 @override final  String id;
@@ -308,6 +327,13 @@ class FeedItemList implements FeedItem {
 @override final  String type;
 @override final  String created;
  final  WandererList list;
+ final  List<ListPreviewTrail> _previewTrails;
+@JsonKey() List<ListPreviewTrail> get previewTrails {
+  if (_previewTrails is EqualUnmodifiableListView) return _previewTrails;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_previewTrails);
+}
+
 
 /// Create a copy of FeedItem
 /// with the given fields replaced by the non-null parameter values.
@@ -316,21 +342,27 @@ class FeedItemList implements FeedItem {
 $FeedItemListCopyWith<FeedItemList> get copyWith => _$FeedItemListCopyWithImpl<FeedItemList>(this, _$identity);
 
 
+@override
+void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    properties
+    ..add(DiagnosticsProperty('type', 'FeedItem.list'))
+    ..add(DiagnosticsProperty('id', id))..add(DiagnosticsProperty('actor', actor))..add(DiagnosticsProperty('type', type))..add(DiagnosticsProperty('created', created))..add(DiagnosticsProperty('list', list))..add(DiagnosticsProperty('previewTrails', previewTrails));
+}
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is FeedItemList&&(identical(other.id, id) || other.id == id)&&(identical(other.actor, actor) || other.actor == actor)&&(identical(other.type, type) || other.type == type)&&(identical(other.created, created) || other.created == created)&&(identical(other.list, list) || other.list == list));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is FeedItemList&&(identical(other.id, id) || other.id == id)&&(identical(other.actor, actor) || other.actor == actor)&&(identical(other.type, type) || other.type == type)&&(identical(other.created, created) || other.created == created)&&(identical(other.list, list) || other.list == list)&&const DeepCollectionEquality().equals(other.previewTrails, _previewTrails));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,actor,type,created,list);
+    return Object.hash(runtimeType,id,actor,type,created,list,const DeepCollectionEquality().hash(_previewTrails));
 }
 
 @override
-String toString() {
-    return 'FeedItem.list(id: $id, actor: $actor, type: $type, created: $created, list: $list)';
+String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
+    return 'FeedItem.list(id: $id, actor: $actor, type: $type, created: $created, list: $list, previewTrails: $previewTrails)';
 }
 
 
@@ -341,7 +373,7 @@ abstract mixin class $FeedItemListCopyWith<$Res> implements $FeedItemCopyWith<$R
   factory $FeedItemListCopyWith(FeedItemList value, $Res Function(FeedItemList) _then) = _$FeedItemListCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String actor, String type, String created, WandererList list
+ String id, String actor, String type, String created, WandererList list, List<ListPreviewTrail> previewTrails
 });
 
 
@@ -358,14 +390,15 @@ class _$FeedItemListCopyWithImpl<$Res>
 
 /// Create a copy of FeedItem
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? actor = null,Object? type = null,Object? created = null,Object? list = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? actor = null,Object? type = null,Object? created = null,Object? list = null,Object? previewTrails = null,}) {
   return _then(FeedItemList(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,actor: null == actor ? _self.actor : actor // ignore: cast_nullable_to_non_nullable
 as String,type: null == type ? _self.type : type // ignore: cast_nullable_to_non_nullable
 as String,created: null == created ? _self.created : created // ignore: cast_nullable_to_non_nullable
 as String,list: null == list ? _self.list : list // ignore: cast_nullable_to_non_nullable
-as WandererList,
+as WandererList,previewTrails: null == previewTrails ? _self._previewTrails : previewTrails // ignore: cast_nullable_to_non_nullable
+as List<ListPreviewTrail>,
   ));
 }
 
@@ -377,6 +410,97 @@ $WandererListCopyWith<$Res> get list {
   
   return $WandererListCopyWith<$Res>(_self.list, (value) {
     return _then(_self.copyWith(list: value));
+  });
+}
+}
+
+/// @nodoc
+
+
+class FeedItemSummitLog with DiagnosticableTreeMixin implements FeedItem {
+  const FeedItemSummitLog({required this.id, required this.actor, required this.type, required this.created, required this.log});
+  
+
+@override final  String id;
+@override final  String actor;
+@override final  String type;
+@override final  String created;
+ final  SummitLog log;
+
+/// Create a copy of FeedItem
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$FeedItemSummitLogCopyWith<FeedItemSummitLog> get copyWith => _$FeedItemSummitLogCopyWithImpl<FeedItemSummitLog>(this, _$identity);
+
+
+@override
+void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    properties
+    ..add(DiagnosticsProperty('type', 'FeedItem.summitLog'))
+    ..add(DiagnosticsProperty('id', id))..add(DiagnosticsProperty('actor', actor))..add(DiagnosticsProperty('type', type))..add(DiagnosticsProperty('created', created))..add(DiagnosticsProperty('log', log));
+}
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is FeedItemSummitLog&&(identical(other.id, id) || other.id == id)&&(identical(other.actor, actor) || other.actor == actor)&&(identical(other.type, type) || other.type == type)&&(identical(other.created, created) || other.created == created)&&(identical(other.log, log) || other.log == log));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,id,actor,type,created,log);
+}
+
+@override
+String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
+    return 'FeedItem.summitLog(id: $id, actor: $actor, type: $type, created: $created, log: $log)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $FeedItemSummitLogCopyWith<$Res> implements $FeedItemCopyWith<$Res> {
+  factory $FeedItemSummitLogCopyWith(FeedItemSummitLog value, $Res Function(FeedItemSummitLog) _then) = _$FeedItemSummitLogCopyWithImpl;
+@override @useResult
+$Res call({
+ String id, String actor, String type, String created, SummitLog log
+});
+
+
+$SummitLogCopyWith<$Res> get log;
+
+}
+/// @nodoc
+class _$FeedItemSummitLogCopyWithImpl<$Res>
+    implements $FeedItemSummitLogCopyWith<$Res> {
+  _$FeedItemSummitLogCopyWithImpl(this._self, this._then);
+
+  final FeedItemSummitLog _self;
+  final $Res Function(FeedItemSummitLog) _then;
+
+/// Create a copy of FeedItem
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? actor = null,Object? type = null,Object? created = null,Object? log = null,}) {
+  return _then(FeedItemSummitLog(
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,actor: null == actor ? _self.actor : actor // ignore: cast_nullable_to_non_nullable
+as String,type: null == type ? _self.type : type // ignore: cast_nullable_to_non_nullable
+as String,created: null == created ? _self.created : created // ignore: cast_nullable_to_non_nullable
+as String,log: null == log ? _self.log : log // ignore: cast_nullable_to_non_nullable
+as SummitLog,
+  ));
+}
+
+/// Create a copy of FeedItem
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$SummitLogCopyWith<$Res> get log {
+  
+  return $SummitLogCopyWith<$Res>(_self.log, (value) {
+    return _then(_self.copyWith(log: value));
   });
 }
 }

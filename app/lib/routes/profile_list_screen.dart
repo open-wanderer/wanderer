@@ -13,6 +13,7 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/profile_lists_provider.dart';
 import 'package:wanderer/util/format.dart';
+import 'package:wanderer/util/trail/route_location.dart';
 
 class ProfileListScreen extends ConsumerStatefulWidget {
   final String handle;
@@ -124,8 +125,16 @@ class _ProfileListScreenState extends ConsumerState<ProfileListScreen> {
                           return ListListItem(
                             key: ValueKey(list.id),
                             list: list,
-                            onListSelect: () =>
-                                context.push('/list/${list.id}'),
+                            onListSelect: () => context.push(
+                              recordLocation(
+                                '/list',
+                                list.id,
+                                remoteHandle: remoteHandleOf(
+                                  widget.handle,
+                                  ref.read(authProvider).value?.serverUrl,
+                                ),
+                              ),
+                            ),
                           );
                         },
                       ),

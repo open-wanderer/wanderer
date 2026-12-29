@@ -21,7 +21,6 @@ import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/profile/follow_provider.dart';
 import 'package:wanderer/provider/profile/profile_counts_provider.dart';
 import 'package:wanderer/provider/profile/profile_feed_provider.dart';
-import 'package:wanderer/provider/profile/profile_lists_provider.dart';
 import 'package:wanderer/provider/profile/profile_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/routes/profile_screen.dart';
@@ -100,15 +99,7 @@ class _StubFeed extends ProfileFeedNotifier {
   Future<ProfileFeedState> build(String handle) => _factory();
 }
 
-class _StubLists extends ProfileListsNotifier {
-  @override
-  Future<ProfileListsState> build(String handle) async =>
-      const ProfileListsState(lists: [], page: 1, perPage: 5, totalPages: 1);
-}
-
 class _StubFollow extends FollowNotifier {
-  // Synchronous on purpose: the loading-state follow button overflows the
-  // 60px box it is given, which is unrelated to this test's subject.
   @override
   FutureOr<FollowState> build(String profileActorId) =>
       const FollowState(isFollowing: false);
@@ -135,16 +126,6 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-
-    // The follow button's fixed 100px slot overflows under the test
-    // environment's wide fallback font. That is a layout artefact unrelated
-    // to this test's subject, so drop overflow reports and forward the rest.
-    final originalOnError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains('overflowed')) return;
-      originalOnError?.call(details);
-    };
-    addTearDown(() => FlutterError.onError = originalOnError);
 
     final router = GoRouter(
       initialLocation: location,
@@ -181,8 +162,6 @@ void main() {
           profileProvider('@alice').overrideWith(() => _StubProfile()),
           profileFeedProvider('@tester').overrideWith(() => _StubFeed(feed)),
           profileFeedProvider('@alice').overrideWith(() => _StubFeed(feed)),
-          profileListsProvider('@tester').overrideWith(() => _StubLists()),
-          profileListsProvider('@alice').overrideWith(() => _StubLists()),
           profileCountsProvider('actor-id').overrideWith((ref) async => counts),
           profileCountsProvider(
             'actor-alice',
@@ -224,7 +203,7 @@ void main() {
 
     expect(find.text('alice has no activity yet.'), findsOneWidget);
     expect(find.text('New Trail'), findsNothing);
-    expect(find.text('Feed'), findsOneWidget);
+    expect(find.text('Timeline'), findsOneWidget);
   });
 
   testWidgets('own profile with an empty feed shows the message and CTA', (
@@ -238,7 +217,7 @@ void main() {
 
     expect(find.text('You have no activity yet.'), findsOneWidget);
     expect(find.text('New Trail'), findsOneWidget);
-    expect(find.text('Feed'), findsOneWidget);
+    expect(find.text('Timeline'), findsOneWidget);
 
     await tester.tap(find.text('New Trail'));
     await tester.pumpAndSettle();

@@ -177,7 +177,7 @@ final class RouterProvider extends $NotifierProvider<Router, GoRouter> {
   }
 }
 
-String _$routerHash() => r'98d85d4d2f30ffe6755b288dcdde841af6a977f8';
+String _$routerHash() => r'7416abe8ec47f882c7ffe9e976ca579087ebcc83';
 
 abstract class _$Router extends $Notifier<GoRouter> {
   GoRouter build();

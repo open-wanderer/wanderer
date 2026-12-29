@@ -37,6 +37,7 @@ import 'package:wanderer/provider/navigation_provider.dart';
 import 'package:wanderer/provider/navigation_stats_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
+import 'package:wanderer/provider/profile/profile_feed_provider.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/provider/subcategory_preference_provider.dart';
@@ -1063,6 +1064,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       final username = ref.read(authProvider).value?.preferredUsername;
       if (username != null) {
         ref.invalidate(profileTrailsProvider('@$username'));
+        ref.invalidate(profileFeedProvider('@$username'));
       }
 
       pendingImportedTrail = draftTrail;

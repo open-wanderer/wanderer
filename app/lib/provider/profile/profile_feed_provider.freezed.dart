@@ -13,16 +13,18 @@ part of 'profile_feed_provider.dart';
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
-mixin _$ProfileFeedState {
+mixin _$ProfileFeedState implements DiagnosticableTreeMixin {
 
  List<FeedItem> get items; int get page; int get perPage; int get totalPages; int get totalItems;/// True only while a next-page fetch is actually in flight.
 ///
 /// Distinct from [hasMore], which merely says another page *exists*. The
-/// feed's trailing spinner is gated on this: keyed on [hasMore] it stayed
-/// mounted from first paint on any multi-page profile, and since a
-/// `CircularProgressIndicator` drives a repeating ticker, that scheduled a
-/// frame every vsync forever on an idle screen.
- bool get isLoadingMore;
+/// feed's trailing skeleton is gated on this: keyed on [hasMore] it stayed
+/// mounted from first paint on any multi-page profile, and since its
+/// shimmer drives a repeating ticker, that scheduled a frame every vsync
+/// forever on an idle screen.
+ bool get isLoadingMore;/// The last next-page fetch failed. Scrolling then stops asking and the
+/// timeline offers a retry; the entries already loaded stay on screen.
+ bool get loadMoreFailed;
 /// Create a copy of ProfileFeedState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,24 +32,31 @@ mixin _$ProfileFeedState {
 $ProfileFeedStateCopyWith<ProfileFeedState> get copyWith => _$ProfileFeedStateCopyWithImpl<ProfileFeedState>(this as ProfileFeedState, _$identity);
 
 
+@override
+void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+  final _this = this as ProfileFeedState;
+  properties
+    ..add(DiagnosticsProperty('type', 'ProfileFeedState'))
+    ..add(DiagnosticsProperty('items', _this.items))..add(DiagnosticsProperty('page', _this.page))..add(DiagnosticsProperty('perPage', _this.perPage))..add(DiagnosticsProperty('totalPages', _this.totalPages))..add(DiagnosticsProperty('totalItems', _this.totalItems))..add(DiagnosticsProperty('isLoadingMore', _this.isLoadingMore))..add(DiagnosticsProperty('loadMoreFailed', _this.loadMoreFailed));
+}
 
 @override
 bool operator ==(Object other) {
   final _this = this as ProfileFeedState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProfileFeedState&&const DeepCollectionEquality().equals(other.items, _this.items)&&(identical(other.page, _this.page) || other.page == _this.page)&&(identical(other.perPage, _this.perPage) || other.perPage == _this.perPage)&&(identical(other.totalPages, _this.totalPages) || other.totalPages == _this.totalPages)&&(identical(other.totalItems, _this.totalItems) || other.totalItems == _this.totalItems)&&(identical(other.isLoadingMore, _this.isLoadingMore) || other.isLoadingMore == _this.isLoadingMore));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProfileFeedState&&const DeepCollectionEquality().equals(other.items, _this.items)&&(identical(other.page, _this.page) || other.page == _this.page)&&(identical(other.perPage, _this.perPage) || other.perPage == _this.perPage)&&(identical(other.totalPages, _this.totalPages) || other.totalPages == _this.totalPages)&&(identical(other.totalItems, _this.totalItems) || other.totalItems == _this.totalItems)&&(identical(other.isLoadingMore, _this.isLoadingMore) || other.isLoadingMore == _this.isLoadingMore)&&(identical(other.loadMoreFailed, _this.loadMoreFailed) || other.loadMoreFailed == _this.loadMoreFailed));
 }
 
 
 @override
 int get hashCode {
   final _this = this as ProfileFeedState;
-  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.items),_this.page,_this.perPage,_this.totalPages,_this.totalItems,_this.isLoadingMore);
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.items),_this.page,_this.perPage,_this.totalPages,_this.totalItems,_this.isLoadingMore,_this.loadMoreFailed);
 }
 
 @override
-String toString() {
+String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
   final _this = this as ProfileFeedState;
-  return 'ProfileFeedState(items: ${_this.items}, page: ${_this.page}, perPage: ${_this.perPage}, totalPages: ${_this.totalPages}, totalItems: ${_this.totalItems}, isLoadingMore: ${_this.isLoadingMore})';
+  return 'ProfileFeedState(items: ${_this.items}, page: ${_this.page}, perPage: ${_this.perPage}, totalPages: ${_this.totalPages}, totalItems: ${_this.totalItems}, isLoadingMore: ${_this.isLoadingMore}, loadMoreFailed: ${_this.loadMoreFailed})';
 }
 
 
@@ -58,7 +67,7 @@ abstract mixin class $ProfileFeedStateCopyWith<$Res>  {
   factory $ProfileFeedStateCopyWith(ProfileFeedState value, $Res Function(ProfileFeedState) _then) = _$ProfileFeedStateCopyWithImpl;
 @useResult
 $Res call({
- List<FeedItem> items, int page, int perPage, int totalPages, int totalItems, bool isLoadingMore
+ List<FeedItem> items, int page, int perPage, int totalPages, int totalItems, bool isLoadingMore, bool loadMoreFailed
 });
 
 
@@ -75,7 +84,7 @@ class _$ProfileFeedStateCopyWithImpl<$Res>
 
 /// Create a copy of ProfileFeedState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? items = null,Object? page = null,Object? perPage = null,Object? totalPages = null,Object? totalItems = null,Object? isLoadingMore = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? items = null,Object? page = null,Object? perPage = null,Object? totalPages = null,Object? totalItems = null,Object? isLoadingMore = null,Object? loadMoreFailed = null,}) {
   return _then(ProfileFeedState(
 items: null == items ? _self.items : items // ignore: cast_nullable_to_non_nullable
 as List<FeedItem>,page: null == page ? _self.page : page // ignore: cast_nullable_to_non_nullable
@@ -83,6 +92,7 @@ as int,perPage: null == perPage ? _self.perPage : perPage // ignore: cast_nullab
 as int,totalPages: null == totalPages ? _self.totalPages : totalPages // ignore: cast_nullable_to_non_nullable
 as int,totalItems: null == totalItems ? _self.totalItems : totalItems // ignore: cast_nullable_to_non_nullable
 as int,isLoadingMore: null == isLoadingMore ? _self.isLoadingMore : isLoadingMore // ignore: cast_nullable_to_non_nullable
+as bool,loadMoreFailed: null == loadMoreFailed ? _self.loadMoreFailed : loadMoreFailed // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
@@ -168,10 +178,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<FeedItem> items,  int page,  int perPage,  int totalPages,  int totalItems,  bool isLoadingMore)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<FeedItem> items,  int page,  int perPage,  int totalPages,  int totalItems,  bool isLoadingMore,  bool loadMoreFailed)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ProfileFeedState() when $default != null:
-return $default(_that.items,_that.page,_that.perPage,_that.totalPages,_that.totalItems,_that.isLoadingMore);case _:
+return $default(_that.items,_that.page,_that.perPage,_that.totalPages,_that.totalItems,_that.isLoadingMore,_that.loadMoreFailed);case _:
   return orElse();
 
 }
@@ -189,10 +199,10 @@ return $default(_that.items,_that.page,_that.perPage,_that.totalPages,_that.tota
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<FeedItem> items,  int page,  int perPage,  int totalPages,  int totalItems,  bool isLoadingMore)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<FeedItem> items,  int page,  int perPage,  int totalPages,  int totalItems,  bool isLoadingMore,  bool loadMoreFailed)  $default,) {final _that = this;
 switch (_that) {
 case _ProfileFeedState():
-return $default(_that.items,_that.page,_that.perPage,_that.totalPages,_that.totalItems,_that.isLoadingMore);case _:
+return $default(_that.items,_that.page,_that.perPage,_that.totalPages,_that.totalItems,_that.isLoadingMore,_that.loadMoreFailed);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -209,10 +219,10 @@ return $default(_that.items,_that.page,_that.perPage,_that.totalPages,_that.tota
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<FeedItem> items,  int page,  int perPage,  int totalPages,  int totalItems,  bool isLoadingMore)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<FeedItem> items,  int page,  int perPage,  int totalPages,  int totalItems,  bool isLoadingMore,  bool loadMoreFailed)?  $default,) {final _that = this;
 switch (_that) {
 case _ProfileFeedState() when $default != null:
-return $default(_that.items,_that.page,_that.perPage,_that.totalPages,_that.totalItems,_that.isLoadingMore);case _:
+return $default(_that.items,_that.page,_that.perPage,_that.totalPages,_that.totalItems,_that.isLoadingMore,_that.loadMoreFailed);case _:
   return null;
 
 }
@@ -223,8 +233,8 @@ return $default(_that.items,_that.page,_that.perPage,_that.totalPages,_that.tota
 /// @nodoc
 
 
-class _ProfileFeedState extends ProfileFeedState {
-  const _ProfileFeedState({required  List<FeedItem> items, required this.page, required this.perPage, required this.totalPages, required this.totalItems, this.isLoadingMore = false}): _items = items,super._();
+class _ProfileFeedState extends ProfileFeedState with DiagnosticableTreeMixin {
+  const _ProfileFeedState({required  List<FeedItem> items, required this.page, required this.perPage, required this.totalPages, required this.totalItems, this.isLoadingMore = false, this.loadMoreFailed = false}): _items = items,super._();
   
 
  final  List<FeedItem> _items;
@@ -241,11 +251,14 @@ class _ProfileFeedState extends ProfileFeedState {
 /// True only while a next-page fetch is actually in flight.
 ///
 /// Distinct from [hasMore], which merely says another page *exists*. The
-/// feed's trailing spinner is gated on this: keyed on [hasMore] it stayed
-/// mounted from first paint on any multi-page profile, and since a
-/// `CircularProgressIndicator` drives a repeating ticker, that scheduled a
-/// frame every vsync forever on an idle screen.
+/// feed's trailing skeleton is gated on this: keyed on [hasMore] it stayed
+/// mounted from first paint on any multi-page profile, and since its
+/// shimmer drives a repeating ticker, that scheduled a frame every vsync
+/// forever on an idle screen.
 @override@JsonKey() final  bool isLoadingMore;
+/// The last next-page fetch failed. Scrolling then stops asking and the
+/// timeline offers a retry; the entries already loaded stay on screen.
+@override@JsonKey() final  bool loadMoreFailed;
 
 /// Create a copy of ProfileFeedState
 /// with the given fields replaced by the non-null parameter values.
@@ -254,21 +267,27 @@ class _ProfileFeedState extends ProfileFeedState {
 _$ProfileFeedStateCopyWith<_ProfileFeedState> get copyWith => __$ProfileFeedStateCopyWithImpl<_ProfileFeedState>(this, _$identity);
 
 
+@override
+void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    properties
+    ..add(DiagnosticsProperty('type', 'ProfileFeedState'))
+    ..add(DiagnosticsProperty('items', items))..add(DiagnosticsProperty('page', page))..add(DiagnosticsProperty('perPage', perPage))..add(DiagnosticsProperty('totalPages', totalPages))..add(DiagnosticsProperty('totalItems', totalItems))..add(DiagnosticsProperty('isLoadingMore', isLoadingMore))..add(DiagnosticsProperty('loadMoreFailed', loadMoreFailed));
+}
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ProfileFeedState&&const DeepCollectionEquality().equals(other.items, _items)&&(identical(other.page, page) || other.page == page)&&(identical(other.perPage, perPage) || other.perPage == perPage)&&(identical(other.totalPages, totalPages) || other.totalPages == totalPages)&&(identical(other.totalItems, totalItems) || other.totalItems == totalItems)&&(identical(other.isLoadingMore, isLoadingMore) || other.isLoadingMore == isLoadingMore));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ProfileFeedState&&const DeepCollectionEquality().equals(other.items, _items)&&(identical(other.page, page) || other.page == page)&&(identical(other.perPage, perPage) || other.perPage == perPage)&&(identical(other.totalPages, totalPages) || other.totalPages == totalPages)&&(identical(other.totalItems, totalItems) || other.totalItems == totalItems)&&(identical(other.isLoadingMore, isLoadingMore) || other.isLoadingMore == isLoadingMore)&&(identical(other.loadMoreFailed, loadMoreFailed) || other.loadMoreFailed == loadMoreFailed));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_items),page,perPage,totalPages,totalItems,isLoadingMore);
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_items),page,perPage,totalPages,totalItems,isLoadingMore,loadMoreFailed);
 }
 
 @override
-String toString() {
-    return 'ProfileFeedState(items: $items, page: $page, perPage: $perPage, totalPages: $totalPages, totalItems: $totalItems, isLoadingMore: $isLoadingMore)';
+String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
+    return 'ProfileFeedState(items: $items, page: $page, perPage: $perPage, totalPages: $totalPages, totalItems: $totalItems, isLoadingMore: $isLoadingMore, loadMoreFailed: $loadMoreFailed)';
 }
 
 
@@ -279,7 +298,7 @@ abstract mixin class _$ProfileFeedStateCopyWith<$Res> implements $ProfileFeedSta
   factory _$ProfileFeedStateCopyWith(_ProfileFeedState value, $Res Function(_ProfileFeedState) _then) = __$ProfileFeedStateCopyWithImpl;
 @override @useResult
 $Res call({
- List<FeedItem> items, int page, int perPage, int totalPages, int totalItems, bool isLoadingMore
+ List<FeedItem> items, int page, int perPage, int totalPages, int totalItems, bool isLoadingMore, bool loadMoreFailed
 });
 
 
@@ -296,7 +315,7 @@ class __$ProfileFeedStateCopyWithImpl<$Res>
 
 /// Create a copy of ProfileFeedState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? items = null,Object? page = null,Object? perPage = null,Object? totalPages = null,Object? totalItems = null,Object? isLoadingMore = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? items = null,Object? page = null,Object? perPage = null,Object? totalPages = null,Object? totalItems = null,Object? isLoadingMore = null,Object? loadMoreFailed = null,}) {
   return _then(_ProfileFeedState(
 items: null == items ? _self._items : items // ignore: cast_nullable_to_non_nullable
 as List<FeedItem>,page: null == page ? _self.page : page // ignore: cast_nullable_to_non_nullable
@@ -304,6 +323,7 @@ as int,perPage: null == perPage ? _self.perPage : perPage // ignore: cast_nullab
 as int,totalPages: null == totalPages ? _self.totalPages : totalPages // ignore: cast_nullable_to_non_nullable
 as int,totalItems: null == totalItems ? _self.totalItems : totalItems // ignore: cast_nullable_to_non_nullable
 as int,isLoadingMore: null == isLoadingMore ? _self.isLoadingMore : isLoadingMore // ignore: cast_nullable_to_non_nullable
+as bool,loadMoreFailed: null == loadMoreFailed ? _self.loadMoreFailed : loadMoreFailed // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }

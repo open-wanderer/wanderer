@@ -20,14 +20,17 @@ import 'package:wanderer/models/trail_summary.dart';
 /// [TrailSummary.localId] is null or empty. A synced trail is addressed by
 /// its [TrailSummary.id] via `/trail/<id>`; null when [TrailSummary.id] is
 /// empty.
-String? trailDetailLocation(TrailSummary trail) {
+///
+/// [remoteHandle] is the author's handle when [trail] was listed by another
+/// instance, see [recordLocation].
+String? trailDetailLocation(TrailSummary trail, {String? remoteHandle}) {
   if (isUnsyncedState(trail.syncState)) {
     final localId = trail.localId;
     if (localId == null || localId.isEmpty) return null;
     return '/trail/local/$localId';
   }
   if (trail.id.isEmpty) return null;
-  return '/trail/${trail.id}';
+  return recordLocation('/trail', trail.id, remoteHandle: remoteHandle);
 }
 
 /// The `/trail/.../map` route location for [trail], or null under the same
@@ -36,4 +39,30 @@ String? trailMapLocation(TrailSummary trail) {
   final base = trailDetailLocation(trail);
   if (base == null) return null;
   return '$base/map';
+}
+
+/// The route location of the record [id] below [base], `/trail` or `/list`.
+///
+/// Records that another instance listed carry that instance's ids. The server
+/// finds them only together with the author's handle, so [remoteHandle] must
+/// be set for them; the route then looks up the id of the copy stored here.
+String recordLocation(String base, String id, {String? remoteHandle}) {
+  if (remoteHandle == null) return '$base/$id';
+  return Uri(
+    path: '$base/$id',
+    queryParameters: {'handle': remoteHandle},
+  ).toString();
+}
+
+/// [handle] when it names an account on another instance than [serverUrl],
+/// otherwise null: `@alice` and `@alice@<this server>` are local.
+String? remoteHandleOf(String handle, String? serverUrl) {
+  final at = handle.lastIndexOf('@');
+  if (at <= 0 || at == handle.length - 1) return null;
+  final domain = handle.substring(at + 1).toLowerCase();
+  final server = Uri.tryParse(serverUrl ?? '');
+  if (server != null && (domain == server.host || domain == server.authority)) {
+    return null;
+  }
+  return handle;
 }

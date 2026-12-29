@@ -45,7 +45,7 @@ abstract class WandererList
   const WandererList._();
 
   @override
-  int get trailCount => expand?.trails?.length ?? 0;
+  int get trailCount => expand?.trails?.length ?? trails.length;
 
   @override
   double? get elevationGain =>

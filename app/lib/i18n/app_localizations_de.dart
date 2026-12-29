@@ -1071,7 +1071,37 @@ class AppLocalizationsDe extends AppLocalizations {
   String get show_less => 'Weniger anzeigen';
 
   @override
-  String get feed => 'Feed';
+  String get timeline => 'Timeline';
+
+  @override
+  String get today => 'Heute';
+
+  @override
+  String get yesterday => 'Gestern';
+
+  @override
+  String get timeline_shared_trail => 'hat eine Route geteilt';
+
+  @override
+  String get timeline_created_list => 'hat eine Liste erstellt';
+
+  @override
+  String get timeline_logged_summit => 'hat einen Gipfel eingetragen';
+
+  @override
+  String timeline_list_more(int count) {
+    return '$count weitere';
+  }
+
+  @override
+  String get timeline_end => 'Du bist auf dem neuesten Stand.';
+
+  @override
+  String get timeline_load_more_failed =>
+      'Weitere Beiträge konnten nicht geladen werden.';
+
+  @override
+  String get profile_about => 'Über';
 
   @override
   String get profile_feed_empty_own => 'Du hast noch keine Aktivitäten.';

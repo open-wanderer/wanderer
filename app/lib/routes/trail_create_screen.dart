@@ -40,6 +40,7 @@ import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/category_preference_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
+import 'package:wanderer/provider/profile/profile_feed_provider.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/provider/route_anchor_provider.dart';
 import 'package:wanderer/provider/settings_provider.dart';
@@ -1228,6 +1229,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
     final username = ref.read(authProvider).value?.preferredUsername;
     if (username != null) {
       ref.invalidate(profileTrailsProvider('@$username'));
+      ref.invalidate(profileFeedProvider('@$username'));
     } else {
       debugPrint(
         'trail_create_screen: _invalidateOwnTrailsList skipped the '

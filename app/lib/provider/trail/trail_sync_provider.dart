@@ -14,6 +14,7 @@ import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
+import 'package:wanderer/provider/profile/profile_feed_provider.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/provider/trail/local_trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
@@ -473,6 +474,7 @@ class TrailSync extends _$TrailSync {
 
       ref.invalidate(trailLibraryProvider);
       ref.invalidate(profileTrailsProvider('@${userEntity.preferredUsername}'));
+      ref.invalidate(profileFeedProvider('@${userEntity.preferredUsername}'));
     } catch (e, st) {
       // Step 5: any thrown failure -- network, parse, or otherwise -- is
       // caught here rather than escaping the notifier. The photo directory
@@ -783,6 +785,7 @@ class TrailSync extends _$TrailSync {
     final userEntity = store.box<UserEntity>().getAll().firstOrNull;
     if (userEntity != null) {
       ref.invalidate(profileTrailsProvider('@${userEntity.preferredUsername}'));
+      ref.invalidate(profileFeedProvider('@${userEntity.preferredUsername}'));
     }
 
     return UnsyncedDeleteResult.deleted;

@@ -11,6 +11,7 @@ import 'package:wanderer/components/trail/trail_quick_filter_bar.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_summary.dart';
+import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/paged_load_more.dart';
 import 'package:wanderer/provider/profile/profile_trails_provider.dart';
 import 'package:wanderer/util/format.dart';
@@ -60,7 +61,16 @@ class _ProfileTrailScreenState extends ConsumerState<ProfileTrailScreen> {
     // `/trail/create/edit` was a workaround for the model id being blanked,
     // and the model id is still blank; the local id is what carries
     // identity now.
-    final location = trailDetailLocation(trail);
+    final location = trailDetailLocation(
+      trail,
+      // A copy on this device already has the id of this server.
+      remoteHandle: trail.isLocal
+          ? null
+          : remoteHandleOf(
+              widget.handle,
+              ref.read(authProvider).value?.serverUrl,
+            ),
+    );
     if (location != null) {
       context.push(location);
       return;

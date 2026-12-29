@@ -521,7 +521,16 @@
   "@show_less": {
     "description": "Button label that collapses an expanded profile bio back to its truncated form"
   },
-  "feed": "Feed",
+  "timeline": "Timeline",
+  "today": "Heute",
+  "yesterday": "Gestern",
+  "timeline_shared_trail": "hat eine Route geteilt",
+  "timeline_created_list": "hat eine Liste erstellt",
+  "timeline_logged_summit": "hat einen Gipfel eingetragen",
+  "timeline_list_more": "{count} weitere",
+  "timeline_end": "Du bist auf dem neuesten Stand.",
+  "timeline_load_more_failed": "Weitere Beiträge konnten nicht geladen werden.",
+  "profile_about": "Über",
   "profile_feed_empty_own": "Du hast noch keine Aktivitäten.",
   "@profile_feed_empty_own": {
     "description": "Shown under the Feed heading on your own profile when it has no activity yet. A New Trail button follows it."

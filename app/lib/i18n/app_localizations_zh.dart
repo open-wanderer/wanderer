@@ -1050,7 +1050,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get show_less => 'Show less';
 
   @override
-  String get feed => 'Feed';
+  String get timeline => 'Timeline';
+
+  @override
+  String get today => 'Today';
+
+  @override
+  String get yesterday => 'Yesterday';
+
+  @override
+  String get timeline_shared_trail => 'shared a trail';
+
+  @override
+  String get timeline_created_list => 'created a list';
+
+  @override
+  String get timeline_logged_summit => 'logged a summit';
+
+  @override
+  String timeline_list_more(int count) {
+    return '$count more';
+  }
+
+  @override
+  String get timeline_end => 'You\'re all caught up.';
+
+  @override
+  String get timeline_load_more_failed => 'More posts could not be loaded.';
+
+  @override
+  String get profile_about => 'About';
 
   @override
   String get profile_feed_empty_own => '你还没有活动。';
