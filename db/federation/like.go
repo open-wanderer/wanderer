@@ -112,6 +112,16 @@ func ProcessLikeActivity(app core.App, actor *core.Record, activity pub.Activity
 	}
 
 	if !actor.GetBool("is_local") {
+		allowed, err := canInteractWithTrail(app, actor, trail, trailAuthor)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			// Answered like a like of a trail this instance does not hold, so
+			// the sender cannot tell that a private one exists.
+			return fmt.Errorf("actor %s cannot like trail %s: %w", actor.GetString("iri"), trail.GetString("iri"), sql.ErrNoRows)
+		}
+
 		trailLikeCollection, err := app.FindCollectionByNameOrId("trail_like")
 		if err != nil {
 			return err

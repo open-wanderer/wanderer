@@ -887,16 +887,28 @@ func inboundReplyTrail(app core.App, sender *core.Record, iri string) (trail, au
 	if err != nil {
 		return nil, nil, err
 	}
-	if author.GetBool("is_local") && !trail.GetBool("public") {
-		_, err := app.FindFirstRecordByFilter("trail_share", "trail={:trail} && actor={:actor}", dbx.Params{"trail": trail.Id, "actor": sender.Id})
-		if err == sql.ErrNoRows {
-			return nil, nil, refused
-		}
-		if err != nil {
-			return nil, nil, err
-		}
+	allowed, err := canInteractWithTrail(app, sender, trail, author)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !allowed {
+		return nil, nil, refused
 	}
 	return trail, author, nil
+}
+
+// canInteractWithTrail reports whether a remote sender may comment on, log or
+// like trail. A private trail of a local author is open only to actors it is
+// shared with.
+func canInteractWithTrail(app core.App, sender, trail, author *core.Record) (bool, error) {
+	if trail.GetBool("public") || !author.GetBool("is_local") {
+		return true, nil
+	}
+	_, err := app.FindFirstRecordByFilter("trail_share", "trail={:trail} && actor={:actor}", dbx.Params{"trail": trail.Id, "actor": sender.Id})
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // fetchTrailObject is util.TrailObjectFromIRI, replaceable in tests.

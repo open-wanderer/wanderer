@@ -122,6 +122,58 @@ func TestSignedInboxRepliesRequireAccessToLocalTrail(t *testing.T) {
 	}
 }
 
+// Likes follow the same rule: a refused one is not stored and the trail's
+// author is not notified.
+func TestSignedInboxLikesRequireAccessToLocalTrail(t *testing.T) {
+	for _, scenario := range []struct {
+		name           string
+		public, shared bool
+		otherShared    bool
+		want           int
+	}{
+		{name: "private-stranger"},
+		{name: "private-shared-with-another-actor", otherShared: true},
+		{name: "private-shared", shared: true, want: 1},
+		{name: "public", public: true, want: 1},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			f := newTrailMentionInboxFixture(t)
+			owner := f.actor(t, "owner", true)
+			sender := f.actor(t, "sender", false)
+			other := f.actor(t, "other", false)
+			disableNotificationEmails(t, f.app)
+
+			trail := saveInboundRecord(t, f.app, "trails", map[string]any{"name": "Local", "author": owner.Id, "public": scenario.public, "iri": "https://example.com/api/v1/trail/local"})
+			if scenario.shared {
+				saveInboundRecord(t, f.app, "trail_share", map[string]any{"trail": trail.Id, "actor": sender.Id, "permission": "view"})
+			}
+			if scenario.otherShared {
+				saveInboundRecord(t, f.app, "trail_share", map[string]any{"trail": trail.Id, "actor": other.Id, "permission": "view"})
+			}
+
+			like := pub.LikeNew(pub.IRI(sender.GetString("iri")+"/activity/like"), pub.IRI(trail.GetString("iri")))
+			like.Actor = pub.IRI(sender.GetString("iri"))
+			body, err := json.Marshal(like)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result := f.process(sender, owner, body); result.err != nil || result.status != http.StatusOK {
+				t.Fatalf("signed inbox status=%d err=%v", result.status, result.err)
+			}
+
+			for _, collection := range []string{"trail_like", "notifications"} {
+				records, err := f.app.FindAllRecords(collection)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(records) != scenario.want {
+					t.Errorf("%s = %d, want %d", collection, len(records), scenario.want)
+				}
+			}
+		})
+	}
+}
+
 func disableNotificationEmails(t *testing.T, app core.App) {
 	t.Helper()
 	settings, err := app.FindAllRecords("settings")
@@ -129,7 +181,7 @@ func disableNotificationEmails(t *testing.T, app core.App) {
 		t.Fatal(err)
 	}
 	preferences := map[string]any{}
-	for _, typ := range []util.NotificationType{util.CommentMention, util.TrailComment, util.SummitLogMention, util.SummitLogCreate} {
+	for _, typ := range []util.NotificationType{util.CommentMention, util.TrailComment, util.SummitLogMention, util.SummitLogCreate, util.TrailLike} {
 		preferences[string(typ)] = map[string]any{"web": true, "email": false}
 	}
 	for _, record := range settings {
