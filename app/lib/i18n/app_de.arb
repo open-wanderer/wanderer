@@ -46,6 +46,7 @@
   "account_delete_confirm": "Du bist dabei, dein Konto zu löschen. Alle deine Routen werden ebenfalls gelöscht. Möchtest du fortfahren?",
   "account_privacy": "Privatsphäre des Kontos",
   "add_bio": "Bio hinzufügen",
+  "bio_saved_successfully": "Bio gespeichert",
   "add_waypoint": "Wegpunkt hinzufügen",
   "after": "Nach",
   "@after": {
@@ -710,6 +711,7 @@
   "italic": "Kursiv",
   "underline": "Unterstrichen",
   "bullet_list": "Aufzählung",
+  "mention_someone": "Jemanden erwähnen",
   "ordered_list": "Geordnete Liste",
   "blockquote": "Zitat",
   "library": "Bibliothek",
@@ -1054,6 +1056,27 @@
     "placeholders": {
       "user": {
         "type": "String"
+      }
+    }
+  },
+  "export": "Exportieren",
+  "export_trail": "Route exportieren",
+  "export_format": "Dateiformat",
+  "export_include": "Einschließen",
+  "export_zip_hint": "Mit Fotos oder Gipfelbuch erhältst du eine ZIP-Datei.",
+  "needs_connection": "Braucht eine Verbindung",
+  "export_saved": "Route exportiert",
+  "error_exporting_trail": "Die Route konnte nicht exportiert werden.",
+  "select_all": "Alle auswählen",
+  "deselect_all": "Alle abwählen",
+  "selected_of_total": "{selected} von {total} ausgewählt",
+  "@selected_of_total": {
+    "placeholders": {
+      "selected": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
       }
     }
   }
