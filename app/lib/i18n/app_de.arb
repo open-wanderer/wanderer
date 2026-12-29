@@ -714,6 +714,8 @@
   "list_image_too_large": "Dieses Bild ist zu groß. Wähle eines unter 5 MB.",
   "list_add_trails": "Routen hinzufügen",
   "list_reorder_trails_hint": "Lange drücken und ziehen, um Routen neu zu ordnen.",
+  "manage_lists": "Listen verwalten",
+  "no_own_lists": "Du hast noch keine Listen",
   "list_no_trails": "Diese Liste enthält noch keine Routen.",
   "list_hidden_trails": "{count, plural, =1 {Diese Liste enthält auch 1 Route, die du nicht sehen kannst. Sie bleibt in der Liste.} other {Diese Liste enthält auch {count} Routen, die du nicht sehen kannst. Sie bleiben in der Liste.}}",
   "search_trails": "Routen suchen…",

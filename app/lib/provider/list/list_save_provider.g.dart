@@ -46,7 +46,7 @@ final class ListSaveProvider extends $NotifierProvider<ListSave, void> {
   }
 }
 
-String _$listSaveHash() => r'd08b69e38f3cd6e55af4edca3f070f05de66da91';
+String _$listSaveHash() => r'63970fd5eacc3c8e1b0589514da3042f3878f51b';
 
 /// Creates, updates and deletes lists, and refreshes every view that shows
 /// them. All methods throw when the server refuses the change.

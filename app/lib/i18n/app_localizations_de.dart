@@ -1456,6 +1456,12 @@ class AppLocalizationsDe extends AppLocalizations {
       'Lange drücken und ziehen, um Routen neu zu ordnen.';
 
   @override
+  String get manage_lists => 'Listen verwalten';
+
+  @override
+  String get no_own_lists => 'Du hast noch keine Listen';
+
+  @override
   String get list_no_trails => 'Diese Liste enthält noch keine Routen.';
 
   @override

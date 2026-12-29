@@ -1440,6 +1440,12 @@ class AppLocalizationsHu extends AppLocalizations {
       'Long-press and drag to reorder trails.';
 
   @override
+  String get manage_lists => 'Manage lists';
+
+  @override
+  String get no_own_lists => 'You have no lists yet';
+
+  @override
   String get list_no_trails => 'This list has no trails yet.';
 
   @override

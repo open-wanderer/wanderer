@@ -7,6 +7,7 @@ import 'package:wanderer/models/list.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/list/list_search_provider.dart';
+import 'package:wanderer/provider/list/own_lists_provider.dart';
 import 'package:wanderer/provider/profile/profile_counts_provider.dart';
 import 'package:wanderer/provider/profile/profile_feed_provider.dart';
 import 'package:wanderer/provider/profile/profile_lists_provider.dart';
@@ -52,6 +53,22 @@ class ListSave extends _$ListSave {
             newImage: image,
           ),
         );
+    ref.invalidate(ownListsProvider);
+    _refresh();
+    return WandererList.fromJson(response.data);
+  }
+
+  /// Adds the trail [trailId] to the end of the list [id] or takes it out,
+  /// without touching the other trails.
+  Future<WandererList> setTrail(
+    String id,
+    String trailId, {
+    required bool included,
+  }) async {
+    final response = await ref
+        .read(apiProvider)
+        .post('/list/$id', data: {included ? 'trails+' : 'trails-': trailId});
+    ref.invalidate(listProvider(id));
     _refresh();
     return WandererList.fromJson(response.data);
   }

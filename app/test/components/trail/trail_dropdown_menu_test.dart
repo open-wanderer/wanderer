@@ -141,9 +141,7 @@ Widget _harness(
       // without an override here that watch would reach `objectBoxProvider`,
       // whose `build()` throws `UnimplementedError` -- there is no ObjectBox
       // `Store` set up under this widget-test harness.
-      ownLiveCaptureProvider(
-        trail.localId,
-      ).overrideWithValue(ownLiveCapture),
+      ownLiveCaptureProvider(trail.localId).overrideWithValue(ownLiveCapture),
     ],
     child: MaterialApp(
       localizationsDelegates: const [
@@ -259,20 +257,17 @@ void main() {
     lon: 1,
   );
 
-  testWidgets(
-    'An unsynced trail hides Download and "Available offline", but '
-    'shows Show on map, Edit and Delete',
-    (tester) async {
-      await tester.pumpWidget(_harness(unsynced, ownLiveCapture: true));
-      await _openMenu(tester);
+  testWidgets('An unsynced trail hides Download and "Available offline", but '
+      'shows Show on map, Edit and Delete', (tester) async {
+    await tester.pumpWidget(_harness(unsynced, ownLiveCapture: true));
+    await _openMenu(tester);
 
-      expect(find.text('Download'), findsNothing);
-      expect(find.text('Available offline'), findsNothing);
-      expect(find.text('Show on map'), findsOneWidget);
-      expect(find.text('Edit'), findsOneWidget);
-      expect(find.text('Delete'), findsOneWidget);
-    },
-  );
+    expect(find.text('Download'), findsNothing);
+    expect(find.text('Available offline'), findsNothing);
+    expect(find.text('Show on map'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+  });
 
   testWidgets(
     'Control: a synced trail DOES show Download -- proves the previous '
@@ -331,20 +326,19 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Delete is disabled while the unsynced trail is mid-drain',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(unsynced, inFlight: {'local-1-0'}, ownLiveCapture: true),
-      );
-      await _openMenu(tester);
+  testWidgets('Delete is disabled while the unsynced trail is mid-drain', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _harness(unsynced, inFlight: {'local-1-0'}, ownLiveCapture: true),
+    );
+    await _openMenu(tester);
 
-      final deleteItem = tester.widget<PopupMenuItem<TrailAction>>(
-        find.widgetWithText(PopupMenuItem<TrailAction>, 'Delete'),
-      );
-      expect(deleteItem.enabled, isFalse);
-    },
-  );
+    final deleteItem = tester.widget<PopupMenuItem<TrailAction>>(
+      find.widgetWithText(PopupMenuItem<TrailAction>, 'Delete'),
+    );
+    expect(deleteItem.enabled, isFalse);
+  });
 
   testWidgets(
     'Show on map is enabled for an unsynced trail -- trailMapLocation '
@@ -360,33 +354,28 @@ void main() {
     },
   );
 
-  testWidgets(
-    'An unsynced trail with localId: null and a real server id shows '
-    'the reversible delete_trail_confirm copy -- the confirm dialog and the '
-    'now-server-routed executor agree',
-    (tester) async {
-      await tester.pumpWidget(_harness(unsyncedNoLocalHandle));
-      await _openMenu(tester);
+  testWidgets('An unsynced trail with localId: null and a real server id shows '
+      'the reversible delete_trail_confirm copy -- the confirm dialog and the '
+      'now-server-routed executor agree', (tester) async {
+    await tester.pumpWidget(_harness(unsyncedNoLocalHandle));
+    await _openMenu(tester);
 
-      await tester.tap(
-        find.widgetWithText(PopupMenuItem<TrailAction>, 'Delete'),
-      );
-      await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PopupMenuItem<TrailAction>, 'Delete'));
+    await tester.pumpAndSettle();
 
-      expect(
-        find.text(
-          'Do you really want to delete this trail? This action cannot be undone.',
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.text(
-          "Delete this trail? It hasn't been uploaded yet, so this can't be undone.",
-        ),
-        findsNothing,
-      );
-    },
-  );
+    expect(
+      find.text(
+        'Do you really want to delete this trail? This action cannot be undone.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        "Delete this trail? It hasn't been uploaded yet, so this can't be undone.",
+      ),
+      findsNothing,
+    );
+  });
 
   testWidgets(
     'A synced trail\'s menu is unchanged -- control case for the fix',
@@ -401,177 +390,168 @@ void main() {
     },
   );
 
-  testWidgets(
-    'A downloaded trail shows Update and Remove, not Download',
-    (tester) async {
-      await tester.pumpWidget(_harness(synced, availableOffline: true));
+  testWidgets('A downloaded trail shows Update and Remove, not Download', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_harness(synced, availableOffline: true));
+    await _openMenu(tester);
+
+    expect(find.text('Update'), findsOneWidget);
+    expect(find.text('Remove'), findsOneWidget);
+    expect(find.text('Download'), findsNothing);
+  });
+
+  testWidgets('The downloaded Update item carries the translated "Available '
+      'offline" status -- proving the status did not simply vanish with the '
+      'old inert item', (tester) async {
+    await tester.pumpWidget(_harness(synced, availableOffline: true));
+    await _openMenu(tester);
+
+    expect(find.text('Available offline'), findsOneWidget);
+  });
+
+  testWidgets('Control: a not-downloaded trail shows Download, not Update or '
+      'Remove', (tester) async {
+    await tester.pumpWidget(_harness(synced, availableOffline: false));
+    await _openMenu(tester);
+
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.text('Update'), findsNothing);
+    expect(find.text('Remove'), findsNothing);
+  });
+
+  testWidgets('A trail the hiker authored AND downloaded shows BOTH Remove and '
+      'Delete -- independent axes; there is today no way to delete your own '
+      'trail from the server once it is in your library', (tester) async {
+    await tester.pumpWidget(_harness(synced, availableOffline: true));
+    await _openMenu(tester);
+
+    expect(find.text('Remove'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+  });
+
+  testWidgets('A downloaded trail authored by someone else shows Remove but '
+      'not Delete -- destructive availability follows authorship, not '
+      'provenance, so a cached model can no longer arm a server delete', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _harness(syncedOtherAuthor, availableOffline: true),
+    );
+    await _openMenu(tester);
+
+    expect(find.text('Remove'), findsOneWidget);
+    expect(find.text('Delete'), findsNothing);
+  });
+
+  testWidgets('Tapping Remove on a downloaded trail shows the un-download '
+      'confirm copy, never the delete confirm copy -- the two flows must '
+      'never share copy', (tester) async {
+    await tester.pumpWidget(_harness(synced, availableOffline: true));
+    await _openMenu(tester);
+
+    await tester.tap(find.widgetWithText(PopupMenuItem<TrailAction>, 'Remove'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        "This removes the downloaded copy from this device. The trail "
+        "itself is not deleted — you'll need to download it again to use "
+        "it offline.",
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Do you really want to delete this trail? This action cannot be undone.',
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('Edit refuses with a toast when the server copy cannot be '
+      'fetched, and never navigates', (tester) async {
+    final failingDio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
+      ..httpClientAdapter = _FailingAdapter();
+
+    await tester.pumpWidget(_harness(synced, api: failingDio));
+    await _openMenu(tester);
+
+    // A push would throw against this harness's `GoRouter`-less
+    // `MaterialApp`, so a passing tap is itself evidence no navigation
+    // occurred -- but assert the toast explicitly rather than relying on
+    // absence of an exception.
+    await tester.tap(find.widgetWithText(PopupMenuItem<TrailAction>, 'Edit'));
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TrailDropdown)),
+    );
+    final toasts = container.read(toastProvider);
+
+    expect(toasts, hasLength(1));
+    expect(toasts.single.type, ToastType.warning);
+    expect(
+      toasts.single.text,
+      'Editing works on the server copy of this trail. Connect to the '
+      'internet to edit it.',
+    );
+
+    // Toast.add() schedules a 4s self-removal timer -- flush it before the
+    // widget tree is disposed, or the test binding's pending-timer
+    // invariant check fails the test.
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('Account B, looking at the overlap row, is offered Remove '
+      'and Update but never Delete or Download -- this is the state Phase '
+      'was once claimed to be impossible', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        unsyncedButDownloaded,
+        availableOffline: true,
+        ownLiveCapture: false,
+      ),
+    );
+    await _openMenu(tester);
+
+    expect(find.text('Delete'), findsNothing);
+    expect(find.text('Remove'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
+    expect(find.text('Download'), findsNothing);
+  });
+
+  testWidgets('Control: account A, the owner of the same overlap row\'s '
+      'local capture, is offered Delete but never Remove', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        unsyncedButDownloaded,
+        availableOffline: true,
+        ownLiveCapture: true,
+      ),
+    );
+    await _openMenu(tester);
+
+    expect(find.text('Delete'), findsOneWidget);
+    expect(find.text('Remove'), findsNothing);
+  });
+
+  testWidgets('offers the lists of any trail that is uploaded', (tester) async {
+    for (final (trail, offered) in [
+      (synced, true),
+      (syncedOtherAuthor, true),
+      (unsynced, false),
+      (unsyncedNoLocalHandle, false),
+    ]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(_harness(trail));
       await _openMenu(tester);
-
-      expect(find.text('Update'), findsOneWidget);
-      expect(find.text('Remove'), findsOneWidget);
-      expect(find.text('Download'), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'The downloaded Update item carries the translated "Available '
-    'offline" status -- proving the status did not simply vanish with the '
-    'old inert item',
-    (tester) async {
-      await tester.pumpWidget(_harness(synced, availableOffline: true));
-      await _openMenu(tester);
-
-      expect(find.text('Available offline'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'Control: a not-downloaded trail shows Download, not Update or '
-    'Remove',
-    (tester) async {
-      await tester.pumpWidget(_harness(synced, availableOffline: false));
-      await _openMenu(tester);
-
-      expect(find.text('Download'), findsOneWidget);
-      expect(find.text('Update'), findsNothing);
-      expect(find.text('Remove'), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'A trail the hiker authored AND downloaded shows BOTH Remove and '
-    'Delete -- independent axes; there is today no way to delete your own '
-    'trail from the server once it is in your library',
-    (tester) async {
-      await tester.pumpWidget(_harness(synced, availableOffline: true));
-      await _openMenu(tester);
-
-      expect(find.text('Remove'), findsOneWidget);
-      expect(find.text('Delete'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'A downloaded trail authored by someone else shows Remove but '
-    'not Delete -- destructive availability follows authorship, not '
-    'provenance, so a cached model can no longer arm a server delete',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(syncedOtherAuthor, availableOffline: true),
-      );
-      await _openMenu(tester);
-
-      expect(find.text('Remove'), findsOneWidget);
-      expect(find.text('Delete'), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'Tapping Remove on a downloaded trail shows the un-download '
-    'confirm copy, never the delete confirm copy -- the two flows must '
-    'never share copy',
-    (tester) async {
-      await tester.pumpWidget(_harness(synced, availableOffline: true));
-      await _openMenu(tester);
-
-      await tester.tap(
-        find.widgetWithText(PopupMenuItem<TrailAction>, 'Remove'),
-      );
-      await tester.pumpAndSettle();
-
+      expect(find.text('Directions'), findsOneWidget);
       expect(
-        find.text(
-          "This removes the downloaded copy from this device. The trail "
-          "itself is not deleted — you'll need to download it again to use "
-          "it offline.",
-        ),
-        findsOneWidget,
+        find.text('Manage lists'),
+        offered ? findsOneWidget : findsNothing,
+        reason: trail.name,
       );
-      expect(
-        find.text(
-          'Do you really want to delete this trail? This action cannot be undone.',
-        ),
-        findsNothing,
-      );
-    },
-  );
-
-  testWidgets(
-    'Edit refuses with a toast when the server copy cannot be '
-    'fetched, and never navigates',
-    (tester) async {
-      final failingDio =
-          Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
-            ..httpClientAdapter = _FailingAdapter();
-
-      await tester.pumpWidget(_harness(synced, api: failingDio));
-      await _openMenu(tester);
-
-      // A push would throw against this harness's `GoRouter`-less
-      // `MaterialApp`, so a passing tap is itself evidence no navigation
-      // occurred -- but assert the toast explicitly rather than relying on
-      // absence of an exception.
-      await tester.tap(
-        find.widgetWithText(PopupMenuItem<TrailAction>, 'Edit'),
-      );
-      await tester.pumpAndSettle();
-
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(TrailDropdown)),
-      );
-      final toasts = container.read(toastProvider);
-
-      expect(toasts, hasLength(1));
-      expect(toasts.single.type, ToastType.warning);
-      expect(
-        toasts.single.text,
-        'Editing works on the server copy of this trail. Connect to the '
-        'internet to edit it.',
-      );
-
-      // Toast.add() schedules a 4s self-removal timer -- flush it before the
-      // widget tree is disposed, or the test binding's pending-timer
-      // invariant check fails the test.
-      await tester.pump(const Duration(seconds: 5));
-    },
-  );
-
-  testWidgets(
-    'Account B, looking at the overlap row, is offered Remove '
-    'and Update but never Delete or Download -- this is the state Phase '
-    'was once claimed to be impossible',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(
-          unsyncedButDownloaded,
-          availableOffline: true,
-          ownLiveCapture: false,
-        ),
-      );
-      await _openMenu(tester);
-
-      expect(find.text('Delete'), findsNothing);
-      expect(find.text('Remove'), findsOneWidget);
-      expect(find.text('Update'), findsOneWidget);
-      expect(find.text('Download'), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'Control: account A, the owner of the same overlap row\'s '
-    'local capture, is offered Delete but never Remove',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(
-          unsyncedButDownloaded,
-          availableOffline: true,
-          ownLiveCapture: true,
-        ),
-      );
-      await _openMenu(tester);
-
-      expect(find.text('Delete'), findsOneWidget);
-      expect(find.text('Remove'), findsNothing);
-    },
-  );
+    }
+  });
 }

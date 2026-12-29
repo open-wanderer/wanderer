@@ -54,6 +54,7 @@ import 'package:wanderer/routes/trail_detail_map_screen.dart';
 import 'package:wanderer/routes/trail_detail_screen.dart';
 import 'package:wanderer/routes/remote_record_screen.dart';
 import 'package:wanderer/routes/trail_filter_screen.dart';
+import 'package:wanderer/routes/trail_lists_screen.dart';
 import 'package:wanderer/routes/create_screen.dart';
 import 'package:wanderer/routes/trail_sort_screen.dart';
 import 'package:wanderer/routes/waypoint_create_screen.dart';
@@ -507,6 +508,11 @@ class Router extends _$Router {
             return TrailDetailScreen(id: trailId);
           },
           routes: [
+            GoRoute(
+              path: 'lists',
+              builder: (context, state) =>
+                  TrailListsScreen(trailId: state.pathParameters['id']!),
+            ),
             GoRoute(
               path: 'map',
               pageBuilder: mapPageBuilder((context, state) {
