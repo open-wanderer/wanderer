@@ -81,6 +81,6 @@
                 </li>
             {/each}
         </ul>
-        <a class="side-link" href="/lists">{$_("show-all")}</a>
+        <a class="side-link" href="/profile/{handle}/lists">{$_("show-all")}</a>
     </SideSection>
 {/if}

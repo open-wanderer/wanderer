@@ -83,3 +83,24 @@ describe("federated feed summit logs", () => {
         expect(await trailId({ id: "own", iri: "" })).toBe("own");
     });
 });
+
+describe("federated feed list previews", () => {
+    it("identifies trails by their original id and reads photos from the remote's copy", async () => {
+        const preview_trails = [
+            { id: "copy", iri: "http://localhost/api/v1/trail/original", photos: ["a.jpg"] },
+            { id: "own", iri: "", photos: [] },
+        ];
+        external.fetchExternalJson.mockResolvedValue({
+            status: 200,
+            ok: true,
+            json: { items: [{ type: "list", item: "list", expand: { item: { id: "list", preview_trails } } }] },
+        });
+
+        const body = await (await feed(event("feed"))).json();
+
+        expect(body.items[0].expand.item.preview_trails).toMatchObject([
+            { id: "original", photos: ["https://remote.example/api/v1/files/trails/copy/a.jpg"] },
+            { id: "own", photos: [] },
+        ]);
+    });
+});
