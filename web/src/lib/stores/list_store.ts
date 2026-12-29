@@ -44,6 +44,21 @@ export async function lists_index(filter?: ListFilter, page: number = 1, perPage
 }
 
 
+/** The most recently created lists by author. */
+export async function lists_recent(author: string, size: number, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch): Promise<List[]> {
+    const r = await f('/api/v1/list?' + new URLSearchParams({
+        filter: `author="${author.replace(/[^A-Za-z0-9]/g, "")}"`,
+        sort: "-created",
+        perPage: size.toString(),
+    }), { method: 'GET' })
+    if (!r.ok) {
+        const response = await r.json();
+        throw new APIError(r.status, response.message, response.detail)
+    }
+    const response: ListResult<List> = await r.json();
+    return response.items;
+}
+
 async function searchLists(filter: ListFilter, page: number, perPage: number,
     f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response>, user?: AuthRecord) {
     user ??= get(currentUser)

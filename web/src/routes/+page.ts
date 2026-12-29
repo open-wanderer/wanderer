@@ -5,8 +5,6 @@ import { subcategories_index } from "#lib/stores/subcategory_store.ts";
 import { trails_recommend } from "#lib/stores/trail_store.ts";
 import type { PageLoad } from "./$types";
 
-const emptyFeed = { items: [], page: 1, perPage: 1, totalItems: 0, totalPages: 0 };
-
 function logError(e: unknown) {
     if (!(e instanceof Error) || e.message !== "Unauthorized") {
         console.error(e)
@@ -24,14 +22,15 @@ export const load: PageLoad = async ({ data, fetch, parent }) => {
     }
 
     // Each request fails on its own: a feed error must not empty the trails,
-    // and logged-out visitors have no feed to load.
+    // and logged-out visitors have no feed to load. Without a first page the
+    // home feed loads it in the browser, where a failure can be retried.
     const [feed, trails] = await Promise.all([
         user
             ? feed_index(1, 10, fetch).catch((e) => {
                 logError(e)
-                return emptyFeed
+                return null
             })
-            : Promise.resolve(emptyFeed),
+            : Promise.resolve(null),
         user
             ? Promise.resolve([] as Trail[])
             : trails_recommend(24, fetch).catch((e) => {
@@ -40,5 +39,5 @@ export const load: PageLoad = async ({ data, fetch, parent }) => {
             }),
     ]);
 
-    return { trails: trails ?? [], feed, about: data.about }
+    return { trails: trails ?? [], feed, about: data.about, connected: data.connected }
 };

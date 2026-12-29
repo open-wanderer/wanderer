@@ -59,6 +59,58 @@ export async function trails_recommend(size: number, f: (url: RequestInfo | URL,
 
 }
 
+/** The most recently created trails by author. */
+export async function trails_recent(author: string, size: number, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch): Promise<Trail[]> {
+    const r = await f("/api/v1/trail?" + new URLSearchParams({
+        filter: `author="${author.replace(/[^A-Za-z0-9]/g, "")}"`,
+        sort: "-created",
+        perPage: size.toString(),
+    }), { method: "GET" });
+    if (!r.ok) {
+        const response = await r.json();
+        throw new APIError(r.status, response.message, response.detail);
+    }
+    const response: ListResult<Trail> = await r.json();
+    return response.items;
+}
+
+/**
+ * Public trails whose start lies within radius meters of a point, the most
+ * liked first, leaving out those by excludeAuthor.
+ */
+export async function trails_nearby(
+    near: { lat: number; lon: number },
+    size: number,
+    radius = 25_000,
+    excludeAuthor?: string,
+    f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch,
+) {
+    let filter = `public = true AND _geoRadius(${Number(near.lat)}, ${Number(near.lon)}, ${Number(radius)})`;
+    if (excludeAuthor) {
+        filter += ` AND author != '${excludeAuthor.replace(/[^A-Za-z0-9]/g, "")}'`;
+    }
+    const r = await f("/api/v1/search/trails", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            q: "",
+            options: {
+                filter,
+                attributesToRetrieve: defaultTrailSearchAttributes,
+                sort: ["like_count:desc"],
+                hitsPerPage: size,
+                page: 1,
+            },
+        }),
+    });
+    if (!r.ok) {
+        const response = await r.json();
+        throw new APIError(r.status, response.message, response.detail);
+    }
+    const response: TrailSearchResponse = await r.json();
+    return searchResultToTrailList(response.hits);
+}
+
 type TrailSearchResponse = {
     page: number;
     hitsPerPage: number;

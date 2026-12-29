@@ -176,8 +176,10 @@
                             <!-- svelte-ignore a11y_media_has_caption -->
                             <video
                                 class="object-cover h-full max-h-80 w-full"
-                                autoplay
-                                loop
+                                muted
+                                playsinline
+                                preload="metadata"
+                                controls
                                 src={getFileURL(
                                     {
                                         collectionId: "trails",

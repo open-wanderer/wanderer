@@ -1,4 +1,5 @@
 import { TIMELINE_CURSOR, timelinePage } from "#lib/server/feed_timeline.ts";
+import { withListPreviews } from "#lib/server/list_previews.ts";
 import { handleError } from "#lib/util/api_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 import { z } from "zod";
@@ -58,7 +59,9 @@ const TimelineQuerySchema = z.object({
 export async function GET(event: RequestEvent) {
     try {
         const query = TimelineQuerySchema.parse(Object.fromEntries(event.url.searchParams));
-        return Response.json(await timelinePage(event.locals.pb, query.scope, query.perPage, query.before));
+        const page = await timelinePage(event.locals.pb, query.scope, query.perPage, query.before);
+        await withListPreviews(event.locals.pb, page.items);
+        return Response.json(page);
     } catch (e) {
         return handleError(e);
     }

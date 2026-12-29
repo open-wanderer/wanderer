@@ -15,6 +15,8 @@ export class List {
     avatar?: string;
     trails?: string[];
     iri?: string;
+    /** The first trails of the list with a few fields each, set by feed routes. */
+    preview_trails?: Trail[];
     expand?: {
         trails?: Trail[]
         list_share_via_list?: ListShare[]
