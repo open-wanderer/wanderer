@@ -66,7 +66,7 @@ func setupSnapshotTestApp(t *testing.T) *pbtests.TestApp {
 		t.Fatal(err)
 	}
 	feed := core.NewBaseCollection("feed")
-	feed.Fields.Add(&core.TextField{Name: "item"})
+	feed.Fields.Add(&core.TextField{Name: "item"}, &core.TextField{Name: "type"})
 	if err := app.Save(feed); err != nil {
 		t.Fatal(err)
 	}

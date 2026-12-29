@@ -155,7 +155,7 @@ func DeleteListHandler(client meilisearch.ServiceManager) func(e *core.RecordEve
 			return err
 		}
 
-		err = util.DeleteFromFeed(e.App, record.Id)
+		err = util.DeleteFromFeed(e.App, record.Id, util.ListFeed)
 		if err != nil {
 			return err
 		}

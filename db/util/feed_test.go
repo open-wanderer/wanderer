@@ -140,3 +140,37 @@ func TestInsertIntoFeedSequentialRepeat(t *testing.T) {
 		t.Fatalf("feed rows = %d, want 1", n)
 	}
 }
+
+func TestDeleteFromFeedKeepsOtherTypesWithSameID(t *testing.T) {
+	types := []FeedType{ListFeed, TrailFeed, SummitLogFeed}
+	for _, deleted := range types {
+		t.Run(string(deleted), func(t *testing.T) {
+			app := newFeedUtilTestApp(t)
+			for _, actor := range []string{"actor1", "actor2"} {
+				for _, feedType := range types {
+					if _, err := InsertIntoFeed(app, actor, "author1", "item1", feedType); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+
+			if err := DeleteFromFeed(app, "item1", deleted); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, feedType := range types {
+				want := int64(2)
+				if feedType == deleted {
+					want = 0
+				}
+				n, err := app.CountRecords("feed", dbx.HashExp{"item": "item1", "type": string(feedType)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n != want {
+					t.Errorf("%s entries = %d, want %d", feedType, n, want)
+				}
+			}
+		})
+	}
+}

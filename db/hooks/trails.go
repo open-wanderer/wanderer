@@ -215,7 +215,7 @@ func DeleteTrailHandler(client meilisearch.ServiceManager) func(e *core.RecordEv
 			return err
 		}
 
-		err = util.DeleteFromFeed(e.App, record.Id)
+		err = util.DeleteFromFeed(e.App, record.Id, util.TrailFeed)
 		if err != nil {
 			return err
 		}
