@@ -1784,4 +1784,27 @@ class AppLocalizationsDe extends AppLocalizations {
   String selected_of_total(int selected, int total) {
     return '$selected von $total ausgewählt';
   }
+
+  @override
+  String get take_photo => 'Foto aufnehmen';
+
+  @override
+  String get photo_waypoint_failed =>
+      'Das Foto konnte nicht hinzugefügt werden.';
+
+  @override
+  String get camera_unavailable =>
+      'Die Kamera konnte nicht geöffnet werden. Prüfe die Kameraberechtigung in den Einstellungen.';
+
+  @override
+  String exit_deletes_photos(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Beim Beenden ohne Speichern werden deine $count aufgenommenen Fotos gelöscht.',
+      one: 'Beim Beenden ohne Speichern wird dein aufgenommenes Foto gelöscht.',
+    );
+    return '$_temp0';
+  }
 }

@@ -1763,4 +1763,25 @@ class AppLocalizationsRu extends AppLocalizations {
   String selected_of_total(int selected, int total) {
     return '$selected of $total selected';
   }
+
+  @override
+  String get take_photo => 'Take a photo';
+
+  @override
+  String get photo_waypoint_failed => 'The photo could not be added.';
+
+  @override
+  String get camera_unavailable =>
+      'The camera could not be opened. Check the camera permission in the settings.';
+
+  @override
+  String exit_deletes_photos(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Exiting without saving deletes the $count photos you took.',
+      one: 'Exiting without saving deletes the photo you took.',
+    );
+    return '$_temp0';
+  }
 }

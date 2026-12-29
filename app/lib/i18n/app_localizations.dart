@@ -3069,6 +3069,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{selected} of {total} selected'**
   String selected_of_total(int selected, int total);
+
+  /// No description provided for @take_photo.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a photo'**
+  String get take_photo;
+
+  /// No description provided for @photo_waypoint_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'The photo could not be added.'**
+  String get photo_waypoint_failed;
+
+  /// No description provided for @camera_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The camera could not be opened. Check the camera permission in the settings.'**
+  String get camera_unavailable;
+
+  /// No description provided for @exit_deletes_photos.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1 {Exiting without saving deletes the photo you took.} other {Exiting without saving deletes the {count} photos you took.}}'**
+  String exit_deletes_photos(int count);
 }
 
 class _AppLocalizationsDelegate

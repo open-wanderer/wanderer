@@ -153,7 +153,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "cs": [
@@ -310,7 +314,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "de": [
@@ -499,7 +507,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "eu": [
@@ -656,7 +668,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "fr": [
@@ -813,7 +829,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "hu": [
@@ -970,7 +990,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "it": [
@@ -1127,7 +1151,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "nl": [
@@ -1284,7 +1312,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "no": [
@@ -1441,7 +1473,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "pl": [
@@ -1598,7 +1634,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "pt": [
@@ -1755,7 +1795,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "ru": [
@@ -1912,7 +1956,11 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ],
 
   "zh": [
@@ -2069,6 +2117,10 @@
     "error_exporting_trail",
     "select_all",
     "deselect_all",
-    "selected_of_total"
+    "selected_of_total",
+    "take_photo",
+    "photo_waypoint_failed",
+    "camera_unavailable",
+    "exit_deletes_photos"
   ]
 }

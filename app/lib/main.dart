@@ -186,7 +186,13 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     // work; independent of the drain kicks below.
     final store = ref.read(objectBoxProvider);
     unawaited(
-      sweepOrphanedUnsyncedPhotos(keepLocalIds: unsyncedLocalIds(store)),
+      sweepOrphanedUnsyncedPhotos(
+        keepLocalIds: {
+          ...unsyncedLocalIds(store),
+          // Photos of a session that can still be resumed have no trail row.
+          ?active_nav.read(store)?.draftLocalId,
+        },
+      ),
     );
 
     // The connectivity-regained trigger: fires only on a false-to-true

@@ -90,6 +90,29 @@ void main() {
       expect(between.contains('asDraft: true'), isTrue);
     });
 
+    test('photos taken on the way are part of the draft, under its id', () {
+      final body = saveBody();
+
+      expect(body.contains('..._sessionWaypoints'), isTrue);
+      expect(
+        body.contains('localId: _draftLocalId'),
+        isTrue,
+        reason: 'The photos are stored under this id while recording.',
+      );
+      expect(
+        body.indexOf('await _photoCapture') < body.indexOf('writeDraft:'),
+        isTrue,
+        reason: 'A photo still being stored would miss the draft.',
+      );
+      expect(
+        codeOnly('lib/main.dart').contains(
+          'active_nav.read(store)?.draftLocalId',
+        ),
+        isTrue,
+        reason: 'The startup sweep must keep the photos of a live session.',
+      );
+    });
+
     test('the form opens on the draft row, not on the in-memory trail', () {
       final body = saveBody();
 

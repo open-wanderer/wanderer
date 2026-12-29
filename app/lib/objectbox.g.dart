@@ -917,7 +917,7 @@ final _entities = <obx_int.ModelEntity>[
   obx_int.ModelEntity(
     id: const obx_int.IdUid(10, 8580051984298238879),
     name: 'ActiveNavigationEntity',
-    lastPropertyId: const obx_int.IdUid(19, 8065206108951194476),
+    lastPropertyId: const obx_int.IdUid(23, 6566834313877088163),
     flags: 0,
     properties: <obx_int.ModelProperty>[
       obx_int.ModelProperty(
@@ -1015,6 +1015,30 @@ final _entities = <obx_int.ModelEntity>[
         id: const obx_int.IdUid(19, 8065206108951194476),
         name: 'navResponseJson',
         type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(20, 137538877696623365),
+        name: 'draftLocalId',
+        type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(21, 1572602320965940570),
+        name: 'waypointsJson',
+        type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(22, 4967808468184309934),
+        name: 'pendingPhotoLat',
+        type: 8,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(23, 6566834313877088163),
+        name: 'pendingPhotoLon',
+        type: 8,
         flags: 0,
       ),
     ],
@@ -2393,7 +2417,13 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final navResponseJsonOffset = object.navResponseJson == null
             ? null
             : fbb.writeString(object.navResponseJson!);
-        fbb.startTable(20);
+        final draftLocalIdOffset = object.draftLocalId == null
+            ? null
+            : fbb.writeString(object.draftLocalId!);
+        final waypointsJsonOffset = object.waypointsJson == null
+            ? null
+            : fbb.writeString(object.waypointsJson!);
+        fbb.startTable(24);
         fbb.addInt64(0, object.obxId);
         fbb.addInt64(1, object.dbSessionType);
         fbb.addOffset(2, trailIdOffset);
@@ -2410,6 +2440,10 @@ obx_int.ModelDefinition getObjectBoxModel() {
         fbb.addOffset(16, timestampsUtcOffset);
         fbb.addOffset(17, recordingCostingOffset);
         fbb.addOffset(18, navResponseJsonOffset);
+        fbb.addOffset(19, draftLocalIdOffset);
+        fbb.addOffset(20, waypointsJsonOffset);
+        fbb.addFloat64(21, object.pendingPhotoLat);
+        fbb.addFloat64(22, object.pendingPhotoLon);
         fbb.finish(fbb.endTable());
         return object.obxId;
       },
@@ -2443,6 +2477,21 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final navResponseJsonParam = const fb.StringReader(
           asciiOptimization: true,
         ).vTableGetNullable(buffer, rootOffset, 40);
+        final draftLocalIdParam = const fb.StringReader(asciiOptimization: true)
+            .vTableGetNullable(buffer, rootOffset, 42);
+        final waypointsJsonParam = const fb.StringReader(
+          asciiOptimization: true,
+        ).vTableGetNullable(buffer, rootOffset, 44);
+        final pendingPhotoLatParam = const fb.Float64Reader().vTableGetNullable(
+          buffer,
+          rootOffset,
+          46,
+        );
+        final pendingPhotoLonParam = const fb.Float64Reader().vTableGetNullable(
+          buffer,
+          rootOffset,
+          48,
+        );
         final distanceMetersParam = const fb.Float64Reader().vTableGet(
           buffer,
           rootOffset,
@@ -2493,6 +2542,10 @@ obx_int.ModelDefinition getObjectBoxModel() {
                 elevations: elevationsParam,
                 timestampsUtc: timestampsUtcParam,
                 navResponseJson: navResponseJsonParam,
+                draftLocalId: draftLocalIdParam,
+                waypointsJson: waypointsJsonParam,
+                pendingPhotoLat: pendingPhotoLatParam,
+                pendingPhotoLon: pendingPhotoLonParam,
                 distanceMeters: distanceMetersParam,
                 elevationGainMeters: elevationGainMetersParam,
                 elevationLossMeters: elevationLossMetersParam,
@@ -3555,6 +3608,28 @@ class ActiveNavigationEntity_ {
   static final navResponseJson =
       obx.QueryStringProperty<ActiveNavigationEntity>(
         _entities[8].properties[15],
+      );
+
+  /// See [ActiveNavigationEntity.draftLocalId].
+  static final draftLocalId = obx.QueryStringProperty<ActiveNavigationEntity>(
+    _entities[8].properties[16],
+  );
+
+  /// See [ActiveNavigationEntity.waypointsJson].
+  static final waypointsJson = obx.QueryStringProperty<ActiveNavigationEntity>(
+    _entities[8].properties[17],
+  );
+
+  /// See [ActiveNavigationEntity.pendingPhotoLat].
+  static final pendingPhotoLat =
+      obx.QueryDoubleProperty<ActiveNavigationEntity>(
+        _entities[8].properties[18],
+      );
+
+  /// See [ActiveNavigationEntity.pendingPhotoLon].
+  static final pendingPhotoLon =
+      obx.QueryDoubleProperty<ActiveNavigationEntity>(
+        _entities[8].properties[19],
       );
 }
 

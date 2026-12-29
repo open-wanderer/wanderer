@@ -1093,5 +1093,17 @@
         "type": "int"
       }
     }
+  },
+  "take_photo": "Take a photo",
+  "photo_waypoint_failed": "The photo could not be added.",
+  "camera_unavailable": "The camera could not be opened. Check the camera permission in the settings.",
+  "exit_deletes_photos": "{count, plural, =1 {Exiting without saving deletes the photo you took.} other {Exiting without saving deletes the {count} photos you took.}}",
+  "@exit_deletes_photos": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "description": "The number of photos taken during the recording or navigation"
+      }
+    }
   }
 }

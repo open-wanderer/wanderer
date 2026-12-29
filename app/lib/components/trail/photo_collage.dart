@@ -106,7 +106,7 @@ class PhotoCollage extends StatelessWidget {
                       // Overlay badge for remaining photos
                       if (photos.length > 3)
                         GestureDetector(
-                          onTap: () => _openGallery(context, photos, 3),
+                          onTap: () => openPhotoGallery(context, photos, 3),
                           child: Container(
                             color: Colors.black54,
                             child: Center(
@@ -162,26 +162,27 @@ class PhotoCollage extends StatelessWidget {
     }
 
     return GestureDetector(
-      onTap: () => _openGallery(context, photos, index),
+      onTap: () => openPhotoGallery(context, photos, index),
       child: ClipRRect(borderRadius: borderRadius, child: image),
     );
   }
+}
 
-  void _openGallery(
-    BuildContext context,
-    List<PhotoSource> photos,
-    int startIndex,
-  ) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PhotoGalleryScreen(
-          photos: photos,
-          initialIndex: startIndex,
-          title: '',
-        ),
+/// Shows [photos] full screen, starting with the one at [startIndex].
+void openPhotoGallery(
+  BuildContext context,
+  List<PhotoSource> photos,
+  int startIndex,
+) {
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => PhotoGalleryScreen(
+        photos: photos,
+        initialIndex: startIndex,
+        title: '',
       ),
-    );
-  }
+    ),
+  );
 }
 
 class PhotoSource {
