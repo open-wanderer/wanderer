@@ -637,7 +637,7 @@
     }
   },
   "profile_lists_empty_own_title": "Aucune liste pour l'instant",
-  "profile_lists_empty_own_body": "Les listes regroupent des itinéraires en collections, comme un trek de plusieurs jours ou vos parcours préférés du coin. Vous pouvez en créer dans l'application web.",
+  "profile_lists_empty_own_body": "Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.",
   "profile_lists_empty_other_title": "Aucune liste publique pour l'instant",
   "profile_lists_empty_other_body": "Les listes que {username} rend publiques apparaîtront ici.",
   "@profile_lists_empty_other_body": {
@@ -857,5 +857,55 @@
   "comment_placeholder": "Write a comment…",
   "@comment_placeholder": {
     "description": "Hint shown inside the empty text editor for a trail comment."
-  }
+  },
+  "create": "Create",
+  "@create": {
+    "description": "Title of the screen behind the plus button, with a section each for a new trail and a new list."
+  },
+  "new_list": "New List",
+  "edit_list": "Edit List",
+  "create_list": "Create list",
+  "create_list_description": "Group trails into a collection, like a multi-day trek or your local favorites.",
+  "list_image_add": "Add image",
+  "list_image_change": "Change image",
+  "list_image_remove": "Remove image",
+  "list_image_too_large": "This image is too large. Choose one below 5 MB.",
+  "list_add_trails": "Add trails",
+  "list_reorder_trails_hint": "Long-press and drag to reorder trails.",
+  "manage_lists": "Manage lists",
+  "no_own_lists": "You have no lists yet",
+  "list_no_trails": "This list has no trails yet.",
+  "list_hidden_trails": "{count, plural, =1 {This list also holds 1 trail you can't see. It stays in the list.} other {This list also holds {count} trails you can't see. They stay in the list.}}",
+  "@list_hidden_trails": {
+    "description": "Below the trails in the list editor, when others added private trails that are not shared with the user.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "search_trails": "Search trails…",
+  "your_trails": "Your trails",
+  "@your_trails": {
+    "description": "Heading above the trails offered for a list before the user types a search."
+  },
+  "public_federation_hint": "Public content is also sent to your followers on other servers. Setting it back to private does not remove those copies. Only deleting it does.",
+  "private_federation_hint": "Copies already sent to other servers stay there. Only deleting removes them.",
+  "list_private_trails_confirm": "{count, plural, =1 {This list is public, but 1 of your trails in it is private. Others won't see that trail unless you make it public too.} other {This list is public, but {count} of your trails in it are private. Others won't see those trails unless you make them public too.}}",
+  "@list_private_trails_confirm": {
+    "description": "Asked when saving a public list. Answered with 'Cancel', 'Keep private' or 'Make public'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "keep_private": "Keep private",
+  "make_public": "Make public",
+  "list_saved_successfully": "List saved successfully",
+  "error_saving_list": "Error saving list",
+  "error_loading_list": "The list could not be loaded.",
+  "error_deleting_list": "Error deleting list",
+  "delete_list_confirm": "Do you really want to delete this list? The trails in the list will still be available.",
+  "discard_list_confirm": "Discard your changes to this list?"
 }
