@@ -146,7 +146,10 @@ class _ListHeader extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (avatarUrl == null) const SizedBox(height: kToolbarHeight + 16),
+        // The page extends behind the app bar. Its top padding is the app bar's
+        // full height, status bar included.
+        if (avatarUrl == null)
+          SizedBox(height: MediaQuery.paddingOf(context).top),
         if (avatarUrl != null)
           AspectRatio(
             aspectRatio: 16 / 9,
@@ -163,16 +166,19 @@ class _ListHeader extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text(
-                    list.name,
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      list.name,
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                  if (list.public) FaIcon(FontAwesomeIcons.globe, size: 18),
+                  if (list.public) ...[
+                    const SizedBox(width: 8),
+                    const FaIcon(FontAwesomeIcons.globe, size: 18),
+                  ],
                 ],
               ),
 
@@ -190,9 +196,13 @@ class _ListHeader extends ConsumerWidget {
                       children: [
                         ActorAvatar.fromActor(actor: author, radius: 16),
                         const SizedBox(width: 6),
-                        Text(
-                          "@${author.preferredUsername}@${author.domain}",
-                          style: theme.textTheme.labelLarge,
+                        Flexible(
+                          child: Text(
+                            "@${author.preferredUsername}@${author.domain}",
+                            style: theme.textTheme.labelLarge,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                     ),

@@ -233,7 +233,9 @@ class TrailPanel extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (trail.localPhotos.isEmpty && webPhotos.isEmpty)
-              const SizedBox(height: kToolbarHeight + 16),
+              // The page extends behind the app bar. Its top padding is the
+              // app bar's full height, status bar included.
+              SizedBox(height: MediaQuery.paddingOf(context).top),
             if (trail.localPhotos.isNotEmpty || webPhotos.isNotEmpty)
               PhotoCollage(
                 webPhotos: webPhotos,
@@ -334,9 +336,13 @@ class TrailPanel extends ConsumerWidget {
                               radius: 16,
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              "@${trail.expand!.author!.preferredUsername}@${trail.expand!.author!.domain}",
-                              style: Theme.of(context).textTheme.labelLarge,
+                            Flexible(
+                              child: Text(
+                                "@${trail.expand!.author!.preferredUsername}@${trail.expand!.author!.domain}",
+                                style: Theme.of(context).textTheme.labelLarge,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ],
                         ),
