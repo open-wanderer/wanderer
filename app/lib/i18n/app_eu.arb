@@ -567,14 +567,58 @@
   "@show_less": {
     "description": "Button label that collapses an expanded profile bio back to its truncated form"
   },
-  "feed": "Feed",
+  "timeline": "Timeline",
+  "@timeline": {
+    "description": "Heading above the days and posts on a profile."
+  },
+  "today": "Today",
+  "@today": {
+    "description": "Heading above the timeline posts of the current day."
+  },
+  "yesterday": "Yesterday",
+  "@yesterday": {
+    "description": "Heading above the timeline posts of the day before."
+  },
+  "timeline_shared_trail": "shared a trail",
+  "@timeline_shared_trail": {
+    "description": "Follows a username in the timeline, as in: alice shared a trail."
+  },
+  "timeline_created_list": "created a list",
+  "@timeline_created_list": {
+    "description": "Follows a username in the timeline, as in: alice created a list."
+  },
+  "timeline_logged_summit": "logged a summit",
+  "@timeline_logged_summit": {
+    "description": "Follows a username in the timeline, as in: alice logged a summit."
+  },
+  "timeline_list_more": "{count} more",
+  "@timeline_list_more": {
+    "description": "Below the first trails of a list in the timeline: how many more it holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeline_end": "You're all caught up.",
+  "@timeline_end": {
+    "description": "At the end of the timeline, once every post has loaded."
+  },
+  "timeline_load_more_failed": "More posts could not be loaded.",
+  "@timeline_load_more_failed": {
+    "description": "At the end of the timeline when the next posts failed to load. A Try again button follows it."
+  },
+  "profile_about": "About",
+  "@profile_about": {
+    "description": "Heading above the bio on a profile."
+  },
   "profile_feed_empty_own": "Ez duzu ekintzarik oraindik.",
   "@profile_feed_empty_own": {
-    "description": "Shown under the Feed heading on your own profile when it has no activity yet. A New Trail button follows it."
+    "description": "Shown under the Timeline heading on your own profile when it has no activity yet. A New Trail button follows it."
   },
   "profile_feed_empty_other": "{username} erabiltzaileak ez du ekintzarik oraindik.",
   "@profile_feed_empty_other": {
-    "description": "Shown under the Feed heading on another user profile when it has no activity yet.",
+    "description": "Shown under the Timeline heading on another user profile when it has no activity yet.",
     "placeholders": {
       "username": {
         "type": "String",
