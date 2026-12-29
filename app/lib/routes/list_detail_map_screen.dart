@@ -36,6 +36,9 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
   Trail? _selectedTrail;
   ml.LngLatBounds? _combinedBoundsCache;
 
+  /// A theme change loads a new style, which must not move the camera again.
+  bool _initialFitDone = false;
+
   void _deselect() {
     setState(() => _selectedTrail = null);
     final bounds = _combinedBoundsCache;
@@ -162,7 +165,10 @@ class _ListDetailMapScreenState extends ConsumerState<ListDetailMapScreen> {
                   _trailLayer.addArrows(style, lines).ignore();
                   final bounds = combinedBounds;
                   final controller = _controller;
-                  if (bounds != null && controller != null) {
+                  if (bounds != null &&
+                      controller != null &&
+                      !_initialFitDone) {
+                    _initialFitDone = true;
                     // fitBoundsReliably: the first fit after style load silently no-ops on iOS.
                     await fitBoundsReliably(
                       controller,

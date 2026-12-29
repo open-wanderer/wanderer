@@ -112,12 +112,18 @@ void main() {
 
     test('dark variant points the sprite at sprite/dark', () {
       final result = rewriteStyleForProxy(
-        _onlineStyle(),
+        {
+          ..._onlineStyle(),
+          'sprite': [
+            {'id': 'dark', 'url': 'https://example.com/sprites/dark'},
+          ],
+        },
         proxyBaseUrl: proxyBaseUrl,
-        dark: true,
       );
 
-      expect(result['sprite'], '$proxyBaseUrl/sprite/dark');
+      expect(result['sprite'], [
+        {'id': 'dark', 'url': '$proxyBaseUrl/sprite/dark'},
+      ]);
     });
 
     test(

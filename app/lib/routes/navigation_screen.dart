@@ -1145,8 +1145,6 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       final offlineStyle = rewriteStyleForProxy(
         decoded,
         proxyBaseUrl: ref.read(tileProxyBaseUrlProvider),
-        dark:
-            effectiveBrightness(ref.read(themeModeProvider)) == Brightness.dark,
       );
       return jsonEncode(offlineStyle);
     } catch (e) {

@@ -3196,7 +3196,7 @@
       ],
       "layout": {
         "symbol-placement": "line",
-        "icon-image": "arrow",
+        "icon-image": "dark:arrow",
         "icon-rotate": 90,
         "symbol-spacing": 100
       }
@@ -6862,7 +6862,7 @@
           "US:I",
           [
             "concat",
-            "US:I-",
+            "dark:US:I-",
             [
               "length",
               [
@@ -6875,7 +6875,7 @@
           "NL:S-road",
           [
             "concat",
-            "NL:S-road-",
+            "dark:NL:S-road-",
             [
               "length",
               [
@@ -6887,7 +6887,7 @@
           ],
           [
             "concat",
-            "generic_shield-",
+            "dark:generic_shield-",
             [
               "length",
               [
@@ -7886,16 +7886,20 @@
       ],
       "layout": {
         "icon-image": [
-          "match",
+          "concat",
+          "dark:",
           [
-            "get",
-            "kind"
-          ],
-          "station",
-          "train_station",
-          [
-            "get",
-            "kind"
+            "match",
+            [
+              "get",
+              "kind"
+            ],
+            "station",
+            "train_station",
+            [
+              "get",
+              "kind"
+            ]
           ]
         ],
         "text-font": [
@@ -10816,8 +10820,8 @@
               ],
               "yes"
             ],
-            "capital",
-            "townspot"
+            "dark:capital",
+            "dark:townspot"
           ],
           8,
           ""
@@ -12093,6 +12097,11 @@
       }
     }
   ],
-  "sprite": "__SPRITE_URL__",
+  "sprite": [
+    {
+      "id": "dark",
+      "url": "__SPRITE_URL__"
+    }
+  ],
   "glyphs": "__GLYPH_URL__"
 }

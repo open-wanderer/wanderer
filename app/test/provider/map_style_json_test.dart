@@ -14,6 +14,9 @@ List<String> _urlFields(Map<String, dynamic> style) {
   final sprite = style['sprite'];
   if (glyphs is String) urls.add(glyphs);
   if (sprite is String) urls.add(sprite);
+  if (sprite is List) {
+    urls.addAll([for (final s in sprite) (s as Map)['url'] as String]);
+  }
 
   final sources = style['sources'];
   if (sources is Map) {
@@ -32,6 +35,16 @@ List<String> _urlFields(Map<String, dynamic> style) {
   return urls;
 }
 
+/// Every icon name in [expression], as far as it is spelled out.
+Iterable<String> _iconNames(Object? expression) sync* {
+  if (expression is String) yield expression;
+  if (expression is List) {
+    for (final part in expression) {
+      yield* _iconNames(part);
+    }
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -40,6 +53,24 @@ void main() {
     'assets/map/wanderer_light.json',
     'assets/map/wanderer_dark.json',
   ];
+
+  test('every icon of the dark style comes from its named sprite', () async {
+    final style = jsonDecode(
+      await rootBundle.loadString('assets/map/wanderer_dark.json'),
+    );
+    expect(style['sprite'], [
+      {'id': 'dark', 'url': '__SPRITE_URL__'},
+    ]);
+    for (final layer in style['layers'] as List) {
+      final icon = (layer['layout'] as Map?)?['icon-image'];
+      if (icon == null) continue;
+      expect(
+        _iconNames(icon).where((name) => name.startsWith('dark:')),
+        isNotEmpty,
+        reason: layer['id'] as String,
+      );
+    }
+  });
 
   group('shipped style assets composed through rewriteStyleForProxy', () {
     for (final asset in assets) {
@@ -60,7 +91,8 @@ void main() {
 
         // Glyphs + sprite resolve through the loopback proxy too.
         expect(result['glyphs'], startsWith('http://127.0.0.1:'));
-        expect(result['sprite'], startsWith('http://127.0.0.1:'));
+
+        expect(_urlFields(result), everyElement(startsWith('http://127')));
 
         // No shipped-asset sentinel token or live https:// endpoint survives
         // in any URL field — rewriteStyleForProxy overwrites every one.

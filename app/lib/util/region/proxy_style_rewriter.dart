@@ -29,8 +29,8 @@ const int _proxyDemMaxZoom = 12;
 ///    (online those come from Mapterhorn's tilejson, so the style lacks them);
 ///  * `glyphs` → `/glyphs/{fontstack}/{range}.pbf`, tokens preserved for
 ///    native substitution;
-///  * `sprite` → `/sprite/<light|dark>`, no suffix — MapLibre appends
-///    `.json`/`.png`/`@2x.*` itself.
+///  * `sprite` → `/sprite/<light|dark>`, whichever of the two [style] itself
+///    ends in; a list of named sprites keeps its names. No suffix — MapLibre appends `.json`/`.png`/`@2x.*` itself.
 ///
 /// Coverage is resolved per tile inside the proxy, not here: an uncovered
 /// tile is redirected upstream, and glyphs/sprites are served local-first
@@ -41,7 +41,6 @@ const int _proxyDemMaxZoom = 12;
 Map<String, dynamic> rewriteStyleForProxy(
   Map<String, dynamic> style, {
   required String proxyBaseUrl,
-  bool dark = false,
 }) {
   if (!proxyBaseUrl.startsWith('http://127.0.0.1:')) {
     throw ArgumentError.value(
@@ -54,7 +53,18 @@ Map<String, dynamic> rewriteStyleForProxy(
   final out = jsonDecode(jsonEncode(style)) as Map<String, dynamic>;
 
   out['glyphs'] = '$proxyBaseUrl/glyphs/{fontstack}/{range}.pbf';
-  out['sprite'] = '$proxyBaseUrl/sprite/${dark ? 'dark' : 'light'}';
+  String proxied(Object? url) {
+    final dark = url is String && url.endsWith('/dark');
+    return '$proxyBaseUrl/sprite/${dark ? 'dark' : 'light'}';
+  }
+
+  final sprite = out['sprite'];
+  out['sprite'] = sprite is List
+      ? [
+          for (final entry in sprite.cast<Map<String, dynamic>>())
+            {...entry, 'url': proxied(entry['url'])},
+        ]
+      : proxied(sprite);
 
   final sources = out['sources'];
   if (sources is Map<String, dynamic>) {

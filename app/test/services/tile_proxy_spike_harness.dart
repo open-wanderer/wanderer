@@ -199,7 +199,6 @@ class _TileProxySpikeScreenState extends ConsumerState<TileProxySpikeScreen> {
       final composed = rewriteStyleForProxy(
         decoded,
         proxyBaseUrl: proxyBaseUrl,
-        dark: false,
       );
 
       _appendLog(

@@ -12,7 +12,6 @@ import 'package:wanderer/components/map/trail_layer.dart';
 import 'package:wanderer/components/map/trail_outline.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
-import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
@@ -76,7 +75,7 @@ class TrailMap extends ConsumerStatefulWidget {
 /// The last style [_TrailMapState._composeStyle] produced and what it was made
 /// from. The style is a quarter of a megabyte of JSON and takes around 30 ms to
 /// rewrite, too long to repeat for every map and every rebuild of one.
-({String base, String proxy, bool dark, String composed})? _composedStyle;
+({String base, String proxy, String composed})? _composedStyle;
 
 class _TrailMapState extends ConsumerState<TrailMap>
     with PlatformViewPopGuard<TrailMap> {
@@ -152,13 +151,10 @@ class _TrailMapState extends ConsumerState<TrailMap>
   String? _composeStyle(String? baseJson) {
     if (baseJson == null) return null;
     final proxyBaseUrl = ref.read(tileProxyBaseUrlProvider);
-    final dark =
-        effectiveBrightness(ref.read(themeModeProvider)) == Brightness.dark;
     final last = _composedStyle;
     if (last != null &&
         identical(last.base, baseJson) &&
-        last.proxy == proxyBaseUrl &&
-        last.dark == dark) {
+        last.proxy == proxyBaseUrl) {
       return last.composed;
     }
     try {
@@ -166,13 +162,11 @@ class _TrailMapState extends ConsumerState<TrailMap>
       final offlineStyle = rewriteStyleForProxy(
         decoded,
         proxyBaseUrl: proxyBaseUrl,
-        dark: dark,
       );
       final composed = jsonEncode(offlineStyle);
       _composedStyle = (
         base: baseJson,
         proxy: proxyBaseUrl,
-        dark: dark,
         composed: composed,
       );
       return composed;
@@ -319,9 +313,12 @@ class _TrailMapState extends ConsumerState<TrailMap>
   /// Runs the initial camera fit and binds the trail track, buffered via
   /// [_pendingStyle] if `onStyleLoaded` fires before `onMapCreated`.
   void _onStyleLoaded(ml.StyleController style) {
-    _fitInitialCamera().whenComplete(() {
-      if (mounted && !_ready) setState(() => _ready = true);
-    }).ignore();
+    // Not again after a theme change, which would undo the user's panning.
+    if (!_ready) {
+      _fitInitialCamera().whenComplete(() {
+        if (mounted && !_ready) setState(() => _ready = true);
+      }).ignore();
+    }
     _trailOutline.attach(style);
   }
 

@@ -36,7 +36,10 @@ class _SettingsOfflineRegionsMapScreenState
     extends ConsumerState<SettingsOfflineRegionsMapScreen> {
   ml.MapController? _controller;
   ml.StyleController? _style;
-  bool _polygonAdded = false;
+
+  /// The style the outline was added to. A theme change brings a new one that
+  /// has lost it.
+  ml.StyleController? _polygonStyle;
   bool _toastShown = false;
 
   /// Fits the camera to the region's LOCALLY CACHED catalog bbox — never a
@@ -73,14 +76,13 @@ class _SettingsOfflineRegionsMapScreenState
   /// order (style-before-geometry or geometry-before-style) reaches this
   /// same guarded call.
   Future<void> _maybeDrawPolygon() async {
-    if (_polygonAdded) return;
     final style = _style;
-    if (style == null) return;
+    if (style == null || identical(style, _polygonStyle)) return;
 
     final geometry = ref.read(regionGeometryProvider(widget.path)).value;
     if (geometry == null) return;
 
-    _polygonAdded = true;
+    _polygonStyle = style;
 
     try {
       await style.addSource(
@@ -170,8 +172,9 @@ class _SettingsOfflineRegionsMapScreenState
       body: TrailCollectionMap(
         onMapCreated: (controller) => _controller = controller,
         onStyleLoaded: (style) {
+          // Not again after a theme change, which would undo the panning.
+          if (_style == null) _fitToBbox();
           _style = style;
-          _fitToBbox();
           _maybeDrawPolygon();
         },
       ),
