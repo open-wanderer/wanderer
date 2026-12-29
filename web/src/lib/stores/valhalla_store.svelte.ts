@@ -297,7 +297,9 @@ export function normalizeRouteTime() {
         const baseTime = seg.trkpt[0].time?.getTime() ?? 0;
         for (let i = 0; i < seg.trkpt.length; i++) {
             const wp = seg.trkpt![i];
-            const offset = (wp.time?.getTime() ?? 0) - baseTime;
+            // A reversed leg counts down. Its times still have to run forwards, or
+            // they cancel out the legs after it and reach back before the start.
+            const offset = Math.abs((wp.time?.getTime() ?? 0) - baseTime);
             const adjustedTime = new Date(currentTime.getTime() + offset);
 
             wp.time = adjustedTime

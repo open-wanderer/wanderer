@@ -121,6 +121,31 @@ describe("longitudes from a repeated copy of the world map", () => {
     expect(times).toEqual([0, 30_000, 30_000, 60_000]);
   });
 
+  it("keeps the times running forwards when a reversed route is extended", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (String(url).endsWith("/route")) {
+        return Response.json({ trip: { legs: [{ shape: "_c`|@_c`|@_c`|@_c`|@" }], summary: { time: 60 } } });
+      }
+      return Response.json({ height: [500, 510] });
+    });
+    const options = { autoRouting: true, modeOfTransport: "pedestrian", pedestrianOptions: {} } as never;
+    clearRoute();
+
+    await insertIntoRoute(await calculateRouteBetween(47.1, 11.4, 47.2, 11.5, options));
+    await insertIntoRoute(await calculateRouteBetween(47.2, 11.5, 47.3, 11.6, options));
+    normalizeRouteTime();
+    reverseRoute();
+    await insertIntoRoute(await calculateRouteBetween(47.1, 11.4, 47.0, 11.3, options));
+    normalizeRouteTime();
+
+    const times = valhallaStore.route.flatten().map((p) => p.time!.getTime() - PLANNED_ROUTE_START);
+    expect(times).toEqual([0, 30_000, 30_000, 60_000, 60_000, 90_000]);
+    expect(valhallaStore.route.getTotals().duration).toBe(90_000);
+
+    reverseRoute();
+    expect(Math.min(...valhallaStore.route.flatten().map((p) => p.time!.getTime()))).toBe(PLANNED_ROUTE_START);
+  });
+
   it("routes between wrapped points", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
       if (String(url).endsWith("/route")) {
