@@ -130,13 +130,9 @@ void main() {
           // Non-vacuity: prove the published reader really does throw here.
           expect(() => GpxReader().fromString(xml), throwsFormatException);
 
-          final p = parseGpxSafely(xml)
-              .trks
-              .single
-              .trksegs
-              .single
-              .trkpts
-              .single;
+          final p = parseGpxSafely(
+            xml,
+          ).trks.single.trksegs.single.trkpts.single;
           expect(
             doubleTags.contains(tag) ? readDouble(p, tag) : readInt(p, tag),
             isNull,
@@ -240,26 +236,29 @@ void main() {
       expect(email.domain, 'example.org');
     });
 
-    test('A partial-attribute <email> does not splice with the text', () {
-      // `<email domain="a.com">u@b.com</email>` used to yield `u@a.com` — an
-      // address present in neither the attributes nor the text. A document
-      // that supplies one attribute has chosen the attribute form; an
-      // incomplete one is malformed, and empty is the honest answer.
-      const xml =
-          '<?xml version="1.0"?>'
-          '<gpx version="1.1" creator="t">'
-          '<metadata><author><name>A</name>'
-          '<email domain="a.com">user@b.com</email>'
-          '</author></metadata></gpx>';
+    test(
+      'A partial-attribute <email> does not splice with the text',
+      () {
+        // `<email domain="a.com">u@b.com</email>` used to yield `u@a.com` — an
+        // address present in neither the attributes nor the text. A document
+        // that supplies one attribute has chosen the attribute form; an
+        // incomplete one is malformed, and empty is the honest answer.
+        const xml =
+            '<?xml version="1.0"?>'
+            '<gpx version="1.1" creator="t">'
+            '<metadata><author><name>A</name>'
+            '<email domain="a.com">user@b.com</email>'
+            '</author></metadata></gpx>';
 
-      final email = parseGpxSafely(xml).metadata!.author!.email!;
-      expect(email.domain, 'a.com');
-      expect(
-        email.id,
-        isEmpty,
-        reason: 'must not borrow the local part from the text form',
-      );
-    });
+        final email = parseGpxSafely(xml).metadata!.author!.email!;
+        expect(email.domain, 'a.com');
+        expect(
+          email.id,
+          isEmpty,
+          reason: 'must not borrow the local part from the text form',
+        );
+      },
+    );
 
     test('an <email> with no usable address leaves the fields empty', () {
       const xml =
@@ -338,13 +337,16 @@ void main() {
       expect(gpx.trks.single.trksegs.single.trkpts.single.ele, 0.0);
     });
 
-    test('a pretty-printed <ele> with surrounding newlines/indent parses to 1000.5', () {
-      final xml = _gpxXml([
-        '<trkpt lat="47.0" lon="11.0"><ele>\n 1000.5\n </ele></trkpt>',
-      ]);
-      final gpx = parseGpxSafely(xml);
-      expect(gpx.trks.single.trksegs.single.trkpts.single.ele, 1000.5);
-    });
+    test(
+      'a pretty-printed <ele> with surrounding newlines/indent parses to 1000.5',
+      () {
+        final xml = _gpxXml([
+          '<trkpt lat="47.0" lon="11.0"><ele>\n 1000.5\n </ele></trkpt>',
+        ]);
+        final gpx = parseGpxSafely(xml);
+        expect(gpx.trks.single.trksegs.single.trkpts.single.ele, 1000.5);
+      },
+    );
 
     test('an omitted <ele> parses to a null ele', () {
       final xml = _gpxXml(['<trkpt lat="47.0" lon="11.0"></trkpt>']);
@@ -352,12 +354,17 @@ void main() {
       expect(gpx.trks.single.trksegs.single.trkpts.single.ele, isNull);
     });
 
-    test('the unsanitised parser throws on the <ele></ele> fixture but parseGpxSafely does not', () {
-      final xml = _gpxXml(['<trkpt lat="47.0" lon="11.0"><ele></ele></trkpt>']);
+    test(
+      'the unsanitised parser throws on the <ele></ele> fixture but parseGpxSafely does not',
+      () {
+        final xml = _gpxXml([
+          '<trkpt lat="47.0" lon="11.0"><ele></ele></trkpt>',
+        ]);
 
-      expect(() => GpxReader().fromString(xml), throwsA(anything));
-      expect(() => parseGpxSafely(xml), returnsNormally);
-    });
+        expect(() => GpxReader().fromString(xml), throwsA(anything));
+        expect(() => parseGpxSafely(xml), returnsNormally);
+      },
+    );
   });
 
   group('computeTrailMetrics', () {
@@ -390,37 +397,43 @@ void main() {
       },
     );
 
-    test('An omitted <ele> is carried forward as "no data", not sea level', () {
-      // Pre-fix: elevationGain 1015, elevationLoss 1005 -- the missing
-      // tag coerced to 0, fabricating a plunge to sea level and back.
-      final xml = _gpxXml([
-        _trkptXml(47.000, 11.0, ele: '1000'),
-        _trkptXml(47.001, 11.0, ele: '1005'),
-        _trkptXml(47.002, 11.0),
-        _trkptXml(47.003, 11.0, ele: '1010'),
-        _trkptXml(47.004, 11.0, ele: '1015'),
-      ]);
-      final metrics = computeTrailMetrics(parseGpxSafely(xml));
+    test(
+      'An omitted <ele> is carried forward as "no data", not sea level',
+      () {
+        // Pre-fix: elevationGain 1015, elevationLoss 1005 -- the missing
+        // tag coerced to 0, fabricating a plunge to sea level and back.
+        final xml = _gpxXml([
+          _trkptXml(47.000, 11.0, ele: '1000'),
+          _trkptXml(47.001, 11.0, ele: '1005'),
+          _trkptXml(47.002, 11.0),
+          _trkptXml(47.003, 11.0, ele: '1010'),
+          _trkptXml(47.004, 11.0, ele: '1015'),
+        ]);
+        final metrics = computeTrailMetrics(parseGpxSafely(xml));
 
-      expect(metrics.elevationGain, 15.0);
-      expect(metrics.elevationLoss, 0.0);
-    });
+        expect(metrics.elevationGain, 15.0);
+        expect(metrics.elevationLoss, 0.0);
+      },
+    );
 
-    test('An empty <ele></ele> is the parser landmine canary, treated identically to an omitted tag', () {
-      // This fixture crashes a parser that reads an empty <ele> as a
-      // number.
-      final xml = _gpxXml([
-        _trkptXml(47.000, 11.0, ele: '1000'),
-        _trkptXml(47.001, 11.0, ele: '1005'),
-        _trkptXml(47.002, 11.0, ele: ''),
-        _trkptXml(47.003, 11.0, ele: '1010'),
-        _trkptXml(47.004, 11.0, ele: '1015'),
-      ]);
-      final metrics = computeTrailMetrics(parseGpxSafely(xml));
+    test(
+      'An empty <ele></ele> is the parser landmine canary, treated identically to an omitted tag',
+      () {
+        // This fixture crashes a parser that reads an empty <ele> as a
+        // number.
+        final xml = _gpxXml([
+          _trkptXml(47.000, 11.0, ele: '1000'),
+          _trkptXml(47.001, 11.0, ele: '1005'),
+          _trkptXml(47.002, 11.0, ele: ''),
+          _trkptXml(47.003, 11.0, ele: '1010'),
+          _trkptXml(47.004, 11.0, ele: '1015'),
+        ]);
+        final metrics = computeTrailMetrics(parseGpxSafely(xml));
 
-      expect(metrics.elevationGain, 15.0);
-      expect(metrics.elevationLoss, 0.0);
-    });
+        expect(metrics.elevationGain, 15.0);
+        expect(metrics.elevationLoss, 0.0);
+      },
+    );
 
     test(
       'A genuine <ele>0</ele> counts as real sea-level data, not missing',
@@ -436,184 +449,211 @@ void main() {
       },
     );
 
-    test('Registers the full climb of an 88 m scramble spread over ~4.4 m of horizontal movement', () {
-      // Pre-fix: elevationGain 0 -- the smoothed elevation diff was
-      // gated behind the horizontal threshold, which this stretch never
-      // clears.
-      final trkpts = [
-        for (var i = 0; i < 12; i++)
-          _trkptXml(47 + i * 0.0000036, 11.0, ele: '${1000 + i * 8}'),
-      ];
-      final metrics = computeTrailMetrics(parseGpxSafely(_gpxXml(trkpts)));
-
-      expect(metrics.elevationGain, 88.0);
-      expect(metrics.elevationLoss, 0.0);
-      // The reported distance is now raw: the same
-      // 12-point stretch's cumulative horizontal movement is ~4.4033 m,
-      // still independent of the 88 m climb above it -- the elevation and
-      // distance thresholds are gated independently regardless of which
-      // distance accumulator is reported.
-      expect(metrics.distance, closeTo(4.403319, 1e-6));
-    });
-
-    test('A completed track reports finalElevationGain (88), not the monotonic totalElevationGainSmoothed (80)', () {
-      // The single test that catches porting the wrong one of the pair:
-      // this monotonic climb ends without a confirming
-      // move, so its last 8 m step is still sitting in the noise
-      // filter's pending slot.
-      final trkpts = [
-        for (var i = 0; i < 12; i++)
-          _trkptXml(47 + i * 0.0000036, 11.0, ele: '${1000 + i * 8}'),
-      ];
-      final points = _flatten(parseGpxSafely(_gpxXml(trkpts)));
-      final metrics = GpxMetricsComputation(5, 5);
-      for (final point in points) {
-        metrics.addAndFilter(point);
-      }
-
-      expect(metrics.finalElevationGain, 88.0);
-      expect(metrics.totalElevationGainSmoothed, 80.0);
-    });
-
-    test('A fully-stationary track whose altitude oscillates +/-7 m and returns to start reports 0/0', () {
-      // Pre-fix: elevationGain 210, elevationLoss 210 -- the flat
-      // threshold commit rule ratchets on every +/-7 m swing even
-      // though the track never moves and returns exactly to its
-      // starting elevation.
-      final trkpts = [
-        for (var i = 0; i <= 60; i++)
-          _trkptXml(47.0, 11.0, ele: i.isEven ? '1000' : '1007'),
-      ];
-      final metrics = computeTrailMetrics(parseGpxSafely(_gpxXml(trkpts)));
-
-      expect(metrics.elevationGain, 0.0);
-      expect(metrics.elevationLoss, 0.0);
-    });
-
-    test('The same stationary oscillation ending mid-swing reports exactly the one un-cancelled excursion', () {
-      // Pre-fix: elevationGain 210, elevationLoss 203.
-      final trkpts = [
-        for (var i = 0; i < 60; i++)
-          _trkptXml(47.0, 11.0, ele: i.isEven ? '1000' : '1007'),
-      ];
-      final metrics = computeTrailMetrics(parseGpxSafely(_gpxXml(trkpts)));
-
-      expect(metrics.elevationGain, 7.0);
-      expect(metrics.elevationLoss, 0.0);
-    });
-
-    test('Rejects a stationary out-and-back bump but measures the genuine climb that follows in full', () {
-      // Pre-fix: elevationGain 32, elevationLoss 8.
-      final trkpts = [
-        _trkptXml(47.0, 11.0, ele: '1000'),
-        _trkptXml(47.0, 11.0, ele: '1008'),
-        _trkptXml(47.0, 11.0, ele: '1000'),
-        _trkptXml(47.0, 11.0, ele: '1008'),
-        _trkptXml(47.0, 11.0, ele: '1016'),
-        _trkptXml(47.0, 11.0, ele: '1024'),
-      ];
-      final metrics = computeTrailMetrics(parseGpxSafely(_gpxXml(trkpts)));
-
-      expect(metrics.elevationGain, 24.0);
-      expect(metrics.elevationLoss, 0.0);
-    });
-
-    test('rolling-terrain guard: noise rejection never eats real terrain', () {
-      const elevations = [1000, 1008, 1000, 1008, 1000, 1008];
-      final trkpts = [
-        for (var i = 0; i < 6; i++)
-          _trkptXml(47 + i * 0.0009, 11.0, ele: '${elevations[i]}'),
-      ];
-      final metrics = computeTrailMetrics(parseGpxSafely(_gpxXml(trkpts)));
-
-      expect(metrics.elevationGain, 24.0);
-      expect(metrics.elevationLoss, 16.0);
-    });
-
-    test('TotalDistanceSmoothed still suppresses GPS jitter; totalDistance stays raw and is what gets reported', () {
-      // With the old (i = 1) loop bug: 90.068 m -- a different defect
-      // entirely. The now-unreported totalDistanceSmoothed still holds
-      // the real forward travel, ~100.075 m, with jitter suppressed; the
-      // raw haversine sum over every consecutive pair, ~110.083 m, is
-      // totalDistance -- the accumulator computeTrailMetrics reports as
-      // of 2026-08-01.
-      final trkpts = [_trkptXml(47.0, 11.0)];
-      var lat = 47.0;
-      for (var i = 0; i < 5; i++) {
-        lat += 0.00018;
-        trkpts.add(_trkptXml(lat, 11.0));
-        lat += 0.000009;
-        trkpts.add(_trkptXml(lat, 11.0));
-        lat -= 0.000009;
-        trkpts.add(_trkptXml(lat, 11.0));
-      }
-      final points = _flatten(parseGpxSafely(_gpxXml(trkpts)));
-      final metrics = GpxMetricsComputation(5, 5);
-      for (final point in points) {
-        metrics.addAndFilter(point);
-      }
-
-      expect(metrics.totalDistanceSmoothed, closeTo(100.075, 1.0));
-      expect(metrics.totalDistance, closeTo(110.083, 1.0));
-    });
-
-    test('cross-segment continuity: a two-leg planner route measures through its shared anchor, no per-segment reset', () {
-      // Pre-fix: 333.585 -- the i = 1 loop bound dropped each segment's
-      // own first point (leg1's opening hop and leg2's zero-length
-      // anchor duplicate), losing one real hop's worth of distance.
-      final leg1 = [
-        _trkptXml(47.0, 11.0),
-        _trkptXml(47.001, 11.0),
-        _trkptXml(47.002, 11.0),
-      ];
-      final leg2 = [
-        _trkptXml(47.002, 11.0),
-        _trkptXml(47.003, 11.0),
-        _trkptXml(47.004, 11.0),
-      ];
-      final xml = _gpxXmlSegments([leg1, leg2]);
-      final metrics = computeTrailMetrics(parseGpxSafely(xml));
-
-      expect(metrics.distance, closeTo(444.78, 1.0));
-    });
-
     test(
-      'duration: two trkpts 30 minutes apart report durationMs == 1800000',
+      'Registers the full climb of an 88 m scramble spread over ~4.4 m of horizontal movement',
       () {
-        final xml = _gpxXml([
-          '<trkpt lat="47.0" lon="11.0"><time>2024-01-01T00:00:00Z</time></trkpt>',
-          '<trkpt lat="47.001" lon="11.0"><time>2024-01-01T00:30:00Z</time></trkpt>',
-        ]);
-        final metrics = computeTrailMetrics(parseGpxSafely(xml));
+        // Pre-fix: elevationGain 0 -- the smoothed elevation diff was
+        // gated behind the horizontal threshold, which this stretch never
+        // clears.
+        final trkpts = [
+          for (var i = 0; i < 12; i++)
+            _trkptXml(47 + i * 0.0000036, 11.0, ele: '${1000 + i * 8}'),
+        ];
+        final metrics = computeTrailMetrics(parseGpxSafely(_gpxXml(trkpts)));
 
-        expect(metrics.durationMs, 1800000);
+        expect(metrics.elevationGain, 88.0);
+        expect(metrics.elevationLoss, 0.0);
+        // The reported distance is now raw: the same
+        // 12-point stretch's cumulative horizontal movement is ~4.4033 m,
+        // still independent of the 88 m climb above it -- the elevation and
+        // distance thresholds are gated independently regardless of which
+        // distance accumulator is reported.
+        expect(metrics.distance, closeTo(4.403319, 1e-6));
       },
     );
 
-    test('duration: a segment where only the middle point carries a <time> reports durationMs == 0', () {
-      // gpx.ts:116-123 requires both the first AND last point of a
-      // segment to carry a time; a time on an interior point alone does
-      // not contribute.
+    test(
+      'A completed track reports finalElevationGain (88), not the monotonic totalElevationGainSmoothed (80)',
+      () {
+        // The single test that catches porting the wrong one of the pair:
+        // this monotonic climb ends without a confirming
+        // move, so its last 8 m step is still sitting in the noise
+        // filter's pending slot.
+        final trkpts = [
+          for (var i = 0; i < 12; i++)
+            _trkptXml(47 + i * 0.0000036, 11.0, ele: '${1000 + i * 8}'),
+        ];
+        final points = _flatten(parseGpxSafely(_gpxXml(trkpts)));
+        final metrics = GpxMetricsComputation(5, 5);
+        for (final point in points) {
+          metrics.addAndFilter(point);
+        }
+
+        expect(metrics.finalElevationGain, 88.0);
+        expect(metrics.totalElevationGainSmoothed, 80.0);
+      },
+    );
+
+    test(
+      'A fully-stationary track whose altitude oscillates +/-7 m and returns to start reports 0/0',
+      () {
+        // Pre-fix: elevationGain 210, elevationLoss 210 -- the flat
+        // threshold commit rule ratchets on every +/-7 m swing even
+        // though the track never moves and returns exactly to its
+        // starting elevation.
+        final trkpts = [
+          for (var i = 0; i <= 60; i++)
+            _trkptXml(47.0, 11.0, ele: i.isEven ? '1000' : '1007'),
+        ];
+        final metrics = computeTrailMetrics(parseGpxSafely(_gpxXml(trkpts)));
+
+        expect(metrics.elevationGain, 0.0);
+        expect(metrics.elevationLoss, 0.0);
+      },
+    );
+
+    test(
+      'The same stationary oscillation ending mid-swing reports exactly the one un-cancelled excursion',
+      () {
+        // Pre-fix: elevationGain 210, elevationLoss 203.
+        final trkpts = [
+          for (var i = 0; i < 60; i++)
+            _trkptXml(47.0, 11.0, ele: i.isEven ? '1000' : '1007'),
+        ];
+        final metrics = computeTrailMetrics(parseGpxSafely(_gpxXml(trkpts)));
+
+        expect(metrics.elevationGain, 7.0);
+        expect(metrics.elevationLoss, 0.0);
+      },
+    );
+
+    test(
+      'Rejects a stationary out-and-back bump but measures the genuine climb that follows in full',
+      () {
+        // Pre-fix: elevationGain 32, elevationLoss 8.
+        final trkpts = [
+          _trkptXml(47.0, 11.0, ele: '1000'),
+          _trkptXml(47.0, 11.0, ele: '1008'),
+          _trkptXml(47.0, 11.0, ele: '1000'),
+          _trkptXml(47.0, 11.0, ele: '1008'),
+          _trkptXml(47.0, 11.0, ele: '1016'),
+          _trkptXml(47.0, 11.0, ele: '1024'),
+        ];
+        final metrics = computeTrailMetrics(parseGpxSafely(_gpxXml(trkpts)));
+
+        expect(metrics.elevationGain, 24.0);
+        expect(metrics.elevationLoss, 0.0);
+      },
+    );
+
+    test(
+      'rolling-terrain guard: noise rejection never eats real terrain',
+      () {
+        const elevations = [1000, 1008, 1000, 1008, 1000, 1008];
+        final trkpts = [
+          for (var i = 0; i < 6; i++)
+            _trkptXml(47 + i * 0.0009, 11.0, ele: '${elevations[i]}'),
+        ];
+        final metrics = computeTrailMetrics(parseGpxSafely(_gpxXml(trkpts)));
+
+        expect(metrics.elevationGain, 24.0);
+        expect(metrics.elevationLoss, 16.0);
+      },
+    );
+
+    test(
+      'TotalDistanceSmoothed still suppresses GPS jitter; totalDistance stays raw and is what gets reported',
+      () {
+        // With the old (i = 1) loop bug: 90.068 m -- a different defect
+        // entirely. The now-unreported totalDistanceSmoothed still holds
+        // the real forward travel, ~100.075 m, with jitter suppressed; the
+        // raw haversine sum over every consecutive pair, ~110.083 m, is
+        // totalDistance -- the accumulator computeTrailMetrics reports as
+        // of 2026-08-01.
+        final trkpts = [_trkptXml(47.0, 11.0)];
+        var lat = 47.0;
+        for (var i = 0; i < 5; i++) {
+          lat += 0.00018;
+          trkpts.add(_trkptXml(lat, 11.0));
+          lat += 0.000009;
+          trkpts.add(_trkptXml(lat, 11.0));
+          lat -= 0.000009;
+          trkpts.add(_trkptXml(lat, 11.0));
+        }
+        final points = _flatten(parseGpxSafely(_gpxXml(trkpts)));
+        final metrics = GpxMetricsComputation(5, 5);
+        for (final point in points) {
+          metrics.addAndFilter(point);
+        }
+
+        expect(metrics.totalDistanceSmoothed, closeTo(100.075, 1.0));
+        expect(metrics.totalDistance, closeTo(110.083, 1.0));
+      },
+    );
+
+    test(
+      'cross-segment continuity: a two-leg planner route measures through its shared anchor, no per-segment reset',
+      () {
+        // Pre-fix: 333.585 -- the i = 1 loop bound dropped each segment's
+        // own first point (leg1's opening hop and leg2's zero-length
+        // anchor duplicate), losing one real hop's worth of distance.
+        final leg1 = [
+          _trkptXml(47.0, 11.0),
+          _trkptXml(47.001, 11.0),
+          _trkptXml(47.002, 11.0),
+        ];
+        final leg2 = [
+          _trkptXml(47.002, 11.0),
+          _trkptXml(47.003, 11.0),
+          _trkptXml(47.004, 11.0),
+        ];
+        final xml = _gpxXmlSegments([leg1, leg2]);
+        final metrics = computeTrailMetrics(parseGpxSafely(xml));
+
+        expect(metrics.distance, closeTo(444.78, 1.0));
+      },
+    );
+
+    test('duration: two trkpts 30 minutes apart report durationMs == 1800000', () {
       final xml = _gpxXml([
-        '<trkpt lat="47.0" lon="11.0"></trkpt>',
+        '<trkpt lat="47.0" lon="11.0"><time>2024-01-01T00:00:00Z</time></trkpt>',
         '<trkpt lat="47.001" lon="11.0"><time>2024-01-01T00:30:00Z</time></trkpt>',
-        '<trkpt lat="47.002" lon="11.0"></trkpt>',
       ]);
       final metrics = computeTrailMetrics(parseGpxSafely(xml));
 
-      expect(metrics.durationMs, 0);
+      expect(metrics.durationMs, 1800000);
     });
 
-    test('empty-document guard: a track with no points keeps the pre-existing sentinel behavior, not a fix', () {
-      final xml = _gpxXml(const []);
-      final metrics = computeTrailMetrics(parseGpxSafely(xml));
+    test(
+      'duration: a segment where only the middle point carries a <time> reports durationMs == 0',
+      () {
+        // gpx.ts:116-123 requires both the first AND last point of a
+        // segment to carry a time; a time on an interior point alone does
+        // not contribute.
+        final xml = _gpxXml([
+          '<trkpt lat="47.0" lon="11.0"></trkpt>',
+          '<trkpt lat="47.001" lon="11.0"><time>2024-01-01T00:30:00Z</time></trkpt>',
+          '<trkpt lat="47.002" lon="11.0"></trkpt>',
+        ]);
+        final metrics = computeTrailMetrics(parseGpxSafely(xml));
 
-      expect(metrics.pointCount, 0);
-      expect(metrics.distance, 0.0);
-      expect(metrics.centroidLat.isNaN, isTrue);
-      expect(metrics.minLat, double.infinity);
-      expect(metrics.maxLat, double.negativeInfinity);
-    });
+        expect(metrics.durationMs, 0);
+      },
+    );
+
+    test(
+      'empty-document guard: a track with no points keeps the pre-existing sentinel behavior, not a fix',
+      () {
+        final xml = _gpxXml(const []);
+        final metrics = computeTrailMetrics(parseGpxSafely(xml));
+
+        expect(metrics.pointCount, 0);
+        expect(metrics.distance, 0.0);
+        expect(metrics.centroidLat.isNaN, isTrue);
+        expect(metrics.minLat, double.infinity);
+        expect(metrics.maxLat, double.negativeInfinity);
+      },
+    );
   });
 
   group('measuredTracks (route promotion, #1356)', () {
@@ -669,51 +709,63 @@ void main() {
   </trk>
 </gpx>''';
 
-    test('a route-only file becomes one track per route, one segment each, '
-        'with the positionless point dropped', () {
-      final gpx = parseGpxSafely(routeOnlyXml);
-      final tracks = measuredTracks(gpx);
+    test(
+      'a route-only file becomes one track per route, one segment each, '
+      'with the positionless point dropped',
+      () {
+        final gpx = parseGpxSafely(routeOnlyXml);
+        final tracks = measuredTracks(gpx);
 
-      expect(tracks, hasLength(2));
-      expect(tracks.map((t) => t.name), [
-        'Route Only North',
-        'Route Only Return',
-      ]);
-      for (final track in tracks) {
-        expect(track.trksegs, hasLength(1));
-      }
-      expect(tracks[0].trksegs.single.trkpts, hasLength(3));
-      expect(tracks[1].trksegs.single.trkpts, hasLength(3));
-      expect(tracks[0].trksegs.single.trkpts.every(hasUsablePosition), isTrue);
-    });
+        expect(tracks, hasLength(2));
+        expect(tracks.map((t) => t.name), [
+          'Route Only North',
+          'Route Only Return',
+        ]);
+        for (final track in tracks) {
+          expect(track.trksegs, hasLength(1));
+        }
+        expect(tracks[0].trksegs.single.trkpts, hasLength(3));
+        expect(tracks[1].trksegs.single.trkpts, hasLength(3));
+        expect(
+          tracks[0].trksegs.single.trkpts.every(hasUsablePosition),
+          isTrue,
+        );
+      },
+    );
 
-    test('route-only metrics equal the same points written as one track with '
-        'two segments, including the hop between the routes', () {
-      final promoted = computeTrailMetrics(parseGpxSafely(routeOnlyXml));
-      final asTrack = computeTrailMetrics(parseGpxSafely(sameAsTrackXml));
+    test(
+      'route-only metrics equal the same points written as one track with '
+      'two segments, including the hop between the routes',
+      () {
+        final promoted = computeTrailMetrics(parseGpxSafely(routeOnlyXml));
+        final asTrack = computeTrailMetrics(parseGpxSafely(sameAsTrackXml));
 
-      expect(promoted.distance, greaterThan(0));
-      expect(promoted.distance, closeTo(asTrack.distance, 1e-9));
-      expect(promoted.elevationGain, asTrack.elevationGain);
-      expect(promoted.elevationLoss, asTrack.elevationLoss);
-      expect(promoted.minLat, asTrack.minLat);
-      expect(promoted.maxLat, asTrack.maxLat);
-      expect(promoted.minLon, asTrack.minLon);
-      expect(promoted.maxLon, asTrack.maxLon);
-      expect(promoted.centroidLat, closeTo(asTrack.centroidLat, 1e-9));
-      expect(promoted.centroidLon, closeTo(asTrack.centroidLon, 1e-9));
-      expect(promoted.pointCount, asTrack.pointCount);
-      expect(promoted.pointCount, 6);
-    });
+        expect(promoted.distance, greaterThan(0));
+        expect(promoted.distance, closeTo(asTrack.distance, 1e-9));
+        expect(promoted.elevationGain, asTrack.elevationGain);
+        expect(promoted.elevationLoss, asTrack.elevationLoss);
+        expect(promoted.minLat, asTrack.minLat);
+        expect(promoted.maxLat, asTrack.maxLat);
+        expect(promoted.minLon, asTrack.minLon);
+        expect(promoted.maxLon, asTrack.maxLon);
+        expect(promoted.centroidLat, closeTo(asTrack.centroidLat, 1e-9));
+        expect(promoted.centroidLon, closeTo(asTrack.centroidLon, 1e-9));
+        expect(promoted.pointCount, asTrack.pointCount);
+        expect(promoted.pointCount, 6);
+      },
+    );
 
-    test('route-only duration is the sum of the route spans, timed after the '
-        'positionless point is dropped', () {
-      final metrics = computeTrailMetrics(parseGpxSafely(routeOnlyXml));
+    test(
+      'route-only duration is the sum of the route spans, timed after the '
+      'positionless point is dropped',
+      () {
+        final metrics = computeTrailMetrics(parseGpxSafely(routeOnlyXml));
 
-      // Two spans of 120 s. Keeping the positionless 23:59 point would have
-      // stretched the first span to a day.
-      expect(metrics.durationMs, 240000);
-    });
+        // Two spans of 120 s. Keeping the positionless 23:59 point would have
+        // stretched the first span to a day.
+        expect(metrics.durationMs, 240000);
+      },
+    );
 
     test('measuring does not mutate the parsed document', () {
       final gpx = parseGpxSafely(routeOnlyXml);
@@ -753,7 +805,9 @@ void main() {
           ),
         ]
         ..rtes = [
-          Rte(rtepts: [Wpt(lat: 47.0, lon: 11.0), Wpt(lat: 47.001, lon: 11.0)]),
+          Rte(
+            rtepts: [Wpt(lat: 47.0, lon: 11.0), Wpt(lat: 47.001, lon: 11.0)],
+          ),
         ];
 
       expect(identical(measuredTracks(gpx), gpx.trks), isFalse);
@@ -774,7 +828,9 @@ void main() {
           ),
         ]
         ..rtes = [
-          Rte(rtepts: [Wpt(lat: 47.0, lon: 11.0), Wpt(lat: 47.001, lon: 11.0)]),
+          Rte(
+            rtepts: [Wpt(lat: 47.0, lon: 11.0), Wpt(lat: 47.001, lon: 11.0)],
+          ),
         ];
 
       expect(identical(measuredTracks(gpx), gpx.trks), isTrue);
@@ -787,33 +843,44 @@ void main() {
         {'lat': 47.501, 'lon': 11.5},
       ];
 
-      test('a merged document with new tracks is measured from those tracks, '
-          'not from the copied routes as well', () {
-        final source = parseGpxSafely(routeOnlyXml);
-        final merged = mergeHeightsIntoGpx(shape, const [
-          500,
-          510,
-        ], source: source);
+      test(
+        'a merged document with new tracks is measured from those tracks, '
+        'not from the copied routes as well',
+        () {
+          final source = parseGpxSafely(routeOnlyXml);
+          final merged = mergeHeightsIntoGpx(
+            shape,
+            const [500, 510],
+            source: source,
+          );
 
-        expect(merged.rtes, hasLength(2));
-        final metrics = computeTrailMetrics(merged);
-        expect(metrics.pointCount, 2);
-        expect(metrics.minLat, 47.5);
-      });
+          expect(merged.rtes, hasLength(2));
+          final metrics = computeTrailMetrics(merged);
+          expect(metrics.pointCount, 2);
+          expect(metrics.minLat, 47.5);
+        },
+      );
 
-      test('an empty shape leaves a track-less document that is measured from '
-          'the copied routes', () {
-        final source = parseGpxSafely(routeOnlyXml);
-        final merged = mergeHeightsIntoGpx(const [], const [], source: source);
+      test(
+        'an empty shape leaves a track-less document that is measured from '
+        'the copied routes',
+        () {
+          final source = parseGpxSafely(routeOnlyXml);
+          final merged = mergeHeightsIntoGpx(
+            const [],
+            const [],
+            source: source,
+          );
 
-        expect(merged.trks, isEmpty);
-        final metrics = computeTrailMetrics(merged);
-        expect(metrics.pointCount, 6);
-        expect(
-          metrics.distance,
-          closeTo(computeTrailMetrics(source).distance, 1e-9),
-        );
-      });
+          expect(merged.trks, isEmpty);
+          final metrics = computeTrailMetrics(merged);
+          expect(metrics.pointCount, 6);
+          expect(
+            metrics.distance,
+            closeTo(computeTrailMetrics(source).distance, 1e-9),
+          );
+        },
+      );
     });
 
     test(
@@ -886,14 +953,17 @@ void main() {
       expect(trail.lon, 11.5);
     });
 
-    test('date is set only when both the first and last point carry a time, as the UTC calendar date of the first', () {
-      final xml = _gpxXml([
-        '<trkpt lat="47.0" lon="11.0"><time>2024-06-15T23:30:00Z</time></trkpt>',
-        '<trkpt lat="47.001" lon="11.0"><time>2024-06-16T00:30:00Z</time></trkpt>',
-      ]);
-      final trail = trailFromGpx(parseGpxSafely(xml));
-      expect(trail.date, DateTime.utc(2024, 6, 15));
-    });
+    test(
+      'date is set only when both the first and last point carry a time, as the UTC calendar date of the first',
+      () {
+        final xml = _gpxXml([
+          '<trkpt lat="47.0" lon="11.0"><time>2024-06-15T23:30:00Z</time></trkpt>',
+          '<trkpt lat="47.001" lon="11.0"><time>2024-06-16T00:30:00Z</time></trkpt>',
+        ]);
+        final trail = trailFromGpx(parseGpxSafely(xml));
+        expect(trail.date, DateTime.utc(2024, 6, 15));
+      },
+    );
 
     test('date stays null when only the first point carries a time', () {
       final xml = _gpxXml([
@@ -950,14 +1020,17 @@ void main() {
     // `util/trail/form_data.dart`'s write guard is `!= null`, not `> 0`, so a zero
     // override used to be persisted and then masked by the display rule's own
     // `> 0` fallback.
-    test('A zero-length override is "no value" (null), never a stored 0', () {
-      final xml = _gpxXml([_trkptXml(47.0, 11.0)]);
-      final trail = trailFromGpx(
-        parseGpxSafely(xml),
-        movingDuration: Duration.zero,
-      );
-      expect(trail.movingDuration, isNull);
-    });
+    test(
+      'A zero-length override is "no value" (null), never a stored 0',
+      () {
+        final xml = _gpxXml([_trkptXml(47.0, 11.0)]);
+        final trail = trailFromGpx(
+          parseGpxSafely(xml),
+          movingDuration: Duration.zero,
+        );
+        expect(trail.movingDuration, isNull);
+      },
+    );
 
     test('A sub-second override, which truncates to 0 whole seconds, '
         'is also "no value"', () {
@@ -978,19 +1051,22 @@ void main() {
       expect(trail.movingDuration, 1.0);
     });
 
-    test('waypoint mapping: a known sym resolves through fontAwesomeIconsMap, an unknown sym falls back to the default circle', () {
-      final xml = '''<?xml version="1.0" encoding="UTF-8"?>
+    test(
+      'waypoint mapping: a known sym resolves through fontAwesomeIconsMap, an unknown sym falls back to the default circle',
+      () {
+        final xml = '''<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="wanderer-test" xmlns="http://www.topografix.com/GPX/1/1">
   <wpt lat="47.1" lon="11.1"><name>Camp</name><desc>A camp</desc><sym>campground</sym></wpt>
   <wpt lat="47.2" lon="11.2"><name>Mystery</name><sym>not-a-real-icon</sym></wpt>
   <trk><trkseg><trkpt lat="47.0" lon="11.0"></trkpt></trkseg></trk>
 </gpx>''';
-      final trail = trailFromGpx(parseGpxSafely(xml));
-      final waypoints = trail.expand!.waypointsViaTrail!;
-      expect(waypoints.length, 2);
-      expect(waypoints[0].icon, FontAwesomeIcons.campground);
-      expect(waypoints[1].icon, FontAwesomeIcons.circle);
-    });
+        final trail = trailFromGpx(parseGpxSafely(xml));
+        final waypoints = trail.expand!.waypointsViaTrail!;
+        expect(waypoints.length, 2);
+        expect(waypoints[0].icon, FontAwesomeIcons.campground);
+        expect(waypoints[1].icon, FontAwesomeIcons.circle);
+      },
+    );
 
     test(
       "bounding-box guard leaves the model's 0 defaults for a trackless GPX",
