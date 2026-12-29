@@ -135,12 +135,41 @@ export function trackStartTime(track: TrackCollection): Date | undefined {
 }
 
 /**
- * The start time to show next to a record's date: the track's start, but only while
- * the date is still the UTC day the track started on. A date the user changed keeps
- * no time, since the track's time would no longer belong to it.
+ * Whether the track's times come from the route planner instead of a recording.
+ * Planned routes used to be saved with times counted from the moment they were
+ * drawn, so they run past the trail's creation. A route of straight lines only has
+ * no duration, which leaves the same time on every point.
  */
-export function startTimeForDate(date: string | undefined, track: TrackCollection | undefined): Date | undefined {
-  if (!date || !track) {
+function hasPlannedTimes(track: TrackCollection, created: string | undefined): boolean {
+  let count = 0;
+  let first = Infinity;
+  let last = -Infinity;
+  for (const feature of track.features) {
+    for (const value of feature.properties?.coordinateProperties?.times ?? []) {
+      const time = value ? Date.parse(value) : NaN;
+      if (Number.isNaN(time)) {
+        continue;
+      }
+      count++;
+      first = Math.min(first, time);
+      last = Math.max(last, time);
+    }
+  }
+  return (count > 1 && first === last) || (!!created && last > new Date(created).getTime());
+}
+
+/**
+ * The start time to show next to a trail's date: the track's start, but only while
+ * the date is still the UTC day the track started on. A date the user changed keeps
+ * no time, since the track's time would no longer belong to it. A route drawn in the
+ * planner has none either, since nobody recorded it.
+ */
+export function startTimeForDate(
+  date: string | undefined,
+  track: TrackCollection | undefined,
+  created?: string,
+): Date | undefined {
+  if (!date || !track || hasPlannedTimes(track, created)) {
     return undefined;
   }
   const start = trackStartTime(track);

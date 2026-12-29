@@ -82,7 +82,7 @@ type Result struct {
 	// StartDate is the UTC date ("YYYY-MM-DD") of the first segment's first
 	// point. It is "" when the first segment lacks a start or end time, or when
 	// its start falls outside the years 0000-9999 (unlike TS, whose substring of
-	// an expanded-year ISO string is not a date).
+	// an expanded-year ISO string is not a date) or in plannedYear.
 	StartDate string
 	// StartTime is the instant behind StartDate: the time of the first
 	// segment's first point, in UTC, at the millisecond precision the parser

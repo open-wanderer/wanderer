@@ -176,6 +176,8 @@ func TestStartDate(t *testing.T) {
 		{"negative year gives no date", at("-000001-06-01T00:00:00Z", "-000001-06-01T01:00:00Z"), ""},
 		{"year 9999 keeps its date", at("9999-12-31T10:00:00Z", "9999-12-31T11:00:00Z"), "9999-12-31"},
 		{"year 0000 keeps its date", at("0000-01-01T10:00:00Z", "0000-01-01T11:00:00Z"), "0000-01-01"},
+		{"route drawn in the planner gives no date", at("1970-01-01T00:00:00Z", "1970-01-01T01:00:00Z"), ""},
+		{"reversed planner route gives no date", at("1970-01-01T01:00:00Z", "1970-01-01T00:00:00Z"), ""},
 		{"offset moves year 0000 into year -1", at("0000-01-01T00:30:00+01:00", "0000-01-01T02:00:00Z"), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

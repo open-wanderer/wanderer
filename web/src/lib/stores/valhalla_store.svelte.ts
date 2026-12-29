@@ -14,6 +14,13 @@ import { get } from "svelte/store";
 
 const emtpyTrack = new Track({ trkseg: [] })
 
+/**
+ * The instant a drawn route's point times count from. Only the differences between
+ * them mean anything, so they start in 1970 where nobody takes them for a recording.
+ * db/gpx reads no trail date from a track that starts in that year.
+ */
+export const PLANNED_ROUTE_START = Date.UTC(1970, 0, 1);
+
 type RouteHistoryEntry = {
     delta: Changeset,
     reverseDelta: Changeset,
@@ -132,9 +139,7 @@ export async function calculateRouteBetween(startLat: number, startLon: number, 
 
     const heightResponse: ValhallaHeightResponse = await r2.json()
     const points = decodePolyline(shape);
-    const startTime = new Date().getTime();
-
-    const waypoints = points.map((p, i) => new Waypoint({ $: { lat: p[1], lon: p[0] }, ele: heightResponse.height?.[i], time: new Date(startTime + (((duration * 1000) / points.length) * i)) }))
+    const waypoints = points.map((p, i) => new Waypoint({ $: { lat: p[1], lon: p[0] }, ele: heightResponse.height?.[i], time: new Date(PLANNED_ROUTE_START + (((duration * 1000) / points.length) * i)) }))
 
     return waypoints
 }
@@ -282,7 +287,7 @@ export async function splitSegment(index: number, pos: LngLat) {
 }
 
 export function normalizeRouteTime() {
-    let currentTime = new Date();
+    let currentTime = new Date(PLANNED_ROUTE_START);
 
     for (const seg of valhallaStore.route.trk?.at(0)?.trkseg ?? []) {
 

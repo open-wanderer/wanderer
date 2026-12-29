@@ -21,6 +21,7 @@
         formatDistance,
         formatElevation,
         formatHTMLAsTextPreview,
+        formatStartDateTime,
         formatTimeHHMM,
         trailDisplayDuration,
     } from "#lib/util/format_util.ts";
@@ -124,7 +125,7 @@
     ];
 
     const startTime = $derived(
-        startTimeForDate(trail.date, trail.expand?.track),
+        startTimeForDate(trail.date, trail.expand?.track, trail.created),
     );
 
     const trailIsShared = $derived(
@@ -737,24 +738,20 @@
                     {/if}
                     {#if trail.date}
                         <h5 class="text-sm text-gray-500">
-                            {new Date(trail.date).toLocaleDateString(
-                                undefined,
-                                {
-                                    month: "long",
-                                    day: "2-digit",
-                                    year: "numeric",
-                                    timeZone: "UTC",
-                                },
-                            )}
                             {#if startTime}
-                                ·
                                 <time datetime={startTime.toISOString()}
-                                    >{startTime.toLocaleTimeString(undefined, {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                        timeZoneName: "short",
-                                    })}</time
+                                    >{formatStartDateTime(startTime)}</time
                                 >
+                            {:else}
+                                {new Date(trail.date).toLocaleDateString(
+                                    undefined,
+                                    {
+                                        month: "long",
+                                        day: "2-digit",
+                                        year: "numeric",
+                                        timeZone: "UTC",
+                                    },
+                                )}
                             {/if}
                         </h5>
                     {/if}

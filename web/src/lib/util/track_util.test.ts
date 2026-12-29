@@ -156,6 +156,26 @@ describe('startTimeForDate', () => {
     expect(startTimeForDate('2025-07-06 00:00:00.000Z', recorded)).toBeUndefined();
   });
 
+  it('returns the start of a recording that ended before the trail was created', () => {
+    const track = timedTrack(['2025-07-05T06:00:00.000Z', '2025-07-05T09:00:00.000Z']);
+    expect(startTimeForDate('2025-07-05', track, '2025-07-05 09:00:10.000Z')?.toISOString()).toBe('2025-07-05T06:00:00.000Z');
+  });
+
+  it('returns undefined for a saved planned route, whose times run past its creation', () => {
+    const planned = timedTrack(['2025-07-05T06:00:00.000Z', '2025-07-05T09:00:00.000Z']);
+    expect(startTimeForDate('2025-07-05', planned, '2025-07-05 06:02:00.000Z')).toBeUndefined();
+  });
+
+  it('returns undefined for a planned route that was reversed', () => {
+    const reversed = timedTrack(['2025-07-05T09:00:00.000Z', '2025-07-05T06:00:00.000Z']);
+    expect(startTimeForDate('2025-07-05', reversed, '2025-07-05 06:02:00.000Z')).toBeUndefined();
+  });
+
+  it('returns undefined for a route of straight lines, whose points all have the same time', () => {
+    const straight = timedTrack(['2025-07-05T06:00:00.000Z', '2025-07-05T06:00:00.000Z']);
+    expect(startTimeForDate('2025-07-05', straight, '2025-07-05 06:02:00.000Z')).toBeUndefined();
+  });
+
   it('returns undefined without a date or a track', () => {
     expect(startTimeForDate(undefined, recorded)).toBeUndefined();
     expect(startTimeForDate('2025-07-05', undefined)).toBeUndefined();

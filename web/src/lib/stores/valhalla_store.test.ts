@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import GPX from "#lib/models/gpx/gpx.ts";
-import { calculateRouteBetween, clearUndoRedoStack, deleteFromRoute, redo, rememberMovingDuration, reverseRoute, setRoute, undo, valhallaStore, wrapLongitude } from "./valhalla_store.svelte";
+import { calculateRouteBetween, clearRoute, clearUndoRedoStack, deleteFromRoute, insertIntoRoute, normalizeRouteTime, PLANNED_ROUTE_START, redo, rememberMovingDuration, reverseRoute, setRoute, undo, valhallaStore, wrapLongitude } from "./valhalla_store.svelte";
 
 /**
  * `features` is a cache refreshed by `getTotals()`, while `flatten()` reads the
@@ -101,6 +101,24 @@ describe("longitudes from a repeated copy of the world map", () => {
     expect(wrapLongitude(-348.6)).toBeCloseTo(11.4);
     expect(wrapLongitude(190)).toBeCloseTo(-170);
     expect(wrapLongitude(-180)).toBe(-180);
+  });
+
+  it("times a drawn route from the fixed start, keeping its duration", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (String(url).endsWith("/route")) {
+        return Response.json({ trip: { legs: [{ shape: "_c`|@_c`|@_c`|@_c`|@" }], summary: { time: 60 } } });
+      }
+      return Response.json({ height: [500, 510] });
+    });
+    const options = { autoRouting: true, modeOfTransport: "pedestrian", pedestrianOptions: {} } as never;
+    clearRoute();
+
+    await insertIntoRoute(await calculateRouteBetween(47.1, 11.4, 47.2, 11.5, options));
+    await insertIntoRoute(await calculateRouteBetween(47.2, 11.5, 47.3, 11.6, options));
+    normalizeRouteTime();
+
+    const times = valhallaStore.route.flatten().map((p) => p.time!.getTime() - PLANNED_ROUTE_START);
+    expect(times).toEqual([0, 30_000, 30_000, 60_000]);
   });
 
   it("routes between wrapped points", async () => {
