@@ -429,6 +429,38 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get forgot_password => 'Passwort vergessen?';
+
+  @override
+  String get forgot_password_text =>
+      'Wir senden dir einen Link an deine E-Mail-Adresse, mit dem du ein neues Passwort festlegen kannst.';
+
+  @override
+  String get forgot_password_send => 'Link senden';
+
+  @override
+  String get forgot_password_error =>
+      'Die E-Mail konnte nicht angefordert werden. Prüfe deine Verbindung und versuche es erneut.';
+
+  @override
+  String get forgot_password_sent_title => 'Schau in dein Postfach';
+
+  @override
+  String forgot_password_sent_text(String email, String server) {
+    return 'Falls es auf $server ein Konto für $email gibt, erhältst du in Kürze eine E-Mail. Öffne den Link darin, um ein neues Passwort festzulegen, und melde dich dann hier an.';
+  }
+
+  @override
+  String get forgot_password_sent_hint =>
+      'Nichts angekommen? Sieh im Spam-Ordner nach. Falls die E-Mail auch dort nicht ist, wende dich an die Administration deines Servers.';
+
+  @override
+  String get forgot_password_other_address => 'Andere Adresse verwenden';
+
+  @override
+  String get back_to_login => 'Zurück zum Login';
+
+  @override
   String get login => 'Login';
 
   @override

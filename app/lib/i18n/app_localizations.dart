@@ -862,6 +862,60 @@ abstract class AppLocalizations {
   /// **'Navigating {trail}'**
   String location_tracking_notification_text_navigating(String trail);
 
+  /// No description provided for @forgot_password.
+  ///
+  /// In en, this message translates to:
+  /// **'Forgot your password?'**
+  String get forgot_password;
+
+  /// No description provided for @forgot_password_text.
+  ///
+  /// In en, this message translates to:
+  /// **'We will send a link to your email address that lets you set a new password.'**
+  String get forgot_password_text;
+
+  /// No description provided for @forgot_password_send.
+  ///
+  /// In en, this message translates to:
+  /// **'Send link'**
+  String get forgot_password_send;
+
+  /// No description provided for @forgot_password_error.
+  ///
+  /// In en, this message translates to:
+  /// **'The email could not be requested. Check your connection and try again.'**
+  String get forgot_password_error;
+
+  /// No description provided for @forgot_password_sent_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your inbox'**
+  String get forgot_password_sent_title;
+
+  /// Shown after requesting a password reset. The server does not reveal whether the account exists, so this must not claim that an email was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'If there is an account for {email} on {server}, you will get an email shortly. Open the link in it to set a new password, then log in here.'**
+  String forgot_password_sent_text(String email, String server);
+
+  /// No description provided for @forgot_password_sent_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing arrived? Check your spam folder. If it is not there either, ask the administrator of your server.'**
+  String get forgot_password_sent_hint;
+
+  /// No description provided for @forgot_password_other_address.
+  ///
+  /// In en, this message translates to:
+  /// **'Use another address'**
+  String get forgot_password_other_address;
+
+  /// No description provided for @back_to_login.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to login'**
+  String get back_to_login;
+
   /// No description provided for @login.
   ///
   /// In en, this message translates to:

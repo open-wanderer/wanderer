@@ -27,6 +27,7 @@ import 'package:wanderer/routes/list_detail_screen.dart';
 import 'package:wanderer/routes/list_edit_screen.dart';
 import 'package:wanderer/routes/list_screen.dart';
 import 'package:wanderer/routes/location_search_screen.dart';
+import 'package:wanderer/routes/forgot_password_screen.dart';
 import 'package:wanderer/routes/login_screen.dart';
 import 'package:wanderer/routes/map_screen.dart';
 import 'package:wanderer/routes/navigation_screen.dart';
@@ -193,6 +194,7 @@ class Router extends _$Router {
         final authRoutes = [
           '/login',
           '/register',
+          '/forgot-password',
           '/welcome',
           '/select-server',
         ];
@@ -246,6 +248,11 @@ class Router extends _$Router {
           builder: (context, state) => ServerSelectionScreen(),
         ),
         GoRoute(path: '/login', builder: (context, state) => LoginScreen()),
+        GoRoute(
+          path: '/forgot-password',
+          builder: (context, state) =>
+              ForgotPasswordScreen(initialEmail: state.extra as String?),
+        ),
         GoRoute(
           path: '/register',
           builder: (context, state) => RegisterScreen(),

@@ -13,9 +13,14 @@ class AuthMethods {
   /// the register option visible as before.
   final bool signupDisabled;
 
+  /// Whether accounts can sign in with a password. Without that the server
+  /// sends no password reset emails either.
+  final bool passwordEnabled;
+
   const AuthMethods({
     required this.oauthProviders,
     required this.signupDisabled,
+    this.passwordEnabled = true,
   });
 
   factory AuthMethods.fromJson(Map<String, dynamic> json) => AuthMethods(
@@ -23,6 +28,7 @@ class AuthMethods {
         .map((p) => OAuthProvider.fromJson(p as Map<String, dynamic>))
         .toList(),
     signupDisabled: json['signupDisabled'] == true,
+    passwordEnabled: json['password']?['enabled'] != false,
   );
 }
 
