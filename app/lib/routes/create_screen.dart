@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -172,11 +173,13 @@ class _CreateScreenState extends ConsumerState<CreateScreen> {
   Future<void> _importGpx(AppLocalizations l10n) async {
     if (_importLoading) return;
 
-    final result = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: trailImportExtensions,
+    // Android filters by MIME type and knows none for GPX, so a filter would
+    // grey those files out. [importTrailFile] checks the extension anyway.
+    final filter = !Platform.isAndroid;
+    final picked = await FilePicker.pickFile(
+      type: filter ? FileType.custom : FileType.any,
+      allowedExtensions: filter ? trailImportExtensions : null,
     );
-    final picked = result?.files.single;
     final path = picked?.path;
     if (picked == null || path == null) return;
 

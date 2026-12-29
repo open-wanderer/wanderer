@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
@@ -6,8 +5,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:wanderer/components/base/wanderer_photo.dart';
 import 'package:wanderer/components/base/wanderer_segmented_control.dart';
@@ -438,13 +435,8 @@ Future<bool> _saveExport(TrailExport export, Rect? _) async {
   final path = await FilePicker.saveFile(
     fileName: export.name,
     bytes: await export.file.readAsBytes(),
+    mimeType: export.mimeType,
   );
-  if (Platform.isIOS) {
-    // file_picker leaves the copy it hands to the system in the app's folder.
-    final directory = await getApplicationDocumentsDirectory();
-    final copy = File(p.join(directory.path, export.name));
-    if (await copy.exists()) await copy.delete();
-  }
   return path != null;
 }
 
