@@ -697,8 +697,10 @@ class _Counts extends ConsumerWidget {
         ? ref.watch(profileLocalTrailCountProvider(handle))
         : null;
 
-    // Wraps where the labels do not fit side by side.
+    // Spread over the full width; wraps where the labels do not fit side by
+    // side.
     return Wrap(
+      alignment: WrapAlignment.spaceBetween,
       spacing: 24,
       children: [
         _Count(
