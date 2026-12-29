@@ -17,7 +17,6 @@ import 'package:wanderer/provider/welcome/recent_servers_provider.dart';
 import 'package:wanderer/provider/welcome/server_compatibility_provider.dart';
 import 'package:wanderer/provider/welcome/server_selection_provider.dart';
 import 'package:wanderer/store/account_data_purge.dart';
-import 'package:wanderer/store/avatar_cache.dart';
 import 'package:wanderer/util/oauth_app_state.dart';
 import 'package:wanderer/util/server_compatibility.dart';
 
@@ -408,7 +407,7 @@ class Auth extends _$Auth {
     // is scoped per account via `TrailEntity.savedByUserIds`, because deleting
     // it meant signing out of an account destroyed every trail it had
     // downloaded.
-    await purgeAccountScopedData(ref.read(objectBoxProvider));
+    purgeAccountScopedBoxes(ref.read(objectBoxProvider));
     ref.invalidateSelf();
   }
 
@@ -464,7 +463,7 @@ class Auth extends _$Auth {
     final cachedUserId = _box.getAll().firstOrNull?.id;
     if (shouldPurgeForIncomingUser(cachedUserId, userEntity.id)) {
       _box.removeAll();
-      await purgeAccountScopedData(ref.read(objectBoxProvider));
+      purgeAccountScopedBoxes(ref.read(objectBoxProvider));
     }
 
     if (userData.expand?.settings != null) {
@@ -473,21 +472,6 @@ class Auth extends _$Auth {
           .updateFromServer(userData.expand!.settings!);
     }
     _box.put(userEntity);
-
-    // Best-effort avatar cache refresh — fire-and-forget so a slow or failed
-    // download never delays or breaks sign-in/refresh. cacheAvatar() itself
-    // swallows all errors.
-    final avatar = userEntity.avatar;
-    if (avatar != null && avatar.isNotEmpty) {
-      unawaited(
-        cacheAvatar(
-          ref.read(apiProvider),
-          userEntity.getFileUrl(userEntity.serverUrl, avatar)!,
-          userEntity.id,
-          avatar,
-        ),
-      );
-    }
 
     return userEntity;
   }
