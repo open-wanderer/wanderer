@@ -29,9 +29,12 @@
 
     const DESCRIPTION_PREVIEW_LENGTH = 100;
 
+    // The profile feed holds only trails and lists.
+    const item = $derived(feedItem.expand.item as Trail | List);
+
     const descriptionPreview = $derived(
         formatHTMLAsTextPreview(
-            feedItem.expand.item.description,
+            item.description,
             DESCRIPTION_PREVIEW_LENGTH,
         ),
     );
@@ -102,7 +105,7 @@
     >
         <div class="feed-card-body">
             <h3 class="text-2xl font-semibold mb-2">
-                {feedItem.expand.item.name}
+                {item.name}
             </h3>
             <div class="flex flex-wrap gap-x-8 gap-y-1">
                 {#if category}
@@ -201,11 +204,11 @@
                     {/each}
                 </div>
             {/if}
-            {#if feedItem.expand.item.description?.length}
+            {#if item.description?.length}
                 <p class="text-sm whitespace-pre-wrap mt-6">
                     {!fullDescription
                         ? descriptionPreview.text
-                        : formatHTMLAsText(feedItem.expand.item.description)}
+                        : formatHTMLAsText(item.description)}
                     {#if descriptionPreview.truncated && !fullDescription}
                         <button
                             onclick={(e) => {
