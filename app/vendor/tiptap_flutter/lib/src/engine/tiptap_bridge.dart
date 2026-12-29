@@ -787,7 +787,7 @@ class TiptapBridge {
   /// The engine calls editor.chain().focus()[commandName](args).run().
   Future<Map<String, dynamic>> execCommand(
     String commandName, [
-    Map<String, dynamic>? args,
+    Object? args,
   ]) async {
     _addLog(
       LogDirection.system,

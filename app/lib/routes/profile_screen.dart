@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
+import 'package:wanderer/components/base/user_html.dart';
 import 'package:wanderer/components/base/wanderer_button.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/base/wanderer_offline_state.dart';
@@ -208,7 +209,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   _FollowButton(profileActorId: actor.id),
                 ],
                 const SizedBox(height: 16),
-                _BioSection(summary: actor.summary, isOwn: isOwn),
+                _BioSection(actor: actor, isOwn: isOwn),
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 20),
                   child: Divider(height: 1),
@@ -570,10 +571,10 @@ class _Identity extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _BioSection extends StatefulWidget {
-  final String? summary;
+  final Actor actor;
   final bool isOwn;
 
-  const _BioSection({required this.summary, required this.isOwn});
+  const _BioSection({required this.actor, required this.isOwn});
 
   @override
   State<_BioSection> createState() => _BioSectionState();
@@ -584,7 +585,7 @@ class _BioSectionState extends State<_BioSection> {
 
   @override
   Widget build(BuildContext context) {
-    final summary = widget.summary;
+    final summary = widget.actor.summary;
     final l10n = AppLocalizations.of(context)!;
     final heading = Semantics(
       header: true,
@@ -629,8 +630,9 @@ class _BioSectionState extends State<_BioSection> {
           )
         else
           // Html insets its body by default, which would break the left edge.
-          Html(
+          UserHtml(
             data: summary,
+            author: widget.actor,
             style: {
               'body': Style(margin: Margins.zero, padding: HtmlPaddings.zero),
               'p': Style(margin: Margins.symmetric(vertical: 4)),

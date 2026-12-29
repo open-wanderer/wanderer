@@ -2170,6 +2170,12 @@ abstract class AppLocalizations {
   /// **'Bullet list'**
   String get bullet_list;
 
+  /// No description provided for @mention_someone.
+  ///
+  /// In en, this message translates to:
+  /// **'Mention someone'**
+  String get mention_someone;
+
   /// No description provided for @ordered_list.
   ///
   /// In en, this message translates to:

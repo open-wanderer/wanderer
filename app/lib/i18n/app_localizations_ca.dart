@@ -1226,6 +1226,9 @@ class AppLocalizationsCa extends AppLocalizations {
   String get bullet_list => 'Llista amb pics';
 
   @override
+  String get mention_someone => 'Mention someone';
+
+  @override
   String get ordered_list => 'Llista numerada';
 
   @override

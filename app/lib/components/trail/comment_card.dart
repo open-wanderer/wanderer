@@ -4,6 +4,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:wanderer/components/base/actor_avatar.dart';
+import 'package:wanderer/components/base/user_html.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/comment.dart';
 
@@ -70,8 +71,9 @@ class CommentCard extends StatelessWidget {
               Skeleton.replace(
                 width: isSkeleton ? double.infinity : null,
                 height: isSkeleton ? 36 : null,
-                child: Html(
+                child: UserHtml(
                   data: comment.text,
+                  author: author,
                   style: {
                     "body": Style(
                       padding: HtmlPaddings.zero,

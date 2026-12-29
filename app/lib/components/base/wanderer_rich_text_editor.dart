@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:tiptap_flutter/tiptap_flutter.dart';
+import 'package:wanderer/components/base/mention_editor_controller.dart';
+import 'package:wanderer/components/base/mention_suggestions.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/models/global_search_models.dart';
+import 'package:wanderer/util/mentions.dart';
 
 /// Replaces the WebView-backed engine controller in widget tests, where no
 /// WebView platform is registered. Always null in production.
@@ -27,7 +31,8 @@ class WandererRichTextEditorController {
 /// Powered by `tiptap_flutter`, which runs the same TipTap engine as the web
 /// (headless, off-screen) and renders natively — so [getHTML] output shares the
 /// web editor's HTML semantics. The third-party dependency is deliberately
-/// confined to this file so it can be swapped without touching callers.
+/// confined to this file, [MentionEditorController] and `util/mentions.dart`
+/// so it can be swapped without touching callers.
 ///
 /// Data flow is one-way (mirrors the web editor's guard): the document is seeded
 /// from [initialValue] once, then edits flow out via [onChanged]. An untouched
@@ -64,6 +69,10 @@ class WandererRichTextEditor extends StatefulWidget {
 }
 
 class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
+  /// The same for the toolbar and the suggestions replacing it, so that the
+  /// text does not move.
+  static const double _toolbarHeight = 44;
+
   // Raw command names not exposed as EditorCommand constants but registered in
   // the bundled engine (TipTap v3 StarterKit + custom Link).
   static const String _toggleUnderline = 'toggleUnderline';
@@ -71,6 +80,12 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
   static const String _unsetLink = 'unsetLink';
 
   late final EditorController _controller;
+  final _input = TiptapInputHandle();
+  MentionQuery? _mentionQuery;
+
+  /// Where the `@` sits whose suggestions the user closed.
+  int? _dismissedMention;
+
   StreamSubscription<EditorStatePayload>? _stateSub;
   Timer? _debounce;
 
@@ -81,7 +96,9 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
   @override
   void initState() {
     super.initState();
-    _controller = debugEditorControllerFactory?.call() ?? EditorController();
+    _controller =
+        debugEditorControllerFactory?.call() ??
+        (MentionEditorController()..onEditedOutsideKeyboard = _input.sync);
     // stateChangedStream is a broadcast stream, so listening alongside the
     // controller's own internal subscription is safe.
     _stateSub = _controller.editorStateStream.listen(_onEditorStateChanged);
@@ -112,11 +129,15 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
   }
 
   Future<String> _readHtml() async {
-    final html = await _controller.getHTML();
+    final html = normalizeMentionHtml(await _controller.getHTML());
     return html == '<p></p>' ? '' : html;
   }
 
-  void _onEditorStateChanged(EditorStatePayload _) {
+  void _onEditorStateChanged(EditorStatePayload state) {
+    final query = mentionQueryAt(state);
+    if (query?.from != _dismissedMention) _dismissedMention = null;
+    _mentionQuery = _dismissedMention == null ? query : null;
+
     // Refresh toolbar active-state highlighting on every transaction.
     if (mounted) setState(() {});
 
@@ -146,6 +167,7 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
     TiptapPalette.text = onSurface;
     TiptapPalette.muted = onSurface.withValues(alpha: 0.6);
     TiptapPalette.link = theme.colorScheme.primary;
+    TiptapPalette.mentionBackground = mentionBackground(theme);
     TiptapPalette.cursor = theme.colorScheme.primary;
     TiptapPalette.selectionHighlight = theme.colorScheme.primary.withValues(
       alpha: 0.25,
@@ -229,12 +251,26 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildToolbar(theme),
+        SizedBox(
+          height: _toolbarHeight,
+          child: _mentionQuery == null
+              ? _buildToolbar(theme)
+              : MentionSuggestions(
+                  query: _mentionQuery!.text,
+                  onSelected: _insertMention,
+                  onClose: () => setState(() {
+                    _dismissedMention = _mentionQuery?.from;
+                    _mentionQuery = null;
+                  }),
+                  fallback: _buildToolbar(theme),
+                ),
+        ),
         Divider(height: 1, color: theme.colorScheme.outline),
         SizedBox(
           height: widget.editorHeight,
           child: TiptapEditor(
             controller: _controller,
+            inputHandle: _input,
             placeholder: widget.placeholder,
           ),
         ),
@@ -242,8 +278,52 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
     );
   }
 
+  /// Starts a mention at the cursor, or at the end if there is none yet.
+  Future<void> _startMention() async {
+    if (!_input.hasFocus) {
+      await _controller.focus(position: 'end');
+      await _controller.getState();
+      if (!mounted) return;
+      _input.focus();
+    }
+    // Pressed again: the `@` is already there, only its suggestions were
+    // closed.
+    if (_dismissedMention != null) {
+      setState(() {
+        _dismissedMention = null;
+        _mentionQuery = mentionQueryAt(_controller.editorState);
+      });
+      return;
+    }
+    final before = charactersAtCursor(_controller.editorState).before;
+    final needsSpace = before != null && before.trim().isNotEmpty;
+    await _controller.insertText(needsSpace ? ' @' : '@');
+    await _syncKeyboard();
+  }
+
+  Future<void> _insertMention(ActorSearchResult actor) async {
+    final query = _mentionQuery;
+    if (query == null) return;
+    final after = charactersAtCursor(_controller.editorState).after;
+    final needsSpace = after == null || after.trim().isNotEmpty;
+    await _controller.insertContentAt({
+      'from': query.from,
+      'to': query.to,
+    }, '${mentionHtml(actor)}${needsSpace ? ' ' : ''}');
+    await _syncKeyboard();
+  }
+
+  /// The keyboard only knows what was typed on it, so it has to be told about
+  /// other edits once their result has arrived.
+  Future<void> _syncKeyboard() async {
+    await _controller.getState();
+    if (mounted) _input.sync();
+  }
+
   Widget _buildToolbar(ThemeData theme) {
     final l10n = AppLocalizations.of(context)!;
+    // A mention is a link to the engine, but not one to edit here.
+    final atMention = typingExtendsMention(_controller.editorState);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -300,8 +380,15 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
             theme,
             icon: FontAwesomeIcons.link,
             tooltip: l10n.link,
-            active: _markActive('link'),
-            onPressed: _openLinkDialog,
+            active: _markActive('link') && !atMention,
+            onPressed: atMention ? null : _openLinkDialog,
+          ),
+          _toolButton(
+            theme,
+            icon: FontAwesomeIcons.at,
+            tooltip: l10n.mention_someone,
+            active: false,
+            onPressed: _startMention,
           ),
         ],
       ),
@@ -313,7 +400,7 @@ class _WandererRichTextEditorState extends State<WandererRichTextEditor> {
     required FaIconData icon,
     required String tooltip,
     required bool active,
-    required VoidCallback onPressed,
+    required VoidCallback? onPressed,
   }) {
     return IconButton(
       tooltip: tooltip,

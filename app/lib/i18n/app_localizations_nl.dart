@@ -1219,6 +1219,9 @@ class AppLocalizationsNl extends AppLocalizations {
   String get bullet_list => 'Bullet list';
 
   @override
+  String get mention_someone => 'Mention someone';
+
+  @override
   String get ordered_list => 'Ordered list';
 
   @override
