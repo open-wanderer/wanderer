@@ -2937,6 +2937,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Shared by {user}. You can edit it.'**
   String shared_by_edit(String user);
+
+  /// No description provided for @export.
+  ///
+  /// In en, this message translates to:
+  /// **'Export'**
+  String get export;
+
+  /// No description provided for @export_trail.
+  ///
+  /// In en, this message translates to:
+  /// **'Export trail'**
+  String get export_trail;
+
+  /// No description provided for @export_format.
+  ///
+  /// In en, this message translates to:
+  /// **'File format'**
+  String get export_format;
+
+  /// No description provided for @export_include.
+  ///
+  /// In en, this message translates to:
+  /// **'Include'**
+  String get export_include;
+
+  /// No description provided for @export_zip_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'With photos or the summit book you get a ZIP file.'**
+  String get export_zip_hint;
+
+  /// No description provided for @needs_connection.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a connection'**
+  String get needs_connection;
+
+  /// No description provided for @export_saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Trail exported'**
+  String get export_saved;
+
+  /// No description provided for @error_exporting_trail.
+  ///
+  /// In en, this message translates to:
+  /// **'The trail could not be exported.'**
+  String get error_exporting_trail;
+
+  /// No description provided for @select_all.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get select_all;
+
+  /// No description provided for @deselect_all.
+  ///
+  /// In en, this message translates to:
+  /// **'Deselect all'**
+  String get deselect_all;
+
+  /// No description provided for @selected_of_total.
+  ///
+  /// In en, this message translates to:
+  /// **'{selected} of {total} selected'**
+  String selected_of_total(int selected, int total);
 }
 
 class _AppLocalizationsDelegate

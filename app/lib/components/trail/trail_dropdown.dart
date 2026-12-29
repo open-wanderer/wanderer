@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wanderer/actions/guard_online.dart';
 import 'package:wanderer/components/trail/map_app_sheet.dart';
+import 'package:wanderer/components/trail/trail_export_sheet.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/trail_share.dart';
@@ -40,6 +41,7 @@ enum TrailAction {
   elevation,
   lists,
   share,
+  export,
   delete,
 }
 
@@ -330,6 +332,18 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
               ),
             ),
         ],
+        if (_hasRoute) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem<TrailAction>(
+            value: TrailAction.export,
+            onTap: () => _export(l18n),
+            child: ListTile(
+              leading: const FaIcon(FontAwesomeIcons.fileExport, size: 18),
+              title: Text(l18n.export),
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+        ],
         // Hidden entirely (not disabled) when
         // `showDownloadFamily` is false -- see the comment above where it is
         // computed. This file has no tooltip-on-disabled convention, so a
@@ -537,6 +551,17 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
                   s.actor == user.actorId,
             ) ??
             false);
+  }
+
+  bool get _hasRoute =>
+      (widget.trail.gpx?.isNotEmpty ?? false) || _routeIsOnDevice;
+
+  bool get _routeIsOnDevice =>
+      widget.trail.expand?.gpxData?.isNotEmpty ?? false;
+
+  void _export(AppLocalizations l18n) {
+    if (!_routeIsOnDevice && !guardOnline(ref, l18n)) return;
+    showTrailExportSheet(context, widget.trail);
   }
 
   /// Any uploaded trail, whoever wrote it: a list refers to its trails by

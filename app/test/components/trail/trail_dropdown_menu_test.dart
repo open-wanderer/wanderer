@@ -575,4 +575,21 @@ void main() {
       );
     }
   });
+
+  testWidgets('offers to export every trail with a route', (tester) async {
+    for (final (trail, offered) in [
+      (syncedOtherAuthor.copyWith(gpx: 'track.gpx'), true),
+      (unsynced.copyWith(expand: const TrailExpand(gpxData: '<gpx/>')), true),
+      (synced.copyWith(gpx: '', expand: null), false),
+    ]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(_harness(trail));
+      await _openMenu(tester);
+      expect(
+        find.text('Export'),
+        offered ? findsOneWidget : findsNothing,
+        reason: trail.name,
+      );
+    }
+  });
 }

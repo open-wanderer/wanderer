@@ -775,5 +775,16 @@
   "dont_share": "Nicht teilen",
   "error_sharing_trails": "Die Liste wurde gespeichert, aber die Routen konnten nicht geteilt werden.",
   "shared_by_view": "Von {user} geteilt. Du kannst sie ansehen.",
-  "shared_by_edit": "Von {user} geteilt. Du kannst sie bearbeiten."
+  "shared_by_edit": "Von {user} geteilt. Du kannst sie bearbeiten.",
+  "export": "Exportieren",
+  "export_trail": "Route exportieren",
+  "export_format": "Dateiformat",
+  "export_include": "Einschließen",
+  "export_zip_hint": "Mit Fotos oder Gipfelbuch erhältst du eine ZIP-Datei.",
+  "needs_connection": "Braucht eine Verbindung",
+  "export_saved": "Route exportiert",
+  "error_exporting_trail": "Die Route konnte nicht exportiert werden.",
+  "select_all": "Alle auswählen",
+  "deselect_all": "Alle abwählen",
+  "selected_of_total": "{selected} von {total} ausgewählt"
 }

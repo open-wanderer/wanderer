@@ -40,6 +40,10 @@ List<TimelineRow> timelineRows(List<FeedItem> items) {
 
 final _videoRegex = RegExp(r'\.(mp4|webm|ogg|mov)$', caseSensitive: false);
 
+/// Whether the photo or file name [name] is a video. The app can't play them,
+/// and there are no thumbnails of them.
+bool isVideoFile(String name) => _videoRegex.hasMatch(name);
+
 /// The photos of a post with the chosen [cover] first and the others in their
 /// order. Videos are left out, as the app has no player for them.
 List<String> coverFirst(List<String> photos, int cover) {
@@ -48,5 +52,5 @@ List<String> coverFirst(List<String> photos, int cover) {
     for (final (i, photo) in photos.indexed)
       if (i != cover || cover <= 0) photo,
   ];
-  return ordered.where((photo) => !_videoRegex.hasMatch(photo)).toList();
+  return ordered.where((photo) => !isVideoFile(photo)).toList();
 }

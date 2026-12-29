@@ -1691,4 +1691,40 @@ class AppLocalizationsPl extends AppLocalizations {
   String shared_by_edit(String user) {
     return 'Shared by $user. You can edit it.';
   }
+
+  @override
+  String get export => 'Export';
+
+  @override
+  String get export_trail => 'Export trail';
+
+  @override
+  String get export_format => 'File format';
+
+  @override
+  String get export_include => 'Include';
+
+  @override
+  String get export_zip_hint =>
+      'With photos or the summit book you get a ZIP file.';
+
+  @override
+  String get needs_connection => 'Needs a connection';
+
+  @override
+  String get export_saved => 'Trail exported';
+
+  @override
+  String get error_exporting_trail => 'The trail could not be exported.';
+
+  @override
+  String get select_all => 'Select all';
+
+  @override
+  String get deselect_all => 'Deselect all';
+
+  @override
+  String selected_of_total(int selected, int total) {
+    return '$selected of $total selected';
+  }
 }
