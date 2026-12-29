@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
 import 'package:wanderer/components/base/wanderer_button.dart';
@@ -174,22 +177,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         // So that a short profile can still be pulled to refresh.
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverAppBar(
-            pinned: true,
-            surfaceTintColor: Theme.of(context).colorScheme.surface,
-            centerTitle: false,
-            titleSpacing: isOwn ? 16 : 0,
-            title: _CollapsedTitle(
-              actor: actor,
-              scrollController: _scrollController,
-            ),
+          _ProfileHeader(
+            actor: actor,
+            isOwn: isOwn,
             actions: _actionButtons(actor),
           ),
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             sliver: SliverList.list(
               children: [
-                _Identity(actor: actor),
                 if (h != null) ...[
                   const SizedBox(height: 10),
                   _Counts(actor: actor, handle: h, remoteHandle: remoteHandle),
@@ -254,112 +250,296 @@ String _fullHandle(Actor actor) {
 }
 
 // ---------------------------------------------------------------------------
-// Header — name in the app bar once scrolled, and the identity below it
+// Header — avatar, name and handle that move into the app bar while scrolling
 // ---------------------------------------------------------------------------
 
-/// The avatar and name in the app bar, faded in while the ones of [_Identity]
-/// scroll out below it.
-class _CollapsedTitle extends StatelessWidget {
+/// The app bar with the identity below it. The scroll offset drives the
+/// transition, so it follows the finger in both directions.
+class _ProfileHeader extends StatelessWidget {
   final Actor actor;
-  final ScrollController scrollController;
+  final bool isOwn;
+  final List<Widget> actions;
 
-  const _CollapsedTitle({required this.actor, required this.scrollController});
-
-  static const _fadeStart = 40.0;
-  static const _fadeRange = 24.0;
+  const _ProfileHeader({
+    required this.actor,
+    required this.isOwn,
+    required this.actions,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AnimatedBuilder(
-      animation: scrollController,
-      builder: (context, child) {
-        final offset = scrollController.positions.length == 1
-            ? scrollController.offset
-            : 0.0;
-        final opacity = ((offset - _fadeStart) / _fadeRange).clamp(0.0, 1.0);
-        // An invisible title is left out of the semantics tree as well.
-        return Opacity(opacity: opacity, child: child);
+    final surface = Theme.of(context).colorScheme.surface;
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final layout = _IdentityLayout(
+          context,
+          actor: actor,
+          width: constraints.crossAxisExtent,
+          hasLeading: ModalRoute.of(context)?.impliesAppBarDismissal ?? false,
+          actionsWidth: isOwn ? 2 * kMinInteractiveDimension : _pageInset,
+        );
+        return SliverAppBar(
+          pinned: true,
+          surfaceTintColor: surface,
+          expandedHeight: kToolbarHeight + layout.height,
+          flexibleSpace: _Identity(actor: actor, layout: layout),
+          actions: actions,
+        );
       },
-      // Two lines fill the bar already. The page shows the same names at the
-      // full text size.
-      child: MediaQuery.withClampedTextScaling(
-        maxScaleFactor: 1.1,
-        child: Row(
-          children: [
-            ActorAvatar.fromActor(actor: actor, radius: 16),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    actor.preferredUsername,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyLarge!.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    _fullHandle(actor),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium!.copyWith(
-                      fontWeight: FontWeight.normal,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
+  }
+}
+
+const _pageInset = 16.0;
+
+/// A text of the identity: how it is laid out on the page, and how far it
+/// shrinks on its way into the app bar.
+class _IdentityText {
+  final String text;
+  final TextStyle style;
+  final TextScaler scaler;
+  final double width;
+
+  /// Scale in the app bar relative to the page.
+  final double endScale;
+
+  late final double height;
+  late final double lineHeight;
+
+  /// Whether the text takes one line on the page and also fits the app bar.
+  /// Otherwise the bar shows a shortened version.
+  late final bool fits;
+
+  _IdentityText(
+    this.text, {
+    required this.style,
+    required this.scaler,
+    required this.width,
+    required double endFontSize,
+    required this.endWidth,
+  }) : endScale =
+           scaler.clamp(maxScaleFactor: 1.1).scale(endFontSize) /
+           scaler.scale(style.fontSize!) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+    )..layout(maxWidth: width);
+    height = painter.height;
+    lineHeight = painter.preferredLineHeight;
+    fits =
+        painter.computeLineMetrics().length == 1 &&
+        painter.width * endScale <= endWidth;
+    painter.dispose();
+  }
+
+  /// The width left for it in the app bar.
+  final double endWidth;
+}
+
+/// Sizes and positions of the identity at both ends of the transition. The
+/// app bar has to know the height before it lays out its content.
+class _IdentityLayout {
+  static const avatarRadius = 32.0;
+  static const endAvatarRadius = 16.0;
+  static const _gap = 16.0;
+  static const _lineGap = 2.0;
+
+  late final _IdentityText name;
+  late final _IdentityText handle;
+  late final _IdentityText joined;
+
+  late final double height;
+  late final double endLeft;
+
+  double get textLeft => _pageInset + 2 * avatarRadius + _gap;
+  double get endTextLeft => endLeft + 2 * endAvatarRadius + _gap;
+
+  // Vertical positions, measured from the top of the toolbar.
+  double get avatarTop => kToolbarHeight + height / 2 - avatarRadius;
+  double get endAvatarTop => kToolbarHeight / 2 - endAvatarRadius;
+  double get nameTop => kToolbarHeight + (height - _textHeight) / 2;
+  double get handleTop => nameTop + name.height + _lineGap;
+  double get joinedTop => handleTop + handle.height + _lineGap;
+  double get endNameTop =>
+      (kToolbarHeight -
+          name.lineHeight * name.endScale -
+          handle.lineHeight * handle.endScale) /
+      2;
+  double get endHandleTop => endNameTop + name.lineHeight * name.endScale;
+
+  double get _textHeight =>
+      name.height + handle.height + joined.height + 2 * _lineGap;
+
+  _IdentityLayout(
+    BuildContext context, {
+    required Actor actor,
+    required double width,
+    required bool hasLeading,
+    required double actionsWidth,
+  }) {
+    final locale = Localizations.localeOf(context).toString();
+    final joinedDate = DateFormat.yMMMM(locale).format(actor.created);
+    final scaler = MediaQuery.textScalerOf(context);
+    final base = Theme.of(context).textTheme.bodyMedium!;
+    final muted = base.copyWith(
+      fontSize: 14,
+      color: timelineMutedColor(context),
+    );
+
+    endLeft = hasLeading ? kToolbarHeight : _pageInset;
+
+    _IdentityText text(String text, TextStyle style, double endFontSize) =>
+        _IdentityText(
+          text,
+          // `Text` applies the system's bold setting by itself; the
+          // measurement has to include it too.
+          style: MediaQuery.boldTextOf(context)
+              ? style.copyWith(fontWeight: FontWeight.bold)
+              : style,
+          scaler: scaler,
+          width: math.max(0, width - textLeft - _pageInset),
+          endFontSize: endFontSize,
+          endWidth: math.max(0, width - endTextLeft - actionsWidth),
+        );
+
+    name = text(
+      actor.username,
+      base.copyWith(fontSize: 24, height: 1.15, fontWeight: FontWeight.w700),
+      16,
+    );
+    handle = text(_fullHandle(actor), muted, 12);
+    joined = text(
+      '${AppLocalizations.of(context)!.joined} $joinedDate',
+      muted,
+      14,
+    );
+    height = math.max(2 * avatarRadius, _textHeight);
   }
 }
 
 class _Identity extends StatelessWidget {
   final Actor actor;
-  const _Identity({required this.actor});
+  final _IdentityLayout layout;
+
+  const _Identity({required this.actor, required this.layout});
 
   @override
   Widget build(BuildContext context) {
-    final locale = Localizations.localeOf(context).toString();
-    final joinedDate = DateFormat.yMMMM(locale).format(actor.created);
-    final muted = TextStyle(fontSize: 14, color: timelineMutedColor(context));
+    final settings = context
+        .dependOnInheritedWidgetOfExactType<FlexibleSpaceBarSettings>()!;
+    final scrolled = settings.maxExtent - settings.currentExtent;
+    // 0 on the page, 1 in the app bar.
+    final t = (scrolled / layout.height).clamp(0.0, 1.0);
+    final top = MediaQuery.paddingOf(context).top;
 
-    return Row(
+    Offset at(double left, double y, double endLeft, double endY) =>
+        Offset(lerpDouble(left, endLeft, t)!, top + lerpDouble(y, endY, t)!);
+
+    final joinedOpacity = (1 - t * 2.5).clamp(0.0, 1.0);
+
+    return Stack(
+      clipBehavior: Clip.hardEdge,
       children: [
-        ActorAvatar.fromActor(actor: actor, radius: 32),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  actor.username,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    height: 1.15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(_fullHandle(actor), style: muted),
-              const SizedBox(height: 2),
-              Text(
-                '${AppLocalizations.of(context)!.joined} $joinedDate',
-                style: muted,
-              ),
-            ],
+        _moved(
+          at(_pageInset, layout.avatarTop, layout.endLeft, layout.endAvatarTop),
+          scale: lerpDouble(
+            1,
+            _IdentityLayout.endAvatarRadius / _IdentityLayout.avatarRadius,
+            t,
+          )!,
+          child: ActorAvatar.fromActor(
+            actor: actor,
+            radius: _IdentityLayout.avatarRadius,
+          ),
+        ),
+        _text(
+          layout.name,
+          at(
+            layout.textLeft,
+            layout.nameTop,
+            layout.endTextLeft,
+            layout.endNameTop,
+          ),
+          t,
+          header: true,
+        ),
+        _text(
+          layout.handle,
+          at(
+            layout.textLeft,
+            layout.handleTop,
+            layout.endTextLeft,
+            layout.endHandleTop,
+          ),
+          t,
+        ),
+        // Has no place in the app bar: scrolls along and fades out.
+        _moved(
+          Offset(layout.textLeft, top + layout.joinedTop - scrolled),
+          child: Opacity(
+            opacity: joinedOpacity,
+            child: SizedBox(
+              width: layout.joined.width,
+              child: Text(layout.joined.text, style: layout.joined.style),
+            ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _moved(Offset offset, {double scale = 1, required Widget child}) =>
+      Positioned(
+        left: offset.dx,
+        top: offset.dy,
+        child: Transform.scale(
+          scale: scale,
+          alignment: Alignment.topLeft,
+          child: child,
+        ),
+      );
+
+  Widget _text(
+    _IdentityText text,
+    Offset offset,
+    double t, {
+    bool header = false,
+  }) {
+    final full = SizedBox(
+      width: text.width,
+      child: Text(text.text, style: text.style),
+    );
+    // Both versions share position and scale, so their first line lines up
+    // while one fades into the other.
+    final shortened = ((t - 0.3) / 0.4).clamp(0.0, 1.0);
+    return _moved(
+      offset,
+      scale: lerpDouble(1, text.endScale, t)!,
+      child: Semantics(
+        header: header,
+        label: text.text,
+        excludeSemantics: true,
+        child: text.fits
+            ? full
+            : Stack(
+                children: [
+                  Opacity(opacity: 1 - shortened, child: full),
+                  Opacity(
+                    opacity: shortened,
+                    child: SizedBox(
+                      width: text.endWidth / text.endScale,
+                      child: Text(
+                        text.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.style,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }
