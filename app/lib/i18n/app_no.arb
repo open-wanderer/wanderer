@@ -243,6 +243,26 @@
       }
     }
   },
+  "forgot_password": "Forgot your password?",
+  "forgot_password_text": "We will send a link to your email address that lets you set a new password.",
+  "forgot_password_send": "Send link",
+  "forgot_password_error": "The email could not be requested. Check your connection and try again.",
+  "forgot_password_sent_title": "Check your inbox",
+  "forgot_password_sent_text": "If there is an account for {email} on {server}, you will get an email shortly. Open the link in it to set a new password, then log in here.",
+  "@forgot_password_sent_text": {
+    "description": "Shown after requesting a password reset. The server does not reveal whether the account exists, so this must not claim that an email was sent.",
+    "placeholders": {
+      "email": {
+        "type": "String"
+      },
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "forgot_password_sent_hint": "Nothing arrived? Check your spam folder. If it is not there either, ask the administrator of your server.",
+  "forgot_password_other_address": "Use another address",
+  "back_to_login": "Back to login",
   "login": "Logg inn",
   "logout": "Logg ut",
   "longitude": "Lengdegrad",
