@@ -12,6 +12,7 @@ import 'package:wanderer/provider/route_anchor_provider.dart';
 import 'package:wanderer/util/gpx/conversion.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
 import 'package:wanderer/util/gpx/route_anchor_marks.dart';
+import 'package:wanderer/util/route/planned_leg_points.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
 
 // Tests for the pure handoff helpers (no network/navigation), plus
@@ -824,6 +825,79 @@ void main() {
       expect(gpx.trks.single.trksegs, hasLength(2));
       expect(anchorsFromTrack(gpx), hasLength(3));
       expect(gpx.trks.single.trksegs.first.trkpts.first.ele, isNull);
+    });
+
+    testWidgets('the stored file carries the planned duration as 1970 times', (
+      tester,
+    ) async {
+      final ref = await _pumpHeightRef(
+        tester,
+        (shape) => List<num>.filled(shape.length, 500),
+      );
+      await _seedRoute(tester, ref, _twoLegRoute);
+      final planned = ref.read(routeAnchorsProvider).estimatedDurationSeconds;
+
+      final gpx = (await tester.runAsync(() => buildFinalPlannedGpx(ref)))!;
+      final parsed = parseGpxSafely(serializePlannedRoute(gpx));
+
+      final times = [for (final p in parsed.allWaypoints) p.time!.toUtc()];
+      expect(times.first, DateTime.utc(1970));
+      for (var i = 1; i < times.length; i++) {
+        expect(times[i].isBefore(times[i - 1]), isFalse);
+      }
+      expect(planned, greaterThan(0));
+      expect(
+        computeTrailMetrics(parsed).durationMs,
+        closeTo(planned * 1000, 2),
+      );
+      expect(trailFromGpx(parsed).date, isNull);
+    });
+
+    testWidgets('straight legs keep their duration, and saving again adds no '
+        'more points', (tester) async {
+      final ref = await _pumpHeightRef(
+        tester,
+        (shape) => List<num>.filled(shape.length, 500),
+      );
+      const a = ml.Geographic(lat: 47, lon: 9);
+      const b = ml.Geographic(lat: 47.01, lon: 9);
+      const c = ml.Geographic(lat: 47.02, lon: 9);
+      await _seedRoute(tester, ref, [
+        [a, b],
+        [b, c],
+      ]);
+      final planned = ref.read(routeAnchorsProvider).estimatedDurationSeconds;
+
+      final first = (await tester.runAsync(() => buildFinalPlannedGpx(ref)))!;
+      final parsed = parseGpxSafely(serializePlannedRoute(first));
+      expect(
+        computeTrailMetrics(parsed).durationMs,
+        closeTo(planned * 1000, 2),
+      );
+      final anchors = anchorsFromTrack(parsed);
+      expect([for (final p in anchors) p.lat], [47, 47.01, 47.02]);
+
+      await _seedRoute(tester, ref, segmentPolylinesFromTrack(parsed, anchors));
+      final second = (await tester.runAsync(() => buildFinalPlannedGpx(ref)))!;
+      expect(second.allPoints, hasLength(first.allPoints.length));
+    });
+
+    test('a straight leg across the 180th meridian stays on the short way', () {
+      final leg = timedLegPoints(
+        points: const [
+          ml.Geographic(lat: 0, lon: 179.9),
+          ml.Geographic(lat: 0, lon: -179.9),
+        ],
+        elevations: const [100, 200],
+        start: DateTime.utc(1970),
+        seconds: 60,
+        isLast: false,
+      );
+
+      expect(leg, hasLength(2));
+      expect(leg.last.lon, closeTo(-179.902, 1e-6));
+      expect(leg.last.ele, closeTo(199, 1e-9));
+      expect(leg.last.time, DateTime.utc(1970, 1, 1, 0, 1));
     });
 
     // Regression: a 0-point leg fell through to `legPoints[i].length`
