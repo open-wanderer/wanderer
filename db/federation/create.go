@@ -215,6 +215,12 @@ func CreateCommentActivity(app core.App, ctx context.Context, comment *core.Reco
 	}
 	recipients = append(recipients, instanceInboxes...)
 
+	// A local trail author is not addressed, but the in-process delivery is
+	// what notifies them.
+	if commentTrailAuthor.GetBool("is_local") && commentTrailAuthor.Id != commentAuthor.Id {
+		recipients = append(recipients, commentTrailAuthor.GetString("inbox"))
+	}
+
 	return PostActivity(app, commentAuthor, activity, recipients)
 
 }
@@ -485,7 +491,7 @@ func ProcessCreateOrUpdateActivity(app core.App, actor *core.Record, recipient *
 	default:
 		// Unchanged fallback: anything else is treated as a comment, which is
 		// what lets replies from other ActivityPub software be accepted.
-		err = processCreateOrUpdateCommentActivity(activity, app, actor)
+		err = processCreateOrUpdateCommentActivity(activity, app, actor, recipient)
 	}
 
 	if err != nil {
@@ -568,7 +574,7 @@ func inboundCommentIsPublic(activity pub.Activity, object *pub.Object) bool {
 	return false
 }
 
-func processCreateOrUpdateCommentActivity(activity pub.Activity, app core.App, actor *core.Record) error {
+func processCreateOrUpdateCommentActivity(activity pub.Activity, app core.App, actor *core.Record, recipient *core.Record) error {
 
 	commentObject, err := pub.ToObject(activity.Object)
 	if err != nil {
@@ -578,7 +584,10 @@ func processCreateOrUpdateCommentActivity(activity pub.Activity, app core.App, a
 		return fmt.Errorf("comment is not publicly addressed")
 	}
 	if actor.GetBool("is_local") {
-		return nil
+		// A local author's comment is already stored; delivering it to a local
+		// inbox only notifies that inbox's account.
+		return notifyLocalRecipient(app, actor, recipient, activity, commentObject, util.CommentMention, util.TrailComment,
+			map[string]string{"comment": commentObject.Content.First().Value.String()})
 	}
 	if err := validateInboundObjectAuthor(actor, commentObject); err != nil {
 		return err
@@ -677,6 +686,45 @@ func processCreateOrUpdateCommentActivity(activity pub.Activity, app core.App, a
 	return nil
 }
 
+// notifyLocalRecipient notifies the account whose inbox a local author's
+// comment or summit log reached, if the object mentions them or was created on
+// their trail. The activity is delivered to each inbox once, so every account
+// is only told about itself.
+func notifyLocalRecipient(app core.App, actor, recipient *core.Record, activity pub.Activity, object *pub.Object, mentionType, createType util.NotificationType, metadata map[string]string) error {
+	if recipient == nil || recipient.Id == actor.Id || isLocalInstanceRecipient(recipient) || object.InReplyTo == nil {
+		return nil
+	}
+
+	trail, err := app.FindFirstRecordByData("trails", "iri", object.InReplyTo.GetLink().String())
+	if err != nil {
+		return err
+	}
+	trailAuthor, err := app.FindRecordById("activitypub_actors", trail.GetString("author"))
+	if err != nil {
+		return err
+	}
+
+	metadata["trail_id"] = trail.Id
+	metadata["trail_name"] = trail.GetString("name")
+	metadata["trail_author"] = fmt.Sprintf("@%s@%s", trailAuthor.GetString("preferred_username"), trailAuthor.GetString("domain"))
+	send := func(typ util.NotificationType) error {
+		return util.SendNotification(app, util.Notification{Type: typ, Metadata: metadata, Author: actor.Id}, recipient)
+	}
+
+	var mentionErr, createErr error
+	for _, t := range object.Tag {
+		mention, ok := t.(*pub.Mention)
+		if ok && mention.Href.String() == recipient.GetString("iri") {
+			mentionErr = send(mentionType)
+			break
+		}
+	}
+	if activity.Type == pub.CreateType && trailAuthor.Id == recipient.Id {
+		createErr = send(createType)
+	}
+	return errors.Join(mentionErr, createErr)
+}
+
 func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App, actor *core.Record, recipient *core.Record) error {
 	logObject, err := pub.ToObject(activity.Object)
 	if err != nil {
@@ -684,8 +732,11 @@ func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App,
 	}
 	if actor.GetBool("is_local") {
 		// A local author's log is already stored; delivering it to a local
-		// follower only adds it to that follower's feed.
-		return insertSummitLogIntoFeed(app, actor, recipient, logObject.ID.String())
+		// inbox only adds it to that account's feed and notifies them.
+		return errors.Join(
+			insertSummitLogIntoFeed(app, actor, recipient, logObject.ID.String()),
+			notifyLocalRecipient(app, actor, recipient, activity, logObject, util.SummitLogMention, util.SummitLogCreate, map[string]string{}),
+		)
 	}
 	if err := validateInboundObjectAuthor(actor, logObject); err != nil {
 		return err
