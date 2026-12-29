@@ -62,7 +62,7 @@ Future<RouteTravelBucket?> showTravelProfileSheet(BuildContext context) {
 }
 
 /// A tappable travel-bucket card, styled to match
-/// [TrailSourceSelectScreen]'s `_SourceActionCard` family. Kept
+/// [CreateScreen]'s `_SourceActionCard` family. Kept
 /// self-contained rather than importing that private widget. Accepts a
 /// pre-resolved [icon] widget so it can host either a category icon or a
 /// hardcoded fallback.

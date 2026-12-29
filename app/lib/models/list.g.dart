@@ -13,10 +13,17 @@ _ListExpand _$ListExpandFromJson(Map<String, dynamic> json) => _ListExpand(
   author: json['author'] == null
       ? null
       : Actor.fromJson(json['author'] as Map<String, dynamic>),
+  listShareViaList: (json['list_share_via_list'] as List<dynamic>?)
+      ?.map((e) => ListShare.fromJson(e as Map<String, dynamic>))
+      .toList(),
 );
 
 Map<String, dynamic> _$ListExpandToJson(_ListExpand instance) =>
-    <String, dynamic>{'trails': instance.trails, 'author': instance.author};
+    <String, dynamic>{
+      'trails': instance.trails,
+      'author': instance.author,
+      'list_share_via_list': instance.listShareViaList,
+    };
 
 _WandererList _$WandererListFromJson(Map<String, dynamic> json) =>
     _WandererList(

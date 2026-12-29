@@ -50,7 +50,7 @@ final class ListNotifierProvider
   }
 }
 
-String _$listNotifierHash() => r'17f924ea84b15c7c98fffff0f776df403d70207d';
+String _$listNotifierHash() => r'b344783e92a3f28d6f0b5c49d96aac61a0980fc9';
 
 final class ListNotifierFamily extends $Family
     with

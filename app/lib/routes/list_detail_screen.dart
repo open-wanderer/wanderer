@@ -1,3 +1,4 @@
+import 'package:wanderer/components/list/list_dropdown.dart';
 import 'package:wanderer/components/map/map_ui_controls.dart';
 import 'package:duration/duration.dart';
 import 'package:flutter/material.dart';
@@ -96,6 +97,9 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
             ),
           ),
         ),
+        actions: [
+          if (listAsync.value case final list?) ListDropdown(list: list),
+        ],
         backgroundColor: theme.colorScheme.surface.withValues(
           alpha: _appBarOpacity,
         ),

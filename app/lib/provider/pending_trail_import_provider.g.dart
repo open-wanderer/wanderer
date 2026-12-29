@@ -9,7 +9,7 @@ part of 'pending_trail_import_provider.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 /// Path of a trail file handed to the app by the OS ("Open with" or the share
-/// sheet), waiting for `TrailSourceSelectScreen` to import it.
+/// sheet), waiting for `CreateScreen` to import it.
 ///
 /// The router's post-splash redirect reads this to land on `/trail/create`
 /// instead of `/map`, so an inbound file goes through the same screen and
@@ -21,7 +21,7 @@ part of 'pending_trail_import_provider.dart';
 final pendingTrailImportProvider = PendingTrailImportProvider._();
 
 /// Path of a trail file handed to the app by the OS ("Open with" or the share
-/// sheet), waiting for `TrailSourceSelectScreen` to import it.
+/// sheet), waiting for `CreateScreen` to import it.
 ///
 /// The router's post-splash redirect reads this to land on `/trail/create`
 /// instead of `/map`, so an inbound file goes through the same screen and
@@ -31,7 +31,7 @@ final pendingTrailImportProvider = PendingTrailImportProvider._();
 final class PendingTrailImportProvider
     extends $NotifierProvider<PendingTrailImport, String?> {
   /// Path of a trail file handed to the app by the OS ("Open with" or the share
-  /// sheet), waiting for `TrailSourceSelectScreen` to import it.
+  /// sheet), waiting for `CreateScreen` to import it.
   ///
   /// The router's post-splash redirect reads this to land on `/trail/create`
   /// instead of `/map`, so an inbound file goes through the same screen and
@@ -69,7 +69,7 @@ String _$pendingTrailImportHash() =>
     r'82a94aa47b9ccb1d91593c1d1828bde90fb0090f';
 
 /// Path of a trail file handed to the app by the OS ("Open with" or the share
-/// sheet), waiting for `TrailSourceSelectScreen` to import it.
+/// sheet), waiting for `CreateScreen` to import it.
 ///
 /// The router's post-splash redirect reads this to land on `/trail/create`
 /// instead of `/map`, so an inbound file goes through the same screen and

@@ -6,7 +6,7 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/pending_trail_import_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
-import 'package:wanderer/routes/trail_source_select_screen.dart';
+import 'package:wanderer/routes/create_screen.dart';
 
 class _FakeOnlineStatus extends OnlineStatus {
   @override
@@ -38,7 +38,7 @@ Future<ProviderContainer> _pump(
     routes: [
       GoRoute(
         path: '/trail/create',
-        builder: (context, state) => const TrailSourceSelectScreen(),
+        builder: (context, state) => const CreateScreen(),
       ),
       GoRoute(
         path: '/other',
@@ -95,9 +95,7 @@ void main() {
     tester,
   ) async {
     final container = await _pump(tester);
-    GoRouter.of(
-      tester.element(find.byType(TrailSourceSelectScreen)),
-    ).push('/other');
+    GoRouter.of(tester.element(find.byType(CreateScreen))).push('/other');
     await tester.pumpAndSettle();
 
     container.read(pendingTrailImportProvider.notifier).set(_inboundPath);

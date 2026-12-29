@@ -21,16 +21,15 @@ import 'package:wanderer/models/route_travel_bucket.dart';
 import 'package:wanderer/services/tracelet_position_source.dart';
 import 'package:wanderer/actions/import_trail_file.dart';
 
-class TrailSourceSelectScreen extends ConsumerStatefulWidget {
-  const TrailSourceSelectScreen({super.key});
+/// Behind the plus button: where a new trail comes from, or a new list.
+class CreateScreen extends ConsumerStatefulWidget {
+  const CreateScreen({super.key});
 
   @override
-  ConsumerState<TrailSourceSelectScreen> createState() =>
-      _TrailSourceSelectScreenState();
+  ConsumerState<CreateScreen> createState() => _CreateScreenState();
 }
 
-class _TrailSourceSelectScreenState
-    extends ConsumerState<TrailSourceSelectScreen> {
+class _CreateScreenState extends ConsumerState<CreateScreen> {
   bool _importLoading = false;
   bool _plannerLoading = false;
   bool _recorderLoading = false;
@@ -49,7 +48,7 @@ class _TrailSourceSelectScreenState
   /// GPS-recording session — without this, `NavigationScreen` has no
   /// `response.shape` to derive a map center from and would briefly open at
   /// `Geographic(0, 0)`. `_recorderLoading` drives the card's spinner and
-  /// disables all three source cards for the duration, matching
+  /// disables all cards for the duration, matching
   /// `_openPlanner`/`_importGpx`'s existing loading-flag pattern.
   Future<void> _openRecorder(AppLocalizations l10n) async {
     if (_recorderLoading) return;
@@ -234,7 +233,7 @@ class _TrailSourceSelectScreenState
       });
     });
 
-    // Any in-flight action disables all three cards, so a second tap cannot
+    // Any in-flight action disables all cards, so a second tap cannot
     // race the first.
     final busy = _importLoading || _plannerLoading || _recorderLoading;
 
@@ -242,7 +241,7 @@ class _TrailSourceSelectScreenState
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.new_trail),
+        title: Text(l10n.create),
         automaticallyImplyLeading: false,
       ),
       body: ListView(
@@ -254,6 +253,7 @@ class _TrailSourceSelectScreenState
           MediaQuery.paddingOf(context).bottom + 24,
         ),
         children: [
+          _SectionTitle(l10n.new_trail),
           _SourceActionCard(
             icon: FontAwesomeIcons.route,
             title: l10n.trail_source_planner,
@@ -277,10 +277,30 @@ class _TrailSourceSelectScreenState
             isLoading: _importLoading,
             onTap: busy ? null : () => _importGpx(l10n),
           ),
+          const SizedBox(height: 16),
+          _SectionTitle(l10n.new_list),
+          _SourceActionCard(
+            icon: FontAwesomeIcons.list,
+            title: l10n.create_list,
+            description: l10n.create_list_description,
+            onTap: networkBlocked ? null : () => context.push('/list/create'),
+          ),
         ],
       ),
     );
   }
+}
+
+class _SectionTitle extends StatelessWidget {
+  final String text;
+
+  const _SectionTitle(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+    child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+  );
 }
 
 class _SourceActionCard extends StatelessWidget {

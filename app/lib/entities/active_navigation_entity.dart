@@ -34,7 +34,7 @@ class ActiveNavigationEntity {
 
   /// Nullable, `rec`-specific — the Valhalla costing string (`'pedestrian'`
   /// or `'bicycle'`) chosen via `showTravelProfileSheet` at record start
-  /// (`trail_source_select_screen.dart`'s `_openRecorder`). Persisted so a
+  /// (`create_screen.dart`'s `_openRecorder`). Persisted so a
   /// resumed-after-kill recording keeps the user's chosen profile for
   /// "Follow roads" instead of silently falling back to pedestrian. Null for
   /// `nav` sessions (costing there is derived from the trail's category
