@@ -463,9 +463,9 @@
   "username": "Nombre de usuario",
   "username_not_unique": "Este nombre de usuario ya está en uso. Prueba con otro.",
   "visibilty_status": "Estado de visibilidad",
-  "web": "Web",
+  "web": "App and web",
   "@web": {
-    "description": "Noun naming a notification delivery channel: notifications shown in the web app, as opposed to push notifications on the phone. Appears as a toggle label under each notification type."
+    "description": "Noun naming a notification delivery channel: notifications listed in the app and on the web, as opposed to those sent by email. Appears as a toggle label under each notification type."
   },
   "waypoints": "{n, plural, =1 {Punto de Interés} other {Puntos de Interés}}",
   "@waypoints": {
@@ -907,5 +907,154 @@
   "error_loading_list": "The list could not be loaded.",
   "error_deleting_list": "Error deleting list",
   "delete_list_confirm": "Do you really want to delete this list? The trails in the list will still be available.",
-  "discard_list_confirm": "Discard your changes to this list?"
+  "discard_list_confirm": "Discard your changes to this list?",
+  "no_notifications": "No notifications",
+  "mark_all_as_read": "Mark all as read",
+  "notification_unread": "Unread",
+  "error_marking_notifications": "Not all notifications could be marked as read.",
+  "offline_notifications_body": "Your notifications will show up here once you are back online.",
+  "notification_trail_share": "{user} shared a trail with you",
+  "@notification_trail_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_list_share": "{user} shared a list with you",
+  "@notification_list_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_new_follower": "You have a new follower",
+  "notification_trail_comment": "{user} left a comment on your trail \"{trail}\"",
+  "@notification_trail_comment": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_trail_like": "{user} liked your trail \"{trail}\"",
+  "@notification_trail_like": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_summit_log_create": "{user} created a summit log on your trail \"{trail}\"",
+  "@notification_summit_log_create": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_comment_mention": "{user} mentioned you in a comment",
+  "@notification_comment_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_trail_mention": "{user} mentioned you in a trail",
+  "@notification_trail_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_summit_log_mention": "{user} mentioned you in a summit log",
+  "@notification_summit_log_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_unknown": "New notification from {user}",
+  "@notification_unknown": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "share_trail": "Share trail",
+  "share_list": "Share list",
+  "share_search_hint": "Name or @user@server",
+  "share_nobody_found": "Nobody else found",
+  "shared_with": "Shared with",
+  "not_shared": "Not shared with anyone",
+  "can_view": "Can view",
+  "can_edit": "Can edit",
+  "share_remote_view_only": "People on other servers can only view.",
+  "share_trail_must_be_public": "A trail must be public to be shared with people on other servers.",
+  "share_list_must_be_public": "A list must be public to be shared with people on other servers.",
+  "share_list_info": "Sharing a list also shares your private trails in it with people on your server. People on other servers only see public trails.",
+  "stop_sharing_confirm": "Stop sharing with {user}?",
+  "@stop_sharing_confirm": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "stop_sharing_list_note": "Trails that were shared along with the list stay shared.",
+  "public_access": "Public access",
+  "link_access_limited": "Limited",
+  "link_access_limited_description": "Only people with access can open the link",
+  "link_access_everyone": "Everyone with the link",
+  "link_access_everyone_description": "Anyone on the internet who has the link can see this trail",
+  "share_public_hint": "This is public: everyone can open the link.",
+  "share_list_private_hint": "Only people with access can open the link.",
+  "link_copied": "Link copied",
+  "error_sharing": "The change could not be saved.",
+  "error_loading_shares": "Could not load who this is shared with.",
+  "error_sharing_list_trails": "The list is shared, but not all of your private trails in it.",
+  "share_new_trails_confirm": "{count, plural, =1 {{names} can open this list, but not the private trail you are adding. Share the trail as well?} other {{names} can open this list, but not the {count} private trails you are adding. Share the trails as well?}}",
+  "@share_new_trails_confirm": {
+    "description": "Asked when adding private trails to a shared list. {names} is one or more names. Answered with 'Don't share' or 'Share'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "dont_share": "Don't share",
+  "error_sharing_trails": "The list was saved, but the trails could not be shared.",
+  "shared_by_view": "Shared by {user}. You can view it.",
+  "@shared_by_view": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "shared_by_edit": "Shared by {user}. You can edit it.",
+  "@shared_by_edit": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  }
 }
