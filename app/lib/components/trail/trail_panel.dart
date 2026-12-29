@@ -47,11 +47,15 @@ class TrailPanel extends ConsumerWidget {
     required this.trail,
     required this.scrollController,
     this.availableOffline = false,
+    this.showComments = false,
   });
 
   final Trail trail;
   final bool availableOffline;
   final ScrollController scrollController;
+
+  /// Starts on the comments tab, when there is one.
+  final bool showComments;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -227,6 +231,7 @@ class TrailPanel extends ConsumerWidget {
 
     return DefaultTabController(
       length: showsServerTabs ? 3 : 1,
+      initialIndex: showComments && showsServerTabs ? 2 : 0,
       child: SingleChildScrollView(
         controller: scrollController,
         child: Column(
@@ -540,6 +545,7 @@ class _TabContentState extends State<_TabContent> {
       _controller?.removeListener(_onTabChanged);
       _controller = controller;
       _controller!.addListener(_onTabChanged);
+      _index = controller.index;
     }
   }
 

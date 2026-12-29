@@ -897,7 +897,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get visibilty_status => 'Sichtbarkeit';
 
   @override
-  String get web => 'Web';
+  String get web => 'App und Web';
 
   @override
   String waypoints(num n) {
@@ -1527,4 +1527,69 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get discard_list_confirm =>
       'Deine Änderungen an dieser Liste verwerfen?';
+
+  @override
+  String get no_notifications => 'Keine Benachrichtigungen';
+
+  @override
+  String get mark_all_as_read => 'Alle als gelesen markieren';
+
+  @override
+  String get notification_unread => 'Ungelesen';
+
+  @override
+  String get error_marking_notifications =>
+      'Nicht alle Benachrichtigungen konnten als gelesen markiert werden.';
+
+  @override
+  String get offline_notifications_body =>
+      'Deine Benachrichtigungen erscheinen hier, sobald du wieder online bist.';
+
+  @override
+  String notification_trail_share(String user) {
+    return '$user hat eine Route mit dir geteilt';
+  }
+
+  @override
+  String notification_list_share(String user) {
+    return '$user hat eine Liste mit dir geteilt';
+  }
+
+  @override
+  String get notification_new_follower => 'Du hast einen neuen Follower';
+
+  @override
+  String notification_trail_comment(String user, String trail) {
+    return '$user hat deine Route „$trail“ kommentiert';
+  }
+
+  @override
+  String notification_trail_like(String user, String trail) {
+    return '$user gefällt deine Route „$trail“';
+  }
+
+  @override
+  String notification_summit_log_create(String user, String trail) {
+    return '$user hat einen Gipfelbuch-Eintrag zu deiner Route „$trail“ erstellt';
+  }
+
+  @override
+  String notification_comment_mention(String user) {
+    return '$user hat dich in einem Kommentar erwähnt';
+  }
+
+  @override
+  String notification_trail_mention(String user) {
+    return '$user hat dich in einer Route erwähnt';
+  }
+
+  @override
+  String notification_summit_log_mention(String user) {
+    return '$user hat dich in einem Gipfelbuch-Eintrag erwähnt';
+  }
+
+  @override
+  String notification_unknown(String user) {
+    return 'Neue Benachrichtigung von $user';
+  }
 }

@@ -422,7 +422,7 @@
   "username": "Nutzername",
   "username_not_unique": "Dieser Nutzername ist bereits vergeben. Bitte versuche es mit einem anderen.",
   "visibilty_status": "Sichtbarkeit",
-  "web": "Web",
+  "web": "App und Web",
   "@web": {
     "description": "Noun naming a notification delivery channel: notifications shown in the web app, as opposed to push notifications on the phone. Appears as a toggle label under each notification type."
   },
@@ -730,5 +730,20 @@
   "error_loading_list": "Die Liste konnte nicht geladen werden.",
   "error_deleting_list": "Fehler beim Löschen der Liste",
   "delete_list_confirm": "Möchtest du diese Liste wirklich löschen? Die Routen in der Liste sind danach weiterhin verfügbar.",
-  "discard_list_confirm": "Deine Änderungen an dieser Liste verwerfen?"
+  "discard_list_confirm": "Deine Änderungen an dieser Liste verwerfen?",
+  "no_notifications": "Keine Benachrichtigungen",
+  "mark_all_as_read": "Alle als gelesen markieren",
+  "notification_unread": "Ungelesen",
+  "error_marking_notifications": "Nicht alle Benachrichtigungen konnten als gelesen markiert werden.",
+  "offline_notifications_body": "Deine Benachrichtigungen erscheinen hier, sobald du wieder online bist.",
+  "notification_trail_share": "{user} hat eine Route mit dir geteilt",
+  "notification_list_share": "{user} hat eine Liste mit dir geteilt",
+  "notification_new_follower": "Du hast einen neuen Follower",
+  "notification_trail_comment": "{user} hat deine Route „{trail}“ kommentiert",
+  "notification_trail_like": "{user} gefällt deine Route „{trail}“",
+  "notification_summit_log_create": "{user} hat einen Gipfelbuch-Eintrag zu deiner Route „{trail}“ erstellt",
+  "notification_comment_mention": "{user} hat dich in einem Kommentar erwähnt",
+  "notification_trail_mention": "{user} hat dich in einer Route erwähnt",
+  "notification_summit_log_mention": "{user} hat dich in einem Gipfelbuch-Eintrag erwähnt",
+  "notification_unknown": "Neue Benachrichtigung von {user}"
 }

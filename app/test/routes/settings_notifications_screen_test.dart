@@ -40,7 +40,7 @@ void main() {
 
       // One Web + one Email switch per type × nine types.
       expect(find.byType(SwitchListTile), findsNWidgets(18));
-      expect(find.text('Web'), findsNWidgets(9));
+      expect(find.text('App and web'), findsNWidgets(9));
       expect(find.text('Email'), findsNWidgets(9));
 
       // At least one section header description renders.
