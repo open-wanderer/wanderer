@@ -1,4 +1,5 @@
 import 'package:wanderer/components/map/map_ui_controls.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,12 +9,14 @@ import 'package:wanderer/components/base/platform_view_pop_guard.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
 import 'package:wanderer/components/map/map_skeleton.dart';
+import 'package:wanderer/components/map/map_tap_area.dart';
 import 'package:wanderer/components/map/trail_layer.dart';
 import 'package:wanderer/components/map/trail_outline.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
+import 'package:wanderer/util/map/deliver_map_event.dart';
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
 import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 
@@ -46,6 +49,10 @@ class TrailMap extends ConsumerStatefulWidget {
   final Waypoint? selectedWaypoint;
 
   final void Function(ml.Geographic point)? onTap;
+
+  /// Tap anywhere on a [disabled] map, pins included. Unlike [onTap] it does
+  /// not wait for a possible double tap — see [MapTapArea].
+  final VoidCallback? onPreviewTap;
   final void Function(ml.MapEvent event)? onMapEvent;
   final void Function(Waypoint wp)? onWaypointTap;
   final void Function(Waypoint wp, ml.Geographic point)? onWaypointDragEnd;
@@ -55,6 +62,7 @@ class TrailMap extends ConsumerStatefulWidget {
     required this.trail,
     this.onMapCreated,
     this.onTap,
+    this.onPreviewTap,
     this.onWaypointTap,
     this.onWaypointDragEnd,
     this.onMapEvent,
@@ -272,12 +280,12 @@ class _TrailMapState extends ConsumerState<TrailMap>
         }
         _onStyleLoaded(style);
       },
-      onEvent: (event) {
+      onEvent: (event) => deliverMapEvent(this, event, (event) {
         widget.onMapEvent?.call(event);
         if (event is ml.MapEventClick) {
           widget.onTap?.call(event.point);
         }
-      },
+      }),
       layers: const [],
       children: [
         // Tappable waypoint + start/finish markers, with a 36px proximity nudge.
@@ -294,6 +302,8 @@ class _TrailMapState extends ConsumerState<TrailMap>
         if (widget.showLocation) const LocationMarkerLayer(),
 
         const WandererMapScalebar(alignment: Alignment.topLeft),
+        if (widget.onPreviewTap case final onPreviewTap? when widget.disabled)
+          MapTapArea(onTap: onPreviewTap),
         const WandererAttribution(
           alignment: Alignment.topLeft,
           padding: EdgeInsets.symmetric(horizontal: 10, vertical: 44),
