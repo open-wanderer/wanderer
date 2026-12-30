@@ -49,9 +49,8 @@ abstract class NavigationStats with _$NavigationStats {
     /// manual pause button.
     @Default(false) bool isPaused,
 
-    /// Whether stat accumulation is currently frozen because tracelet's
-    /// native speed-motion engine reports the user as stationary. Distinct
-    /// from [isPaused] (manual) — the two compose (frozen = either true) via
+    /// Whether stat accumulation is currently frozen because the
+    /// user is resting. Distinct from [isPaused] (manual) — the two compose (frozen = either true) via
     /// [NavigationStatsNotifier._applyFrozen].
     @Default(false) bool isStationary,
   }) = _NavigationStats;
@@ -121,8 +120,7 @@ class NavigationStatsNotifier extends _$NavigationStatsNotifier {
   /// pause button.
   bool _manualPaused = false;
 
-  /// Backs [NavigationStats.isStationary] — true while tracelet's native
-  /// speed-motion engine reports the user as stationary.
+  /// Backs [NavigationStats.isStationary] — true while the user is resting.
   bool _stationary = false;
 
   /// Last accumulated altitude reference (metres); null until first fix.
@@ -158,10 +156,9 @@ class NavigationStatsNotifier extends _$NavigationStatsNotifier {
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _tick());
     }
     // Stationary state is NOT persisted/resumed here — it is re-derived
-    // within seconds of session resume via tracelet's engine re-emitting a
-    // SpeedMotionEvent once tracking restarts. Any stationary interval that
-    // was already in progress before termination is already folded into
-    // `resume.pausedAccum`.
+    // within seconds of session resume by the position source's RestDetector.
+    // Any stationary interval that was already in progress before termination
+    // is already folded into `resume.pausedAccum`.
     _manualPaused = resume.isPaused;
     if (resume.isPaused) {
       _frozenSince = DateTime.now();
@@ -272,21 +269,44 @@ class NavigationStatsNotifier extends _$NavigationStatsNotifier {
   void togglePause() {
     _manualPaused = !_manualPaused;
     state = state.copyWith(isPaused: _manualPaused);
+    if (!_manualPaused) {
+      // Whatever happened during a manual pause contributes no distance or
+      // elevation, even if a rest keeps the session frozen for now.
+      _lastPoint = null;
+      _lastAltitude = null;
+      if (_stationary) {
+        // Settle the paused time, so that a rest that turns out to be missing
+        // positions cannot hand it back as moving time.
+        final now = DateTime.now();
+        if (_start != null) _pausedAccum += now.difference(_frozenSince!);
+        _frozenSince = now;
+      }
+    }
     _applyFrozen(_manualPaused || _stationary);
   }
 
-  /// Called externally (from the screen) whenever tracelet's native
-  /// speed-motion engine transitions between moving and stationary. This
-  /// notifier does not compute motion itself — [stationary] is purely a
-  /// reaction to [TraceletPositionSource.isMovingStream].
+  /// Called from the screen whenever [TraceletPositionSource.restStream]
+  /// reports that a rest began or ended. This notifier never detects rests
+  /// itself.
   ///
-  /// Idempotent against duplicate stream events: a no-op if [stationary]
-  /// matches the current state.
-  void setStationary(bool stationary) {
+  /// [at] is when the rest began, if that was noticed late. With
+  /// [positionsMissing] the user was walking after all, so the time in between
+  /// counts as moving time.
+  ///
+  /// Idempotent: a no-op if [stationary] matches the current state.
+  void setStationary(
+    bool stationary, {
+    DateTime? at,
+    bool positionsMissing = false,
+  }) {
     if (stationary == _stationary) return;
     _stationary = stationary;
     state = state.copyWith(isStationary: _stationary);
-    _applyFrozen(_manualPaused || _stationary);
+    _applyFrozen(
+      _manualPaused || _stationary,
+      at: at,
+      positionsMissing: positionsMissing,
+    );
   }
 
   /// Single derived "frozen" transition handler shared by [togglePause] and
@@ -298,23 +318,39 @@ class NavigationStatsNotifier extends _$NavigationStatsNotifier {
   /// On false→true: records [_frozenSince] and forces current speed to 0.
   /// On true→false: adds the elapsed frozen interval to [_pausedAccum] —
   /// but only once the stopwatch has actually started (`_start != null`).
-  /// Tracelet's motion engine can flip stationary↔moving before the first
-  /// GPS fix ever arrives (e.g. waiting for a lock while physically still),
+  /// A session can freeze and unfreeze before the first GPS fix ever arrives,
   /// which set `_frozenSince` and later accumulated real wall-clock seconds
   /// into `_pausedAccum` for a session that hadn't started yet — inflating
   /// `_pausedAccum` beyond the elapsed time `_tick` computes once `_start`
   /// is finally set, making `elapsed` go negative. Time frozen before the
   /// session starts isn't part of any elapsed interval, so it's discarded
-  /// rather than accumulated. Also clears [_frozenSince] and re-anchors the
-  /// distance/altitude references so the frozen interval contributes zero
-  /// distance/elevation — identical to the previous manual-pause-only
-  /// resume behavior.
-  void _applyFrozen(bool nowFrozen) {
+  /// rather than accumulated.
+  ///
+  /// The distance anchor survives a rest. A rest ends only once the user has
+  /// walked away from the spot, and the saved track draws that stretch too, so
+  /// dropping it would lose some metres per rest. The altitude anchor does not
+  /// survive it, because altitude drifts while standing still. [togglePause]
+  /// drops both anchors itself.
+  void _applyFrozen(
+    bool nowFrozen, {
+    DateTime? at,
+    bool positionsMissing = false,
+  }) {
     final wasFrozen = _frozenSince != null;
     if (nowFrozen == wasFrozen) return;
 
+    final now = DateTime.now();
     if (nowFrozen) {
-      _frozenSince = DateTime.now();
+      var since = at == null || at.isAfter(now) ? now : at;
+      if (_start != null) {
+        if (since.isBefore(_start!)) since = _start!;
+        // The clock kept running until the rest was noticed; take that back.
+        final elapsed = since.difference(_start!) - _pausedAccum;
+        if (elapsed < state.elapsed && !elapsed.isNegative) {
+          state = state.copyWith(elapsed: elapsed);
+        }
+      }
+      _frozenSince = since;
       state = state.copyWith(currentSpeedKmh: 0);
       // Frozen ticks are guaranteed no-ops (see [_tick]) — stop the 1 Hz
       // timer entirely instead of waking up to do nothing for the whole
@@ -322,13 +358,11 @@ class NavigationStatsNotifier extends _$NavigationStatsNotifier {
       _ticker?.cancel();
       _ticker = null;
     } else {
-      if (_start != null) {
-        _pausedAccum += DateTime.now().difference(_frozenSince!);
+      if (_start != null && !positionsMissing) {
+        _pausedAccum += now.difference(_frozenSince!);
       }
       _frozenSince = null;
-      // Re-anchor so the frozen interval contributes no distance/elevation.
-      _lastPoint = null;
-      _lastAltitude = null;
+      if (!positionsMissing) _lastAltitude = null;
       // Restart the clock only for a session that has actually started —
       // before the first fix, [onPosition] owns ticker creation.
       if (_start != null) {

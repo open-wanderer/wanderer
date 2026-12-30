@@ -275,24 +275,66 @@ void main() {
       expect(read().currentSpeedKmh, 0);
     });
 
-    test('setStationary(false) after setStationary(true) re-anchors so no '
-        'distance jump occurs', () {
+    test('the metres walked until a rest ended are counted, as the saved '
+        'track contains them too; altitude drift is not', () {
       final n = notifier();
-      n.onPosition(_pos(lat: 47.000, lon: 9.000));
+      n.onPosition(_pos(lat: 47.0000, lon: 9.000, altitude: 100));
       n.setStationary(true);
-      // User "moves" while stationary-frozen (no accumulation).
-      n.onPosition(_pos(lat: 47.010, lon: 9.000));
-      n.setStationary(false);
-      expect(read().isStationary, false);
-
-      // First post-resume fix anchors; distance still 0 (no jump from the
-      // frozen interval).
-      n.onPosition(_pos(lat: 47.010, lon: 9.000));
+      // Noise during the rest does not accumulate.
+      n.onPosition(_pos(lat: 47.00005, lon: 9.000, altitude: 104));
       expect(read().distanceMeters, 0);
 
-      // A subsequent fix ~111 m away accumulates normally.
-      n.onPosition(_pos(lat: 47.011, lon: 9.000));
+      n.setStationary(false);
+      expect(read().isStationary, false);
+      n.onPosition(_pos(lat: 47.0001, lon: 9.000, altitude: 108));
+      expect(read().distanceMeters, closeTo(11.1, 0.5));
+      expect(read().elevationGainMeters, 0);
+    });
+
+    test('a rest dated before the session began is cut off at its start', () {
+      final n = notifier();
+      n.onPosition(_pos(lat: 47, lon: 9));
+      n.setStationary(
+        true,
+        at: DateTime.now().subtract(const Duration(minutes: 20)),
+      );
+      n.setStationary(false);
+      // Clamped to the start of the session, which was only just now.
+      expect(n.pausedAccum, lessThan(const Duration(seconds: 5)));
+    });
+
+    test('a rest that was only missing positions counts as moving', () async {
+      container.listen(navigationStatsProvider(response), (_, _) {});
+      final n = notifier();
+      n.onPosition(_pos(lat: 47.000, lon: 9.000, altitude: 100));
+      n.setStationary(true);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      n.setStationary(false, positionsMissing: true);
+      expect(n.pausedAccum, Duration.zero);
+
+      n.onPosition(_pos(lat: 47.001, lon: 9.000, altitude: 120));
       expect(read().distanceMeters, closeTo(111, 5));
+      expect(read().elevationGainMeters, 20);
+    });
+
+    test('a manual pause that ends during a rest still counts as paused, and '
+        'its distance does not count', () async {
+      container.listen(navigationStatsProvider(response), (_, _) {});
+      final n = notifier();
+      n.onPosition(_pos(lat: 47.000, lon: 9.000));
+      n.togglePause();
+      n.setStationary(true);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      n.togglePause();
+      expect(read().isStationary, true);
+      n.setStationary(false, positionsMissing: true);
+      expect(
+        n.pausedAccum,
+        greaterThanOrEqualTo(const Duration(milliseconds: 50)),
+      );
+
+      n.onPosition(_pos(lat: 47.010, lon: 9.000));
+      expect(read().distanceMeters, 0);
     });
 
     test(

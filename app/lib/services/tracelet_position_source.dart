@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart' as geo;
 import 'package:tracelet/tracelet.dart' as tl;
 import 'package:wanderer/provider/foreground_position_stream_provider.dart'
     show LocationMarkerPosition;
+import 'package:wanderer/services/rest_detector.dart';
 
 /// Seed [geo.Position] for [TraceletPositionSource.start] from an
 /// already-resolved marker position. Altitude/speed aren't tracked by
@@ -40,15 +42,20 @@ bool hasUsableAltitude(geo.Position pos) =>
 /// navigation screen's existing consumers stay type-compatible.
 ///
 /// One stream drives both recording/stats and the live UI, via two profiles
-/// swapped live with [setForeground] as the app foregrounds/backgrounds.
+/// swapped live with [setForeground] as the app foregrounds/backgrounds (on
+/// Android only).
 ///
 /// Lifecycle: [start] once in initState, [setForeground] from
 /// `didChangeAppLifecycleState`, [dispose] in dispose().
 class TraceletPositionSource {
   final _controller = StreamController<geo.Position>.broadcast();
-  final _movingController = StreamController<bool>.broadcast();
+  final _restController = StreamController<RestChange>.broadcast();
   StreamSubscription<tl.Location>? _locationSub;
-  StreamSubscription<tl.SpeedMotionEvent>? _motionSub;
+
+  late final _restDetector = RestDetector((change) {
+    if (!_restController.isClosed) _restController.add(change);
+  });
+  Timer? _restTimer;
 
   String? _notificationTitle;
   String? _notificationText;
@@ -60,10 +67,34 @@ class TraceletPositionSource {
 
   Stream<geo.Position> get stream => _controller.stream;
 
-  /// The app's sole "is the user moving" signal, straight from tracelet's
-  /// native speed-motion state machine. Nothing else recomputes motion from
-  /// raw GPS.
-  Stream<bool> get isMovingStream => _movingController.stream;
+  /// The app's sole "is the user resting" signal, see [RestDetector]. A change
+  /// is delivered before the position that caused it.
+  Stream<RestChange> get restStream => _restController.stream;
+
+  /// Keeps GPS on for the whole session, in BOTH profiles.
+  ///
+  /// tracelet can only tell the app about a rest by also turning GPS off, and
+  /// it wakes up too late or not at all: on iOS the walk after a rest of 10
+  /// seconds was missing, on Android it was missing while the app was open. So
+  /// it must never report one, and [RestDetector] finds the rests.
+  ///
+  /// The `speed` mode ignores `disableStopDetection`, hence the delay no
+  /// session reaches. The `accelerometer` mode honours that switch, but can
+  /// hand our distance filter to iOS. A resting phone then gets no positions at
+  /// all, which is one of the conditions for iOS to suspend the app.
+  ///
+  /// `isMoving` starts the session with GPS on instead of waiting for a first
+  /// movement. The motion activity updates need a permission that is stripped
+  /// from the merged Android manifest.
+  ///
+  /// Both profiles must name all of this: a preset brings its own motion
+  /// settings, and `setConfig` keeps earlier values for whatever is left out.
+  static const _motionConfig = tl.MotionConfig(
+    motionDetectionMode: tl.MotionDetectionMode.speed,
+    speedStationaryDelay: 365 * 24 * 60 * 60, // seconds
+    disableMotionActivityUpdates: true,
+    isMoving: true,
+  );
 
   /// Pedestrian-tuned rejection of bad fixes, shared by BOTH profiles.
   ///
@@ -129,21 +160,7 @@ class TraceletPositionSource {
       enableDeadReckoning: false,
       filter: _locationFilter,
     ),
-    // No `MotionConfig.copyWith` exists, so this is fully specified. Tuned for
-    // walking pace rather than tracelet's vehicle-oriented defaults. On
-    // `stationary` the engine drops to low-power periodic fixes and resumes
-    // continuous tracking on its own, so no config swap covers that dimension.
-    motion: const tl.MotionConfig(
-      // The pedometer path needs ACTIVITY_RECOGNITION, stripped from the
-      // merged manifest, so ask for location-based detection outright.
-      disableMotionActivityUpdates: true,
-      motionDetectionMode: tl.MotionDetectionMode.speed,
-      speedMovingThreshold: 0.4, // m/s (~1.5 km/h) — slow walking still moves
-      speedStationaryDelay: 10, // seconds below threshold before stationary
-      stationaryTrackingMode: tl.StationaryTrackingMode.periodic,
-      stationaryPeriodicInterval: 20, // seconds between fixes while stopped
-      stationaryPeriodicAccuracy: tl.DesiredAccuracy.medium,
-    ),
+    motion: _motionConfig,
     app: const tl.AppConfig(stopOnTerminate: false),
     android: tl.Config.highAccuracy().android.copyWith(
       foregroundService: _foregroundServiceConfigFor(
@@ -158,20 +175,34 @@ class TraceletPositionSource {
   /// Keeps its own 5 m distance filter (battery), but takes the same
   /// [_locationFilter] as the foreground so a screen-off recording is filtered
   /// and Kalman-smoothed identically — the `balanced` preset disables Kalman.
-  tl.Config _backgroundConfig() => tl.Config.balanced().copyWith(
+  tl.Config _backgroundConfig() =>
+      _backgroundConfigFor(_notificationTitle!, _notificationText!);
+
+  static tl.Config _backgroundConfigFor(
+    String notificationTitle,
+    String notificationText,
+  ) => tl.Config.balanced().copyWith(
     geo: tl.Config.balanced().geo.copyWith(
       desiredAccuracy: tl.DesiredAccuracy.high,
       distanceFilter: 5.0,
       filter: _locationFilter,
     ),
+    motion: _motionConfig,
     app: const tl.AppConfig(stopOnTerminate: false),
     android: tl.Config.balanced().android.copyWith(
-      foregroundService: _foregroundServiceConfig(),
+      foregroundService: _foregroundServiceConfigFor(
+        notificationTitle,
+        notificationText,
+      ),
     ),
   );
 
-  tl.ForegroundServiceConfig _foregroundServiceConfig() =>
-      _foregroundServiceConfigFor(_notificationTitle!, _notificationText!);
+  /// Both profiles, for tests that pin their settings.
+  @visibleForTesting
+  static ({tl.Config foreground, tl.Config background}) get profiles => (
+    foreground: _foregroundConfigFor('', ''),
+    background: _backgroundConfigFor('', ''),
+  );
 
   static tl.ForegroundServiceConfig _foregroundServiceConfigFor(
     String notificationTitle,
@@ -192,12 +223,11 @@ class TraceletPositionSource {
     _notificationTitle = notificationTitle;
     _notificationText = notificationText;
     _locationSub = tl.Tracelet.onLocation(_onLocation);
-    _motionSub = tl.Tracelet.onSpeedMotionChange(_onSpeedMotionChange);
 
     // Emit the caller's fix immediately so the live marker isn't blank through
     // tracelet's cold GPS acquisition; overwritten by the first `_onLocation`.
     if (seed != null && !_controller.isClosed) {
-      _controller.add(seed);
+      _emit(seed);
     }
 
     await ensureReady(
@@ -253,10 +283,16 @@ class TraceletPositionSource {
   /// service and the session survive the swap, but the native pipeline does
   /// not: tracelet's `setConfig()` restarts it in place (stop, then resume)
   /// whenever a location or motion key changes, which these two profiles do on
-  /// every swap (accuracy, distance filter, update interval, and — because
-  /// [_backgroundConfig] inherits the `balanced` preset's motion block —
-  /// `motionDetectionMode` and `stationaryTrackingMode` too).
+  /// every swap (accuracy, distance filter, update interval).
+  ///
+  /// Not on iOS, which keeps the foreground profile throughout. With the "While
+  /// Using" permission, iOS only honours location updates that were started
+  /// while the app was open. Restarting them on the way to the background got
+  /// the app suspended seconds later, and the rest of the walk was missing. The
+  /// swap would save little there: both profiles ask for the same accuracy, and
+  /// in `speed` mode tracelet does not pass the distance filter on to iOS.
   Future<void> setForeground(bool foreground) async {
+    if (Platform.isIOS) return;
     _foreground = foreground;
     await tl.Tracelet.setConfig(
       foreground ? _foregroundConfig() : _backgroundConfig(),
@@ -277,7 +313,7 @@ class TraceletPositionSource {
   void _onLocation(tl.Location location) {
     if (_controller.isClosed) return;
     final c = location.coords;
-    _controller.add(
+    _emit(
       geo.Position(
         latitude: c.latitude,
         longitude: c.longitude,
@@ -293,12 +329,26 @@ class TraceletPositionSource {
     );
   }
 
-  /// `slowing` counts as moving — it's a grace window before the engine
-  /// commits to `stationary`, and freezing during it would cut accumulation
-  /// off on every brief slow-down.
-  void _onSpeedMotionChange(tl.SpeedMotionEvent event) {
-    if (_movingController.isClosed) return;
-    _movingController.add(event.state != tl.SpeedMotionState.stationary);
+  void _emit(geo.Position pos) {
+    // Before the position goes out, so that one ending a rest is recorded.
+    _restDetector.addPosition(
+      latitude: pos.latitude,
+      longitude: pos.longitude,
+      speed: pos.speed,
+      accuracy: pos.accuracy,
+      at: DateTime.now(),
+    );
+    _controller.add(pos);
+
+    _restTimer?.cancel();
+    final deadline = _restDetector.deadline;
+    if (deadline == null) return;
+    _restTimer = Timer(
+      deadline.difference(DateTime.now()),
+      // Not the current time: a timer that fires a moment early would find the
+      // deadline not reached yet, and nothing would check again.
+      () => _restDetector.check(deadline),
+    );
   }
 
   /// Tear down the Dart-side listeners but leave the native session running,
@@ -309,10 +359,10 @@ class TraceletPositionSource {
   Future<void> detach() async {
     await _locationSub?.cancel();
     _locationSub = null;
-    await _motionSub?.cancel();
-    _motionSub = null;
+    _restTimer?.cancel();
+    _restTimer = null;
     await _controller.close();
-    await _movingController.close();
+    await _restController.close();
   }
 
   /// Tear down everything, native tracking session included. Only correct when
