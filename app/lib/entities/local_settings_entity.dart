@@ -55,6 +55,9 @@ class LocalSettingsEntity {
   /// The same for the alert at the end of the trail.
   bool arrivalAlertDisabled;
 
+  /// Whether turns are announced. Off by default.
+  bool turnCuesEnabled;
+
   LocalSettingsEntity({
     this.themeMode = 'system',
     this.backgroundLocationAsked = false,
@@ -65,5 +68,6 @@ class LocalSettingsEntity {
     this.recentServersJson = '',
     this.offRouteAlertDisabled = false,
     this.arrivalAlertDisabled = false,
+    this.turnCuesEnabled = false,
   });
 }

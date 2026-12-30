@@ -1119,5 +1119,19 @@
   "off_route_alert": "Off-route alert",
   "off_route_alert_description": "Vibrates and shows a message when you leave the trail while navigating.",
   "arrival_alert": "Arrival alert",
-  "arrival_alert_description": "Vibrates and shows a message when you reach the end of the trail while navigating."
+  "arrival_alert_description": "Vibrates and shows a message when you reach the end of the trail while navigating.",
+  "turn_cues": "Turn cues",
+  "turn_cues_description": "Vibrates and shows a message shortly before a turn while navigating.",
+  "turn_cue_then": "Then, after {distance}: {instruction}",
+  "@turn_cue_then": {
+    "description": "Second line of a turn notification, for the turn that follows: 'Then, after 45 m: Turn left.'",
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      },
+      "instruction": {
+        "type": "String"
+      }
+    }
+  }
 }

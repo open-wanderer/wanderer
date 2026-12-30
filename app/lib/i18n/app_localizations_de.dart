@@ -1832,4 +1832,16 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get arrival_alert_description =>
       'Vibriert und zeigt eine Meldung, wenn du während der Navigation das Ende der Route erreichst.';
+
+  @override
+  String get turn_cues => 'Abbiegehinweise';
+
+  @override
+  String get turn_cues_description =>
+      'Vibriert und zeigt eine Meldung kurz vor dem Abbiegen während der Navigation.';
+
+  @override
+  String turn_cue_then(String distance, String instruction) {
+    return 'Nach weiteren $distance: $instruction';
+  }
 }

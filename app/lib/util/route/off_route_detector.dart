@@ -38,6 +38,7 @@ class OffRouteDetector {
   static const _nearbySegments = 25;
 
   /// Set once the user has been on the trail; the way to it is not off-route.
+  bool get hasReachedTrail => _reachedTrail;
   bool _reachedTrail = false;
 
   bool _offRoute = false;

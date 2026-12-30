@@ -72,6 +72,7 @@ import 'package:wanderer/services/navigation_alert_service.dart';
 import 'package:wanderer/services/off_route_alert.dart';
 import 'package:wanderer/services/rest_detector.dart';
 import 'package:wanderer/services/tracelet_position_source.dart';
+import 'package:wanderer/services/turn_cues.dart';
 import 'package:wanderer/actions/import_trail_file.dart';
 import 'package:wanderer/util/route/valhalla.dart';
 import 'package:wanderer/util/trail/photo_waypoint_merge.dart';
@@ -282,6 +283,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   OffRouteAlert? _offRouteAlert;
   final _alerts = NavigationAlertService();
   late final ArrivalAlert _arrivalAlert;
+  late final TurnCues _turnCues;
 
   /// Whether the user closed the message that they have arrived.
   bool _arrivalDismissed = false;
@@ -542,6 +544,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       isEnabled: () => !ref.read(localSettingsProvider).arrivalAlertDisabled,
       onArrived: _onArrived,
     );
+    _turnCues = TurnCues(
+      route: widget.response,
+      lastCued: resumeSession?.lastCuedManeuverIndex,
+      isEnabled: () => ref.read(localSettingsProvider).turnCuesEnabled,
+      onCue: _onTurnCue,
+      onPassed: () => unawaited(_alerts.clearTurn()),
+    );
 
     if (resumeSession == null) {
       // Fresh session: clear any stale prior-trail row, then write an
@@ -665,6 +674,17 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           paused: _paused,
           at: DateTime.now(),
         );
+        if (!widget.isRecording) {
+          final navState = ref.read(_navProviderInstance);
+          _turnCues.onPosition(
+            fix,
+            next: navState.nextActionIndex,
+            meters: navState.metersToNextAction,
+            speed: pos.speed,
+            paused: _paused,
+            onTrail: _offRouteAlert?.isOnTrail ?? false,
+          );
+        }
         if (advanced) {
           if (_hasArrived(ref.read(_navProviderInstance))) {
             _offRouteAlert?.stop();
@@ -719,7 +739,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// Asks for the notification permission, unless no alert can come anymore.
   void _prepareAlerts() {
     final settings = ref.read(localSettingsProvider);
-    if (settings.offRouteAlertDisabled && settings.arrivalAlertDisabled) return;
+    if (settings.offRouteAlertDisabled &&
+        settings.arrivalAlertDisabled &&
+        !settings.turnCuesEnabled) {
+      return;
+    }
     if (_hasArrived(ref.read(_navProviderInstance))) return;
     unawaited(_alerts.prepare());
   }
@@ -737,6 +761,36 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         channelName: localizations.arrival_alert,
       ),
     );
+  }
+
+  void _onTurnCue(
+    NavigateManeuver maneuver,
+    double meters,
+    NavigateManeuver? then,
+    double thenMeters,
+  ) {
+    // While the app is open the banner shows the turn.
+    if (_uiVisible) {
+      unawaited(HapticFeedback.vibrate());
+    } else {
+      final unit = ref.read(unitProvider);
+      final localizations = AppLocalizations.of(context)!;
+      unawaited(
+        _alerts.showTurn(
+          title: maneuver.instruction,
+          body: [
+            localizations.in_distance(formatDistance(meters, unit: unit)),
+            if (then != null)
+              localizations.turn_cue_then(
+                formatDistance(thenMeters, unit: unit),
+                then.instruction,
+              ),
+          ].join('\n'),
+          channelName: localizations.turn_cues,
+        ),
+      );
+    }
+    _persistNow();
   }
 
   void _dismissArrival() {
@@ -1063,6 +1117,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       pendingPhotoLon: _pendingPhotoPosition?.lon,
       currentManeuverIndex: navState.currentManeuverIndex,
       arrivalDismissed: _arrivalDismissed,
+      lastCuedManeuverIndex: _turnCues.lastCued,
       breadcrumbPolyline: PolylineUtil.encode(
         navState.breadcrumb
             .map((wpt) => ml.Geographic(lon: wpt.lon!, lat: wpt.lat!))

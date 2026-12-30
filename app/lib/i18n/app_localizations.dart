@@ -3135,6 +3135,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Vibrates and shows a message when you reach the end of the trail while navigating.'**
   String get arrival_alert_description;
+
+  /// No description provided for @turn_cues.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn cues'**
+  String get turn_cues;
+
+  /// No description provided for @turn_cues_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Vibrates and shows a message shortly before a turn while navigating.'**
+  String get turn_cues_description;
+
+  /// Second line of a turn notification, for the turn that follows: 'Then, after 45 m: Turn left.'
+  ///
+  /// In en, this message translates to:
+  /// **'Then, after {distance}: {instruction}'**
+  String turn_cue_then(String distance, String instruction);
 }
 
 class _AppLocalizationsDelegate

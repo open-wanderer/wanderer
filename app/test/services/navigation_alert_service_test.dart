@@ -34,10 +34,11 @@ void main() {
       'initialize',
       'cancel',
       'cancel',
+      'cancel',
     ]);
     expect(
       [for (final call in calls.skip(1)) (call.arguments as Map)['id']],
-      [43, 44],
+      [43, 44, 45],
     );
   });
 

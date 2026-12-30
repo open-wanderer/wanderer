@@ -38,6 +38,14 @@ class SettingsNavigationScreen extends ConsumerWidget {
                 .read(localSettingsProvider.notifier)
                 .setArrivalAlertEnabled(value),
           ),
+          SwitchListTile(
+            title: Text(l10n.turn_cues),
+            subtitle: Text(l10n.turn_cues_description),
+            value: settings.turnCuesEnabled,
+            onChanged: (value) => ref
+                .read(localSettingsProvider.notifier)
+                .setTurnCuesEnabled(value),
+          ),
         ],
       ),
     );
