@@ -20,6 +20,7 @@ final class NavigationProvider
       NavigateResponse, {
       int? resumeManeuverIndex,
       List<Wpt>? resumeBreadcrumb,
+      List<int>? resumeSegmentStarts,
     })
     super.argument,
   }) : super(
@@ -63,7 +64,7 @@ final class NavigationProvider
   }
 }
 
-String _$navigationHash() => r'8549693857345bc245dc8001a8cc3ad4ad062d47';
+String _$navigationHash() => r'fcda4d0e2dd04a192d64c702dfba4f0250c43a13';
 
 final class NavigationFamily extends $Family
     with
@@ -76,6 +77,7 @@ final class NavigationFamily extends $Family
             NavigateResponse, {
             int? resumeManeuverIndex,
             List<Wpt>? resumeBreadcrumb,
+            List<int>? resumeSegmentStarts,
           })
         > {
   NavigationFamily._()
@@ -91,11 +93,13 @@ final class NavigationFamily extends $Family
     NavigateResponse response, {
     int? resumeManeuverIndex,
     List<Wpt>? resumeBreadcrumb,
+    List<int>? resumeSegmentStarts,
   }) => NavigationProvider._(
     argument: (
       response,
       resumeManeuverIndex: resumeManeuverIndex,
       resumeBreadcrumb: resumeBreadcrumb,
+      resumeSegmentStarts: resumeSegmentStarts,
     ),
     from: this,
   );
@@ -111,15 +115,18 @@ abstract class _$Navigation extends $Notifier<NavigationState> {
             NavigateResponse, {
             int? resumeManeuverIndex,
             List<Wpt>? resumeBreadcrumb,
+            List<int>? resumeSegmentStarts,
           });
   NavigateResponse get response => _$args.$1;
   int? get resumeManeuverIndex => _$args.resumeManeuverIndex;
   List<Wpt>? get resumeBreadcrumb => _$args.resumeBreadcrumb;
+  List<int>? get resumeSegmentStarts => _$args.resumeSegmentStarts;
 
   NavigationState build(
     NavigateResponse response, {
     int? resumeManeuverIndex,
     List<Wpt>? resumeBreadcrumb,
+    List<int>? resumeSegmentStarts,
   });
   @$mustCallSuper
   @override
@@ -139,6 +146,7 @@ abstract class _$Navigation extends $Notifier<NavigationState> {
         _$args.$1,
         resumeManeuverIndex: _$args.resumeManeuverIndex,
         resumeBreadcrumb: _$args.resumeBreadcrumb,
+        resumeSegmentStarts: _$args.resumeSegmentStarts,
       ),
     );
   }

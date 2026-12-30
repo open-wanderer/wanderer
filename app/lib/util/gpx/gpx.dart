@@ -2,6 +2,7 @@ import 'package:gpx/gpx.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:wanderer/util/gpx/conversion.dart'
     show haversineMeters, measuredTracks;
+import 'package:wanderer/util/gpx/recording_gap.dart' show splitSegments;
 
 // sanitizeGpxEmail lived here. The non-standard
 // `<email>user@example.com</email>` text form is now handled where the
@@ -46,11 +47,18 @@ List<Map<String, double>> buildNavShape(List<Geographic> points) {
   }
 }
 
-Gpx buildGpxFromPoints(List<Wpt> points) {
+/// One track holding [points], with a new segment at each of [segmentStarts],
+/// where the recording was interrupted.
+Gpx buildGpxFromPoints(List<Wpt> points, {List<int> segmentStarts = const []}) {
   final gpx = Gpx();
   if (points.isEmpty) return gpx;
   gpx.trks = [
-    Trk(trksegs: [Trkseg(trkpts: points)]),
+    Trk(
+      trksegs: [
+        for (final segment in splitSegments(points, segmentStarts))
+          Trkseg(trkpts: segment),
+      ],
+    ),
   ];
   return gpx;
 }

@@ -164,6 +164,68 @@ NavigateResponse _buildNarrowSpurResponse() {
 // ---------------------------------------------------------------------------
 
 void main() {
+  group('a resumed recording', () {
+    const noRoute = NavigateResponse(maneuvers: [], shape: []);
+    // The last point before the app was closed, ten minutes ago.
+    final before = [
+      Wpt(
+        lat: 47,
+        lon: 9,
+        time: DateTime.now().subtract(const Duration(minutes: 10)),
+      ),
+    ];
+    const farAway = Geographic(lat: 47.005, lon: 9);
+
+    NavigationState resume(
+      void Function(Navigation notifier) walk, {
+      List<int>? segmentStarts,
+    }) {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final provider = navigationProvider(
+        noRoute,
+        resumeBreadcrumb: before,
+        resumeSegmentStarts: segmentStarts,
+      );
+      container.listen(provider, (_, _) {});
+      walk(container.read(provider.notifier));
+      return container.read(provider);
+    }
+
+    test('starts a new segment after a gap, then continues it', () {
+      final state = resume((notifier) {
+        notifier.onPosition(farAway, mayFollowGap: true);
+        notifier.onPosition(const Geographic(lat: 47.0051, lon: 9));
+      });
+
+      expect(state.breadcrumb, hasLength(3));
+      expect(state.segmentStarts, [1]);
+    });
+
+    test('continues the segment when the user is still nearby', () {
+      final state = resume(
+        (notifier) => notifier.onPosition(
+          const Geographic(lat: 47.0002, lon: 9),
+          mayFollowGap: true,
+        ),
+      );
+
+      expect(state.segmentStarts, isEmpty);
+    });
+
+    test('marks no gap unless one is possible, as after a pause', () {
+      final state = resume((notifier) => notifier.onPosition(farAway));
+
+      expect(state.segmentStarts, isEmpty);
+    });
+
+    test('keeps earlier gaps', () {
+      final state = resume((_) {}, segmentStarts: [4, 9]);
+
+      expect(state.segmentStarts, [4, 9]);
+    });
+  });
+
   group('NavigationNotifier', () {
     late ProviderContainer container;
     late NavigateResponse response;

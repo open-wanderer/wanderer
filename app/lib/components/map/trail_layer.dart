@@ -8,6 +8,7 @@ import 'package:wanderer/components/map/map_marker_gestures.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
+import 'package:wanderer/util/gpx/recording_gap.dart';
 
 /// Default GPX route line color (`#3549bb`). Overridable per call.
 const Color kTrailRouteColor = Color(0xff3549bb);
@@ -78,22 +79,11 @@ class TrailLayer {
   }) async {
     final gpx = trail.expand?.gpx;
     if (gpx == null) return;
-    final points = gpx.allPoints;
-    if (points.length < 2) return;
+    if (gpx.allPoints.length < 2) return;
 
-    // Serialize the track as a single GeoJSON LineString Feature. jsonEncode
-    // (not string concatenation) keeps the geometry structurally isolated
-    // from the style document.
-    final data = jsonEncode(<String, Object?>{
-      'type': 'Feature',
-      'properties': <String, Object?>{},
-      'geometry': <String, Object?>{
-        'type': 'LineString',
-        'coordinates': <List<double>>[
-          for (final p in points) <double>[p.lon, p.lat],
-        ],
-      },
-    });
+    // jsonEncode (not string concatenation) keeps the geometry structurally
+    // isolated from the style document.
+    final data = jsonEncode(linesGeoJson(gpx.lines));
 
     await style.addSource(ml.GeoJsonSource(id: sourceId, data: data));
 

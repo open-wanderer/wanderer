@@ -923,7 +923,7 @@ final _entities = <obx_int.ModelEntity>[
   obx_int.ModelEntity(
     id: const obx_int.IdUid(10, 8580051984298238879),
     name: 'ActiveNavigationEntity',
-    lastPropertyId: const obx_int.IdUid(23, 6566834313877088163),
+    lastPropertyId: const obx_int.IdUid(24, 3923688968662636770),
     flags: 0,
     properties: <obx_int.ModelProperty>[
       obx_int.ModelProperty(
@@ -1045,6 +1045,12 @@ final _entities = <obx_int.ModelEntity>[
         id: const obx_int.IdUid(23, 6566834313877088163),
         name: 'pendingPhotoLon',
         type: 8,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(24, 3923688968662636770),
+        name: 'segmentStarts',
+        type: 27,
         flags: 0,
       ),
     ],
@@ -2437,7 +2443,10 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final waypointsJsonOffset = object.waypointsJson == null
             ? null
             : fbb.writeString(object.waypointsJson!);
-        fbb.startTable(24);
+        final segmentStartsOffset = object.segmentStarts == null
+            ? null
+            : fbb.writeListInt64(object.segmentStarts!);
+        fbb.startTable(25);
         fbb.addInt64(0, object.obxId);
         fbb.addInt64(1, object.dbSessionType);
         fbb.addOffset(2, trailIdOffset);
@@ -2458,6 +2467,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
         fbb.addOffset(20, waypointsJsonOffset);
         fbb.addFloat64(21, object.pendingPhotoLat);
         fbb.addFloat64(22, object.pendingPhotoLon);
+        fbb.addOffset(23, segmentStartsOffset);
         fbb.finish(fbb.endTable());
         return object.obxId;
       },
@@ -2488,6 +2498,10 @@ obx_int.ModelDefinition getObjectBoxModel() {
           fb.Int64Reader(),
           lazy: false,
         ).vTableGetNullable(buffer, rootOffset, 36);
+        final segmentStartsParam = const fb.ListReader<int>(
+          fb.Int64Reader(),
+          lazy: false,
+        ).vTableGetNullable(buffer, rootOffset, 50);
         final navResponseJsonParam = const fb.StringReader(
           asciiOptimization: true,
         ).vTableGetNullable(buffer, rootOffset, 40);
@@ -2555,6 +2569,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
                 breadcrumbPolyline: breadcrumbPolylineParam,
                 elevations: elevationsParam,
                 timestampsUtc: timestampsUtcParam,
+                segmentStarts: segmentStartsParam,
                 navResponseJson: navResponseJsonParam,
                 draftLocalId: draftLocalIdParam,
                 waypointsJson: waypointsJsonParam,
@@ -3648,6 +3663,12 @@ class ActiveNavigationEntity_ {
   static final pendingPhotoLon =
       obx.QueryDoubleProperty<ActiveNavigationEntity>(
         _entities[8].properties[19],
+      );
+
+  /// See [ActiveNavigationEntity.segmentStarts].
+  static final segmentStarts =
+      obx.QueryIntegerVectorProperty<ActiveNavigationEntity>(
+        _entities[8].properties[20],
       );
 }
 

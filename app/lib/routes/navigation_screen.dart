@@ -59,6 +59,7 @@ import 'package:wanderer/util/local/session_waypoints.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/gpx/conversion.dart' show serializeGpxToXml;
 import 'package:wanderer/util/gpx/gpx.dart';
+import 'package:wanderer/util/gpx/recording_gap.dart';
 import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 import 'package:wanderer/util/geo/polyline.dart';
 import 'package:wanderer/util/route/maneuver.dart';
@@ -184,6 +185,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   late final int? _resumeManeuverIndex;
   late final List<Wpt>? _resumeBreadcrumb;
+
+  /// Whether the next recorded position is the first since the app was closed,
+  /// so that the way to it may be missing. Not after a manual pause, where the
+  /// user chose not to record.
+  late bool _gapPossible;
   late final NavigationStatsSeed? _resumeStats;
 
   /// Resolved once in [initState]: a resumed recording's own persisted
@@ -500,6 +506,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           )
         : null;
 
+    _gapPossible = resumeSession != null && !resumeSession.isPaused;
+
     // Family instances + notifiers cached once — see the field docs. Every
     // later read/watch/listen in this file MUST go through these so the
     // family seeds can never split-brain.
@@ -507,6 +515,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       widget.response,
       resumeManeuverIndex: _resumeManeuverIndex,
       resumeBreadcrumb: _resumeBreadcrumb,
+      resumeSegmentStarts: resumeSession?.segmentStarts,
     );
     _statsProviderInstance = navigationStatsProvider(
       widget.response,
@@ -618,7 +627,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           speed: pos.speed,
           accuracy: pos.accuracy,
           recordBreadcrumb: !_frozen,
+          mayFollowGap: _gapPossible && !_paused,
         );
+        if (_paused || !_frozen) _gapPossible = false;
         _statsNotifier.onPosition(pos);
         _onFix(pos);
         // Same fix that just drove _onFix (the map marker), so the map
@@ -940,7 +951,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         _syncBearingFollowTicker();
         // Catch the paused native map up on everything recorded while
         // backgrounded — per-fix pushes are skipped while !_uiVisible.
-        _pushBreadcrumbSources(ref.read(_navProviderInstance).breadcrumb);
+        _pushBreadcrumbSources(ref.read(_navProviderInstance));
       case AppLifecycleState.inactive:
         // Transient (notification shade, incoming call, app-switcher peek) —
         // treating it as background used to bounce tracelet through a full
@@ -1027,6 +1038,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                 (wpt.time ?? DateTime.now()).toUtc().millisecondsSinceEpoch,
           )
           .toList(),
+      segmentStarts: navState.segmentStarts,
       distanceMeters: stats.distanceMeters,
       elevationGainMeters: stats.elevationGainMeters,
       elevationLossMeters: stats.elevationLossMeters,
@@ -1312,7 +1324,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
       // The full recorded breadcrumb, times and all, doubling as the
       // draft's original track.
-      final gpx = buildGpxFromPoints(navState.breadcrumb);
+      final gpx = buildGpxFromPoints(
+        navState.breadcrumb,
+        segmentStarts: navState.segmentStarts,
+      );
       final recordedXml = await compute(serializeGpxToXml, gpx);
 
       final (:category, :subcategory) = _draftCategory();
@@ -1486,33 +1501,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     }
   }
 
-  /// JSON-encodes the breadcrumb as a single LineString Feature. Never string
-  /// concatenation — keeps the geometry structurally isolated.
-  ///
-  /// A GeoJSON `LineString` requires at least 2 coordinates (RFC 7946
-  /// §3.1.4) — the native MapLibre parser rejects a 0/1-point one, which
-  /// would throw on the very first `addSource` call (before any GPS fix has
-  /// landed) and permanently skip creating the `breadcrumb`
-  /// source/`breadcrumb-route` layer for the rest of the session. So below
-  /// 2 points this returns an empty (but valid) FeatureCollection instead,
-  /// which renders nothing until real geometry is available.
-  String _breadcrumbGeoJson(List<Wpt> pts) {
-    if (pts.length < 2) {
-      return jsonEncode(<String, Object?>{
-        'type': 'FeatureCollection',
-        'features': <Object?>[],
-      });
-    }
-    return jsonEncode(<String, Object?>{
-      'type': 'Feature',
-      'properties': <String, Object?>{},
-      'geometry': <String, Object?>{
-        'type': 'LineString',
-        'coordinates': <List<double>>[
-          for (final p in pts) <double>[p.lon!, p.lat!],
-        ],
-      },
-    });
+  /// The breadcrumb from point [from] on, as map source data: one line per
+  /// segment. Below 2 points this is valid but draws nothing, so the first
+  /// `addSource` call works before any GPS fix has landed.
+  String _breadcrumbGeoJson(NavigationState navState, {int from = 0}) {
+    final points = [
+      for (final p in navState.breadcrumb.skip(from))
+        ml.Geographic(lat: p.lat!, lon: p.lon!),
+    ];
+    final starts = [for (final start in navState.segmentStarts) start - from];
+    return jsonEncode(linesGeoJson(splitSegments(points, starts)));
   }
 
   /// Pushes the breadcrumb to the map across its two native sources: the
@@ -1527,12 +1525,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// Idempotent against arbitrary gaps: passing the full current list after
   /// any number of skipped pushes (style reload, backgrounded interval)
   /// converges both sources — callers never need to replay missed fixes.
-  void _pushBreadcrumbSources(List<Wpt> pts) {
+  void _pushBreadcrumbSources(NavigationState navState) {
+    final pts = navState.breadcrumb;
     final style = _controller?.style;
     if (style == null) return;
     if (pts.length - _frozenCount >= _kBreadcrumbTailMax) {
       style
-          .updateGeoJsonSource(id: 'breadcrumb', data: _breadcrumbGeoJson(pts))
+          .updateGeoJsonSource(
+            id: 'breadcrumb',
+            data: _breadcrumbGeoJson(navState),
+          )
           .catchError((Object e) {
             debugPrint('NavigationScreen: failed to update breadcrumb — $e');
           });
@@ -1542,7 +1544,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     style
         .updateGeoJsonSource(
           id: 'breadcrumb-tail',
-          data: _breadcrumbGeoJson(pts.sublist(tailStart)),
+          data: _breadcrumbGeoJson(navState, from: tailStart),
         )
         .catchError((Object e) {
           debugPrint('NavigationScreen: failed to update breadcrumb tail — $e');
@@ -1566,21 +1568,21 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     }
     var breadcrumbLayerAdded = false;
     try {
-      final breadcrumb = ref.read(_navProviderInstance).breadcrumb;
+      final navState = ref.read(_navProviderInstance);
       // Two-source split: everything so far seeds the frozen source; the
       // tail source starts empty and takes the per-fix updates — see
       // [_pushBreadcrumbSources].
       await style.addSource(
         ml.GeoJsonSource(
           id: 'breadcrumb',
-          data: _breadcrumbGeoJson(breadcrumb),
+          data: _breadcrumbGeoJson(navState),
         ),
       );
-      _frozenCount = breadcrumb.length;
+      _frozenCount = navState.breadcrumb.length;
       await style.addSource(
         ml.GeoJsonSource(
           id: 'breadcrumb-tail',
-          data: _breadcrumbGeoJson(const []),
+          data: jsonEncode(linesGeoJson(const [])),
         ),
       );
       // Style-spec defaults to butt cap / miter join, which reads as
@@ -1649,7 +1651,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     ref.listen(_navProviderInstance, (prev, next) {
       if (prev?.breadcrumbLength == next.breadcrumbLength) return;
       if (!_uiVisible) return;
-      _pushBreadcrumbSources(next.breadcrumb);
+      _pushBreadcrumbSources(next);
     });
 
     // Deliberately NOT a whole-state watch: navigation state changes per GPS

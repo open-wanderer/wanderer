@@ -760,7 +760,7 @@
     },
     {
       "id": "10:8580051984298238879",
-      "lastPropertyId": "23:6566834313877088163",
+      "lastPropertyId": "24:3923688968662636770",
       "name": "ActiveNavigationEntity",
       "properties": [
         {
@@ -865,6 +865,11 @@
           "id": "23:6566834313877088163",
           "name": "pendingPhotoLon",
           "type": 8
+        },
+        {
+          "id": "24:3923688968662636770",
+          "name": "segmentStarts",
+          "type": 27
         }
       ],
       "relations": []
