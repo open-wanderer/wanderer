@@ -129,7 +129,7 @@ NavigateResponse _buildHairpinResponse() {
 /// outbound leg's exact coordinates (shape[j] == shape[60 - j] for j <= 29),
 /// so points before the apex have a spatially-identical twin a couple
 /// hundred metres away *along the route* — inside the map-matcher's
-/// off-route recovery window. This is the geometry that produced a reported
+/// off-route search. This is the geometry that produced a reported
 /// false "route finished" while biking: a burst of wide-cornering fixes
 /// (bikes corner wider than the foot-pace recording) pushes cross-track past
 /// the off-route threshold right in the danger zone.
@@ -422,6 +422,141 @@ void main() {
         }
       });
     }
+  });
+
+  group('after leaving the trail', () {
+    // 1 km north, 1 km east, 1 km south: the end is 1 km east of the start.
+    (double, double) at(double along) {
+      if (along < 1000) return (0, along);
+      if (along < 2000) return (along - 1000, 1000);
+      return (1000, 3000 - along);
+    }
+
+    final route = _buildRoute([
+      for (var d = 0.0; d <= 3000; d += 20) at(d),
+    ], turnEvery: 25); // Every 500 m.
+
+    /// The distance between two positions: on foot, or by bike.
+    var step = 0.0;
+
+    /// Positions in a straight line.
+    List<(double, double)> line((double, double) from, (double, double) to) {
+      final (dx, dy) = (to.$1 - from.$1, to.$2 - from.$2);
+      final steps = math.sqrt(dx * dx + dy * dy) ~/ step;
+      return [
+        for (var i = 1; i <= steps; i++)
+          (from.$1 + dx * i / steps, from.$2 + dy * i / steps),
+      ];
+    }
+
+    List<(double, double)> along(double from, double to) => [
+      for (var d = from; d <= to; d += step) at(d),
+    ];
+
+    void forEach(NavigateResponse route, void Function(_Walk session) body) {
+      for (step in [3, 8, 15, 25]) {
+        for (var seed = 0; seed < 20; seed++) {
+          printOnFailure('step $step, seed $seed');
+          body(_Walk(route, seed));
+        }
+      }
+    }
+
+    test('a shortcut straight to the end arrives', () {
+      forEach(route, (session) {
+        session
+          ..walk(along(0, 200))
+          ..walk(line(at(200), (900, 60)));
+        expect(session.arrived, isFalse);
+
+        // The last metres come from the side, not along the trail.
+        session.walk([...line((900, 60), at(3000)), at(3000)]);
+        expect(session.arrived, isTrue);
+      });
+    });
+
+    test('a shortcut to a later part continues there', () {
+      forEach(route, (session) {
+        session
+          ..walk(along(0, 200))
+          ..walk(line(at(200), at(2200)))
+          ..walk(along(2200, 2300));
+        expect(session.state.nextActionIndex, 5);
+        expect(session.state.metersToNextAction, closeTo(200, 40));
+
+        session.walk(along(2300, 3000));
+        expect(session.arrived, isTrue);
+      });
+    });
+
+    test('crossing the trail or walking it backwards changes nothing', () {
+      forEach(route, (session) {
+        session
+          ..walk(along(0, 200))
+          ..walk(line(at(200), (500, 800)))
+          ..walk(line((500, 800), (500, 1200)));
+        expect(session.state.nextActionIndex, 1);
+
+        session
+          ..walk(line((500, 1200), (800, 1200)))
+          ..walk(line((800, 1200), at(1800)))
+          ..walk(along(1200, 1800).reversed);
+        expect(session.state.nextActionIndex, lessThan(3));
+      });
+    });
+
+    test('passing the end on the way to the trailhead is no arrival', () {
+      forEach(route, (session) {
+        session
+          ..walk(line((1200, -100), at(3000)))
+          ..walk(line(at(3000), at(0)))
+          ..walk(along(0, 200));
+        expect(session.arrived, isFalse);
+        expect(session.state.nextActionIndex, 1);
+      });
+    });
+
+    test('there and back, the way out is taken for the way out', () {
+      (double, double) there(double d) => (0, d <= 1500 ? d : 3000 - d);
+      final outAndBack = _buildRoute([
+        for (var d = 0.0; d <= 3000; d += 20) there(d),
+      ], turnEvery: 25);
+      List<(double, double)> walked(double from, double to) => [
+        for (var d = from; d <= to; d += step) there(d),
+      ];
+
+      // A detour of 700 m beside the way out, then on.
+      forEach(outAndBack, (session) {
+        session
+          ..walk(walked(0, 200))
+          ..walk(line(there(200), (300, 500)))
+          ..walk(line((300, 500), there(900)))
+          ..walk(walked(900, 980));
+        expect(session.state.nextActionIndex, 2);
+      });
+
+      // Turned round early, off the trail, and back on the return leg.
+      forEach(outAndBack, (session) {
+        session
+          ..walk(walked(0, 900))
+          ..walk(line(there(900), (300, 700)))
+          ..walk(line((300, 700), there(2500)))
+          ..walk(walked(2500, 2620));
+        expect(session.state.nextActionIndex, 6);
+      });
+    });
+
+    test('passing the end does not end the navigation', () {
+      forEach(route, (session) {
+        session
+          ..walk(along(0, 200))
+          ..walk(line(at(200), at(3000)))
+          ..walk(line(at(3000), at(600)))
+          ..walk(along(600, 720));
+        expect(session.arrived, isFalse);
+        expect(session.state.nextActionIndex, 2);
+      });
+    });
   });
 
   group('a resumed recording', () {
@@ -837,7 +972,7 @@ void main() {
         }
 
         // A burst of wide-cornering fixes through the danger zone — offset
-        // enough to exceed even the speed-adjusted recovery trigger for
+        // enough to exceed even the speed-adjusted off-route threshold for
         // several consecutive fixes, as a bike's wider turning radius
         // plausibly would on a spur originally recorded on foot. The old
         // behavior would let this snap onto the return leg's identical
