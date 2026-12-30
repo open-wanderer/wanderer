@@ -28,7 +28,9 @@ class DownloadNotificationService {
     const iosSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: false,
-      requestSoundPermission: false,
+      // Downloads are silent, but the first request decides what the app may
+      // do, and `NavigationAlertService` needs sound.
+      requestSoundPermission: true,
     );
     await _plugin.initialize(
       const InitializationSettings(android: androidSettings, iOS: iosSettings),

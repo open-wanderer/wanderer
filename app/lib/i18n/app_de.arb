@@ -801,5 +801,10 @@
   "take_photo": "Foto aufnehmen",
   "photo_waypoint_failed": "Das Foto konnte nicht hinzugefügt werden.",
   "camera_unavailable": "Die Kamera konnte nicht geöffnet werden. Prüfe die Kameraberechtigung in den Einstellungen.",
-  "exit_deletes_photos": "{count, plural, =1 {Beim Beenden ohne Speichern wird dein aufgenommenes Foto gelöscht.} other {Beim Beenden ohne Speichern werden deine {count} aufgenommenen Fotos gelöscht.}}"
+  "exit_deletes_photos": "{count, plural, =1 {Beim Beenden ohne Speichern wird dein aufgenommenes Foto gelöscht.} other {Beim Beenden ohne Speichern werden deine {count} aufgenommenen Fotos gelöscht.}}",
+  "navigation": "Navigation",
+  "off_route_title": "Du hast die Route verlassen",
+  "off_route_distance": "Die Route ist {distance} entfernt",
+  "off_route_alert": "Warnung abseits der Route",
+  "off_route_alert_description": "Vibriert und zeigt eine Meldung, wenn du während der Navigation die Route verlässt."
 }

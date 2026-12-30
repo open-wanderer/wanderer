@@ -46,6 +46,7 @@ import 'package:wanderer/routes/settings_account_screen.dart';
 import 'package:wanderer/routes/settings_appearance_screen.dart';
 import 'package:wanderer/routes/settings_categories_screen.dart';
 import 'package:wanderer/routes/settings_language_screen.dart';
+import 'package:wanderer/routes/settings_navigation_screen.dart';
 import 'package:wanderer/routes/settings_notifications_screen.dart';
 import 'package:wanderer/routes/settings_offline_regions_map_screen.dart';
 import 'package:wanderer/routes/settings_offline_regions_screen.dart';
@@ -339,6 +340,10 @@ class Router extends _$Router {
             GoRoute(
               path: 'notifications',
               builder: (context, state) => const SettingsNotificationsScreen(),
+            ),
+            GoRoute(
+              path: 'navigation',
+              builder: (context, state) => const SettingsNavigationScreen(),
             ),
             GoRoute(
               path: 'appearance',

@@ -157,7 +157,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "cs": [
@@ -318,7 +323,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "de": [
@@ -511,7 +521,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "eu": [
@@ -672,7 +687,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "fr": [
@@ -833,7 +853,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "hu": [
@@ -994,7 +1019,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "it": [
@@ -1155,7 +1185,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "nl": [
@@ -1316,7 +1351,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "no": [
@@ -1477,7 +1517,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "pl": [
@@ -1638,7 +1683,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "pt": [
@@ -1799,7 +1849,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "ru": [
@@ -1960,7 +2015,12 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ],
 
   "zh": [
@@ -2121,6 +2181,11 @@
     "take_photo",
     "photo_waypoint_failed",
     "camera_unavailable",
-    "exit_deletes_photos"
+    "exit_deletes_photos",
+    "navigation",
+    "off_route_title",
+    "off_route_distance",
+    "off_route_alert",
+    "off_route_alert_description"
   ]
 }

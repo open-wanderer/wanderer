@@ -793,7 +793,7 @@ final _entities = <obx_int.ModelEntity>[
   obx_int.ModelEntity(
     id: const obx_int.IdUid(8, 5734302023385580278),
     name: 'LocalSettingsEntity',
-    lastPropertyId: const obx_int.IdUid(9, 682150364037804139),
+    lastPropertyId: const obx_int.IdUid(10, 8425962685774700407),
     flags: 0,
     properties: <obx_int.ModelProperty>[
       obx_int.ModelProperty(
@@ -842,6 +842,12 @@ final _entities = <obx_int.ModelEntity>[
         id: const obx_int.IdUid(9, 682150364037804139),
         name: 'recentServersJson',
         type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(10, 8425962685774700407),
+        name: 'offRouteAlertDisabled',
+        type: 1,
         flags: 0,
       ),
     ],
@@ -2262,7 +2268,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final recentServersJsonOffset = fbb.writeString(
           object.recentServersJson,
         );
-        fbb.startTable(10);
+        fbb.startTable(11);
         fbb.addInt64(0, object.obxId);
         fbb.addOffset(1, themeModeOffset);
         fbb.addBool(3, object.backgroundLocationAsked);
@@ -2271,6 +2277,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
         fbb.addOffset(6, mapStyleSourcesJsonOffset);
         fbb.addOffset(7, demTileTemplateOffset);
         fbb.addOffset(8, recentServersJsonOffset);
+        fbb.addBool(9, object.offRouteAlertDisabled);
         fbb.finish(fbb.endTable());
         return object.obxId;
       },
@@ -2303,6 +2310,12 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final recentServersJsonParam = const fb.StringReader(
           asciiOptimization: true,
         ).vTableGet(buffer, rootOffset, 20, '');
+        final offRouteAlertDisabledParam = const fb.BoolReader().vTableGet(
+          buffer,
+          rootOffset,
+          22,
+          false,
+        );
         final object = LocalSettingsEntity(
           themeMode: themeModeParam,
           backgroundLocationAsked: backgroundLocationAskedParam,
@@ -2311,6 +2324,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
           mapStyleSourcesJson: mapStyleSourcesJsonParam,
           demTileTemplate: demTileTemplateParam,
           recentServersJson: recentServersJsonParam,
+          offRouteAlertDisabled: offRouteAlertDisabledParam,
         )..obxId = const fb.Int64Reader().vTableGet(buffer, rootOffset, 4, 0);
 
         return object;
@@ -3468,6 +3482,10 @@ class LocalSettingsEntity_ {
   static final recentServersJson = obx.QueryStringProperty<LocalSettingsEntity>(
     _entities[6].properties[7],
   );
+
+  /// See [LocalSettingsEntity.offRouteAlertDisabled].
+  static final offRouteAlertDisabled =
+      obx.QueryBooleanProperty<LocalSettingsEntity>(_entities[6].properties[8]);
 }
 
 /// [SubcategoryEntity] entity fields to define ObjectBox queries.

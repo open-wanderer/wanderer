@@ -13,7 +13,7 @@ Tap **Navigate** on any [trail's detail page](/app/trail-details) to follow it s
 
 :::note[What navigation does and doesn't do in the beta]
 - Directions are shown **on screen only**. The app does not speak them.
-- The app **does not recalculate** the route if you leave the trail. It keeps showing the next turn of the original trail. Use the map to find your way back.
+- The app **does not recalculate** the route if you leave the trail. It [alerts you](#if-you-leave-the-trail) and shows how far away the trail is; use the map to find your way back.
 - You need to have **downloaded the trail** beforehand to navigate without a network connection.
 :::
 
@@ -30,6 +30,16 @@ Alongside the map you can keep an eye on your live stats (distance covered, spee
 </PhoneGrid>
 
 Navigation keeps running in the background with a persistent notification, so your screen can stay off between turns. If the app is closed while navigating, it offers to resume on the next launch.
+
+## If you leave the trail
+
+When you are more than about 40 m away from the trail for a while, the banner at the top changes to **You've left the trail** and shows the distance to it. Your phone vibrates once. If the app is in the background or the screen is off, you get a notification instead. Once you are back on the trail, the next turn appears again.
+
+- With poor GPS reception, the app waits until you are further away.
+- The alert starts once you have reached the trail, so the way to the trailhead doesn't trigger it. Taking a shortcut to a later part of the trail doesn't either, as long as you stay near the trail.
+- There is no alert while navigation is paused, or after you have arrived.
+
+For the notification, allow notifications for wanderer in your phone's settings. Whether it vibrates also depends on your phone's sound and Do Not Disturb settings. You can switch the alert off under **Settings → Navigation**.
 
 ## Stopping
 

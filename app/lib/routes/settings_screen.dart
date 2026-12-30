@@ -63,6 +63,12 @@ class SettingsScreen extends ConsumerWidget {
             onTap: () => context.push('/settings/regions'),
           ),
           ListTile(
+            leading: const FaIcon(FontAwesomeIcons.locationArrow, size: 18),
+            title: Text(l10n.navigation),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/navigation'),
+          ),
+          ListTile(
             leading: const FaIcon(FontAwesomeIcons.palette, size: 18),
             title: Text(l10n.appearance),
             trailing: const Icon(Icons.chevron_right),

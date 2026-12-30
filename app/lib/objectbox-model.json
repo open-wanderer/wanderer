@@ -648,7 +648,7 @@
     },
     {
       "id": "8:5734302023385580278",
-      "lastPropertyId": "9:682150364037804139",
+      "lastPropertyId": "10:8425962685774700407",
       "name": "LocalSettingsEntity",
       "properties": [
         {
@@ -691,6 +691,11 @@
           "id": "9:682150364037804139",
           "name": "recentServersJson",
           "type": 9
+        },
+        {
+          "id": "10:8425962685774700407",
+          "name": "offRouteAlertDisabled",
+          "type": 1
         }
       ],
       "relations": []

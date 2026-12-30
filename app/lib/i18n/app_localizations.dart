@@ -3093,6 +3093,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1 {Exiting without saving deletes the photo you took.} other {Exiting without saving deletes the {count} photos you took.}}'**
   String exit_deletes_photos(int count);
+
+  /// No description provided for @navigation.
+  ///
+  /// In en, this message translates to:
+  /// **'Navigation'**
+  String get navigation;
+
+  /// No description provided for @off_route_title.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'ve left the trail'**
+  String get off_route_title;
+
+  /// No description provided for @off_route_distance.
+  ///
+  /// In en, this message translates to:
+  /// **'The trail is {distance} away'**
+  String off_route_distance(String distance);
+
+  /// No description provided for @off_route_alert.
+  ///
+  /// In en, this message translates to:
+  /// **'Off-route alert'**
+  String get off_route_alert;
+
+  /// No description provided for @off_route_alert_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Vibrates and shows a message when you leave the trail while navigating.'**
+  String get off_route_alert_description;
 }
 
 class _AppLocalizationsDelegate
