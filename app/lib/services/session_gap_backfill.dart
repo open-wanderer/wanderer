@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:geolocator/geolocator.dart' as geo;
+import 'package:gpx/gpx.dart' show Wpt;
 import 'package:maplibre/maplibre.dart' as ml;
 import 'package:tracelet/tracelet.dart' as tl;
 import 'package:wanderer/entities/active_navigation_entity.dart';
@@ -9,6 +10,7 @@ import 'package:wanderer/services/rest_detector.dart';
 import 'package:wanderer/services/tracelet_position_source.dart'
     show hasUsableAltitude;
 import 'package:wanderer/util/geo/polyline.dart';
+import 'package:wanderer/util/gpx/recording_gap.dart';
 
 /// Upper bound on the moving time credited between two consecutive fixes.
 ///
@@ -43,6 +45,9 @@ const Duration _kMaxStepElapsed = Duration(seconds: 60);
 /// otherwise only called once the recording screen exists, i.e. after this has
 /// already run. Without this step the backfill silently spliced nothing on every
 /// real cold start, whatever tracelet had recorded while the app was dead.
+///
+/// Where even tracelet has nothing, the next point starts a new segment, see
+/// [isRecordingGap]. A gap up to the first live position is left to the screen.
 ///
 /// Best-effort: any failure leaves [row] untouched and the session resumes
 /// with what it already had. Returns the number of points spliced in.
@@ -84,6 +89,7 @@ Future<int> backfillSessionGap(
   final elevations = List<double>.from(row.elevations ?? const <double>[]);
   final points = List<ml.Geographic>.from(existing);
   final times = List<int>.from(timestamps);
+  final segmentStarts = List<int>.from(row.segmentStarts ?? const <int>[]);
 
   var lastPoint = existing.last;
   // Anchor elevation on the last point that carried a usable reading, not
@@ -103,6 +109,9 @@ Future<int> backfillSessionGap(
   var loss = 0.0;
   var elapsed = Duration.zero;
   var lastTimeMs = lastMs;
+  // Also advanced by positions that are not added: during a rest the phone was
+  // still recording.
+  var lastSeen = DateTime.fromMillisecondsSinceEpoch(lastMs, isUtc: true);
   var added = 0;
 
   // The same rest detection as live, replayed over the stored positions and
@@ -138,6 +147,9 @@ Future<int> backfillSessionGap(
     // distance, and appending it would plant a cluster at every rest stop.
     // tracelet itself only reports rests in sessions begun by an older version
     // of the app, see `_motionConfig` in tracelet_position_source.dart.
+    final sinceSeen = lastSeen;
+    lastSeen = time;
+
     if (!location.isMoving) {
       lastTimeMs = ms;
       continue;
@@ -154,6 +166,12 @@ Future<int> backfillSessionGap(
     if (rests.resting) continue;
 
     final here = ml.Geographic(lat: c.latitude, lon: c.longitude);
+    if (isRecordingGap(
+      Wpt(lat: lastPoint.lat, lon: lastPoint.lon, time: sinceSeen),
+      Wpt(lat: here.lat, lon: here.lon, time: time),
+    )) {
+      segmentStarts.add(points.length);
+    }
     distance += ml.SphericalGreatCircle(lastPoint).distanceTo(here);
     lastPoint = here;
 
@@ -207,6 +225,7 @@ Future<int> backfillSessionGap(
   row.breadcrumbPolyline = PolylineUtil.encode(points);
   row.elevations = elevations;
   row.timestampsUtc = times;
+  row.segmentStarts = segmentStarts;
   row.distanceMeters += distance;
   row.elevationGainMeters += gain;
   row.elevationLossMeters += loss;

@@ -52,6 +52,12 @@ class ActiveNavigationEntity {
   List<double>? elevations;
   List<int>? timestampsUtc;
 
+  /// Indexes of the traveled points that follow an interruption, ascending,
+  /// see `isRecordingGap`. The saved track gets a new segment at each.
+  ///
+  /// Null for a row persisted before this field existed.
+  List<int>? segmentStarts;
+
   /// The session's own copy of its route, as `NavigateResponse` JSON.
   ///
   /// Nullable, `nav`-specific. Resuming used to re-read the route from
@@ -101,6 +107,7 @@ class ActiveNavigationEntity {
     this.breadcrumbPolyline,
     this.elevations,
     this.timestampsUtc,
+    this.segmentStarts,
     this.navResponseJson,
     this.draftLocalId,
     this.waypointsJson,
