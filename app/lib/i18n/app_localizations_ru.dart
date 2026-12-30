@@ -1814,6 +1814,69 @@ class AppLocalizationsRu extends AppLocalizations {
   String get distance_to_end => 'To the end';
 
   @override
+  String get maneuver_start => 'Follow the trail';
+
+  @override
+  String get maneuver_straight => 'Continue straight ahead';
+
+  @override
+  String get maneuver_slight_right => 'Turn slightly right';
+
+  @override
+  String get maneuver_right => 'Turn right';
+
+  @override
+  String get maneuver_sharp_right => 'Turn sharp right';
+
+  @override
+  String get maneuver_u_turn => 'Turn around';
+
+  @override
+  String get maneuver_sharp_left => 'Turn sharp left';
+
+  @override
+  String get maneuver_left => 'Turn left';
+
+  @override
+  String get maneuver_slight_left => 'Turn slightly left';
+
+  @override
+  String get maneuver_ramp_right => 'Take the ramp on the right';
+
+  @override
+  String get maneuver_ramp_left => 'Take the ramp on the left';
+
+  @override
+  String get maneuver_exit_right => 'Take the exit on the right';
+
+  @override
+  String get maneuver_exit_left => 'Take the exit on the left';
+
+  @override
+  String get maneuver_keep_right => 'Keep right';
+
+  @override
+  String get maneuver_keep_left => 'Keep left';
+
+  @override
+  String get maneuver_enter_roundabout => 'Enter the roundabout';
+
+  @override
+  String get maneuver_exit_roundabout => 'Leave the roundabout';
+
+  @override
+  String get maneuver_ferry => 'Take the ferry';
+
+  @override
+  String get maneuver_leave_ferry => 'Leave the ferry';
+
+  @override
+  String get maneuver_merge_right => 'Merge right';
+
+  @override
+  String get maneuver_merge_left => 'Merge left';
+
+  @override
   String get turn_cues => 'Turn cues';
 
   @override

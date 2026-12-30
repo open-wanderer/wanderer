@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:maplibre/maplibre.dart';
+import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/i18n/app_localizations_en.dart';
 import 'package:wanderer/models/navigate_response.dart';
 
 /// How much of the route before a turn decides the direction it is approached
@@ -38,6 +40,48 @@ IconData iconForManeuverType(int type) => switch (type) {
   37 => Icons.turn_slight_right, // merge right
   38 => Icons.turn_slight_left, // merge left
   _ => Icons.navigation,
+};
+
+/// What to do at [maneuver], in the language of [localizations].
+///
+/// The server words its instructions in English only. They also name the
+/// street, which the app cannot, so they are kept in English, for a type the
+/// app has no words for, and in a language without a translation yet: nobody
+/// should lose the street without getting their own language in return.
+String maneuverText(NavigateManeuver maneuver, AppLocalizations localizations) {
+  final text = _textForManeuverType(maneuver.type, localizations);
+  // An untranslated text comes back in English.
+  final english = _textForManeuverType(maneuver.type, _english);
+  return text == null || text == english ? maneuver.instruction : text;
+}
+
+final _english = AppLocalizationsEn();
+
+/// Covers the types that have an icon, see [iconForManeuverType].
+String? _textForManeuverType(int type, AppLocalizations l) => switch (type) {
+  1 || 2 || 3 => l.maneuver_start,
+  4 || 5 || 6 => l.destination,
+  7 || 8 || 17 || 22 => l.maneuver_straight,
+  9 => l.maneuver_slight_right,
+  10 => l.maneuver_right,
+  11 => l.maneuver_sharp_right,
+  12 || 13 => l.maneuver_u_turn,
+  14 => l.maneuver_sharp_left,
+  15 => l.maneuver_left,
+  16 => l.maneuver_slight_left,
+  18 => l.maneuver_ramp_right,
+  19 => l.maneuver_ramp_left,
+  20 => l.maneuver_exit_right,
+  21 => l.maneuver_exit_left,
+  23 => l.maneuver_keep_right,
+  24 => l.maneuver_keep_left,
+  26 => l.maneuver_enter_roundabout,
+  27 => l.maneuver_exit_roundabout,
+  28 => l.maneuver_ferry,
+  29 => l.maneuver_leave_ferry,
+  37 => l.maneuver_merge_right,
+  38 => l.maneuver_merge_left,
+  _ => null,
 };
 
 /// Whether the maneuver at [index] is something the user has to act on.

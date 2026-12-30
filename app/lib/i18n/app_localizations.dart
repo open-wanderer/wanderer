@@ -3142,6 +3142,132 @@ abstract class AppLocalizations {
   /// **'To the end'**
   String get distance_to_end;
 
+  /// This and the other maneuver_ texts are directions shown on the navigation screen and in notifications, on foot and by bike, for example 'Turn right'. Short, without a full stop. English users never see these texts: they get the server's English, which also names the street. Leave a text out rather than copying the English one.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow the trail'**
+  String get maneuver_start;
+
+  /// No description provided for @maneuver_straight.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue straight ahead'**
+  String get maneuver_straight;
+
+  /// No description provided for @maneuver_slight_right.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn slightly right'**
+  String get maneuver_slight_right;
+
+  /// No description provided for @maneuver_right.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn right'**
+  String get maneuver_right;
+
+  /// No description provided for @maneuver_sharp_right.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn sharp right'**
+  String get maneuver_sharp_right;
+
+  /// No description provided for @maneuver_u_turn.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn around'**
+  String get maneuver_u_turn;
+
+  /// No description provided for @maneuver_sharp_left.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn sharp left'**
+  String get maneuver_sharp_left;
+
+  /// No description provided for @maneuver_left.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn left'**
+  String get maneuver_left;
+
+  /// No description provided for @maneuver_slight_left.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn slightly left'**
+  String get maneuver_slight_left;
+
+  /// No description provided for @maneuver_ramp_right.
+  ///
+  /// In en, this message translates to:
+  /// **'Take the ramp on the right'**
+  String get maneuver_ramp_right;
+
+  /// No description provided for @maneuver_ramp_left.
+  ///
+  /// In en, this message translates to:
+  /// **'Take the ramp on the left'**
+  String get maneuver_ramp_left;
+
+  /// No description provided for @maneuver_exit_right.
+  ///
+  /// In en, this message translates to:
+  /// **'Take the exit on the right'**
+  String get maneuver_exit_right;
+
+  /// No description provided for @maneuver_exit_left.
+  ///
+  /// In en, this message translates to:
+  /// **'Take the exit on the left'**
+  String get maneuver_exit_left;
+
+  /// No description provided for @maneuver_keep_right.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep right'**
+  String get maneuver_keep_right;
+
+  /// No description provided for @maneuver_keep_left.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep left'**
+  String get maneuver_keep_left;
+
+  /// No description provided for @maneuver_enter_roundabout.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the roundabout'**
+  String get maneuver_enter_roundabout;
+
+  /// No description provided for @maneuver_exit_roundabout.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave the roundabout'**
+  String get maneuver_exit_roundabout;
+
+  /// No description provided for @maneuver_ferry.
+  ///
+  /// In en, this message translates to:
+  /// **'Take the ferry'**
+  String get maneuver_ferry;
+
+  /// No description provided for @maneuver_leave_ferry.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave the ferry'**
+  String get maneuver_leave_ferry;
+
+  /// No description provided for @maneuver_merge_right.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge right'**
+  String get maneuver_merge_right;
+
+  /// No description provided for @maneuver_merge_left.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge left'**
+  String get maneuver_merge_left;
+
   /// No description provided for @turn_cues.
   ///
   /// In en, this message translates to:
