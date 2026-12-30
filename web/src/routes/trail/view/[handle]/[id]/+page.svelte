@@ -1,9 +1,9 @@
 <script lang="ts">
     import { page } from "$app/state";
-    import MetaTags from "$lib/components/base/meta_tags.svelte";
-    import TrailInfoPanel from "$lib/components/trail/trail_info_panel.svelte";
-    import { trail } from "$lib/stores/trail_store";
-    import { getFileURL } from "$lib/util/file_util.js";
+    import MetaTags from "#lib/components/base/meta_tags.svelte";
+    import TrailInfoPanel from "#lib/components/trail/trail_info_panel.svelte";
+    import { trail } from "#lib/stores/trail_store.ts";
+    import { getFileURL } from "#lib/util/file_util.ts";
     import { _ } from "svelte-i18n";
 
     let { data } = $props();
@@ -25,15 +25,20 @@
                 ],
                 tags: [...new Set(data.trail.expand?.tags?.map((t) => t.name) ?? [])],
             },
-            images: data.trail.photos.map((p) => ({
-                url: page.url.origin + getFileURL(data.trail, p),
-            })),
+            images: data.trail.photos
+                // Link previews can't show SVG, like the generated route image.
+                .filter((p) => !p.endsWith(".svg"))
+                .map((p) => ({
+                    url: page.url.origin + getFileURL(data.trail, p),
+                })),
         }}
     ></MetaTags>
-    <TrailInfoPanel
-        activeTab={parseInt(page.url.searchParams.get("t") ?? "0")}
-        initTrail={data.trail}
-        mode="overview"
-        handle={page.params.handle!}
-    ></TrailInfoPanel>
+    {#key `${page.params.handle}/${data.trail.id}`}
+        <TrailInfoPanel
+            activeTab={parseInt(page.url.searchParams.get("t") ?? "0")}
+            initTrail={data.trail}
+            mode="overview"
+            handle={page.params.handle!}
+        ></TrailInfoPanel>
+    {/key}
 {/if}

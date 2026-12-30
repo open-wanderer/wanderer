@@ -1,6 +1,6 @@
-import { type Tag } from "$lib/models/tag";
-import { APIError } from "$lib/util/api_util";
-import { normalizeTagName } from "$lib/util/tag_name";
+import { type Tag } from "#lib/models/tag.ts";
+import { APIError } from "#lib/util/api_util.ts";
+import { normalizeTagName } from "#lib/util/tag_name.ts";
 import PocketBase, { type ListResult } from "pocketbase";
 import { writable, type Writable } from "svelte/store";
 
@@ -48,6 +48,7 @@ export async function tags_create(tag: Tag) {
 
     let r = await fetch('/api/v1/tag', {
         method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...tag, name }),
     })
 

@@ -1,13 +1,16 @@
-import type { Trail } from '$lib/models/trail';
-import { Collection, handleError, uploadCreate } from '$lib/util/api_util';
-import { json, type RequestEvent } from '@sveltejs/kit';
+import type { Trail } from '#lib/models/trail.ts';
+import { Collection, handleError, uploadCreate } from '#lib/util/api_util.ts';
+import type { RequestEvent } from '@sveltejs/kit';
 
 /**
  * @swagger
  * /api/v1/trail/form:
  *   put:
  *     summary: Create trail with file upload
- *     description: Creates a new trail with file upload (GPX/photos) and date normalization
+ *     description: >
+ *       Creates a new trail with file upload (GPX/photos) and date normalization.
+ *       The server measures the `gpx` file (distance, duration, elevation, polyline and bounding box, as described for `POST /api/v1/trail/form/{id}`); `name`, `date`, `lat` and `lon` come from the file when the request does not send them (a start of 0, 0 counts as not sent).
+ *       `elevation_source` (`dem` or `file`) is a request-only field that is never stored. `dem` replaces the elevation gain, loss and track heights with terrain data measured by the server, `file` restores the heights of the GPX file (the new `gpx` part when the request has one); a failure of that step refuses the save with the codes of `/api/v1/elevation/correct`.
  *     tags:
  *       - Trails
  *     requestBody:
@@ -32,7 +35,7 @@ export async function PUT(event: RequestEvent) {
     try {        
         const r = await uploadCreate<Trail>(event, Collection.trails)
         enrichRecord(r);
-        return json(r);
+        return Response.json(r);
     } catch (e) {
         return handleError(e)
     }

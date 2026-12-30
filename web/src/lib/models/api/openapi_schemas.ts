@@ -385,7 +385,8 @@
  *           format: date-time
  *         difficulty:
  *           type: string
- *           enum: [easy, moderate, difficult]
+ *           enum: [easy, moderate, difficult, '']
+ *           description: An empty string (`""`) means the trail is ungraded.
  *         lat:
  *           type: number
  *           minimum: -90
@@ -406,6 +407,9 @@
  *         duration:
  *           type: number
  *           description: Duration in seconds
+ *         moving_duration:
+ *           type: number
+ *           description: Moving time in seconds, excluding accumulated pause time. Present only for trails recorded in the Wanderer app; absent otherwise, in which case `duration` (GPX-derived elapsed time) is displayed instead.
  *         photos:
  *           type: array
  *           items:
@@ -469,7 +473,8 @@
  *           format: date-time
  *         difficulty:
  *           type: string
- *           enum: [easy, moderate, difficult]
+ *           enum: [easy, moderate, difficult, '']
+ *           description: Omit this field or send an empty string (`""`) to create an ungraded trail. In JSON, an empty string is treated like an omitted value.
  *         lat:
  *           type: number
  *           minimum: -90
@@ -486,6 +491,9 @@
  *           type: number
  *         duration:
  *           type: number
+ *         moving_duration:
+ *           type: number
+ *           description: Moving time in seconds, excluding accumulated pause time. Present only for trails recorded in the Wanderer app; absent otherwise, in which case `duration` (GPX-derived elapsed time) is displayed instead.
  *         photos:
  *           type: array
  *           items:
@@ -529,7 +537,8 @@
  *           format: date-time
  *         difficulty:
  *           type: string
- *           enum: [easy, moderate, difficult]
+ *           enum: [easy, moderate, difficult, '']
+ *           description: In multipart requests, send an empty string (`""`) to clear the grade or omit the field to keep it. In JSON requests, an empty string is treated as omitted and does not clear the grade.
  *         lat:
  *           type: number
  *           minimum: -90
@@ -546,6 +555,9 @@
  *           type: number
  *         duration:
  *           type: number
+ *         moving_duration:
+ *           type: number
+ *           description: Moving time in seconds, excluding accumulated pause time. Present only for trails recorded in the Wanderer app; absent otherwise, in which case `duration` (GPX-derived elapsed time) is displayed instead.
  *         photos:
  *           type: array
  *           items:
@@ -1186,7 +1198,7 @@
  *       properties:
  *         seen:
  *           type: boolean
- *           const: true
+ *           enum: [true]
  *           description: Mark as read
  *
  *     Settings:
@@ -1256,6 +1268,10 @@
  *             lists:
  *               type: string
  *               enum: [public, private]
+ *             nearby:
+ *               type: string
+ *               enum: ["off", device, location]
+ *               description: Where the home page takes the location for nearby trails from. Missing means off. An update without it keeps the stored value.
  *           nullable: true
  *         created:
  *           type: string
@@ -1325,6 +1341,10 @@
  *             lists:
  *               type: string
  *               enum: [public, private]
+ *             nearby:
+ *               type: string
+ *               enum: ["off", device, location]
+ *               description: Where the home page takes the location for nearby trails from. Missing means off. An update without it keeps the stored value.
  *           nullable: true
  *
  *     TrailMergeSettings:

@@ -1,18 +1,21 @@
-import { env } from "$env/dynamic/public";
-import { env as private_env } from "$env/dynamic/private";
+import { PUBLIC_DISABLE_SIGNUP, PUBLIC_POCKETBASE_URL } from "$app/env/public";
+import { ORIGIN } from "$app/env/private";
 
-import { error, json, type RequestEvent } from "@sveltejs/kit";
+import { error, type RequestEvent } from "@sveltejs/kit";
 import { z } from "zod";
-import { handleError } from "$lib/util/api_util";
+import { handleError } from "#lib/util/api_util.ts";
 
-const redirectURL = private_env.ORIGIN + "/login/redirect"
+const redirectURL = ORIGIN + "/login/redirect"
 
 /**
  * @swagger
  * /api/v1/auth/oauth:
  *   get:
  *     summary: List OAuth providers
- *     description: Lists available OAuth2 authentication methods with provider images
+ *     description: >
+ *       Lists available OAuth2 authentication methods with provider images,
+ *       and whether this instance accepts new signups (PUBLIC_DISABLE_SIGNUP),
+ *       so clients can hide their register option.
  *     tags:
  *       - Authentication
  *     responses:
@@ -22,6 +25,9 @@ const redirectURL = private_env.ORIGIN + "/login/redirect"
  *           application/json:
  *             schema:
  *               type: object
+ *               properties:
+ *                 signupDisabled:
+ *                   type: boolean
  *       500:
  *         description: Internal Server Error
  */
@@ -30,11 +36,11 @@ export async function GET(event: RequestEvent) {
         const r = await event.locals.pb.collection('users').listAuthMethods();
 
         for (const provider of r.oauth2.providers) {
-            const imageURL = `${env.PUBLIC_POCKETBASE_URL}/_/images/oauth2/${provider.name.replace(/\s*\(\d+\)$/, '')}.svg`
+            const imageURL = `${PUBLIC_POCKETBASE_URL}/_/images/oauth2/${provider.name.replace(/\s*\(\d+\)$/, '')}.svg`
             provider['img' as keyof typeof provider] = await imageUrlToBase64(imageURL, event.fetch);
             provider['url' as keyof typeof provider] = `${provider.authURL}${redirectURL}`
         }
-        return json(r)
+        return Response.json({ ...r, signupDisabled: PUBLIC_DISABLE_SIGNUP === "true" })
     } catch (e: any) {
         return handleError(e);
     }
@@ -56,7 +62,7 @@ export async function POST(event: RequestEvent) {
             safeData.codeVerifier,
             redirectURL,
         )
-        return json(r)
+        return Response.json(r)
     } catch (e: any) {
         return handleError(e);
     }

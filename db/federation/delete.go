@@ -16,13 +16,42 @@ import (
 )
 
 // ActorDeleteRecipients returns every inbox that should be told a local actor
-// is gone (see actorDeleteInboxes). Only local actors are ours to announce.
+// is gone. Only local actors are ours to announce. That is the followers and
+// the other parties of actorDeleteInboxes, plus every accepted peer instance
+// unconditionally: peers received the account's public content through
+// instance federation without following it, and the per-object Deletes are
+// skipped once the author row is gone, so this is the only notice they get.
+//
+// The two lookups are independent and the hook discards the whole audience on
+// an error, so a failure of one is logged and never costs the other its
+// notice. An error is returned only when both fail and there is nobody left to
+// tell; the hook then logs it and announces to no one.
 func ActorDeleteRecipients(app core.App, actor *core.Record) ([]string, error) {
 	if !actor.GetBool("is_local") {
 		return nil, nil
 	}
 
-	return actorDeleteInboxes(app, actor.Id, actor.GetString("iri"))
+	inboxes, inboxesErr := actorDeleteInboxes(app, actor.Id, actor.GetString("iri"))
+	peers, peersErr := instanceFollowerInboxes(app)
+
+	switch {
+	case inboxesErr != nil && peersErr != nil:
+		return nil, errors.Join(inboxesErr, peersErr)
+	case inboxesErr != nil:
+		app.Logger().Error(
+			"could not collect followers and other parties to announce actor deletion to",
+			"actor", actor.Id, "error", inboxesErr,
+		)
+		return peers, nil
+	case peersErr != nil:
+		app.Logger().Error(
+			"could not collect peer instances to announce actor deletion to",
+			"actor", actor.Id, "error", peersErr,
+		)
+		return inboxes, nil
+	}
+
+	return append(inboxes, peers...), nil
 }
 
 // DeleteActorActivities removes every activity record the actor produced:
@@ -95,6 +124,9 @@ func CreateActorDeleteActivity(app core.App, actor *core.Record, recipients []st
 // trail that was handed out while public is retracted from whoever got it.
 // A trail nobody ever received is not announced at all.
 func CreateTrailDeleteActivity(app core.App, r *core.Record, audience DeleteAudience) error {
+	if iri := r.GetString("iri"); iri != "" && !util.RecordHasLocalIdentity(app, r) {
+		return nil
+	}
 	if !r.GetBool("public") && audience.Empty() {
 		return nil
 	}
@@ -162,6 +194,9 @@ func CreateTrailDeleteActivity(app core.App, r *core.Record, audience DeleteAudi
 }
 
 func CreateCommentDeleteActivity(app core.App, client meilisearch.ServiceManager, r *core.Record) error {
+	if iri := r.GetString("iri"); iri != "" && !util.RecordHasLocalIdentity(app, r) {
+		return nil
+	}
 
 	origin := os.Getenv("ORIGIN")
 	if origin == "" {
@@ -214,7 +249,12 @@ func CreateCommentDeleteActivity(app core.App, client meilisearch.ServiceManager
 		return err
 	}
 
-	recipients = remoteInboxes(recipients)
+	// Also deliver to instance-actor peers so federated instances receive the deletion.
+	instanceInboxes, err := instanceFollowerInboxes(app)
+	if err != nil {
+		return err
+	}
+	recipients = remoteInboxes(append(recipients, instanceInboxes...))
 	if len(recipients) == 0 {
 		return nil
 	}
@@ -250,6 +290,12 @@ func CreateCommentDeleteActivity(app core.App, client meilisearch.ServiceManager
 }
 
 func CreateSummitLogDeleteActivity(app core.App, r *core.Record) error {
+	if r.GetBool("federation_suppressed") {
+		return nil
+	}
+	if iri := r.GetString("iri"); iri != "" && !util.RecordHasLocalIdentity(app, r) {
+		return nil
+	}
 
 	origin := os.Getenv("ORIGIN")
 	if origin == "" {
@@ -271,6 +317,13 @@ func CreateSummitLogDeleteActivity(app core.App, r *core.Record) error {
 		return nil
 	}
 
+	object := r.GetString("iri")
+	if object == "" {
+		// Older plugin imports lack an IRI. Only local authors reach this path;
+		// use the native Summit Book identity without resaving a deleted log.
+		object = fmt.Sprintf("%s/api/v1/summit-log/%s", origin, r.Id)
+	}
+
 	// The log was handed to this author's followers when it was created, so
 	// they are told regardless of what happened to the trail. So were the
 	// actors its text mentioned, whose inboxes the Create and Update
@@ -279,7 +332,7 @@ func CreateSummitLogDeleteActivity(app core.App, r *core.Record) error {
 	if err != nil {
 		return err
 	}
-	mentioned, err := recordedInboxes(app, r.GetString("iri"))
+	mentioned, err := recordedInboxes(app, object)
 	if err != nil {
 		return err
 	}
@@ -317,7 +370,6 @@ func CreateSummitLogDeleteActivity(app core.App, r *core.Record) error {
 	recordId := security.RandomStringWithAlphabet(core.DefaultIdLength, core.DefaultIdAlphabet)
 
 	id := fmt.Sprintf("%s/api/v1/activitypub/activity/%s", origin, recordId)
-	object := r.GetString("iri")
 	cc := pub.ItemCollection{pub.IRI(author.GetString("iri") + "/followers")}
 	for _, inbox := range mentioned {
 		cc.Append(pub.IRI(inbox))
@@ -328,6 +380,13 @@ func CreateSummitLogDeleteActivity(app core.App, r *core.Record) error {
 	activity.To = pub.ItemCollection{pub.IRI(to)}
 	activity.CC = cc
 	activity.Published = time.Now()
+
+	// Also deliver to instance-actor peers so federated instances receive the deletion.
+	instanceInboxes, err := instanceFollowerInboxes(app)
+	if err != nil {
+		return err
+	}
+	recipients = append(recipients, instanceInboxes...)
 
 	err = PostActivity(app, author, activity, recipients)
 	if err != nil {
@@ -350,6 +409,9 @@ func CreateSummitLogDeleteActivity(app core.App, r *core.Record) error {
 // CreateListDeleteActivity is CreateTrailDeleteActivity for a list, with
 // the audience from ListDeleteRecipients.
 func CreateListDeleteActivity(app core.App, r *core.Record, audience DeleteAudience) error {
+	if iri := r.GetString("iri"); iri != "" && !util.RecordHasLocalIdentity(app, r) {
+		return nil
+	}
 	if !r.GetBool("public") && audience.Empty() {
 		return nil
 	}
@@ -419,6 +481,10 @@ func ProcessDeleteActivity(app core.App, actor *core.Record, activity pub.Activi
 		return nil
 	}
 
+	if pub.IsNil(activity.Object) {
+		return fmt.Errorf("activity has no object")
+	}
+
 	object := activity.Object.GetID().String()
 
 	var err error
@@ -452,7 +518,8 @@ func ProcessDeleteActivity(app core.App, actor *core.Record, activity pub.Activi
 
 // processDeleteActorActivity handles a remote account telling us it has been
 // deleted, and removes our copy of it. Everything that account authored here is
-// carried away by the schema's cascade.
+// carried away by the schema's cascade. Cleanup retains the account when a
+// record keeps its own stored path.
 //
 // This is the most dangerous activity we accept, because it destroys a whole
 // account's content rather than one record, so it is deliberately narrow: the
@@ -494,7 +561,7 @@ func processDeleteActorActivity(app core.App, actor *core.Record, activity pub.A
 		return fmt.Errorf("refusing federated Delete of local actor %q", object)
 	}
 
-	return app.Delete(actor)
+	return util.DeleteRemoteActor(app, actor)
 }
 
 func processDeleteTrailActivity(app core.App, actor *core.Record, activity pub.Activity) error {
@@ -502,14 +569,22 @@ func processDeleteTrailActivity(app core.App, actor *core.Record, activity pub.A
 	object := activity.Object.GetID().String()
 	trail, err := app.FindFirstRecordByData("trails", "iri", object)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // already deleted — idempotent
+		}
 		return err
 	}
 
-	if trail.GetString("author") != actor.Id {
+	if !inboundRecordCanDelete(app, trail, actor) {
 		return fmt.Errorf("actor is not trail author")
 	}
+	// The object may have appeared after the marker's initial lookup.
+	// Remember the checked ID before deleting it, including late feed writes.
+	if key, ordered := inboxOrderKey(app, actor, activity); ordered {
+		rememberInboxRetractionItem(key, inboxRetractionItem{collection: "trails", id: trail.Id})
+	}
 
-	err = util.DeleteFromFeed(app, trail.Id)
+	err = util.DeleteFromFeed(app, trail.Id, util.TrailFeed)
 	if err != nil {
 		return err
 	}
@@ -522,10 +597,13 @@ func processDeleteCommentActivity(app core.App, actor *core.Record, activity pub
 
 	comment, err := app.FindFirstRecordByData("comments", "iri", object)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // already deleted — idempotent
+		}
 		return err
 	}
 
-	if comment.GetString("author") != actor.Id {
+	if !inboundRecordCanDelete(app, comment, actor) {
 		return fmt.Errorf("actor is not comment author")
 	}
 
@@ -541,10 +619,13 @@ func processDeleteSummitLogActivity(app core.App, actor *core.Record, activity p
 
 	summitLog, err := app.FindFirstRecordByData("summit_logs", "iri", object)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // already deleted — idempotent
+		}
 		return err
 	}
 
-	if summitLog.GetString("author") != actor.Id {
+	if !inboundRecordCanDelete(app, summitLog, actor) {
 		return fmt.Errorf("actor is not summit log author")
 	}
 
@@ -556,17 +637,28 @@ func processDeleteListActivity(app core.App, actor *core.Record, activity pub.Ac
 	object := activity.Object.GetID().String()
 	list, err := app.FindFirstRecordByData("lists", "iri", object)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // already deleted — idempotent
+		}
 		return err
 	}
 
-	if list.GetString("author") != actor.Id {
+	if !inboundRecordCanDelete(app, list, actor) {
 		return fmt.Errorf("actor is not list author")
 	}
+	if key, ordered := inboxOrderKey(app, actor, activity); ordered {
+		rememberInboxRetractionItem(key, inboxRetractionItem{collection: "lists", id: list.Id})
+	}
 
-	err = util.DeleteFromFeed(app, list.Id)
+	err = util.DeleteFromFeed(app, list.Id, util.ListFeed)
 	if err != nil {
 		return err
 	}
 
 	return app.Delete(list)
+}
+
+func inboundRecordCanDelete(app core.App, record, actor *core.Record) bool {
+	return !actor.GetBool("is_local") && record.GetString("author") == actor.Id &&
+		!util.RecordHasLocalIdentity(app, record) && sameHost(record.GetString("iri"), actor.GetString("iri"))
 }

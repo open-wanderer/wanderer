@@ -1,9 +1,9 @@
 <script lang="ts">
     import { page } from "$app/state";
-    import MetaTags from "$lib/components/base/meta_tags.svelte";
-    import MapWithElevationMaplibre from "$lib/components/trail/map_with_elevation_maplibre.svelte";
-    import TrailInfoPanel from "$lib/components/trail/trail_info_panel.svelte";
-    import { getFileURL } from "$lib/util/file_util.js";
+    import MetaTags from "#lib/components/base/meta_tags.svelte";
+    import MapWithElevationMaplibre from "#lib/components/trail/map_with_elevation_maplibre.svelte";
+    import TrailInfoPanel from "#lib/components/trail/trail_info_panel.svelte";
+    import { getFileURL } from "#lib/util/file_util.ts";
     import * as M from "maplibre-gl";
     import "photoswipe/style.css";
     import { untrack } from "svelte";
@@ -11,7 +11,15 @@
 
     let { data } = $props();
 
-    const trail = $state(untrack(() => data.trail));
+    let trail = $state(untrack(() => data.trail));
+
+    // Client-side navigation to another trail reuses this component.
+    $effect.pre(() => {
+        const next = data.trail;
+        if (next.id !== untrack(() => trail.id)) {
+            trail = next;
+        }
+    });
 
     let markers: M.Marker[] = $state([]);
 </script>
@@ -32,26 +40,39 @@
             ],
             tags: [...new Set(data.trail.expand?.tags?.map((t) => t.name) ?? [])],
         },
-        images: data.trail.photos.map((p) => ({
-            url: page.url.origin + getFileURL(data.trail, p),
-        })),
+        images: data.trail.photos
+            // Link previews can't show SVG, like the generated route image.
+            .filter((p) => !p.endsWith(".svg"))
+            .map((p) => ({
+                url: page.url.origin + getFileURL(data.trail, p),
+            })),
     }}
 ></MetaTags>
 
 <main class="grid grid-cols-1 md:grid-cols-[458px_1fr] gap-x-1 gap-y-4">
-    <div id="panel" class="hidden md:block">
-        <TrailInfoPanel handle={page.params.handle!} initTrail={trail} {markers}
-        ></TrailInfoPanel>
-    </div>
-    <div id="trail-details">
-        <MapWithElevationMaplibre
-            trails={[trail]}
-            waypoints={trail.expand?.waypoints_via_trail}
-            activeTrail={0}
-            bind:markers
-            showTerrain={true}
-        ></MapWithElevationMaplibre>
-    </div>
+    {#key trail.id}
+        <div id="panel" class="hidden md:block">
+            <TrailInfoPanel
+                handle={page.params.handle!}
+                initTrail={trail}
+                {markers}
+                ontrailupdate={(updated) => {
+                    if (updated.id === trail.id) {
+                        trail = updated;
+                    }
+                }}
+            ></TrailInfoPanel>
+        </div>
+        <div id="trail-details">
+            <MapWithElevationMaplibre
+                trails={[trail]}
+                waypoints={trail.expand?.waypoints_via_trail}
+                activeTrail={0}
+                bind:markers
+                showTerrain={true}
+            ></MapWithElevationMaplibre>
+        </div>
+    {/key}
 </main>
 
 <style>

@@ -4,6 +4,8 @@
         icon?: string;
         value?: boolean;
         label?: string;
+        ariaLabel?: string;
+        ariaDescribedBy?: string;
         error?: string;
         disabled?: boolean;
         onchange?: (value: boolean) => void;
@@ -14,6 +16,8 @@
         icon = "",
         value = $bindable(false),
         label = "",
+        ariaLabel,
+        ariaDescribedBy,
         error = "",
         disabled = false,
         onchange,
@@ -31,6 +35,8 @@
     >
         <input
             {name}
+            aria-label={ariaLabel}
+            aria-describedby={ariaDescribedBy}
             bind:checked={value}
             type="checkbox"
             class="sr-only peer"

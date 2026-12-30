@@ -1,23 +1,22 @@
 <script lang="ts">
-    import emptyStateTrailDark from "$lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
-    import emptyStateTrailLight from "$lib/assets/svgs/empty_states/empty_state_trail_light.svg";
-    import type { Trail } from "$lib/models/trail";
-    import { theme } from "$lib/stores/theme_store";
-    import { currentUser } from "$lib/stores/user_store";
-    import { getFileURL, isVideoURL } from "$lib/util/file_util";
+    import emptyStateTrailDark from "#lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
+    import emptyStateTrailLight from "#lib/assets/svgs/empty_states/empty_state_trail_light.svg";
+    import type { Trail } from "#lib/models/trail.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
+    import { getFileURL, isVideoURL } from "#lib/util/file_util.ts";
     import {
         formatDistance,
         formatElevation,
         formatTimeHHMM,
-    } from "$lib/util/format_util";
+        trailDisplayDuration,
+    } from "#lib/util/format_util.ts";
     import {
         displayCategoryName,
         displaySubcategoryLabel,
         displayTrailCategoryBadgeIcon,
         displayTrailCategoryIcon,
-    } from "$lib/util/category_util";
+    } from "#lib/util/category_util.ts";
     import { _, locale } from "svelte-i18n";
-    import type { MouseEventHandler } from "svelte/elements";
     import Chip from "../base/chip.svelte";
 
     interface Props {
@@ -25,9 +24,6 @@
         fullWidth?: boolean;
         selected: boolean;
         hovered: boolean;
-        onmouseenter?: MouseEventHandler<HTMLDivElement>;
-        onmouseleave?: MouseEventHandler<HTMLDivElement>;
-        onTrailSelect?: () => void;
     }
 
     let {
@@ -35,11 +31,10 @@
         fullWidth = false,
         selected = false,
         hovered = false,
-        onmouseenter,
-        onmouseleave,
-        onTrailSelect,
     }: Props = $props();
 
+    // Without a photo, both placeholders render and CSS picks one by theme,
+    // so the server-rendered markup matches the client in either theme.
     let thumbnail = $derived(
         trail.photos.length
             ? getFileURL(
@@ -47,20 +42,13 @@
                   trail.photos.at(trail.thumbnail ?? 0) ?? trail.photos[0],
                   "600x0",
               )
-            : $theme === "light"
-              ? emptyStateTrailLight
-              : emptyStateTrailDark,
+            : null,
     );
 
     let trailIsShared = $derived(
         (trail.expand?.trail_share_via_trail?.length ?? 0) > 0,
     );
 
-    function handleInputClick(e: Event) {
-        e.stopPropagation();
-        onTrailSelect?.();
-        hovered = true;
-    }
     // expand and collapse the tags
     let expandedTags = $state(false);
 
@@ -76,19 +64,32 @@
     class="trail-card relative rounded-2xl border border-input-border min-w-72 h-[386px] bg-background {fullWidth
         ? ''
         : 'lg:w-72'} cursor-pointer flex flex-col"
+    class:hovered
     class:bg-secondary-hover={selected}
-    {onmouseenter}
-    {onmouseleave}
     role="listitem"
 >
     <div
         class="relative w-full basis-full max-h-48 overflow-hidden rounded-t-2xl"
     >
-        {#if isVideoURL(thumbnail)}
+        {#if !thumbnail}
+            <img
+                loading="lazy"
+                class="header-img w-full h-full dark:hidden"
+                src={emptyStateTrailLight}
+                alt=""
+                aria-hidden="true"
+            />
+            <img
+                loading="lazy"
+                class="header-img w-full h-full hidden dark:block"
+                src={emptyStateTrailDark}
+                alt=""
+                aria-hidden="true"
+            />
+        {:else if isVideoURL(thumbnail)}
             <!-- svelte-ignore a11y_media_has_caption -->
             <video
-                id="header-img"
-                class="w-full h-full object-cover"
+                class="header-img w-full h-full object-cover"
                 autoplay
                 loop
                 src={thumbnail}
@@ -96,26 +97,12 @@
         {:else}
             <img
                 loading="lazy"
-                class="w-full h-full"
-                id="header-img"
+                class="header-img w-full h-full"
                 src={thumbnail}
                 alt=""
             />
         {/if}
     </div>
-    {#if hovered || selected}
-        <div
-            class="flex absolute top-4 left-4 w-8 h-8 rounded-full items-center justify-center bg-background text-content"
-        >
-            <input
-                id="trail-selected"
-                type="checkbox"
-                class="w-4 h-4 bg-input-background accent-primary border-input-border focus:ring-input-ring focus:ring-2"
-                bind:checked={selected}
-                onclick={(e) => handleInputClick(e)}
-            />
-        </div>
-    {/if}
     {#if (trail.public || trailIsShared) && $currentUser}
         <div
             class="flex absolute top-4 right-4 {trail.public && trailIsShared
@@ -157,11 +144,11 @@
     {/if}
     <div class="p-4">
         <div>
-            <h4 class="font-semibold text-lg line-clamp-2 wrap-anywhere">
+            <h3 class="font-semibold text-lg line-clamp-2 wrap-anywhere">
                 {trail.name}
-            </h4>
+            </h3>
             {#if trail.date}
-                <p class="text-xs text-gray-500 mb-3">
+                <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
                     {new Date(trail.date).toLocaleDateString(undefined, {
                         month: "long",
                         day: "2-digit",
@@ -171,7 +158,7 @@
                 </p>
             {/if}
             {#if trail.expand?.author}
-                <p class="text-xs text-gray-500 mb-3">
+                <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
                     {$_("by")}
                     <img
                         class="rounded-full w-5 aspect-square mx-1 inline"
@@ -194,7 +181,7 @@
                     {#if trail.tags.length > 2}
                         <button
                             onclick={toggleExpandTags}
-                            class="text-sm text-gray-500 hover:underline focus:outline-none"
+                            class="text-sm text-gray-500 dark:text-gray-400 hover:underline focus:outline-none"
                             type="button"
                         >
                             {#if expandedTags}
@@ -223,7 +210,7 @@
                             $locale,
                         ) || "-"}
                         {#if trail.expand?.subcategory}
-                            <span class="text-gray-500">
+                            <span class="text-gray-500 dark:text-gray-400">
                                 / {displaySubcategoryLabel(
                                     trail.expand.subcategory,
                                     $locale,
@@ -237,15 +224,15 @@
                         <i class="fa fa-location-dot mr-3"></i>{trail.location}
                     </p>
                 {/if}
-                <p class="whitespace-nowrap">
-                    <i class="fa fa-gauge mr-3"></i>{$_(
-                        trail.difficulty ?? "?",
-                    )}
-                </p>
+                {#if trail.difficulty}
+                    <p class="whitespace-nowrap">
+                        <i class="fa fa-gauge mr-3"></i>{$_(trail.difficulty)}
+                    </p>
+                {/if}
             </div>
         </div>
         <div
-            class="grid grid-cols-2 mt-2 gap-1 text-sm text-gray-500 whitespace-nowrap"
+            class="grid grid-cols-2 mt-2 gap-1 text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap"
         >
             <span
                 ><i class="fa fa-left-right mr-2"></i>{formatDistance(
@@ -254,7 +241,7 @@
             >
             <span
                 ><i class="fa fa-clock mr-2"></i>{formatTimeHHMM(
-                    trail.duration,
+                    trailDisplayDuration(trail),
                 )}</span
             >
             <span
@@ -272,12 +259,15 @@
 </div>
 
 <style>
-    .trail-card #header-img {
+    .trail-card .header-img {
         object-fit: cover;
         transition: 0.25s ease;
     }
 
-    .trail-card:hover #header-img {
-        scale: 1.075;
+    @media (hover: hover) {
+        .trail-card:hover .header-img,
+        .trail-card.hovered .header-img {
+            scale: 1.075;
+        }
     }
 </style>

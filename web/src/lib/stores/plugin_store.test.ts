@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { externalHttpUrl, plugins_index } from "./plugin_store";
+import { externalHttpUrl, pluginSendSupport, plugins_index } from "./plugin_store";
+
+describe("pluginSendSupport", () => {
+    it("uses the host descriptor and supports legacy v1 listings", () => {
+        expect(pluginSendSupport({ send: { protocol: "v2", waypoints: true }, capabilities: ["prepare_trail_send.v1"] })).toEqual({ protocol: "v2", waypoints: true });
+        expect(pluginSendSupport({ capabilities: ["prepare_trail_send.v1"] })).toEqual({ protocol: "v1", waypoints: false });
+        expect(pluginSendSupport({ capabilities: ["prepare_trail_send.v2"] })).toBeUndefined();
+        expect(pluginSendSupport({ capabilities: [] })).toBeUndefined();
+    });
+});
 
 describe("externalHttpUrl", () => {
     it("accepts absolute HTTP(S) URLs", () => {

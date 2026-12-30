@@ -1,7 +1,7 @@
-import type { Category } from "$lib/models/category";
-import type { UserCategoryPreference } from "$lib/models/category_preference";
-import type { Subcategory } from "$lib/models/subcategory";
-import type { UserSubcategoryPreference } from "$lib/models/subcategory_preference";
+import type { Category } from "#lib/models/category.ts";
+import type { UserCategoryPreference } from "#lib/models/category_preference.ts";
+import type { Subcategory } from "#lib/models/subcategory.ts";
+import type { UserSubcategoryPreference } from "#lib/models/subcategory_preference.ts";
 
 type CategoryDisplayEntity = Pick<Category | Subcategory, "name" | "translations">;
 type CategoryShortNameEntity = Pick<
@@ -30,6 +30,91 @@ export function normalizeCategoryName(name: string): string {
         .toLowerCase()
         .replace(/[\s_-]+/g, " ")
         .trim();
+}
+
+// Activity names that apps write into files, mapped to the default category
+// they belong to. The plugin importer uses the same mappings
+// (categoryNameForActivityType in db/plugins/importer/importer.go); the rest
+// are common names that Gadgetbridge and Strava write. Other names find no
+// category.
+const ACTIVITY_TYPE_ALIASES = new Map(
+    Object.entries({
+        hiking: "Hiking",
+        hike: "Hiking",
+        walking: "Walking",
+        walk: "Walking",
+        running: "Running",
+        run: "Running",
+        virtualrun: "Running",
+        trailrun: "Running",
+        trail_running: "Running",
+        jogging: "Running",
+        biking: "Biking",
+        cycling: "Biking",
+        ride: "Biking",
+        mtb: "Biking",
+        mountain_bike: "Biking",
+        mountain_biking: "Biking",
+        gravel_bike: "Biking",
+        gravel_biking: "Biking",
+        road_bike: "Biking",
+        road_biking: "Biking",
+        ebike: "Biking",
+        ebiking: "Biking",
+        skiing: "Skiing",
+        canoeing: "Canoeing",
+        climbing: "Climbing",
+    }).map(([alias, category]) => [normalizeCategoryName(alias), category]),
+);
+
+function categoryNames(category: Category): (string | null | undefined)[] {
+    return [
+        category.name,
+        category.short_name,
+        ...Object.values(category.translations ?? {}).flatMap((translation) => [
+            translation?.name,
+            translation?.short_name,
+        ]),
+    ];
+}
+
+function findCategoryByName(
+    wanted: string,
+    categories: Category[],
+): Category | undefined {
+    return categories.find((category) =>
+        categoryNames(category).some(
+            (name) => !!name && normalizeCategoryName(name) === wanted,
+        ),
+    );
+}
+
+/**
+ * Finds the category for an activity type written in a file, such as the
+ * GPX <trk><type>. It first compares the type with each category's name,
+ * short name and translated names, ignoring case, accents, "_" and "-". If
+ * nothing matches, a common activity name ("cycling", "Ride", "mountain_bike")
+ * is looked up as its default category ("Biking"). A direct match wins, so an
+ * instance with its own "Cycling" category keeps it.
+ */
+export function categoryForActivityType(
+    type: string | undefined | null,
+    categories: Category[],
+): Category | undefined {
+    const wanted = normalizeCategoryName(type ?? "");
+    if (!wanted) {
+        return undefined;
+    }
+
+    const direct = findCategoryByName(wanted, categories);
+    if (direct) {
+        return direct;
+    }
+
+    const alias = ACTIVITY_TYPE_ALIASES.get(wanted);
+    return alias
+        ? findCategoryByName(normalizeCategoryName(alias), categories)
+        : undefined;
 }
 
 export function categoryMappingTargetFromUnknown(

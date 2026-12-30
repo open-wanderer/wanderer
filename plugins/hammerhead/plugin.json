@@ -4,7 +4,7 @@
   "type": "trails",
   "name": "Hammerhead",
   "description": "Imports Hammerhead routes and activities, and can send wanderer routes to Hammerhead.",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "runtime": {
     "type": "wasm",
     "entrypoint": "plugin.wasm"
@@ -34,6 +34,14 @@
       "name": "prepare_trail_send",
       "version": "v1",
       "export": "prepare_trail_send_v1"
+    },
+    {
+      "name": "prepare_trail_send",
+      "version": "v2",
+      "export": "prepare_trail_send_v2",
+      "supports": {
+        "waypoints": {}
+      }
     }
   ],
   "auth": {

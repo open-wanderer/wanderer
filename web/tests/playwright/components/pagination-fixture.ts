@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, extname, resolve } from 'node:path';
-import { compile } from 'svelte/compiler';
-import { build } from 'vite';
+import { compile, compileModule } from 'svelte/compiler';
+import { build, transformWithOxc } from 'vite';
 import { expect, type Page } from '@playwright/test';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -24,9 +24,9 @@ export async function buildPaginationFixture(dev: boolean) {
                 if (id === '$app/state') return '\0fixture:state';
                 if (id === '$app/navigation') return '\0fixture:navigation';
                 if (id === 'svelte-i18n') return '\0fixture:i18n';
-                if (id === '$lib/stores/profile_store.js') return '\0fixture:store';
-                if (id === '$lib/stores/toast_store.svelte.js') return '\0fixture:toast';
-                if (id.startsWith('$lib/')) return resolve(root, 'src/lib', id.slice(5) + (extname(id) ? '' : '.ts'));
+                if (id === '#lib/stores/profile_store.ts') return '\0fixture:store';
+                if (id === '#lib/stores/toast_store.svelte.ts') return '\0fixture:toast';
+                if (id.startsWith('#lib/')) return resolve(root, 'src/lib', id.slice(5) + (extname(id) ? '' : '.ts'));
             },
             async load(id) {
                 if (id === '\0fixture:entry') return `
@@ -50,6 +50,7 @@ export async function buildPaginationFixture(dev: boolean) {
                         return response.json();
                     }
                 `;
+                if (id.endsWith('.svelte.ts')) return compileModule((await transformWithOxc(await readFile(id, 'utf8'), id, { lang: 'ts', target: 'esnext' })).code, { filename: id, generate: 'client', dev }).js.code;
                 if (!id.endsWith('.svelte')) return;
                 let source: string;
                 switch (basename(id)) {

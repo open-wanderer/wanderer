@@ -131,6 +131,7 @@ export default defineConfig({
             label: 'Frontend configuration',
             items: [
               { label: 'Edit the "About" section', link: '/run/frontend-configuration/about' },
+              { label: 'Landing page and footer', link: '/run/frontend-configuration/instance-settings' },
             ]
           },
           {

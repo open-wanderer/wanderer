@@ -233,7 +233,7 @@
   "location": "Localisation",
   "locations": "Lieux",
   "center_on_my_location": "Centrer sur ma position",
-  "location_tracking_notification_title": "Wanderer",
+  "location_tracking_notification_title": "wanderer",
   "location_tracking_notification_text": "Enregistrement de votre itinéraire",
   "location_tracking_notification_text_navigating": "Navigation sur {trail}",
   "@location_tracking_notification_text_navigating": {

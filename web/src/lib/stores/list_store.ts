@@ -1,15 +1,16 @@
-import { List, type ListFilter } from "$lib/models/list";
-import type { Trail } from "$lib/models/trail";
-import { APIError } from "$lib/util/api_util";
+import { List, type ListFilter } from "#lib/models/list.ts";
+import type { Trail } from "#lib/models/trail.ts";
+import { APIError } from "#lib/util/api_util.ts";
 import type { Hits } from "meilisearch";
 import { type AuthRecord, type ListResult, type RecordModel } from "pocketbase";
 import { get, writable, type Writable } from "svelte/store";
 import type { ListSearchResult } from "./search_store";
-import { fetchGPX } from "./trail_store";
+import { fetchDisplayRoute } from "./trail_store";
 import { currentUser } from "./user_store";
-import { objectToFormData } from "$lib/util/file_util";
+import { objectToFormData } from "#lib/util/file_util.ts";
 
 let lists: List[] = []
+let listSearchRevision = 0;
 export const list: Writable<List | null> = writable(null)
 export const listTrail: Writable<Trail | null> = writable(null);
 
@@ -43,13 +44,30 @@ export async function lists_index(filter?: ListFilter, page: number = 1, perPage
 }
 
 
-export async function lists_search_filter(filter: ListFilter, page: number = 1, perPage: number = 30, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, user?: AuthRecord) {
+/** The most recently created lists by author. */
+export async function lists_recent(author: string, size: number, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch): Promise<List[]> {
+    const r = await f('/api/v1/list?' + new URLSearchParams({
+        filter: `author="${author.replace(/[^A-Za-z0-9]/g, "")}"`,
+        sort: "-created",
+        perPage: size.toString(),
+    }), { method: 'GET' })
+    if (!r.ok) {
+        const response = await r.json();
+        throw new APIError(r.status, response.message, response.detail)
+    }
+    const response: ListResult<List> = await r.json();
+    return response.items;
+}
+
+async function searchLists(filter: ListFilter, page: number, perPage: number,
+    f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response>, user?: AuthRecord) {
     user ??= get(currentUser)
 
     const filterText = buildSearchFilterText(user, filter)
 
     let r = await f("/api/v1/search/lists", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             q: filter.q,
             options: {
@@ -65,9 +83,16 @@ export async function lists_search_filter(filter: ListFilter, page: number = 1, 
         throw new APIError(r.status, response.message, response.detail)
     }
 
-    const fetchedLists: { page: number, totalPages: number, hits: Hits<ListSearchResult> } = await r.json();
+    return await r.json() as { page: number, totalPages: number, totalHits: number, hits: Hits<ListSearchResult> };
+
+}
+
+export async function lists_search_filter(filter: ListFilter, page: number = 1, perPage: number = 30, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, user?: AuthRecord) {
+    const revision = page === 1 ? ++listSearchRevision : listSearchRevision;
+    const fetchedLists = await searchLists(filter, page, perPage, f, user);
 
     const resultLists: List[] = await searchResultToLists(fetchedLists.hits)
+    if (revision !== listSearchRevision) return { items: resultLists, ...fetchedLists };
 
     const result = page > 1 ? [...lists, ...resultLists] : resultLists
 
@@ -87,14 +112,13 @@ export async function lists_show(id: string, handle?: string, f: (url: RequestIn
 
     if (!r.ok) {
         const response = await r.json();
-        throw new APIError(r.status, response.message, response.detail)
+        throw new APIError(r.status, response.message, response.detail ?? response.data)
     }
 
     const response = await r.json()
 
     for (const trail of response.expand?.trails ?? []) {
-        const gpxData: string = await fetchGPX(trail, f);
-        trail.expand.gpx_data = gpxData;
+        trail.expand = { ...(trail.expand ?? {}), ...(await fetchDisplayRoute(trail, "trails", f)) };
     }
 
     list.set(response);
@@ -156,6 +180,7 @@ export async function lists_update(list: List, avatar?: File) {
 export async function lists_add_trail(list: List, trail: Trail) {
     const r = await fetch('/api/v1/list/' + list.id, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             "trails+": trail.id
         }),
@@ -174,6 +199,7 @@ export async function lists_add_trail(list: List, trail: Trail) {
 export async function lists_remove_trail(list: List, trail: Trail) {
     const r = await fetch('/api/v1/list/' + list.id, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             "trails-": trail.id
         }),

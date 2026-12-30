@@ -8,6 +8,7 @@
         placeholder?: string;
         disabled?: boolean;
         label?: string;
+        ariaLabel?: string;
         error?: string | string[] | null;
         icon?: string;
         extraClasses?: string;
@@ -25,6 +26,7 @@
         placeholder = "",
         disabled = false,
         label = "",
+        ariaLabel,
         error = "",
         icon = "",
         extraClasses = "",
@@ -67,6 +69,7 @@
             {onfocusin}
             {onfocusout}
             {placeholder}
+            aria-label={ariaLabel}
         />
     </div>
 

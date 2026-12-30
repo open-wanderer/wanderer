@@ -4,16 +4,23 @@ on:
   push:
     branches: [ main, dev ]
     paths:
-      - '.github/**'
+      - '.github/workflows/web.yaml'
       - 'web/**'
   pull_request:
     paths:
-      - '.github/**'
+      - '.github/workflows/web.yaml'
       - 'web/**'
 
+permissions:
+  contents: read
+
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: web
 
     steps:
       - uses: actions/checkout@v7
@@ -22,28 +29,117 @@ jobs:
         with:
           node-version: '22'
 
-      - uses: actions/setup-go@v6
+      - run: npm ci
+
+      - name: Generate and validate OpenAPI
+        run: |
+          npm run openapi:generate
+          npm run openapi:validate
+
+      - run: npm run check
+      - run: npm run test:unit -- --run
+
+  components:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
         with:
-          go-version: '1.26'
+          node-version: '22'
 
-      - run: make db-build-docker
+      - run: npm ci
+        working-directory: web
 
-      - run: make web-build-docker
+      - run: npx --no-install svelte-kit sync
+        working-directory: web
 
-      - run: docker compose up -d
-
-      - run: make web-install
       - run: make web-playwright-install
-      - run: make web-check
-      - run: make web-test
+
+      - name: Run component tests
+        working-directory: web
+        run: npm run test:integration -- --project=components --shard=${{ matrix.shard }}/2 --workers=1
 
       - name: Upload Playwright results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-results
+          name: playwright-components-${{ matrix.shard }}
           path: |
             web/playwright-report/
             web/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - run: npm ci
+        working-directory: web
+
+      - run: npx --no-install svelte-kit sync
+        working-directory: web
+
+      # Keep the generated spec in the web image's build context.
+      - run: npm run openapi:generate
+        working-directory: web
+
+      - run: make db-build-docker
+
+      - run: make web-build-docker
+
+      - name: Start test stack
+        timeout-minutes: 15
+        run: |
+          sed -e 's/^MEILI_MASTER_KEY=.*/MEILI_MASTER_KEY=web-ci-meili-master-key/' \
+              -e 's/^POCKETBASE_ENCRYPTION_KEY=.*/POCKETBASE_ENCRYPTION_KEY=fde406459dc1f6ca6f348e1f44a9a2af/' \
+              -e 's/^POCKETBASE_PROXY_SECRET=.*/POCKETBASE_PROXY_SECRET=web-ci-proxy-secret/' \
+              .env.example > .env
+          docker compose up -d --wait --wait-timeout 840
+
+      - run: make web-playwright-install
+
+      - name: Run E2E tests with auth setup and teardown
+        working-directory: web
+        run: npm run test:integration -- --project=setup --project=chromium --project=teardown --workers=1
+
+      - name: Upload Playwright results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-e2e
+          path: |
+            web/playwright-report/
+            web/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Preserve the existing required check and fail closed if a lane did not succeed.
+  test:
+    permissions: {}
+    runs-on: ubuntu-latest
+    needs: [checks, components, e2e]
+    if: ${{ always() }}
+    steps:
+      - name: Require all Web CI jobs to succeed
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          COMPONENTS: ${{ needs.components.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          printf 'Checks: %s\nComponents: %s\nE2E: %s\n' "$CHECKS" "$COMPONENTS" "$E2E"
+          test "$CHECKS" = success && test "$COMPONENTS" = success && test "$E2E" = success

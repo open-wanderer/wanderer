@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 
 export class ListsPage {
   readonly page: Page;
@@ -21,7 +21,7 @@ export class ListsPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.createListButton = page.getByLabel('New list');
+    this.createListButton = page.getByRole('link', { name: 'New List', exact: true });
     this.listForm = page.locator("#list-form");
 
     this.listFormAvatar = page.locator('#avatar')
@@ -54,6 +54,7 @@ export class ListsPage {
       this.page.goto('/lists', { waitUntil: 'domcontentloaded' }),
     ]);
     expect(searchResponse.status(), 'Overview search must succeed').toBe(200);
+    await expect(this.page.locator('.list-results')).toHaveAttribute('aria-busy', 'false');
     await expect(this.listItems.first().or(
       this.page.locator('#list-container').getByRole('img', {
         name: 'Empty State showing a wanderer going into the distance', exact: true,
@@ -65,6 +66,16 @@ export class ListsPage {
   private async selectDropdownAction(action: string) {
     await this.dropdownButton.click();
     await this.page.locator(".menu .menu-item").filter({ hasText: action }).click();
+  }
+
+  private isApiResponse(response: Response, path: string, method: string) {
+    const url = new URL(response.url());
+    return url.pathname === path && response.request().method() === method && response.ok();
+  }
+
+  private isApiResponseWithPathPrefix(response: Response, pathPrefix: string, method: string) {
+    const url = new URL(response.url());
+    return url.pathname.startsWith(pathPrefix) && response.request().method() === method && response.ok();
   }
 
   private async waitUntilIndexed(
@@ -100,16 +111,20 @@ export class ListsPage {
     }
   }
 
-  async create(name: string = "Test List") {
+  async openCreateList() {
+    await this.page.getByRole('button', { name: 'Create', exact: true }).click();
     await this.createListButton.click();
+  }
+
+  async create(name: string = "Test List") {
+    await this.openCreateList();
     await this.listFormName.fill(name);
     await this.listFormAvatar.setInputFiles([
       "./tests/playwright/fixtures/avatar.webp"
     ]);
 
     const [createdList] = await Promise.all([
-      this.page.waitForResponse(resp => resp.url().includes('/api/v1/list')
-        && resp.request().method() === 'PUT' && resp.status() === 200)
+      this.page.waitForResponse(resp => this.isApiResponse(resp, '/api/v1/list/form', 'PUT'))
         .then(response => response.json() as Promise<{ id: string }>),
       this.listFormSaveButton.click()
     ]);
@@ -125,8 +140,7 @@ export class ListsPage {
     await this.listFormDescription.fill(description);
 
     const [updatedList] = await Promise.all([
-      this.page.waitForResponse(resp => resp.url().includes('/api/v1/list')
-        && resp.request().method() === 'POST' && resp.status() === 200)
+      this.page.waitForResponse(resp => this.isApiResponseWithPathPrefix(resp, '/api/v1/list/form/', 'POST'))
         .then(response => response.json() as Promise<{ id: string; description: string }>),
       this.listFormSaveButton.click()
     ]);
@@ -138,8 +152,7 @@ export class ListsPage {
     await this.selectDropdownAction("Delete");
 
     const [response] = await Promise.all([
-      this.page.waitForResponse(resp => resp.url().includes('/api/v1/list')
-        && resp.request().method() === 'DELETE' && resp.status() === 200),
+      this.page.waitForResponse(resp => this.isApiResponseWithPathPrefix(resp, '/api/v1/list/', 'DELETE')),
       this.confirmModalConfirmButton.click()
     ]);
     const deletedId = new URL(response.url()).pathname.split('/').at(-1)!;

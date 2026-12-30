@@ -13,10 +13,9 @@ import zoomPlugin from "chartjs-plugin-zoom";
 // @ts-ignore
 import { CrosshairPlugin } from "chartjs-plugin-crosshair";
 
-import { haversineDistance } from "$lib/models/gpx/utils";
-import type { Waypoint } from "$lib/models/waypoint";
-import { formatTimeHHMM } from "$lib/util/format_util";
-import { haversineCumulatedDistanceWgs84, smoothElevations } from "./tools";
+import type { Waypoint } from "#lib/models/waypoint.ts";
+import { formatTimeHHMM } from "#lib/util/format_util.ts";
+import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, positionElevation, smoothElevations, waypointTrackIndex } from "./tools";
 
 // The crosshair plugin only initializes `chart.crosshair` for charts with a
 // cartesian x scale, but several of its hooks dereference it unconditionally.
@@ -46,9 +45,11 @@ const MILES_HOUR_PER_METER_SECOND = 2.23694
 
 function extractLineStrings(
     geoJson: GeoJsonObject
-): { lineStrings: Array<LineString | MultiLineString>, times: Date[] } {
+): { lineStrings: Array<LineString | MultiLineString>, times: Date[], timesComplete: boolean } {
     const lineStrings: Array<LineString | MultiLineString> = [];
     const times: Date[] = [];
+    // GPX points without a time become null, which `new Date` reads as 1970.
+    let timesComplete = true;
 
     function extractFromGeometry(geometry: GeometryObject) {
         if (geometry.type === "LineString" || geometry.type === "MultiLineString") {
@@ -63,6 +64,7 @@ function extractLineStrings(
         if (feature.properties?.coordinateProperties?.times) {
             const coordinateTimes = feature.properties?.coordinateProperties?.times.map((t: string) => new Date(t))
             times.push(...coordinateTimes)
+            timesComplete &&= feature.properties.coordinateProperties.times.every((t: string | null) => !!t);
         }
     }
 
@@ -85,11 +87,11 @@ function extractLineStrings(
         extractFromGeometry(geoJson as GeometryObject);
     }
 
-    return { lineStrings, times };
+    return { lineStrings, times, timesComplete };
 }
 
-function geoJsonObjectToPositionsAndTimes(geoJson: GeoJsonObject): { positions: Position[], times: Date[] } {
-    const { lineStrings, times } = extractLineStrings(geoJson);
+function geoJsonObjectToPositionsAndTimes(geoJson: GeoJsonObject): { positions: Position[], times: Date[], timesComplete: boolean } {
+    const { lineStrings, times, timesComplete } = extractLineStrings(geoJson);
     const positionsGroups: Position[][] = [];
 
     for (let i = 0; i < lineStrings.length; i += 1) {
@@ -100,7 +102,10 @@ function geoJsonObjectToPositionsAndTimes(geoJson: GeoJsonObject): { positions: 
             positionsGroups.push(feature.coordinates.flat());
         }
     }
-    return { positions: positionsGroups.flat(), times };
+    const positions = positionsGroups.flat().map(
+        (position) => [position[0], position[1], positionElevation(position)] as Position
+    );
+    return { positions, times, timesComplete };
 }
 
 /**
@@ -170,6 +175,12 @@ export type ElevationProfileOptions = {
      */
     displayDistanceLabels?: boolean;
     /**
+     * Display the HTML waypoint markers over the chart (not on the map).
+     *
+     * Default: `true`
+     */
+    displayWaypointMarkers?: boolean;
+    /**
      * Display the distance and elevation units alongside the labels.
      *
      * Default: `true`
@@ -189,6 +200,10 @@ export type ElevationProfileOptions = {
      */
     profileLineColor?: string | null;
     /**
+     * Use darker slope colors for the profile line on a light background.
+     */
+    profileLineHighContrast?: boolean;
+    /**
      * Width of the elevation profile line.
      *
      * Default: `1.5`
@@ -201,6 +216,11 @@ export type ElevationProfileOptions = {
      * Default: `"#66ccff22"`
      */
     profileBackgroundColor?: string | null;
+    /**
+     * At creation, fill below the line with its slope colors at 0x22 alpha.
+     * Overrides profileBackgroundColor.
+     */
+    profileFillFollowsLine?: boolean;
     /**
      * Display the tooltip folowing the pointer.
      *
@@ -373,13 +393,20 @@ const elevationProfileDefaultOptions: ElevationProfileOptions = {
     zoom: true
 };
 
+// Keep the slope hues in order while giving each stop at least 3:1 contrast
+// against white and the pale print fill.
+const highContrastGradeColors = [
+    "#0d0887", "#3e049c", "#6300a7", "#8606a6", "#a62098", "#c03a83",
+    "#c24c64", "#bc5b49", "#b36732", "#a67221", "#977e16", "#838812",
+];
+
 /**
  * Elevation profile chart
  */
 export class ElevationProfile {
     private canvas: HTMLCanvasElement;
     private settings: ElevationProfileOptions;
-    public chart: Chart<"line", Array<number>, number>;
+    public chart: Chart<"line", Array<number | null>, number>;
     private elevatedPositions: Position[] = [];
     private elevatedPositionsAdjustedUnit: Position[] = [];
     private cumulatedDistance: number[] = [];
@@ -389,6 +416,7 @@ export class ElevationProfile {
     private waypointPositions: number[] = []
     private waypoints: Waypoint[] = [];
     private times: Date[] = [];
+    private timesComplete = false;
     private cumulatedTime: number[] = []
     private speed: number[] = [];
 
@@ -409,7 +437,7 @@ export class ElevationProfile {
 
     private width?: number
     private height?: number
-    private gradient?: CanvasGradient;
+    private gradients?: { stroke: CanvasGradient; fill?: CanvasGradient };
 
 
     constructor(
@@ -446,7 +474,7 @@ export class ElevationProfile {
         const elevationUnit = this.settings.unit === "imperial" ? "ft" : "m";
         Chart.defaults.font.size = this.settings.fontSize;
 
-        this.chart = new Chart<"line", Array<number>, number>(this.canvas, {
+        this.chart = new Chart<"line", Array<number | null>, number>(this.canvas, {
             type: "line",
 
             data: {
@@ -457,15 +485,15 @@ export class ElevationProfile {
                         yAxisID: "y",
                         data: [],
                         pointRadius: 0,
-                        fill: !!this.settings.profileBackgroundColor,
-                        borderColor: (context) => {
-                            const chart = context.chart;
-                            return this.gradientFromElevation(chart)
-                        },
+                        fill: !!(this.settings.profileFillFollowsLine || this.settings.profileBackgroundColor),
+                        borderColor: ({ chart }) => this.gradientsFromElevation(chart)?.stroke,
                         // borderColor: this.settings.profileLineColor ?? "#0000",
-                        backgroundColor: this.settings.profileBackgroundColor ?? "#0000",
+                        backgroundColor: this.settings.profileFillFollowsLine
+                            ? ({ chart }) => this.gradientsFromElevation(chart)?.fill ?? "#0000"
+                            : this.settings.profileBackgroundColor ?? "#0000",
                         tension: 0.1,
-                        spanGaps: true,
+                        // A position without elevation is a gap: the line breaks there.
+                        spanGaps: false,
 
                         // If line color is null, the line width is set to 0
                         borderWidth: this.settings.profileLineColor
@@ -641,25 +669,29 @@ export class ElevationProfile {
                                     );
                                 }
 
-                                if (this.settings.tooltipDisplayElevation) {
+                                // Values the track does not have are left out of the tooltip.
+                                const tooltipElevation = this.elevatedPositionsAdjustedUnit[
+                                    tooltipItem.dataIndex
+                                ]?.[2];
+                                if (this.settings.tooltipDisplayElevation && Number.isFinite(tooltipElevation)) {
                                     tooltipInfo.push(
-                                        `Elevation: ${this.elevatedPositionsAdjustedUnit[
-                                            tooltipItem.dataIndex
-                                        ][2].toFixed(2)} ${elevationUnit}`
+                                        `Elevation: ${tooltipElevation.toFixed(2)} ${elevationUnit}`
                                     );
                                 }
 
-                                if (this.settings.tooltipDisplayDPlus) {
+                                const tooltipDPlus = this.cumulatedDPlus[tooltipItem.dataIndex];
+                                if (this.settings.tooltipDisplayDPlus && Number.isFinite(tooltipDPlus)) {
                                     tooltipInfo.push(
-                                        `D+: ${this.cumulatedDPlus[tooltipItem.dataIndex].toFixed(
+                                        `D+: ${tooltipDPlus.toFixed(
                                             0
                                         )} ${elevationUnit}`
                                     );
                                 }
 
-                                if (this.settings.tooltipDisplayGrade) {
+                                const tooltipGrade = this.grade[tooltipItem.dataIndex];
+                                if (this.settings.tooltipDisplayGrade && Number.isFinite(tooltipGrade)) {
                                     tooltipInfo.push(
-                                        `Grade: ${this.grade[tooltipItem.dataIndex].toFixed(1)}%`
+                                        `Grade: ${tooltipGrade.toFixed(1)}%`
                                     );
                                 }
 
@@ -696,6 +728,7 @@ export class ElevationProfile {
                 {
                     id: "waypointPlugin",
                     afterDraw: (chart, args, options) => {
+                        if (this.settings.displayWaypointMarkers === false) return;
                         const waypointContainer = document.getElementById("waypoint-container") as HTMLDivElement;
                         waypointContainer.innerHTML = ""; // Clear previous ticks
 
@@ -804,7 +837,7 @@ export class ElevationProfile {
         return null;
     }
 
-    gradientFromElevation(chart: Chart, force: boolean = false) {
+    private gradientsFromElevation(chart: Chart, force: boolean = false) {
         const ctx = chart.ctx;
         const chartArea = chart.chartArea;
 
@@ -819,39 +852,48 @@ export class ElevationProfile {
             return;
         }
 
-        if (!this.gradient || this.width !== chartWidth || this.height !== chartHeight || force) {
+        if (!this.gradients || this.width !== chartWidth || this.height !== chartHeight || force) {
             this.width = chartWidth;
             this.height = chartHeight;
 
-            this.gradient = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0) as CanvasGradient;
+            const gradeColors = this.settings.profileLineHighContrast ? highContrastGradeColors : this.gradeColor;
+            const stroke = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0);
+            const fill = this.settings.profileFillFollowsLine
+                ? ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0)
+                : undefined;
+            const addStop = (offset: number, color: string) => {
+                stroke.addColorStop(offset, color);
+                fill?.addColorStop(offset, `${color}22`);
+            };
 
-            this.gradient.addColorStop(0, this.gradeColor[0])
+            addStop(0, gradeColors[0]);
 
-            let prevColor = this.gradeColor[0];
+            let prevColor = gradeColors[0];
             for (let i = 0; i < this.grade.length; i++) {
                 const grade = ~~(Math.abs(this.grade[i]) / 2.5);
 
                 let color;
                 if (grade < 1) {
-                    color = this.gradeColor[0]
+                    color = gradeColors[0]
                 }
                 else if (grade > 10) {
-                    color = this.gradeColor[11];
+                    color = gradeColors[11];
                 } else {
-                    color = this.gradeColor[grade];
+                    color = gradeColors[grade];
                 }
 
 
                 if (color !== prevColor) {
                     const percentDone = this.cumulatedDistance[i] / this.cumulatedDistance[this.cumulatedDistance.length - 1]
-                    this.gradient.addColorStop(percentDone, color);
+                    addStop(percentDone, color);
 
                     prevColor = color;
                 }
 
             }
+            this.gradients = { stroke, fill };
         }
-        return this.gradient;
+        return this.gradients;
     }
 
     createWindowExtractLineString(): LineString {
@@ -900,7 +942,9 @@ export class ElevationProfile {
             ...this.settings,
             ...options,
         };
-        this.chart.data.datasets[0].backgroundColor = this.settings.profileBackgroundColor ?? "#0000";
+        if (!this.settings.profileFillFollowsLine) {
+            this.chart.data.datasets[0].backgroundColor = this.settings.profileBackgroundColor ?? "#0000";
+        }
         this.chart.options.scales!.x!.ticks!.color = this.settings.labelColor;
 
         this.chart.options.scales!.y!.grid!.color = this.settings.elevationGridColor;
@@ -912,11 +956,28 @@ export class ElevationProfile {
         this.chart.update();
     }
 
+    private placeWaypoints() {
+        this.waypoints.forEach((waypoint, waypointIndex) => {
+            const index = waypointTrackIndex(
+                this.elevatedPositions,
+                this.timesComplete ? this.times : [],
+                this.cumulatedDistance,
+                waypoint,
+            );
+            if (index < 0) {
+                return;
+            }
+            this.waypointPositions[waypointIndex] = this.cumulatedDistanceAdjustedUnit[index];
+            waypoint.distance_from_start = Math.max(MIN_STORED_DISTANCE_METERS, this.cumulatedDistance[index]);
+        });
+    }
+
     async setData(data: GeoJsonObject, waypoints?: Waypoint[]) {
         // Concatenates the positions that may come from multiple LineStrings or MultiLineString
-        const { positions, times } = geoJsonObjectToPositionsAndTimes(data);
+        const { positions, times, timesComplete } = geoJsonObjectToPositionsAndTimes(data);
 
         this.times = times;
+        this.timesComplete = timesComplete;
 
         const windowSize = Math.min(25, Math.ceil(positions.length / 100));
         this.elevatedPositions = smoothElevations(positions, windowSize);
@@ -956,23 +1017,9 @@ export class ElevationProfile {
         const minSegmentDistance = (this.cumulatedDistance.at(-1) ?? 1000) / 100;
         let segmentStartIndex = 0;
 
-        // Initialize an array to store the minimum distance for each waypoint
-        const minDistances = new Array(waypoints?.length).fill(Infinity);
+        this.placeWaypoints();
 
         for (let i = 0; i < this.elevatedPositions.length; i++) {
-
-            // Check if a waypoint is closest to this point
-            this.waypoints.forEach((waypoint, waypointIndex) => {
-                const distance = haversineDistance(this.elevatedPositions[i][1], this.elevatedPositions[i][0], waypoint.lat, waypoint.lon);
-
-                // Update if the current route coordinate is closer to the waypoint
-                if (distance < minDistances[waypointIndex]) {
-                    minDistances[waypointIndex] = distance;
-                    this.waypointPositions[waypointIndex] = this.cumulatedDistanceAdjustedUnit[i];
-                    waypoint.distance_from_start = this.cumulatedDistanceAdjustedUnit[i] * 1000;
-                }
-            });
-
             const elevation = this.elevatedPositions[i][2];
             const time = this.times[i]
             if (i > 1) {
@@ -980,7 +1027,10 @@ export class ElevationProfile {
                 const elevationDelta = elevation - elevationPrevious;
                 const segmentDistance =
                     this.cumulatedDistance[i] - this.cumulatedDistance[segmentStartIndex];
-                cumulatedDPlus += Math.max(0, elevationDelta);
+                // Only a pair of known elevations climbs.
+                if (Number.isFinite(elevation) && Number.isFinite(elevationPrevious)) {
+                    cumulatedDPlus += Math.max(0, elevationDelta);
+                }
                 this.cumulatedDPlus.push(cumulatedDPlus);
 
                 if (time) {
@@ -997,7 +1047,10 @@ export class ElevationProfile {
                     const elevationStart = this.elevatedPositions[segmentStartIndex][2];
                     const elevationEnd = this.elevatedPositions[i][2];
                     const elevationDelta = elevationEnd - elevationStart;
-                    const gradePercent = (elevationDelta / segmentDistance) * 100; // Grade as a percentage
+                    // A segment that starts or ends in a gap has no grade.
+                    const gradePercent = Number.isFinite(elevationStart) && Number.isFinite(elevationEnd)
+                        ? (elevationDelta / segmentDistance) * 100 // Grade as a percentage
+                        : NaN;
 
                     let speed;
                     if (this.times.length) {
@@ -1052,15 +1105,26 @@ export class ElevationProfile {
             }
         }
 
+        if (!Number.isFinite(minElevation) || !Number.isFinite(maxElevation)) {
+            // No position has an elevation, so there is nothing to scale to.
+            minElevation = 0;
+            maxElevation = 0;
+        }
+
         const elevationPadding = (maxElevation - minElevation) * 0.1;
         this.chart.data.labels = this.cumulatedDistanceAdjustedUnit;
         this.chart.data.datasets[0].data = this.elevatedPositionsAdjustedUnit.map(
-            (pos) => pos[2]
+            (pos) => (Number.isFinite(pos[2]) ? pos[2] : null)
         );
 
-        const gradient = this.gradientFromElevation(this.chart, true);
-        if (gradient) {
-            this.chart.data.datasets[0].borderColor = gradient
+        if (this.settings.profileLineHighContrast || this.settings.profileFillFollowsLine) {
+            // Keep the scriptable colors so they use the new chart area on data updates and resize.
+            this.gradients = undefined;
+        } else {
+            const stroke = this.gradientsFromElevation(this.chart, true)?.stroke;
+            if (stroke) {
+                this.chart.data.datasets[0].borderColor = stroke
+            }
         }
 
         if (

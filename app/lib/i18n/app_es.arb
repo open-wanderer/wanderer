@@ -1,5 +1,5 @@
 {
-  "@@locale": "es-ES",
+  "@@locale": "es",
   "about": "Sobre",
   "@about": {
     "description": "Standalone heading used in three places: the 'About' tab on the trail detail panel (about the trail), prefixed to a username as 'About <username>' on the account screen, and the settings entry and title of the screen about the app itself. Needs to read as a section heading in all of them."
@@ -233,7 +233,7 @@
   "location": "Ubicación",
   "locations": "Locations",
   "center_on_my_location": "Center on my location",
-  "location_tracking_notification_title": "Wanderer",
+  "location_tracking_notification_title": "wanderer",
   "location_tracking_notification_text": "Recording your trail",
   "location_tracking_notification_text_navigating": "Navigating {trail}",
   "@location_tracking_notification_text_navigating": {

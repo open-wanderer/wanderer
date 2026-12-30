@@ -28,7 +28,18 @@ type hostHTTPResponse struct {
 
 type HostRequestOptions struct {
 	Trail []byte
+	// AllowNoContent permits a bodyless 204/205 without a Content-Type.
+	AllowNoContent bool
+	// ClassifyNotSent lets a v2 send distinguish local rejection from
+	// failure after entering the HTTP client. Legacy callers get plain errors.
+	ClassifyNotSent bool
 }
+
+// HostRequestNotSentError wraps a rejection known to precede client.Do.
+type HostRequestNotSentError struct{ Err error }
+
+func (e HostRequestNotSentError) Error() string { return e.Err.Error() }
+func (e HostRequestNotSentError) Unwrap() error { return e.Err }
 
 type HostResponse struct {
 	Status       int
@@ -44,18 +55,25 @@ const maxHostLogPayloadBytes = 8 * 1024
 // function must delegate to the same policy-controlled host implementation that
 // backend handlers use.
 func extismHostFunctions(manifest Manifest, policy RequestPolicyContext) []extism.HostFunction {
+	// Wazero converts callback panics into WASM call errors. This legacy
+	// in-process path has no worker fatal-RPC flag, so failed response writes
+	// must trap instead of returning an invalid response handle.
 	httpFn := extism.NewHostFunctionWithStack(
 		"http_request",
 		func(ctx context.Context, plugin *extism.CurrentPlugin, stack []uint64) {
 			requestBytes, err := plugin.ReadBytes(stack[0])
 			if err != nil {
-				writeHostHTTPResponse(ctx, plugin, stack, hostHTTPResponse{
+				if err := writeHostHTTPResponse(ctx, plugin, stack, hostHTTPResponse{
 					Error: &PluginError{Code: "invalid_request", Message: err.Error()},
-				})
+				}); err != nil {
+					panic(err)
+				}
 				return
 			}
 			response := executeHostHTTPRequest(ctx, manifest, policy, requestBytes)
-			writeHostHTTPResponse(ctx, plugin, stack, response)
+			if err := writeHostHTTPResponse(ctx, plugin, stack, response); err != nil {
+				panic(err)
+			}
 		},
 		[]extism.ValueType{extism.ValueTypePTR},
 		[]extism.ValueType{extism.ValueTypePTR},
@@ -166,21 +184,20 @@ func executeHostHTTPRequest(ctx context.Context, manifest Manifest, policy Reque
 	}
 }
 
-func writeHostHTTPResponse(ctx context.Context, plugin *extism.CurrentPlugin, stack []uint64, response hostHTTPResponse) {
+func writeHostHTTPResponse(ctx context.Context, plugin extismHostMemory, stack []uint64, response hostHTTPResponse) error {
 	responseBytes, err := json.Marshal(response)
 	if err != nil {
 		responseBytes, _ = json.Marshal(hostHTTPResponse{
 			Error: &PluginError{Code: "internal_error", Message: err.Error()},
 		})
 	}
-	offset, err := plugin.WriteBytes(responseBytes)
+	offset, err := writeHostMemory(ctx, plugin, responseBytes)
 	if err != nil {
-		plugin.Log(extism.LogLevelError, "write host http response: "+err.Error())
 		stack[0] = 0
-		return
+		return fmt.Errorf("write host http response: %w", err)
 	}
 	stack[0] = offset
-	_ = ctx
+	return nil
 }
 
 // ExecuteHostRequest is the single network chokepoint for plugin-controlled
@@ -188,24 +205,78 @@ func writeHostHTTPResponse(ctx context.Context, plugin *extism.CurrentPlugin, st
 // upload/response limits, follows only permitted redirects, and returns the
 // bounded provider response.
 func ExecuteHostRequest(ctx context.Context, manifest Manifest, policy RequestPolicyContext, spec HostRequestSpec, options HostRequestOptions) (HostResponse, error) {
-	if err := InjectHostRequestAuthFromPolicy(manifest, policy.HostAuth, &spec); err != nil {
+	client, req, err := prepareHostHTTPRequest(ctx, manifest, policy, spec, options)
+	if err != nil {
+		if options.ClassifyNotSent {
+			err = HostRequestNotSentError{Err: err}
+		}
 		return HostResponse{}, err
+	}
+
+	// From this point on, an error cannot prove the provider did not receive
+	// the request. This includes failures validating or reading its response.
+	resp, err := client.Do(req)
+	if err != nil {
+		return HostResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	allowNoContent := options.AllowNoContent && resp.ContentLength <= 0 && resp.Header.Get("Content-Type") == "" &&
+		(resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusResetContent)
+	if err := validateHostHTTPResponse(manifest, spec, resp, allowNoContent); err != nil {
+		return HostResponse{}, err
+	}
+	maxBytes := effectiveResponseMaxBytes(manifest, spec)
+	limit := maxBytes
+	if limit <= 0 {
+		limit = 1 << 20
+	}
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return HostResponse{}, err
+	}
+	if maxBytes > 0 && int64(len(bodyBytes)) > maxBytes {
+		return HostResponse{}, fmt.Errorf("provider response exceeds maximum size")
+	}
+	if maxBytes <= 0 && int64(len(bodyBytes)) > limit {
+		return HostResponse{}, fmt.Errorf("provider response exceeds default maximum size")
+	}
+	if allowNoContent && len(bodyBytes) != 0 {
+		return HostResponse{}, fmt.Errorf("provider sent a body for a no-content response")
+	}
+
+	headerValues := map[string][]string{}
+	for key, values := range resp.Header {
+		if len(values) > 0 {
+			headerValues[key] = append([]string{}, values...)
+		}
+	}
+	return HostResponse{
+		Status:       resp.StatusCode,
+		HeaderValues: headerValues,
+		Body:         bodyBytes,
+	}, nil
+}
+
+func prepareHostHTTPRequest(ctx context.Context, manifest Manifest, policy RequestPolicyContext, spec HostRequestSpec, options HostRequestOptions) (*http.Client, *http.Request, error) {
+	if err := InjectHostRequestAuthFromPolicy(manifest, policy.HostAuth, &spec); err != nil {
+		return nil, nil, err
 	}
 	resolved, err := ValidateAndResolveHostRequestSpec(manifest, spec, policy)
 	if err != nil {
-		return HostResponse{}, err
+		return nil, nil, err
 	}
 
 	body, contentType, bodySize, err := hostRequestBody(spec, options)
 	if err != nil {
-		return HostResponse{}, err
+		return nil, nil, err
 	}
 	if err := validateHostRequestUpload(manifest, spec, contentType, bodySize); err != nil {
-		return HostResponse{}, err
+		return nil, nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, spec.Method, resolved.URL.String(), body)
 	if err != nil {
-		return HostResponse{}, err
+		return nil, nil, err
 	}
 	for key, value := range spec.Headers {
 		req.Header.Set(key, value)
@@ -236,44 +307,9 @@ func ExecuteHostRequest(ctx context.Context, manifest Manifest, policy RequestPo
 		return ValidateConnectorRedirect(resolved.Connector, previous, req.URL)
 	})
 	if err != nil {
-		return HostResponse{}, err
+		return nil, nil, err
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return HostResponse{}, err
-	}
-	defer resp.Body.Close()
-
-	if err := validateHostHTTPResponse(manifest, spec, resp); err != nil {
-		return HostResponse{}, err
-	}
-	maxBytes := effectiveResponseMaxBytes(manifest, spec)
-	limit := maxBytes
-	if limit <= 0 {
-		limit = 1 << 20
-	}
-	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		return HostResponse{}, err
-	}
-	if maxBytes > 0 && int64(len(bodyBytes)) > maxBytes {
-		return HostResponse{}, fmt.Errorf("provider response exceeds maximum size")
-	}
-	if maxBytes <= 0 && int64(len(bodyBytes)) > limit {
-		return HostResponse{}, fmt.Errorf("provider response exceeds default maximum size")
-	}
-
-	headerValues := map[string][]string{}
-	for key, values := range resp.Header {
-		if len(values) > 0 {
-			headerValues[key] = append([]string{}, values...)
-		}
-	}
-	return HostResponse{
-		Status:       resp.StatusCode,
-		HeaderValues: headerValues,
-		Body:         bodyBytes,
-	}, nil
+	return client, req, nil
 }
 
 func hostRequestBody(spec HostRequestSpec, options HostRequestOptions) (io.Reader, string, int64, error) {
@@ -369,9 +405,9 @@ func validateHostRequestUpload(manifest Manifest, spec HostRequestSpec, contentT
 	return fmt.Errorf("host request upload content type %q is not allowed", mediaType)
 }
 
-func validateHostHTTPResponse(manifest Manifest, spec HostRequestSpec, resp *http.Response) error {
+func validateHostHTTPResponse(manifest Manifest, spec HostRequestSpec, resp *http.Response, allowNoContent bool) error {
 	allowedContentTypes := effectiveResponseContentTypes(manifest, spec)
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && len(allowedContentTypes) > 0 {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 && !allowNoContent && len(allowedContentTypes) > 0 {
 		contentType := resp.Header.Get("Content-Type")
 		mediaType, _, err := mime.ParseMediaType(contentType)
 		if err != nil || mediaType == "" {

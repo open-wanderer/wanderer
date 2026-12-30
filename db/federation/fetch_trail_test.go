@@ -24,6 +24,7 @@ func TestFetchTrailAttributesToTrailAuthor(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Cleanup)
+	drainTestAppStartupLogs(t, app)
 
 	actors := core.NewBaseCollection("activitypub_actors")
 	actors.Fields.Add(
@@ -47,7 +48,7 @@ func TestFetchTrailAttributesToTrailAuthor(t *testing.T) {
 	}
 	for _, name := range []string{"tags", "feed"} {
 		c := core.NewBaseCollection(name)
-		c.Fields.Add(&core.TextField{Name: "name"}, &core.TextField{Name: "item"})
+		c.Fields.Add(&core.TextField{Name: "name"}, &core.TextField{Name: "item"}, &core.TextField{Name: "type"})
 		if err := app.Save(c); err != nil {
 			t.Fatal(err)
 		}
@@ -91,6 +92,13 @@ func TestFetchTrailAttributesToTrailAuthor(t *testing.T) {
 		t.Fatal("accepted a trail attributed to an actor on another host")
 	}
 	remote.AttributedTo = pub.IRI(owner.GetString("iri"))
+
+	// Nor serve another object under the requested IRI.
+	remote.ID = pub.IRI("https://remote.example/api/v1/trail/other")
+	if _, err := fetchTrail(app, logger, trailIRI); err == nil {
+		t.Fatal("accepted a trail served under another id")
+	}
+	remote.ID = pub.IRI(trailIRI)
 
 	trail, err := fetchTrail(app, logger, trailIRI)
 	if err != nil {

@@ -1,40 +1,40 @@
 <script lang="ts">
-    import { type List } from "$lib/models/list";
+    import { type List } from "#lib/models/list.ts";
     import { _ } from "svelte-i18n";
 
     import { page } from "$app/state";
-    import emptyStateTrailDark from "$lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
-    import emptyStateTrailLight from "$lib/assets/svgs/empty_states/empty_state_trail_light.svg";
-    import Button from "$lib/components/base/button.svelte";
-    import Editor from "$lib/components/base/editor.svelte";
+    import emptyStateTrailDark from "#lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
+    import emptyStateTrailLight from "#lib/assets/svgs/empty_states/empty_state_trail_light.svg";
+    import Button from "#lib/components/base/button.svelte";
+    import Editor from "#lib/components/base/editor.svelte";
     import Search, {
         type SearchItem,
-    } from "$lib/components/base/search.svelte";
-    import TextField from "$lib/components/base/text_field.svelte";
-    import Toggle from "$lib/components/base/toggle.svelte";
-    import ConfirmModal from "$lib/components/confirm_modal.svelte";
-    import MapWithElevationMaplibre from "$lib/components/trail/map_with_elevation_maplibre.svelte";
-    import { ListCreateSchema } from "$lib/models/api/list_schema.js";
-    import { TrailCreateSchema } from "$lib/models/api/trail_schema.js";
-    import type { Trail, TrailSearchResult } from "$lib/models/trail.js";
-    import { TrailShare } from "$lib/models/trail_share.js";
-    import { lists_create, lists_update } from "$lib/stores/list_store.js";
-    import { searchTrails } from "$lib/stores/search_store.js";
-    import { theme } from "$lib/stores/theme_store.js";
-    import { show_toast } from "$lib/stores/toast_store.svelte.js";
+    } from "#lib/components/base/search.svelte";
+    import TextField from "#lib/components/base/text_field.svelte";
+    import Toggle from "#lib/components/base/toggle.svelte";
+    import ConfirmModal from "#lib/components/confirm_modal.svelte";
+    import MapWithElevationMaplibre from "#lib/components/trail/map_with_elevation_maplibre.svelte";
+    import { ListCreateSchema } from "#lib/models/api/list_schema.ts";
+    import { TrailCreateSchema } from "#lib/models/api/trail_schema.ts";
+    import type { Trail, TrailSearchResult } from "#lib/models/trail.ts";
+    import { TrailShare } from "#lib/models/trail_share.ts";
+    import { lists_create, lists_update } from "#lib/stores/list_store.ts";
+    import { searchTrails } from "#lib/stores/search_store.ts";
+    import { theme } from "#lib/stores/theme_store.ts";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import {
         trail_share_create,
         trail_share_index,
-    } from "$lib/stores/trail_share_store.js";
-    import { trails_show, trails_update } from "$lib/stores/trail_store";
-    import { currentUser } from "$lib/stores/user_store.js";
-    import { getFileURL } from "$lib/util/file_util.js";
+    } from "#lib/stores/trail_share_store.ts";
+    import { trails_show, trails_update } from "#lib/stores/trail_store.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
+    import { getFileURL } from "#lib/util/file_util.ts";
     import {
         formatDistance,
         formatElevation,
         formatTimeHHMM,
-    } from "$lib/util/format_util";
-    import { validator } from "@felte/validator-zod";
+    } from "#lib/util/format_util.ts";
+    import { validator } from "#lib/vendor/felte-validator-zod/index.ts";
     import { createForm } from "felte";
     import { z } from "zod";
     import { onMount, untrack } from "svelte";
@@ -51,7 +51,18 @@
     let loading: boolean = $state(false);
 
     let newShares: TrailShare[] = [];
-    let publicList: boolean = $state(untrack(() => data.list?.public));
+    // For the federation hints: whether the stored list is public, and what
+    // the toggle started at, which for a new list is the privacy default.
+    let publicList: boolean = $state(
+        untrack(() => !!data.list?.id && !!data.list.public),
+    );
+    let startPublic: boolean = $state(
+        untrack(() =>
+            data.list?.id
+                ? !!data.list.public
+                : page.data.settings?.privacy?.lists === "public",
+        ),
+    );
 
     let shareConfirmModal: ConfirmModal;
     let publishConfirmModal: ConfirmModal;
@@ -138,6 +149,7 @@
                 text: $_("list-saved-successfully"),
             });
             publicList = $formData.public;
+            startPublic = $formData.public;
         } catch (e) {
             show_toast({
                 type: "error",
@@ -166,17 +178,16 @@
 
     async function search(q: string) {
         try {
-            const r = await searchTrails(q, {
-                filter: `author = ${$currentUser?.actor} OR public = true`,
-                sort: ["name:desc"],
-                limit: 3,
-            });
+            const filter = [`author = ${$currentUser?.actor} OR public = true`];
+            if ($formData.trails?.length) {
+                filter.push(
+                    `id NOT IN [${$formData.trails.map((id) => `'${id}'`).join(", ")}]`,
+                );
+            }
+            const r = await searchTrails(q, { filter, limit: 20 });
 
             searchDropdownItems = r
-                .filter(
-                    (h: TrailSearchResult) => !$formData.trails?.includes(h.id),
-                )
-                .map((t) => ({
+                .map((t: TrailSearchResult) => ({
                     text: t.name,
                     description: `${t.location ?? "-"}`,
                     value: t.id,
@@ -188,7 +199,7 @@
     }
 
     async function handleSearchClick(item: SearchItem) {
-        const trail = await trails_show(item.value, undefined, undefined, true);
+        const trail = await trails_show(item.value, undefined, undefined, "track");
         $formData.trails?.push(trail.id!);
         $formData.expand = {
             trails: [...($formData.expand?.trails ?? []), trail],
@@ -338,6 +349,11 @@
             label={$formData.public ? $_("public") : $_("private")}
             icon={$formData.public ? "globe" : "lock"}
         ></Toggle>
+        {#if $formData.public && !startPublic}
+            <p class="text-sm text-gray-500">{$_("public-federation-hint")}</p>
+        {:else if !$formData.public && publicList}
+            <p class="text-sm text-gray-500">{$_("private-federation-hint")}</p>
+        {/if}
         <h3 class="text-xl font-semibold">
             {$_("trail", { values: { n: 2 } })}
         </h3>
@@ -376,11 +392,13 @@
                         <h4 class="font-semibold text-lg">
                             {trail.name}
                         </h4>
-                        <span class="text-sm"
-                            ><i class="fa fa-gauge mr-2"></i>{$_(
-                                trail.difficulty ?? "?",
-                            )}</span
-                        >
+                        {#if trail.difficulty}
+                            <span class="text-sm"
+                                ><i class="fa fa-gauge mr-2"></i>{$_(
+                                    trail.difficulty,
+                                )}</span
+                            >
+                        {/if}
                         <div
                             class="grid grid-cols-2 mt-1 gap-x-4 gap-y-2 text-sm text-gray-500"
                         >

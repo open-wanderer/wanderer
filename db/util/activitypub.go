@@ -6,19 +6,18 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"database/sql"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"pocketbase/services/routeimage"
 	"strconv"
 	"strings"
 	"time"
 
 	pub "github.com/go-ap/activitypub"
-	"github.com/go-fed/httpsig"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 	"github.com/pocketbase/pocketbase/tools/security"
@@ -73,6 +72,7 @@ func ActorFromUser(app core.App, u *core.Record) (*core.Record, error) {
 	}
 	domain := strings.TrimPrefix(url.Hostname(), "www.")
 
+	record.Set("actor_type", "person")
 	record.Set("username", u.GetString("username"))
 	record.Set("preferred_username", strings.ToLower(u.GetString("username")))
 	record.Set("domain", domain)
@@ -102,6 +102,11 @@ func ActorFromUser(app core.App, u *core.Record) (*core.Record, error) {
 }
 
 func generateKeyPair() (*rsa.PrivateKey, *rsa.PublicKey, error) {
+	return GenerateRSAKeyPair()
+}
+
+// GenerateRSAKeyPair generates a 2048-bit RSA key pair.
+func GenerateRSAKeyPair() (*rsa.PrivateKey, *rsa.PublicKey, error) {
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return nil, nil, err
@@ -224,13 +229,46 @@ func IsLocalIRI(iri string) bool {
 	return strings.EqualFold(u.Host, o.Host)
 }
 
-func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) (*core.Record, error) {
+// localActorRecord resolves a local actor's stored record without writing it.
+// Local deliveries only add feed entries and notifications. A non-local IRI
+// must name a record authored by the actor.
+func localActorRecord(app core.App, collection, iri string, actor *core.Record) (*core.Record, error) {
+	record, err := app.FindFirstRecordByData(collection, "iri", iri)
+	if err != nil || IsLocalIRI(iri) || record.GetString("author") == actor.Id {
+		return record, err
+	}
+	return nil, fmt.Errorf("local actor does not own %s %q", collection, iri)
+}
+
+// parseTagMeasure reads a number-plus-unit tag such as "12.5m". A missing, too
+// short, non-numeric or non-finite value is reported as absent so the caller
+// skips the tag.
+func parseTagMeasure(content string) (float64, bool) {
+	if len(content) < 2 {
+		return 0, false
+	}
+	value, err := strconv.ParseFloat(content[:len(content)-1], 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0, false
+	}
+	return value, true
+}
+
+func trailFromActivity(activity pub.Activity, app core.App, actor *core.Record) (*core.Record, error) {
 	t, err := pub.ToObject(activity.Object)
 	if err != nil {
 		return nil, err
 	}
+	if t == nil {
+		return nil, fmt.Errorf("activity has no trail object")
+	}
 
 	iri := t.ID.String()
+	if !actor.GetBool("is_local") {
+		if err := ValidateRemoteObjectAuthor(actor, iri, t.AttributedTo); err != nil {
+			return nil, err
+		}
+	}
 
 	// Own content must never be ingested as if it were remote. An inbound
 	// activity referencing one of our own trails (e.g. an announce echoed back)
@@ -238,12 +276,11 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 	// instance fetch itself. Only a local actor may resolve a local object id to
 	// the local record; a remote actor must not be able to reference or attach
 	// side effects (feeds/shares/notifications) to local content by id.
+	if actor.GetBool("is_local") {
+		return localActorRecord(app, "trails", iri, actor)
+	}
 	if IsLocalIRI(iri) {
-		if !actor.GetBool("is_local") {
-			return nil, fmt.Errorf("refusing remote activity referencing local trail %q", iri)
-		}
-
-		return app.FindFirstRecordByData("trails", "iri", iri)
+		return nil, fmt.Errorf("refusing remote activity referencing local trail %q", iri)
 	}
 
 	var record *core.Record
@@ -265,6 +302,9 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 		}
 	} else {
 		// this trail exists already
+		if record.GetString("author") != actor.Id || RecordHasLocalIdentity(app, record) {
+			return nil, fmt.Errorf("inbound trail author does not own the stored object")
+		}
 		// keep searchable category metadata fresh from the update activity while
 		// still requiring a full sync to catch waypoint/summit log updates.
 		categoryMetadata, err := trailCategoryMetadataFromActivityObject(t)
@@ -274,6 +314,9 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 		if err := applyTrailActivityCategoryMetadata(app, record, categoryMetadata); err != nil {
 			return nil, err
 		}
+		if activity.Type != pub.AnnounceType {
+			record.Set("public", true)
+		}
 
 		record.Set("needs_full_sync", true)
 		err = app.Save(record)
@@ -282,6 +325,14 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 		}
 
 		return record, nil
+	}
+
+	// Only a new record needs a location; the existing-record branch above has
+	// already returned. A Wanderer trail always carries a Place, so anything else
+	// is not a trail we can store.
+	place, err := pub.ToPlace(t.Location)
+	if err != nil || place == nil {
+		return nil, fmt.Errorf("trail %q has no Place location", iri)
 	}
 
 	var distance, duration, elevation_gain, elevation_loss float64
@@ -296,7 +347,7 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 
 	for _, tag := range tags.Collection() {
 		tagObj, err := pub.ToObject(tag)
-		if err != nil {
+		if err != nil || tagObj == nil {
 			continue
 		}
 
@@ -305,13 +356,21 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 		case "difficulty":
 			diffculty = content
 		case "elevation_gain":
-			elevation_gain, err = strconv.ParseFloat(content[:len(content)-1], 64)
+			if value, ok := parseTagMeasure(content); ok {
+				elevation_gain = value
+			}
 		case "elevation_loss":
-			elevation_loss, err = strconv.ParseFloat(content[:len(content)-1], 64)
+			if value, ok := parseTagMeasure(content); ok {
+				elevation_loss = value
+			}
 		case "duration":
-			duration, err = strconv.ParseFloat(content[:len(content)-1], 64)
+			if value, ok := parseTagMeasure(content); ok {
+				duration = value
+			}
 		case "distance":
-			distance, err = strconv.ParseFloat(content[:len(content)-1], 64)
+			if value, ok := parseTagMeasure(content); ok {
+				distance = value
+			}
 		case "tag":
 			existingTag, tagErr := ResolveFederatedTag(app, content)
 			if tagErr != nil || existingTag == nil {
@@ -323,16 +382,13 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 			seenTags[existingTag.Id] = struct{}{}
 			trailTags = append(trailTags, existingTag.Id)
 		}
-		if err != nil {
-			continue
-		}
 	}
 
 	record.Set("name", t.Name.First().Value)
 	record.Set("description", t.Content.First().Value)
-	record.Set("location", t.Location.(*pub.Place).Name.First().Value)
-	record.Set("lat", t.Location.(*pub.Place).Latitude)
-	record.Set("lon", t.Location.(*pub.Place).Longitude)
+	record.Set("location", place.Name.First().Value)
+	record.Set("lat", place.Latitude)
+	record.Set("lon", place.Longitude)
 	record.Set("distance", distance)
 	record.Set("elevation_gain", elevation_gain)
 	record.Set("elevation_loss", elevation_loss)
@@ -340,7 +396,8 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 	record.Set("difficulty", diffculty)
 	record.Set("date", t.StartTime.Unix())
 	record.Set("tags", trailTags)
-	record.Set("public", true)
+	// A directed share grants access only to its recipient.
+	record.Set("public", activity.Type != pub.AnnounceType)
 	record.Set("iri", t.ID.String())
 	record.Set("author", actor.Id)
 	record.Set("needs_full_sync", true)
@@ -351,29 +408,44 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 
 	if t.Attachment != nil {
 
-		attachments, err := pub.ToItemCollection(t.Attachment)
+		attachments, err := ActivityPubAttachmentItems(t.Attachment)
 		if err != nil {
 			return nil, err
 		}
 
 		photoURLs := []string{}
+		photoLimit := RemotePhotoLimit(app, "trails")
+		ignoredPhotos := 0
 		gpxURL := ""
 		for _, a := range attachments.Collection() {
 			attachment, err := pub.ToObject(a)
-			if err != nil {
+			if err != nil || attachment == nil || pub.IsNil(attachment.URL) {
+				continue
+			}
+			link := attachment.URL.GetLink().String()
+			if link == "" {
 				continue
 			}
 			if attachment.Type == pub.DocumentType && attachment.MediaType == "application/xml+gpx" {
-				gpxURL = attachment.URL.GetLink().String()
+				gpxURL = link
 			} else if attachment.Type == pub.ImageType {
-				photoURLs = append(photoURLs, attachment.URL.GetLink().String())
+				if len(photoURLs) >= photoLimit {
+					ignoredPhotos++
+					continue
+				}
+				photoURLs = append(photoURLs, link)
 			}
+		}
+		if ignoredPhotos > 0 {
+			app.Logger().Info("ignoring remote trail photos past the collection limit",
+				"iri", iri, "limit", photoLimit, "ignored", ignoredPhotos)
 		}
 
 		if len(photoURLs) > 0 {
 			photos := []*filesystem.File{}
 			for _, purl := range photoURLs {
-				photo, err := filesystem.NewFileFromURL(context.Background(), purl)
+				photo, cleanup, err := DownloadRemoteFile(context.Background(), purl, RemoteFileLimit(record, "photos", RemotePhotoMaxBytes))
+				defer cleanup()
 				if err != nil {
 					continue
 				}
@@ -384,7 +456,8 @@ func TrailFromActivity(activity pub.Activity, app core.App, actor *core.Record) 
 		}
 
 		if gpxURL != "" {
-			gpx, err := filesystem.NewFileFromURL(context.Background(), gpxURL)
+			gpx, cleanup, err := DownloadRemoteFile(context.Background(), gpxURL, RemoteFileLimit(record, "gpx", RemoteGPXMaxBytes))
+			defer cleanup()
 			if err != nil {
 				return nil, err
 			}
@@ -421,7 +494,7 @@ func trailCategoryMetadataFromTags(tags *pub.ItemCollection) trailActivityCatego
 	metadata := trailActivityCategoryMetadata{}
 	for _, tag := range tags.Collection() {
 		tagObj, err := pub.ToObject(tag)
-		if err != nil {
+		if err != nil || tagObj == nil {
 			continue
 		}
 
@@ -558,7 +631,7 @@ func ObjectFromTrail(app core.App, trail *core.Record, mentions *pub.ItemCollect
 		tags.Append(hashtag)
 	}
 
-	photos := trail.GetStringSlice("photos")
+	photos := routeimage.WithoutPlaceholder(trail.GetStringSlice("photos"))
 
 	gpx := ""
 	if trail.GetString("gpx") != "" {
@@ -605,27 +678,34 @@ func ObjectFromTrail(app core.App, trail *core.Record, mentions *pub.ItemCollect
 	trailObject.URL = pub.IRI(activityURL)
 
 	trailObject.StartTime = trail.GetDateTime("date").Time()
-	trailObject.Attachment = attachments
+	trailObject.Attachment = ActivityPubAttachmentArray(attachments)
 
 	trailObject.Tag = tags
 	return trailObject, nil
 }
 
-func ListFromActivity(activity pub.Activity, app core.App, actor *core.Record) (*core.Record, error) {
+func listFromActivity(activity pub.Activity, app core.App, actor *core.Record) (*core.Record, error) {
 	l, err := pub.ToObject(activity.Object)
 	if err != nil {
 		return nil, err
 	}
+	if l == nil {
+		return nil, fmt.Errorf("activity has no list object")
+	}
 
 	iri := l.ID.String()
+	if !actor.GetBool("is_local") {
+		if err := ValidateRemoteObjectAuthor(actor, iri, l.AttributedTo); err != nil {
+			return nil, err
+		}
+	}
 
 	// Own content must never be ingested as if it were remote (see TrailFromActivity).
+	if actor.GetBool("is_local") {
+		return localActorRecord(app, "lists", iri, actor)
+	}
 	if IsLocalIRI(iri) {
-		if !actor.GetBool("is_local") {
-			return nil, fmt.Errorf("refusing remote activity referencing local list %q", iri)
-		}
-
-		return app.FindFirstRecordByData("lists", "iri", iri)
+		return nil, fmt.Errorf("refusing remote activity referencing local list %q", iri)
 	}
 
 	var record *core.Record
@@ -646,16 +726,25 @@ func ListFromActivity(activity pub.Activity, app core.App, actor *core.Record) (
 		}
 	} else {
 		// this list exists already
+		if record.GetString("author") != actor.Id || RecordHasLocalIdentity(app, record) {
+			return nil, fmt.Errorf("inbound list author does not own the stored object")
+		}
+		if activity.Type != pub.AnnounceType {
+			record.Set("public", true)
+		}
 		// ensure that it is fully synced to catch trail updates
-
 		record.Set("needs_full_sync", true)
+		if err := app.Save(record); err != nil {
+			return nil, err
+		}
 
 		return record, nil
 	}
 
 	record.Set("name", l.Name.First().Value)
 	record.Set("description", l.Content.First().Value)
-	record.Set("public", true)
+	// A directed share grants access only to its recipient.
+	record.Set("public", activity.Type != pub.AnnounceType)
 	record.Set("iri", iri)
 	record.Set("author", actor.Id)
 	record.Set("needs_full_sync", true)
@@ -663,24 +752,28 @@ func ListFromActivity(activity pub.Activity, app core.App, actor *core.Record) (
 	if l.Attachment != nil {
 
 		avatarURL := ""
-		attachments, err := pub.ToItemCollection(l.Attachment)
+		attachments, err := ActivityPubAttachmentItems(l.Attachment)
 		if err != nil {
 			return nil, err
 		}
 
 		for _, a := range attachments.Collection() {
 			attachment, err := pub.ToObject(a)
-			if err != nil {
+			if err != nil || attachment == nil || pub.IsNil(attachment.URL) {
+				continue
+			}
+			link := attachment.URL.GetLink().String()
+			if link == "" {
 				continue
 			}
 			if attachment.Type == pub.ImageType {
-				avatarURL = attachment.URL.GetLink().String()
+				avatarURL = link
 			}
 		}
 
 		if avatarURL != "" {
-			avatar, err := filesystem.NewFileFromURL(context.Background(), avatarURL)
-
+			avatar, cleanup, err := DownloadRemoteFile(context.Background(), avatarURL, RemoteFileLimit(record, "avatar", RemoteAvatarMaxBytes))
+			defer cleanup()
 			if err != nil {
 				return nil, err
 			}
@@ -730,7 +823,7 @@ func ObjectFromList(app core.App, list *core.Record) (*pub.Object, error) {
 	listObject.Published = list.GetDateTime("created").Time()
 	listObject.ID = pub.IRI(list.GetString("iri"))
 	listObject.URL = pub.IRI(activityURL)
-	listObject.Attachment = attachments
+	listObject.Attachment = ActivityPubAttachmentArray(attachments)
 	return listObject, nil
 }
 
@@ -767,10 +860,12 @@ func ObjectFromComment(app core.App, comment *core.Record, mentions *pub.ItemCol
 	return commentObject, nil
 }
 
+var newTrailObjectHTTPClient = SafeHTTPClient
+
 func TrailObjectFromIRI(iri string) (*pub.Object, error) {
 	fetchURL := strings.Replace(iri, "api/v1/trail", "api/v1/activitypub/trail", 1)
 
-	client := SafeHTTPClient()
+	client := newTrailObjectHTTPClient()
 
 	req, err := http.NewRequest(http.MethodGet, fetchURL, nil)
 	if err != nil {
@@ -789,14 +884,8 @@ func TrailObjectFromIRI(iri string) (*pub.Object, error) {
 		return nil, fmt.Errorf("fetching trail %s returned: %d", fetchURL, resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
 	var object pub.Object
-	err = json.Unmarshal(body, &object)
-	if err != nil {
+	if err := DecodeFederationJSON(resp.Body, FederationObjectBodyLimit, &object); err != nil {
 		return nil, err
 	}
 	if object.ID == "" {
@@ -806,7 +895,11 @@ func TrailObjectFromIRI(iri string) (*pub.Object, error) {
 	return &object, nil
 }
 
-func VerifySignature(app core.App, req *http.Request, publicKeyPem string) (bool, error) {
+func VerifySignature(app core.App, req *http.Request, publicKeyPem string, body []byte, actorIRI ...string) (bool, error) {
+	signature, err := CheckRequestSignature(req, body, time.Now())
+	if err != nil {
+		return false, err
+	}
 	origin := os.Getenv("ORIGIN")
 	if origin == "" {
 		return false, fmt.Errorf("ORIGIN not set")
@@ -816,6 +909,7 @@ func VerifySignature(app core.App, req *http.Request, publicKeyPem string) (bool
 		return false, fmt.Errorf("could not decode publicKeyPem to PUBLIC KEY pem block type")
 	}
 
+	req = req.Clone(req.Context())
 	req.URL = &url.URL{
 		Path: req.Header.Get("X-Forwarded-Path"),
 	}
@@ -833,17 +927,39 @@ func VerifySignature(app core.App, req *http.Request, publicKeyPem string) (bool
 		return false, err
 	}
 
-	v, err := httpsig.NewVerifier(req)
-	if err != nil {
-		return false, err
+	if len(actorIRI) > 0 && !SignatureKeyIsOnActorHost(signature.KeyID, actorIRI[0]) {
+		return false, fmt.Errorf("signature key id is not on the activity actor's host")
 	}
 
-	err = v.Verify(publicKey, httpsig.RSA_SHA256)
+	rsaKey, ok := publicKey.(*rsa.PublicKey)
+	if !ok {
+		return false, fmt.Errorf("signature public key is not RSA")
+	}
+	err = signature.verify(req, rsaKey)
 	if err != nil {
 		return false, err
 	}
 
 	return true, nil
+}
+
+// SignatureKeyIsOnActorHost reports whether keyID names a key published by the
+// actor's own host. Servers disagree on the key's path: Mastodon and most
+// others use "<actor>#main-key", GoToSocial "<actor>/main-key", BookWyrm
+// "<actor>/#main-key", Hubzilla and PeerTube before 7.1 the actor IRI itself.
+// The host is the boundary that matters, because a signature is only ever
+// checked against the key stored for the activity's actor, and that key only
+// comes from a document whose id is the actor IRI that was fetched.
+func SignatureKeyIsOnActorHost(keyID, actorIRI string) bool {
+	key, keyErr := url.Parse(keyID)
+	actor, actorErr := url.Parse(actorIRI)
+	if keyErr != nil || actorErr != nil || key.User != nil || actor.User != nil {
+		return false
+	}
+	if (key.Scheme != "http" && key.Scheme != "https") || (actor.Scheme != "http" && actor.Scheme != "https") {
+		return false
+	}
+	return key.Host != "" && strings.EqualFold(key.Host, actor.Host)
 }
 
 func SplitHandle(handle string) (string, string) {

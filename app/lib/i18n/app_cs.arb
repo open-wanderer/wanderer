@@ -66,7 +66,7 @@
   "background_location_confirm": "Otevřít nastavení",
   "background_location_title": "Pokračovat v zaznamenávání na pozadí",
   "basic_info": "Základní informace",
-  "before": "Od",
+  "before": "Před",
   "@before": {
     "description": "Label above the date picker that filters for trails dated before the chosen day. Pairs with the 'after' string."
   },
@@ -233,7 +233,7 @@
   "location": "Poloha",
   "locations": "Místa",
   "center_on_my_location": "Vycentrovat na mou polohu",
-  "location_tracking_notification_title": "Wanderer",
+  "location_tracking_notification_title": "wanderer",
   "location_tracking_notification_text": "Probíhá záznam trasy",
   "location_tracking_notification_text_navigating": "Navigace po trase {trail}",
   "@location_tracking_notification_text_navigating": {

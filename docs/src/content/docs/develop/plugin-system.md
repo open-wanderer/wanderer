@@ -130,6 +130,11 @@ import "github.com/open-wanderer/wanderer/plugins/sdk"
 The SDK contains plugin-side protocol types and host-function helpers. It does
 not depend on wanderer core or PocketBase.
 
+SDK versions are tagged as `plugins/sdk/vX.Y.Z`. A wanderer release that
+changes the SDK tags the next SDK version on its own commit and names it in its
+release notes. New fields in an SDK version take effect from that release on;
+older hosts ignore them.
+
 Most plugins use:
 
 - `sdk.HostRequest` for provider API calls through `wanderer.http_request`
@@ -330,6 +335,13 @@ manifest, for example:
 }
 ```
 
+The host enforces `limits.maxItems` for each sync response. Returning more items fails the call with `sync_item_limit_exceeded`; the host does not silently truncate the response.
+
+For sync plugins, the hard budgets are 8 for list and trail-send calls, 32 for
+detail calls, and 4 for session refresh. Each call resets its budget even when
+the worker session is reused. Syncs check the session before list, detail and
+category-backfill calls and recycle aged workers as described below.
+
 `auth` contains only values the host is allowed to pass to the plugin. For
 OAuth plugins, refresh tokens and client secrets are not included in normal sync
 capability input. Depending on the auth model, `auth` may contain values such
@@ -455,7 +467,15 @@ The host imports the trails, writes PocketBase records, applies visibility
 rules, deduplicates by provider/external ID, and stores the returned state.
 Trail photos are attached to the imported trail. Waypoint photos are attached to
 the corresponding waypoint records. Waypoint `distance_from_start` is derived
-by the host from the nearest position on the imported GPX track.
+by the host from the nearest position on the imported GPX track, or on its
+route when the GPX has no track.
+
+Trail photos with a position move to waypoints before the import. A photo near
+one of the item's waypoints joins it; the others are grouped into new, unnamed
+waypoints using the user's waypoint merge settings. The first photo stays on the
+trail as its cover, and so do photos without a position, photos whose
+`externalId` is already on a waypoint, and photos over the waypoint limits. An
+unnamed waypoint whose photos all fail to download is not saved.
 
 ### Provider difficulty
 
@@ -551,12 +571,64 @@ derived metrics otherwise. Start location comes from the GPX unless
 plausible. Plugins should not map `providerCategory` to local category IDs; the
 host owns that mapping.
 
+### How the host reads the GPX
+
+**Format and size.** `track.format` must be `gpx`, and `contentBase64` must be
+non-empty, valid base64. The decoded file may not exceed the maximum file size
+of the `trails.gpx` field, which is 25 MiB by default.
+
+**Route-only files.** A GPX with at least one usable track point is measured
+from its tracks only. Otherwise it is measured from its `<rte>` routes, so
+route-only files, and routes next to empty tracks, get a start, a distance, and
+waypoint positions.
+
+**Unusable track content.** The host skips only the affected item when the track
+content is unusable: an unsupported format, missing or invalid content, a
+malformed or truncated GPX, or a file over the size limit. The sync continues,
+nothing is saved for that item, and it is retried on the next sync. The reason
+is written to the server log.
+
+**Files without a track point.** A GPX without any usable track or route point
+(for example one with only `<wpt>` elements) is still imported, with distance,
+duration, and elevation 0 unless `metadata` has a positive value, and without a
+polyline. With no track to start from, the trail starts at `providerStart` from
+`metadata` (accepted without a proximity check, as long as it is a valid
+coordinate pair) or else at the first plugin waypoint with valid coordinates. If
+the item has neither, it is treated like unusable track content: skipped and
+retried on the next sync, never saved at 0, 0.
+
+**Fallbacks.** A value the plugin sends always wins.
+
+- `name` falls back to the GPX name (metadata first, then the first track, then
+  the first route), then to "Imported trail". A GPX name is cut to the trail
+  name length limit.
+- The trail date falls back to the GPX start time when `startedAt` is absent,
+  then to the import time.
+
+**Measured values.** When `metadata` has no value for them, the host measures:
+
+- the distance from the points
+- elevation gain and loss from the GPX elevation or, when the GPX has no usable
+  elevation and `VALHALLA_URL` is set, from Valhalla elevation data for its
+  points. This is the same rule as every other upload.
+- the duration as the summed time between consecutive points
+- the start from the first usable point
+
+A positive `metadata` value still overrides each of these, and `providerStart`
+replaces the start when it lies within 1 km of the track. When `metadata`
+carries a positive `elevationGain` and a positive `elevationLoss`,
+the host does not ask Valhalla, so the track's coordinates are not sent.
+
 ## Host config
 
 Plugin manifests may suggest defaults for host-owned settings with
 `hostConfig`. These values are stored in `installed_plugins.config.host` and can
-be overridden per plugin instance with `plugin_instances.config.host`. Host
-config is never passed to plugin exports.
+be overridden per plugin instance with `plugin_instances.config.host` only for
+the explicitly supported user-level fields listed below. Connector targets and
+trust settings under `host.connectors` remain exclusively in the
+administrator-controlled `installed_plugins.config.host` and are ignored if
+submitted through a plugin instance. Host config is never passed to plugin
+exports.
 
 Supported host fields:
 
@@ -568,7 +640,7 @@ Supported host fields:
 | `merge.enabled` | boolean | Trail import | Runs auto-merge after creating imported trails. |
 | `createSummitLogForCompleted` | boolean | Trail import | Creates summit logs for completed imported trails. Defaults to `true`. |
 | `categoryMapping` | object | Trail import | Maps plugin-provided `metadata.providerCategory` values to local category or subcategory targets. |
-| `connectors` | object | Host request/media policy | Concrete settings for configured connectors. |
+| `connectors` | object | Host request/media policy | Administrator-owned concrete settings for configured connectors; never overridable per plugin instance. |
 
 The settings UI lets users edit `categoryMapping` per plugin instance for trail
 import plugins. A mapping value can be a string for broad category-only
@@ -755,6 +827,7 @@ Input:
   },
   "auth": {},
   "config": {},
+  "trailId": "def456",
   "name": "Lunch Loop",
   "trail": {
     "format": "gpx",
@@ -766,6 +839,14 @@ Input:
 `config` contains the saved plugin instance configuration, for example sync
 modes, an `after` date, or provider-specific options. `auth` follows the same
 rules as sync input.
+
+`trailId` is the ID of the wanderer trail being sent. It does not change when
+the trail or its GPX is edited, so a plugin can use it to build a stable
+idempotency key for the provider. Note that `instance.id` identifies the
+user's plugin instance, not the wanderer installation, and changes if the
+instance is recreated. Older hosts omit `trailId`; a plugin that requires it
+should state the minimum wanderer version it needs and fail with the
+`invalid_request` error code when the field is missing.
 
 Output:
 
@@ -802,6 +883,91 @@ Supported multipart trail sources:
 trail
 trail.gpx
 ```
+
+### Sending current waypoints with v2
+
+Declare the protocol and optional feature:
+
+```json
+{
+  "name": "prepare_trail_send",
+  "version": "v2",
+  "export": "prepare_trail_send_v2",
+  "supports": { "waypoints": {} }
+}
+```
+
+This extends manifest `1.0`. Only `prepare_trail_send.v2` may declare
+`supports`; unknown keys and waypoint options are invalid. Omit
+`supports.waypoints` for route-only support. The initial v2 resolver supports
+zero or one auth context and rejects ambiguous selection before provider I/O.
+The listing exposes `send: {"protocol": "v2", "waypoints": true}` for clients.
+A retained v1 export remains a complete legacy implementation for older hosts.
+A v2-only plugin has no send function on those hosts; host and plugin bundle
+upgrades must be coordinated.
+
+Both send versions reserve their plugin instance, as manual and scheduled sync
+do. A send on a busy instance returns HTTP 409 (`plugin_instance_busy`). Sends
+do not consume sync quota; they use the shared worker pool and interactive
+admission timeout. A v2 send stops if its worker session needs to be recycled
+instead of reopening and replaying the plan.
+
+The existing trail-send endpoint accepts `protocol: "v2"` and
+`includeWaypoints: true`. Without an explicit protocol it continues using v1
+and stored GPX bytes. Requesting waypoints without declared support fails
+before provider I/O. A v2 route-only request receives an empty waypoint list.
+Current database points are authoritative: the temporary GPX upload omits root
+`wpt` elements; the stored file, track geometry, and unknown track extensions
+remain unchanged.
+
+V2 accepts UTF-8 GPX with at most one leading UTF-8 BOM, `US-ASCII`/`ASCII`,
+`ISO-8859-1` (also `ISO_8859-1`, `iso-ir-100`, `latin1`, `l1`, `IBM819`,
+`CP819`, or `csISOLatin1`), and `windows-1252`. Labels are case-insensitive.
+A UTF-8 BOM must not accompany a non-UTF-8 declaration. The host preserves
+the BOM and encoding declaration in the upload; incompatible declarations
+and unsupported encodings such as UTF-16 are rejected before provider I/O.
+
+`TrailSendV2Input` adds `waypoints`, `requested.waypoints`, optional JSON
+`state`, and `previousResponse` or `previousError`. Each point contains local
+`id`, name, description, latitude, longitude, optional elevation in metres,
+and the Wanderer icon name. No photo or provider identity fields are included.
+The host holds this snapshot fixed throughout the synchronous send.
+
+Return exactly one of `nextRequest` and `result`. The host executes the request
+through the existing connector policy and auth injection, then calls the same
+export with its bounded response. Direct `http_request` is blocked during
+planning exports; auth preparation remains host-managed. Optional `progress`
+records confirmed components and the remote destination after a 2xx response.
+Later outputs must not contradict those confirmations or replace the destination.
+After an execution error or non-2xx response, the export may be called once more
+to return a final, non-`complete` `result`. No further `nextRequest` is executed.
+`previousError.execution` is `not_sent` only for a rejection before entering
+the HTTP client; otherwise it is `unknown`.
+
+V2 prepares session authentication once. OAuth requests use the stored token
+without a refresh or token write during this send. The complete stored
+credentials and effective config are pinned; ownership, enabled state, and
+trail access are rechecked before provider requests. Rotation or revocation
+stops further requests. Existing v1 authentication behavior is unchanged.
+
+Results report `complete`, `partial`, `failed`, or `unknown`, an optional remote
+resource, route status, and per-waypoint statuses using the requested local IDs.
+Component statuses are `transferred`, `not_transferred`, or `unknown`.
+The host checks identities and calculates requested, transferred, skipped,
+and unknown counts. `complete` requires route and all requested points to be
+confirmed. Reasons and warnings are normalized codes. A generic symbol mapping
+can warn without dropping the point.
+
+Limits are 12 HTTP steps, two minutes total, 32 KiB of JSON state, up to 4 MiB per
+response (subject to existing host and manifest limits), and 20 MiB of
+serialized plugin input.
+V2 preflight accepts at most 8 MiB of GPX. Requested waypoints are included in
+the serialized input budget; an oversized input is rejected, not truncated.
+The shared worker limits still apply to both protocols. V2 mutating requests do not follow redirects. There is no
+automatic mutation retry, persistent receipt, or resume API. Lost mutation
+responses are reported as unknown; partial results preserve known route
+details. Reloading or losing the browser response can lose that result, and a
+separately started send may create another route.
 
 ## Auth
 
@@ -891,17 +1057,83 @@ API key and bearer contexts use a configured secret field:
 
 ## Runtime isolation
 
-WASM plugins run in a separate worker process for each sync or trail-upload job.
-All exports within that job share the same worker session and are called
-sequentially. If a plugin calls `wanderer.http_request`, the worker forwards the
+WASM plugins run in separate worker processes. Exports within a sync or
+trail-upload job are called sequentially and can share a worker session, but a
+long sync may use several workers in turn. If a plugin calls
+`wanderer.http_request`, the worker forwards the
 request bytes back to the backend; the backend remains the only process that
 holds connector policy, decrypted host auth, custom CA bundles, and HTTP
 execution logic.
 
 The worker boundary protects the backend from plugin crashes and hangs and
-enforces request/response frame limits and timeouts. It is not an OS-level
+enforces request/response frame limits, timeouts, and a finite maximum for each
+WASM linear memory. The default memory maximum is 256 MiB; configure it with
+[`WANDERER_PLUGIN_WORKER_WASM_MEMORY_MIB`](/run/environment-configuration#plugin-workers).
+The runtime refuses growth beyond the maximum before allocating the larger
+backing buffer, and rejects modules whose initial minimum is too large. Valid
+modules declaring a higher maximum can still open, but their effective maximum
+is capped.
+
+This maximum is per memory, including Extism's runtime memory, not a hard worker
+RSS or aggregate memory ceiling. Go allocation overhead, host buffers, compiled
+code, and concurrent workers consume additional memory. Extism's variable and
+HTTP-response defaults are unchanged. A guest can handle a refused `memory.grow`
+and continue, including returning a structured plugin error. If it instead traps
+or the plugin cannot open, the session ends with the existing generic
+`RuntimeSessionFatalError`; runtime failures are not automatically classified as
+memory exhaustion. The supported runtime API does not provide a distinct
+memory-limit error for all such failures.
+
+The worker also bounds decoded export input before the pinned SDK's unchecked
+input write. It conservatively reserves the kernel's initial memory size
+(currently 1 MiB) for allocator accounting and metadata headroom; the minimum
+configured cap is therefore 2 MiB. See the linked worker configuration for the
+input budget, fallback behavior, and compatibility tradeoffs. Host HTTP response
+writes validate nonempty payloads, nonzero Wasm32 allocation handles and the
+checked memory write, freeing a valid allocation if the write fails. A refused
+or invalid response write ends the session through the generic fatal RPC channel,
+including when writing a structured host error. These guards do not establish
+that an entire job, or every later SDK/guest allocation, fits the cap.
+
+The worker is not an OS-level
 sandbox for outbound network access; plugin-controlled provider traffic must
 still go through the host request API.
+
+Worker lifetime has three separate limits:
+
+- `WANDERER_PLUGIN_WORKER_SESSION_TIMEOUT` (default `15m`) is both the idle
+  timeout and the soft maximum worker age. Before each list, detail or
+  category-backfill call, a sync renews the idle timeout or, once the worker has
+  reached that age, closes it and opens a fresh worker. Renewal does not reset
+  the worker's age.
+- The idle timer is suspended during an export, even if the configured session
+  timeout is shorter than the export timeout. A healthy return starts a new idle
+  interval. A running detail call may finish after the soft age limit; recycling
+  happens before the next call, not halfway through the current item.
+- `WANDERER_PLUGIN_WORKER_EXPORT_TIMEOUT` (default `2m`) remains a hard per-export
+  deadline. Caller cancellation also ends a running export and invalidates its
+  worker.
+
+The host retains the current page cursor and supplies auth and plugin options
+again after recycling, so imports and category backfills can continue without
+losing their position. Plugin-side globals and cached auth do not survive a
+replacement worker; each export must be able to initialize from its input.
+Closing waits for the old process to exit before releasing its worker slot.
+For normal reopens, the sync waits for admission up to `5m` (or its caller's
+earlier deadline); other callers retain the default `30s` admission timeout.
+For new imports only, a fatal detail call is retried once on a fresh worker
+before writing the trail. Each re-admission during detail recovery, including
+when resuming after a failed item, waits at most `30s`. If no worker is admitted
+within that limit, the run ends as incomplete and already imported trails
+remain. At most three failed detail retries are allowed per sync. If recovery
+leaves trails unimported, the instance stays configured with `sync_incomplete`
+and the next sync can retry the missing trails without duplicating saved imports.
+If the instance is disabled or deleted while a sync waits to reopen its worker,
+the host checks again before starting the next export. This does not cancel
+an already-running detail call, but the host checks again after a detail retry
+before starting its import.
+Recycling is cooperative, not a hard memory limit or a guarantee that a worker
+exits exactly at its maximum age.
 
 ## Plugin state
 

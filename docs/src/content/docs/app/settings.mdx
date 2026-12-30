@@ -1,6 +1,6 @@
 ---
 title: App settings
-description: Account, privacy, language, notifications, appearance, categories and logging out in the wanderer app
+description: Account, privacy, language, notifications, navigation, appearance, categories and logging out in the wanderer app
 ---
 
 import BetaNotice from '../../../components/beta_notice.astro';
@@ -11,16 +11,17 @@ import settingsShot from '../../../assets/guides/wanderer_app_settings.png';
 
 <PhoneGrid src={settingsShot} alt="The settings screen">
 
-Open the settings via the gear icon on your [profile](/app/profile). Account-related settings are synchronized with your instance: a change made in the app also applies on the web, and vice versa. Only **Appearance** is stored on the device. While you are offline, settings are shown but can't be changed.
+Open the settings via the gear icon on your [profile](/app/profile). Account-related settings are synchronized with your instance: a change made in the app also applies on the web, and vice versa. Only **Navigation** and **Appearance** are stored on the device. While you are offline, the synchronized settings are shown but can't be changed.
 
-The screen is split into seven sections, with **Logout** at the bottom:
+The screen is split into these sections, with **Logout** at the bottom:
 
 - **My Account**: avatar, bio, email, password
 - **Privacy**: who can see your profile, trails, and lists
 - **Language & Units**: app language, metric or imperial
-- **Notifications**: which events reach you on the web and by email
+- **Notifications**: which events reach you in the app, on the web and by email
 - **Categories**: reorder or hide trail categories
 - **Offline Maps/Regions**: manage downloaded map data
+- **Navigation**: the alert for leaving the trail
 - **Appearance**: light, dark, or follow the system
 
 </PhoneGrid>
@@ -45,9 +46,9 @@ Choose the app's language and switch between metric and imperial units. The unit
 
 ## Notifications
 
-Choose which events notify you (new followers, comments, summit logs on your trails, trail shares, mentions, and more), separately for notifications shown on the **web** and sent by **email**.
+Choose which events notify you (new followers, comments, summit logs on your trails, trail shares, mentions, and more), separately for the notifications listed in the **app and on the web** and for those sent by **email**.
 
-The app itself does not send notifications to your phone. These switches control what you see in the notification inbox on the web and what lands in your mailbox.
+The bell on [your profile](/app/profile#notifications) opens the list. The app does not send these notifications to your phone while it is closed. Emails are only sent if your instance is set up for them.
 
 ## Categories
 
@@ -56,6 +57,10 @@ Personalize your instance's trail [categories](/use/categories): press and hold 
 ## Offline Maps/Regions
 
 Manage your downloaded map regions; see [Offline use](/app/offline-use#download-map-regions).
+
+## Navigation
+
+**Off-route alert** tells you when you [leave the trail](/app/navigate-a-trail#if-you-leave-the-trail) while navigating. **Arrival alert** tells you when you [reach the end](/app/navigate-a-trail#at-the-end-of-the-trail). Both are on by default. **Turn cues** [announce each turn](/app/navigate-a-trail#turn-cues) shortly before you reach it; they are off by default. These choices are per device and aren't synchronized.
 
 ## Appearance
 

@@ -56,9 +56,14 @@ npm i -s vitest
 
 ## Launch
 
-You can launch all three services using a shell script that sets environment variables and ensures proper startup order:
+You can launch all three services using a shell script that sets environment variables and ensures proper startup order.
+
+For a deployment, generate `POCKETBASE_PROXY_SECRET` once with `openssl rand -hex 32`
+and store it securely. Supply the saved value in the launch script's environment
+on every restart. The script exports the same secret to both `db` and `web`.
 
 ```bash
+export POCKETBASE_PROXY_SECRET="${POCKETBASE_PROXY_SECRET:?Set the saved proxy secret before launching}"
 trap "kill 0" EXIT
 
 # Required configuration
@@ -71,7 +76,7 @@ export POCKETBASE_ENCRYPTION_KEY=YOUR_ENCRYPTION_KEY_HERE
 
 # Optional configuration
 # export MEILI_NO_ANALYTICS=true
-# export BODY_SIZE_LIMIT=Infinity
+# export BODY_SIZE_LIMIT=2G
 # export PUBLIC_DISABLE_SIGNUP=false
 # export UPLOAD_FOLDER=/app/uploads
 # export UPLOAD_USER=
@@ -80,7 +85,7 @@ export POCKETBASE_ENCRYPTION_KEY=YOUR_ENCRYPTION_KEY_HERE
 
 cd search && ./meilisearch --master-key $MEILI_MASTER_KEY &
 cd db && ./pocketbase serve &
-cd web && node build &
+cd web && node server.js &
 
 wait
 ```

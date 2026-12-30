@@ -233,7 +233,7 @@
   "location": "Kokalekua",
   "locations": "Kokalekua",
   "center_on_my_location": "Zentroa nire kokapenean",
-  "location_tracking_notification_title": "Wanderer",
+  "location_tracking_notification_title": "wanderer",
   "location_tracking_notification_text": "Zure ibilbidea grabatzen",
   "location_tracking_notification_text_navigating": "Navigating {trail}",
   "@location_tracking_notification_text_navigating": {

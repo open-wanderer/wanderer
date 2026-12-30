@@ -1,110 +1,64 @@
-import GPX from "$lib/models/gpx/gpx";
-import { Trail } from "$lib/models/trail";
-import { kml, tcx } from "$lib/vendor/toGeoJSON/toGeoJSON";
-import cryptoRandomString from "crypto-random-string";
+import GPX from "#lib/models/gpx/gpx.ts";
+import type { GpxMeasureCollection } from "#lib/models/gpx_measurement.ts";
+import Person from "#lib/models/gpx/person.ts";
+import { Trail } from "#lib/models/trail.ts";
+import { kml, tcx } from "#lib/vendor/toGeoJSON/toGeoJSON.js";
 //@ts-ignore
-import { browser } from "$app/environment";
-import Track from "$lib/models/gpx/track";
-import TrackSegment from "$lib/models/gpx/track-segment";
-import GPXWaypoint from "$lib/models/gpx/waypoint";
-import { Waypoint } from "$lib/models/waypoint";
-import { trails_show } from "$lib/stores/trail_store";
-import FitParser from "$lib/vendor/fit-parser/fit_parser";
+import { browser } from "$app/env";
+import Track from "#lib/models/gpx/track.ts";
+import TrackSegment from "#lib/models/gpx/track-segment.ts";
+import GPXWaypoint from "#lib/models/gpx/waypoint.ts";
+import { trails_show } from "#lib/stores/trail_store.ts";
+import FitParser from "#lib/vendor/fit-parser/fit_parser.ts";
 import { DOMParser as XMLDOMParser } from "@xmldom/xmldom";
 import type { Feature, FeatureCollection, GeoJsonProperties, Position } from 'geojson';
 import JSZip from "jszip";
 import { ClientResponseError, type AuthRecord } from "pocketbase";
 import { handleFromRecordWithIRI } from "./activitypub_util";
-import { icons } from "./icon_util";
+import { getFileURL } from "./file_util";
+import { joinContiguousTrackSegments } from "./gpx_segment_util";
+import { serverLimits } from "./track_limits.ts";
 
 
-export async function gpx2trail(gpxString: string, fallbackName?: string, correctElevation: boolean = false, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+/**
+ * The trail as a GPX document. A trail without its waypoints (list and search
+ * projections) is loaded again, with [share] for a viewer who only has the
+ * share link. A trail that has its waypoints but not its GPX text (the display
+ * views load the server's track instead) only fetches the GPX file.
+ */
+export async function trail2gpx(trail: Trail, user?: AuthRecord, share?: string) {
+    let gpxData = trail.expand?.gpx_data;
+    let waypoints = trail.expand?.waypoints_via_trail;
 
-    const gpx = GPX.parse(gpxString);
+    if (!Array.isArray(waypoints)) {
+        const response = await trails_show(trail.id!, handleFromRecordWithIRI(trail), share, "gpx");
 
-    if (gpx instanceof Error) {
-        throw gpx;
-    }
-    if (correctElevation) {
-        try {
-            await gpx.correctElevation(f)
-        } catch (e) {
-            console.warn("Unable to correct elevation: " + e)
-        }
-    }
-
-
-    const trail = new Trail("");
-
-    trail.name = gpx.metadata?.name || gpx.trk?.at(0)?.name || gpx.rte?.at(0)?.name || fallbackName || `trail-${new Date().toISOString()}`;
-
-    trail.description = gpx.metadata?.desc;
-
-    for (const wpt of gpx.wpt ?? []) {
-        const wp = new Waypoint(wpt.$.lat ?? 0, wpt.$.lon ?? 0);
-        wp.id = cryptoRandomString({ length: 15 });
-        wp.name = wpt.name ?? ""
-        wp.description = wpt.desc;
-        if(wpt.sym && icons.includes(wpt.sym as typeof icons[number])) {
-            wp.icon = wpt.sym as typeof icons[number];
-        }
-        trail.expand!.waypoints_via_trail?.push(wp);
-    }
-
-    const totals = gpx.features
-
-    const trackPoints = gpx.trk?.at(0)?.trkseg?.at(0)?.trkpt
-    const routePoints = gpx.rte?.at(0)?.rtept;
-
-    const startPoint = trackPoints?.at(0) ?? routePoints?.at(0);
-    if (startPoint) {
-        trail.lat = startPoint.$.lat
-        trail.lon = startPoint.$.lon
-    }
-
-    const startTime = trackPoints?.at(0)?.time;
-    const endTime = trackPoints?.at((trackPoints?.length ?? 1) - 1)?.time
-
-    if (startTime && endTime) {
-        trail.date = startTime.toISOString()
-            .substring(0, 10);
-    }
-
-    trail.duration = totals.duration / 1000
-    trail.elevation_gain = totals.elevationGain;
-    trail.elevation_loss = totals.elevationLoss;
-    trail.distance = totals.distance
-
-    return { gpx: gpx, trail: trail }
-}
-
-export async function trail2gpx(trail: Trail, user?: AuthRecord) {
-    let gpxTrail = trail;
-
-    if (!trail.expand?.gpx_data) {
-        // no gpx_data -> empty trail?
-        // or just not expanded? -> expand now
-        const response = await trails_show(trail.id!, handleFromRecordWithIRI(trail), undefined, true);
-
-        if (!response.expand?.gpx_data) {
+        if (response.gpx && !response.expand?.gpx_data) {
             throw Error("Trail has no GPX data")
-        } else {
-            gpxTrail = response;
+        }
+        gpxData = response.expand?.gpx_data;
+        waypoints = response.expand?.waypoints_via_trail;
+    } else if (trail.gpx && !gpxData) {
+        const response = await fetch(getFileURL(trail, trail.gpx));
+        gpxData = response.ok ? await response.text() : "";
+        if (!gpxData) {
+            throw Error("Trail has no GPX data")
         }
     }
 
-    const gpx = GPX.parse(gpxTrail.expand!.gpx_data!);
+    const gpx = gpxData ? GPX.parse(gpxData) : new GPX({});
 
     if (gpx instanceof Error) {
         throw gpx;
     }
 
+    // In the element order of the GPX 1.1 schema.
     gpx.metadata = {
         name: trail.name,
         desc: trail.description ?? "",
+        author: new Person({ name: trail.author ?? "", email: user?.email ?? "" }),
         time: trail.date ? new Date(trail.date) : new Date(),
         keywords: `${trail.category ?? ""}, ${trail.location ?? ""}`,
-        author: { name: trail.author ?? "", email: user?.email ?? "" }
     }
 
     if (gpx.trk && gpx.trk.length > 0) {
@@ -115,7 +69,7 @@ export async function trail2gpx(trail: Trail, user?: AuthRecord) {
         gpx.wpt = [];
     }
 
-    for (const wp of gpxTrail.expand!.waypoints_via_trail ?? []) {
+    for (const wp of waypoints ?? []) {
         let gpxWpt = gpx.wpt.find((w) => w.$.lat == wp.lat && w.$.lon == wp.lon)
         if (!gpxWpt) {
             gpxWpt = new GPXWaypoint({
@@ -131,81 +85,115 @@ export async function trail2gpx(trail: Trail, user?: AuthRecord) {
         gpxWpt.sym = wp.icon
     }
 
+    joinContiguousTrackSegments(gpx);
+
     return gpx.toString();
 }
 
-export const trailGpxFields = ["distance", "duration", "elevation_gain", "elevation_loss", "lat", "lon"] as const;
-export const summitLogGpxFields = ["distance", "duration", "elevation_gain", "elevation_loss"] as const;
-const positionFields: readonly string[] = ["lat", "lon"];
-
-export async function applyGpxToForm(data: FormData, fields: readonly (typeof trailGpxFields)[number][], correctElevation: boolean, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+/**
+ * Converts the `gpx` part of a form-update request to GPX. The server measures
+ * it on save.
+ */
+export async function convertFormGpx(data: FormData, collection: GpxMeasureCollection): Promise<void> {
     const file = data.get("gpx");
     if (!(file instanceof Blob) || file.size === 0) {
         return;
     }
 
-    let gpxFile: Blob;
-    let gpx: GPX;
-    let trail: Trail;
-    try {
-        const converted = await fromFile(file);
-        gpxFile = converted.gpxFile;
-        ({ gpx, trail } = await gpx2trail(converted.gpxData, undefined, correctElevation, f));
-    } catch (e) {
-        console.error(e);
-        throw new ClientResponseError({ status: 400, response: { message: "Invalid file" } });
-    }
+    const { gpxFile } = await fromUpload(file);
 
     if (gpxFile !== file) {
         const name = file instanceof File ? file.name.replace(/\.[^.]*$/, "") + ".gpx" : "trail.gpx";
         data.set("gpx", gpxFile, name);
     }
 
-    // Statistics are computed from track points only. A route-only file
-    // (<rte>/<rtept>) yields zeros, which must not replace the stored values.
-    const hasTrackPoints = gpx.trk?.some((trk) => trk.trkseg?.some((seg) => (seg.trkpt?.length ?? 0) > 0)) ?? false;
-
-    for (const field of fields) {
-        if (!hasTrackPoints && !positionFields.includes(field)) {
-            continue;
-        }
-        if (!data.has(field) && trail[field] !== undefined) {
-            data.set(field, String(trail[field]));
-        }
+    // The server cannot measure moving time, so the replaced track's value is
+    // cleared. It must be 0: an omitted field keeps the stored value.
+    if (collection === "trails" && !data.has("moving_duration")) {
+        data.set("moving_duration", "0");
     }
 }
 
+/**
+ * `fromFile` for a request: a file that cannot be read is the client's error,
+ * and what the parsers have to say about it stays in the log.
+ */
+export async function fromUpload(file: File | Blob) {
+    try {
+        return await fromFile(file);
+    } catch (e) {
+        if (e instanceof FileTooLargeError) {
+            throw e;
+        }
+        console.error(e);
+        throw new ClientResponseError({ status: 400, response: { message: "Invalid file" } });
+    }
+}
+
+// A cheap check on the raw text, so that ordinary track files are not parsed twice.
+function hasRouteElement(content: string) {
+    return /<(?:[\w.-]+:)?rte[\s>]/.test(content);
+}
+
+/** The parsed file with its routes promoted to tracks, or undefined when nothing was promoted. */
+function routesConvertedToTracks(content: string): GPX | undefined {
+    const gpx = GPX.parse(content);
+    return gpx.convertRoutesToTracks() ? gpx : undefined;
+}
+
 export async function fromFile(file: File | Blob) {
+    assertServerLimit(file.size, serverLimits().fileBytes);
+
     let gpxData = "";
     let gpxFile: Blob;
-    const fileContent = await file.text();
     const fileBuffer = await file.arrayBuffer();
 
     if (isFITFile(fileBuffer)) {
+        assertServerLimit(file.size, serverLimits().fitBytes);
         gpxData = await fromFIT(fileBuffer);
         gpxFile = new Blob([gpxData], {
             type: "application/gpx+xml",
         });
+        return { gpxData, gpxFile };
+    }
 
-    } else if (isKMZFile(fileBuffer)) {
+    if (isKMZFile(fileBuffer)) {
+        assertServerLimit(file.size, serverLimits().kmzBytes);
         gpxData = await fromKMZ(fileBuffer);
         gpxFile = new Blob([gpxData], {
             type: "application/gpx+xml",
         });
+        return { gpxData, gpxFile };
+    }
 
-    } else if (fileContent.includes("http://www.opengis.net/kml")) {
+    const fileContent = new TextDecoder().decode(fileBuffer);
+
+    if (fileContent.includes("http://www.opengis.net/kml")) {
+        assertServerLimit(file.size, serverLimits().kmlBytes);
         gpxData = fromKML(fileContent);
         gpxFile = new Blob([gpxData], {
             type: "application/gpx+xml",
         });
     } else if (fileContent.includes("TrainingCenterDatabase")) {
-        gpxData = fromTCX(fileContent);
+        gpxData = await fromTCX(fileContent);
         gpxFile = new Blob([gpxData], {
             type: "application/gpx+xml",
         });
     } else {
-        gpxData = fileContent;
-        gpxFile = file;
+        assertGpxWithinServerLimits(fileContent);
+        // GaiaGPS and similar planners export saved routes as <rte> with no
+        // usable <trk>. Store them as tracks so metrics, the map and export work (#1356).
+        const converted = hasRouteElement(fileContent) ? routesConvertedToTracks(fileContent) : undefined;
+        if (converted) {
+            assertServerLimit(converted.flatten().length, serverLimits().convertedPoints);
+            gpxData = converted.toString();
+            gpxFile = new Blob([gpxData], {
+                type: "application/gpx+xml",
+            });
+        } else {
+            gpxData = fileContent;
+            gpxFile = file;
+        }
     }
 
 
@@ -213,6 +201,7 @@ export async function fromFile(file: File | Blob) {
 }
 
 export function fromKML(kmlData: string) {
+    assertServerLimit(countTags(kmlData), serverLimits().domTags);
     const parser = browser ? new DOMParser() : new XMLDOMParser();
     const nodes = parser.parseFromString(kmlData, "text/xml")
     const geojson = kml(nodes) as Feature | FeatureCollection
@@ -222,21 +211,91 @@ export function fromKML(kmlData: string) {
     return gpx
 }
 
-export async function fromKMZ(kmzData: ArrayBuffer) {
-    const zip = new JSZip()
-    const zipContents = await zip.loadAsync(kmzData)
-    const kmlFile = await zip.file('doc.kml')?.async('string');
-    return fromKML(kmlFile ?? "")
+const MAX_BROWSER_KMZ_DOCUMENT_BYTES = 100 * 1024 * 1024;
+
+export class FileTooLargeError extends Error {
+    status = 413;
+
+    constructor(message = "File too large") {
+        super(message);
+    }
 }
 
-export function fromTCX(tcxData: string) {
-    const parser = browser ? new DOMParser() : new XMLDOMParser();
-    const nodes = parser.parseFromString(tcxData, "text/xml")
-    const geojson = tcx(nodes) as Feature | FeatureCollection
+function assertServerLimit(value: number, limit: number) {
+    if (!browser && value > limit) {
+        throw new FileTooLargeError();
+    }
+}
 
-    const gpx = fromGeoJSON(geojson);
+function countTags(xml: string) {
+    let count = 0;
+    for (let i = xml.indexOf("<"); i !== -1; i = xml.indexOf("<", i + 1)) {
+        count++;
+    }
+    return count;
+}
 
-    return gpx
+/** Rejects a GPX document that the server could not parse without running out of memory. */
+export function assertGpxWithinServerLimits(gpxData: string) {
+    assertServerLimit(countTags(gpxData), serverLimits().gpxTags);
+    let points = 0;
+    for (const _ of gpxData.matchAll(/<(?:[\w.-]+:)?(?:trkpt|rtept|wpt)[\s/>]/g)) {
+        points++;
+    }
+    assertServerLimit(points, serverLimits().gpxPoints);
+}
+
+type ZipStream = {
+    on(event: "data", listener: (chunk: Uint8Array) => void): ZipStream;
+    on(event: "error", listener: (error: Error) => void): ZipStream;
+    on(event: "end", listener: () => void): ZipStream;
+    pause(): void;
+    resume(): void;
+};
+
+// Counts the bytes as they inflate, because the size in the zip directory is
+// whatever the uploader wrote. Not nodeStream: this also runs in the browser.
+function inflateEntry(entry: JSZip.JSZipObject, maxBytes: number) {
+    return new Promise<string>((resolve, reject) => {
+        const decoder = new TextDecoder();
+        const stream = (entry as unknown as { internalStream(type: "uint8array"): ZipStream }).internalStream("uint8array");
+        let total = 0;
+        let text = "";
+        stream
+            .on("data", (chunk) => {
+                total += chunk.length;
+                if (total > maxBytes) {
+                    stream.pause();
+                    text = "";
+                    reject(new FileTooLargeError());
+                    return;
+                }
+                text += decoder.decode(chunk, { stream: true });
+            })
+            .on("error", reject)
+            .on("end", () => resolve(text + decoder.decode()))
+            .resume();
+    });
+}
+
+export async function fromKMZ(kmzData: ArrayBuffer, maxDocumentBytes = browser ? MAX_BROWSER_KMZ_DOCUMENT_BYTES : serverLimits().kmlBytes) {
+    const zip = new JSZip()
+    await zip.loadAsync(kmzData)
+    const entry = zip.file('doc.kml');
+    if (!entry) {
+        throw new Error("KMZ has no doc.kml");
+    }
+    return fromKML(await inflateEntry(entry, maxDocumentBytes))
+}
+
+export async function fromTCX(tcxData: string) {
+    if (browser) {
+        const nodes = new DOMParser().parseFromString(tcxData, "text/xml");
+        return fromGeoJSON(tcx(nodes) as Feature | FeatureCollection);
+    }
+
+    const { tcxToGeoJSON } = await import("./tcx_stream.ts");
+    return fromGeoJSON(tcxToGeoJSON(tcxData, (points) => assertServerLimit(points, serverLimits().convertedPoints)));
 }
 
 export async function fromFIT(fitData: ArrayBuffer) {
@@ -247,6 +306,8 @@ export async function fromFIT(fitData: ArrayBuffer) {
             console.error(error);
             reject(error)
         }
+
+        assertServerLimit(data?.records?.length ?? 0, serverLimits().convertedPoints);
 
         const gpx = new GPX({
             metadata: {
@@ -374,6 +435,8 @@ export function fromGeoJSON(geoJson: Feature | FeatureCollection) {
         default:
             break;
     }
+
+    assertServerLimit(gpx.flatten().length + (gpx.wpt?.length ?? 0), serverLimits().convertedPoints);
 
     return gpx.toString()
 }

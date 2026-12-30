@@ -1,11 +1,12 @@
 <script lang="ts">
     import { goto } from "$app/navigation";
-    import type { Trail, TrailFilter } from "$lib/models/trail";
+    import type { Trail, TrailFilter } from "#lib/models/trail.ts";
     import {
         formatDistance,
         formatElevation,
         formatTimeHHMM,
-    } from "$lib/util/format_util";
+        trailDisplayDuration,
+    } from "#lib/util/format_util.ts";
     import { _ } from "svelte-i18n";
     import type { SelectItem } from "../base/select.svelte";
     import ShareInfo from "../share_info.svelte";
@@ -18,6 +19,8 @@
         items: number;
         onsort?: (value: any) => void;
         onTrailSelect?: (value: any) => void;
+        trailHref?: (trail: Trail) => string;
+        onhover?: (trail?: Trail) => void;
     }
 
     let {
@@ -28,6 +31,8 @@
         items,
         onsort,
         onTrailSelect: onselect,
+        trailHref,
+        onhover,
     }: Props = $props();
 
     function getColumnWidth(columnValue: string): string {
@@ -42,6 +47,7 @@
             case "difficulty":
                 return "w-[11%]";
             case "elevation_gain":
+                return "w-[5%] min-w-24";
             case "created":
             case "date":
                 return "w-[5%]";
@@ -97,7 +103,7 @@
             onselect?.(trail);
         } else {
             goto(
-                `/trail/view/@${trail.author}${trail.domain ? `@${trail.domain}` : ""}/${trail.id}`,
+                trailHref?.(trail) ?? `/trail/view/@${trail.author}${trail.domain ? `@${trail.domain}` : ""}/${trail.id}`,
             );
         }
     }
@@ -116,7 +122,7 @@
                 >
                     <div class="flex items-center">
                         <input
-                            id="trail-selected"
+                            aria-label={$_("trail-results-select-loaded")}
                             type="checkbox"
                             class="w-4 h-4 bg-input-background accent-primary border-input-border focus:ring-input-ring focus:ring-2"
                             onclick={setSelectedAllTrails}
@@ -131,12 +137,24 @@
                         )}"
                         onclick={() => onsort?.(column.value)}
                     >
-                        <div class="cursor-pointer">
-                            {column.text}
+                        <div
+                            class="flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                            class:justify-center={column.value === "elevation_gain"}
+                            title={column.value === "elevation_gain" ? column.text : undefined}
+                        >
+                            {#if column.value === "elevation_gain"}
+                                <i
+                                    class="fa fa-arrow-trend-up text-base"
+                                    aria-hidden="true"
+                                ></i>
+                                <span class="sr-only">{column.text}</span>
+                            {:else}
+                                {column.text}
+                            {/if}
                             {#if filter && filter.sort === column.value}
                                 <i
                                     id="sort-order-btn"
-                                    class="fa fa-arrow-up"
+                                    class="fa fa-arrow-up shrink-0"
                                     class:rotated={filter.sortOrder == "-"}
                                 ></i>
                             {/if}
@@ -151,11 +169,14 @@
                     <tr
                         class="border-t border-input-border cursor-pointer hover:bg-secondary-hover transition-colors"
                         onclick={() => handleTrailClick(trail)}
+                        onmouseenter={() => onhover?.(trail)}
+                        onmouseleave={() => onhover?.()}
                     >
                         <td class="p-4 text-sm">
                             <div class="flex items-center">
                                 <input
                                     type="checkbox"
+                                    aria-label={$_("trail-results-select-trail", { values: { name: trail.name } })}
                                     class="w-4 h-4 bg-input-background accent-primary border-input-border focus:ring-input-ring focus:ring-2"
                                     checked={isSelected(trail)}
                                     onclick={(e: Event) =>
@@ -204,12 +225,12 @@
                             {formatDistance(trail.distance)}
                         </td>
                         <td class="p-4 text-sm">
-                            {formatTimeHHMM(trail.duration)}
+                            {formatTimeHHMM(trailDisplayDuration(trail))}
                         </td>
                         <td class="p-4 text-sm">
-                            {$_(trail.difficulty ?? "easy")}
+                            {#if trail.difficulty}{$_(trail.difficulty)}{/if}
                         </td>
-                        <td class="p-4 text-sm">
+                        <td class="p-4 text-sm whitespace-nowrap">
                             {formatElevation(trail.elevation_gain)}
                         </td>
                         <td class="p-4 text-sm">
@@ -263,6 +284,7 @@
 </div>
 
 <style>
+    .rotated { transform: rotate(180deg); }
     .table-container {
         container-type: inline-size;
     }

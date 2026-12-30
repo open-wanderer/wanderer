@@ -27,6 +27,8 @@ Mentions of other users can be included directly in the description field using 
 
 To create a summit log, go to the trail's page and select the **"Add Entry"** button in the **Summit Book** tab. A form will appear where you can input your outing's details. If you are the author of the trail or have permission to edit the trail, you can also add a new summit log by editing an existing trail. Once saved, your entry will appear in the Summit Book table on the trail page.
 
+Your own summit logs that have a route offer **Update elevation with terrain data** (and **Reset elevation data** to switch back) in the menu of their row in the Summit Book. It works like the [trail menu item](/use/create-a-trail#correct-the-elevation-with-terrain-data).
+
 ## Visibility and Interaction
 
 Summit logs are visible to other users but cannot receive comments or likes. Interaction is limited to the original trail, where others can leave feedback and appreciation.

@@ -2,6 +2,7 @@ import cryptoRandomString from "crypto-random-string";
 import type { Actor } from "./activitypub/actor";
 import type { Category } from "./category";
 import type { Comment } from "./comment";
+import type { TrackCollection } from "#lib/util/track_util.ts";
 import type GPX from "./gpx/gpx";
 import type { Subcategory } from "./subcategory";
 import { SummitLog } from "./summit_log";
@@ -30,6 +31,13 @@ class Trail {
     elevation_gain?: number;
     elevation_loss?: number;
     duration?: number;
+    // Moving time in seconds for trails recorded in the Wanderer app; `duration`
+    // always means GPX-derived elapsed time.
+    moving_duration?: number;
+    // Set by the server: the stored gain and loss come from terrain heights, and the stored
+    // gpx has heights of its own.
+    elevation_dem?: boolean;
+    file_has_elevation?: boolean;
     difficulty?: "easy" | "moderate" | "difficult"
     lat?: number;
     lon?: number;
@@ -46,6 +54,10 @@ class Trail {
     iri?: string;
     like_count: number;
     bounding_box_diagonal?: number;
+    min_lat?: number;
+    max_lat?: number;
+    min_lon?: number;
+    max_lon?: number;
     expand?: {
         tags?: Tag[]
         category?: Category;
@@ -56,6 +68,9 @@ class Trail {
         comments_via_trail?: Comment[]
         gpx_data?: string
         gpx?: GPX
+        // The server's track for display. gpx_data holds the GPX text for the
+        // editor, and for display when the track can't be read.
+        track?: TrackCollection
         trail_share_via_trail?: TrailShare[]
         trail_like_via_trail?: TrailLike[]
 
@@ -75,6 +90,7 @@ class Trail {
             elevation_gain?: number,
             elevation_loss?: number,
             duration?: number,
+            moving_duration?: number,
             difficulty?: "easy" | "moderate" | "difficult",
             lat?: number,
             lon?: number,
@@ -106,6 +122,7 @@ class Trail {
         this.elevation_gain = params?.elevation_gain ?? 0;
         this.elevation_loss = params?.elevation_loss ?? 0;
         this.duration = params?.duration ?? 0;
+        this.moving_duration = params?.moving_duration;
         this.difficulty = params?.difficulty ?? "easy";
         this.lat = params?.lat;
         this.lon = params?.lon;
@@ -143,6 +160,7 @@ class Trail {
             completed_at: orig.completed_at,
             distance: orig.distance,
             duration: orig.duration,
+            moving_duration: orig.moving_duration,
             elevation_gain: orig.elevation_gain,
             elevation_loss: orig.elevation_loss,
             thumbnail: orig.thumbnail,
@@ -270,7 +288,9 @@ interface TrailFilter {
     category: string[],
     subcategory: string[],
     tags: string[],
-    difficulty: (0 | 1 | 2)[]
+    difficulty: (0 | 1 | 2)[];
+    // Without an explicit choice, the legacy selection of all known grades is unrestricted.
+    includeUnrated?: boolean;
     author?: string;
     public?: boolean;
     shared?: boolean;
@@ -278,6 +298,7 @@ interface TrailFilter {
     near: {
         lat?: number,
         lon?: number,
+        name?: string,
         radius: number
     }
     distanceMin: number,
@@ -293,7 +314,7 @@ interface TrailFilter {
     endDate?: string;
     completed?: boolean;
     liked?: boolean;
-    sort: "name" | "distance" | "elevation_gain" | "created";
+    sort: "relevance" | "name" | "distance" | "duration" | "difficulty" | "elevation_gain" | "elevation_loss" | "like_count" | "created" | "date";
     sortOrder: "+" | "-"
 }
 
@@ -329,7 +350,10 @@ interface TrailSearchResult {
     elevation_gain: number;
     elevation_loss: number;
     duration: number;
-    difficulty: 0 | 1 | 2;
+    moving_duration?: number;
+    elevation_dem?: boolean;
+    file_has_elevation?: boolean;
+    difficulty: 0 | 1 | 2 | null;
     category: string;
     category_id?: string | null;
     category_icon?: string;
@@ -369,6 +393,9 @@ export const defaultTrailSearchAttributes = [
     "elevation_gain",
     "elevation_loss",
     "duration",
+    "moving_duration",
+    "elevation_dem",
+    "file_has_elevation",
     "difficulty",
     "category",
     "category_id",

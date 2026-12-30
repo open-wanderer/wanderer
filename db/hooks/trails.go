@@ -2,10 +2,12 @@ package hooks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"pocketbase/federation"
+	"pocketbase/services/gpxfile"
 	"pocketbase/util"
 	"time"
 
@@ -15,6 +17,16 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
+// shouldSavePolyline reports whether the after-success hook has to recompute
+// the stored geometry. An API save already derived it in the request hook;
+// federation ingest and the importer carry no marker and recompute.
+func shouldSavePolyline(record *core.Record, created bool) bool {
+	if gpxfile.IsDerived(record) {
+		return false
+	}
+	return created || record.GetString("gpx") != record.Original().GetString("gpx")
+}
+
 func CreateTrailHandler(client meilisearch.ServiceManager) func(e *core.RecordEvent) error {
 	return func(e *core.RecordEvent) error {
 		record := e.Record
@@ -23,8 +35,10 @@ func CreateTrailHandler(client meilisearch.ServiceManager) func(e *core.RecordEv
 		if err != nil {
 			return err
 		}
-		if err := util.SavePolyline(e.App, record); err != nil {
-			log.Printf("failed to save polyline for trail %s: %v", record.Id, err)
+		if shouldSavePolyline(record, true) {
+			if err := util.SavePolyline(e.App, record); err != nil {
+				log.Printf("failed to save polyline for trail %s: %v", record.Id, err)
+			}
 		}
 
 		// add local iri
@@ -104,9 +118,18 @@ func UpdateTrailHandler(client meilisearch.ServiceManager) func(e *core.RecordEv
 			return err
 		}
 
-		if record.GetString("gpx") != record.Original().GetString("gpx") {
+		if shouldSavePolyline(record, false) {
 			if err := util.SavePolyline(e.App, record); err != nil {
 				log.Printf("failed to save polyline for trail %s: %v", record.Id, err)
+			}
+		}
+
+		// Before the search index: the record is stored either way, and a
+		// failed index update must not leave a private trail's snapshots
+		// listed. A later save would not catch up, Original() agrees by then.
+		if userActor.GetBool("is_local") {
+			if err := syncActivityVisibility(e); err != nil {
+				return err
 			}
 		}
 
@@ -184,12 +207,15 @@ func DeleteTrailHandler(client meilisearch.ServiceManager) func(e *core.RecordEv
 		}
 
 		audience, _ := record.GetRaw(trailDeleteRecipientsKey).(federation.DeleteAudience)
-		err = federation.CreateTrailDeleteActivity(e.App, record, audience)
+		err = errors.Join(
+			federation.CreateTrailDeleteActivity(e.App, record, audience),
+			federation.StripObjectActivities(e.App, record.GetString("iri")),
+		)
 		if err != nil {
 			return err
 		}
 
-		err = util.DeleteFromFeed(e.App, record.Id)
+		err = util.DeleteFromFeed(e.App, record.Id, util.TrailFeed)
 		if err != nil {
 			return err
 		}

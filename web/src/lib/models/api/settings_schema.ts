@@ -19,13 +19,18 @@ const SettingsCreateSchema = z.object({
     privacy: z.object({
         account: z.enum(["public", "private"]),
         trails: z.enum(["public", "private"]),
-        lists: z.enum(["public", "private"])
+        lists: z.enum(["public", "private"]),
+        nearby: z.enum(["off", "device", "location"]).optional(),
     }).optional().nullable(),
     notifications: z.record(z.enum(Object.values(NotificationType) as [string, ...string[]]), z.object({ web: z.boolean(), email: z.boolean() })).optional().nullable(),
     behavior: z.object({
         allowAutoGeolocate: z.boolean(),
         mapClusteringMaxZoom: z.number().optional(),
-        showTrailStartMarker: z.boolean().optional()
+        showTrailStartMarker: z.boolean().optional(),
+        searchFilterSections: z.record(
+            z.string(),
+            z.enum(["general", "advanced"]),
+        ).optional(),
     }).optional().nullable(),
 }) satisfies ZodType<Settings>
 
