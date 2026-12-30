@@ -8,7 +8,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show HapticFeedback, PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rotation_sensor/flutter_rotation_sensor.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -65,6 +65,8 @@ import 'package:wanderer/util/route/maneuver.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
 import 'package:wanderer/util/route/track_position_matcher.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
+import 'package:wanderer/services/navigation_alert_service.dart';
+import 'package:wanderer/services/off_route_alert.dart';
 import 'package:wanderer/services/rest_detector.dart';
 import 'package:wanderer/services/tracelet_position_source.dart';
 import 'package:wanderer/actions/import_trail_file.dart';
@@ -213,6 +215,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// `ref.read` the stats provider (see [_statsProviderInstance] docs).
   bool _frozen = false;
 
+  /// Mirror of `stats.isPaused`, maintained alongside [_frozen].
+  bool _paused = false;
+
   /// False while the app is backgrounded (paused/hidden/detached). Gates the
   /// per-fix breadcrumb GeoJSON serialization + platform-channel push — the
   /// native map is paused and invisible, so feeding it geometry is pure
@@ -264,6 +269,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// mode (the chart is the breadcrumb, the user is always at its end),
   /// while the trail is loading, or when the trail has no plottable track.
   TrackPositionMatcher? _trackMatcher;
+
+  /// Null while recording without a trail, and until the trail has been read.
+  OffRouteAlert? _offRouteAlert;
+  final _alerts = NavigationAlertService();
 
   /// Latest on-track along-track metres for the elevation chart's live
   /// marker, null = off-track/unknown. A [ValueNotifier], like
@@ -509,6 +518,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // flag on every stats emission instead of re-deriving it per fix.
     ref.listenManual(_statsProviderInstance, fireImmediately: true, (_, next) {
       _frozen = next.isPaused || next.isStationary;
+      _paused = next.isPaused;
     });
 
     if (resumeSession == null) {
@@ -565,8 +575,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       final trail = await ref
           .read(trailProvider(widget.id).future)
           .then<Trail?>((trail) => trail, onError: (_) => null);
-      if (!mounted || trail == null) return;
-      _initTrackMatcher(trail.expand?.gpx);
+      if (!mounted) return;
+      _initTrackMatcher(trail?.expand?.gpx);
+      _initOffRouteAlert(trail?.expand?.gpx);
+      if (trail == null) return;
       final name = trail.name;
       if (name.isEmpty) return;
       await _positionSource.setNotificationText(
@@ -622,7 +634,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
             accuracy: pos.accuracy,
           );
         }
+        _offRouteAlert?.onPosition(
+          fix,
+          accuracy: pos.accuracy,
+          paused: _paused,
+          at: DateTime.now(),
+        );
         if (advanced) {
+          if (_hasArrived(ref.read(_navProviderInstance))) {
+            _offRouteAlert?.stop();
+          }
           _persistNow();
         }
       },
@@ -649,6 +670,50 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       cumulativeMeters: raw.map((p) => p.distanceM).toList(growable: false),
     );
   }
+
+  /// Starts watching whether the user leaves the trail. Falls back to the
+  /// route the directions follow when the trail has no usable [gpx].
+  void _initOffRouteAlert(Gpx? gpx) {
+    var trail = gpx == null
+        ? const <ml.Geographic>[]
+        : buildRawTrackPoints(gpx).map((p) => p.lonlat).toList(growable: false);
+    if (trail.length < 2) trail = widget.response.shapeAsGeographic;
+    if (trail.length < 2 || _hasArrived(ref.read(_navProviderInstance))) return;
+
+    setState(() {
+      _offRouteAlert = OffRouteAlert(
+        trail: trail,
+        isEnabled: () => !ref.read(localSettingsProvider).offRouteAlertDisabled,
+        onLeft: _onLeftTrail,
+        onReturned: () => unawaited(_alerts.clearOffRoute()),
+      );
+    });
+    if (!ref.read(localSettingsProvider).offRouteAlertDisabled) {
+      unawaited(_alerts.prepare());
+    }
+  }
+
+  void _onLeftTrail(double distanceMeters) {
+    // While the app is open the banner says it, and iOS shows no notification.
+    if (_uiVisible) {
+      unawaited(HapticFeedback.vibrate());
+      return;
+    }
+    final localizations = AppLocalizations.of(context)!;
+    unawaited(
+      _alerts.showOffRoute(
+        title: localizations.off_route_title,
+        body: localizations.off_route_distance(
+          formatDistance(distanceMeters, unit: ref.read(unitProvider)),
+        ),
+        channelName: localizations.off_route_alert,
+      ),
+    );
+  }
+
+  static bool _hasArrived(NavigationState state) =>
+      state.response.maneuvers.isNotEmpty &&
+      state.currentManeuverIndex >= state.response.maneuvers.length - 1;
 
   /// Body of the Android foreground-service notification for this session.
   ///
@@ -868,6 +933,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     switch (state) {
       case AppLifecycleState.resumed:
         _uiVisible = true;
+        // The banner takes over from here.
+        unawaited(_alerts.clearOffRoute());
         unawaited(_positionSource.setForeground(true));
         _startHeadingSub();
         _syncBearingFollowTicker();
@@ -914,6 +981,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
     _currentPosition.dispose();
     _liveTrackMeters.dispose();
+    _offRouteAlert?.dispose();
+    unawaited(_alerts.clearOffRoute());
     _sheetController.dispose();
     _waypointSheetController.dispose();
     super.dispose();
@@ -1589,13 +1658,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // needs whether the route is finished and which maneuver is next; its
     // distance, the stats sheet and the pause button watch their own slices
     // via scoped Consumers below.
-    final isArrived = ref.watch(
-      _navProviderInstance.select(
-        (s) =>
-            s.response.maneuvers.isNotEmpty &&
-            s.currentManeuverIndex >= s.response.maneuvers.length - 1,
-      ),
-    );
+    final isArrived = ref.watch(_navProviderInstance.select(_hasArrived));
     final nextActionIndex = ref.watch(
       _navProviderInstance.select((s) => s.nextActionIndex),
     );
@@ -1921,14 +1984,61 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
         child: isArrived
             ? _buildCompletionBannerContent(context, localizations)
-            : _buildActiveBannerContent(
-                context,
-                localizations,
-                maneuvers,
-                nextActionIndex,
-                unit,
+            : ValueListenableBuilder(
+                valueListenable:
+                    _offRouteAlert?.distanceMeters ?? _neverOffRoute,
+                builder: (context, offRouteMeters, _) => offRouteMeters == null
+                    ? _buildActiveBannerContent(
+                        context,
+                        localizations,
+                        maneuvers,
+                        nextActionIndex,
+                        unit,
+                      )
+                    : _buildOffRouteBannerContent(
+                        context,
+                        localizations,
+                        offRouteMeters,
+                        unit,
+                      ),
               ),
       ),
+    );
+  }
+
+  static final _neverOffRoute = ValueNotifier<double?>(null);
+
+  Widget _buildOffRouteBannerContent(
+    BuildContext context,
+    AppLocalizations localizations,
+    double distanceMeters,
+    String unit,
+  ) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Icon(Icons.wrong_location, color: theme.colorScheme.error, size: 24),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                localizations.off_route_title,
+                style: theme.textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                localizations.off_route_distance(
+                  formatDistance(distanceMeters, unit: unit),
+                ),
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

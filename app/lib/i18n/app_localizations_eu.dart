@@ -1786,4 +1786,22 @@ class AppLocalizationsEu extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get navigation => 'Navigation';
+
+  @override
+  String get off_route_title => 'You\'ve left the trail';
+
+  @override
+  String off_route_distance(String distance) {
+    return 'The trail is $distance away';
+  }
+
+  @override
+  String get off_route_alert => 'Off-route alert';
+
+  @override
+  String get off_route_alert_description =>
+      'Vibrates and shows a message when you leave the trail while navigating.';
 }

@@ -1807,4 +1807,22 @@ class AppLocalizationsDe extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get navigation => 'Navigation';
+
+  @override
+  String get off_route_title => 'Du hast die Route verlassen';
+
+  @override
+  String off_route_distance(String distance) {
+    return 'Die Route ist $distance entfernt';
+  }
+
+  @override
+  String get off_route_alert => 'Warnung abseits der Route';
+
+  @override
+  String get off_route_alert_description =>
+      'Vibriert und zeigt eine Meldung, wenn du während der Navigation die Route verlässt.';
 }

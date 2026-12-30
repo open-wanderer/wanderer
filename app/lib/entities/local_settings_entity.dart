@@ -47,6 +47,11 @@ class LocalSettingsEntity {
   /// image), never credentials.
   String recentServersJson;
 
+  /// Whether the user switched off the alert for leaving the trail. Named for
+  /// the exception because a new `bool` reads as `false` on existing rows, and
+  /// the alert is on by default.
+  bool offRouteAlertDisabled;
+
   LocalSettingsEntity({
     this.themeMode = 'system',
     this.backgroundLocationAsked = false,
@@ -55,5 +60,6 @@ class LocalSettingsEntity {
     this.mapStyleSourcesJson = '',
     this.demTileTemplate = '',
     this.recentServersJson = '',
+    this.offRouteAlertDisabled = false,
   });
 }
