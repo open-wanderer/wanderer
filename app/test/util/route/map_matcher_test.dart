@@ -64,7 +64,7 @@ List<Geographic> _wideGapLoopShape() {
 /// A ~330 m out-and-back spur: the return leg retraces the outbound leg's
 /// exact coordinates, so every point before the apex has a spatially
 /// *identical* twin on the return leg a couple hundred metres away
-/// along-track — inside the off-route recovery window, unlike
+/// along-track — closer than an off-route search looks, unlike
 /// [_hairpinShape] (offset ~15 m, never truly coincident) or
 /// [_wideGapLoopShape] (a different, unconnected leg ~78 m away). This is
 /// the geometry that produced the reported false "route finished" while
@@ -180,11 +180,11 @@ void main() {
         for (final step in steps) {
           result = matcher.update(pos: step);
         }
-        // A jump this large must keep winning for several consecutive fixes
-        // before it's committed (see commitConfirmFixes) — a real shortcut
-        // does exactly this, so confirm it by staying at the target.
-        for (var i = 0; i < 3; i++) {
-          result = matcher.update(pos: shape[targetIndex]);
+        // Being near the other leg is not enough: only following it shows that
+        // the user is really there.
+        const lastIndex = targetIndex + 6;
+        for (var i = targetIndex; i <= lastIndex; i++) {
+          result = matcher.update(pos: shape[i]);
         }
 
         // This genuinely saves several hundred metres of route distance for
@@ -195,7 +195,7 @@ void main() {
         // target, not stayed stuck near the outbound leg.
         expect(
           result!.alongTrackMeters,
-          closeTo(cumulative[targetIndex], 80.0),
+          closeTo(cumulative[lastIndex], 20.0),
         );
         expect(result.alongTrackMeters, greaterThan(beforeShortcut + 250));
       },
@@ -234,8 +234,8 @@ void main() {
         final cumulative = _cumulativeMeters(shape);
 
         // Confirm the fixture reproduces the reported bug's geometry:
-        // identical coordinates, along-track gap inside the recovery window
-        // but outside the normal (non-recovery) window.
+        // identical coordinates, along-track gap well within the rest of
+        // the route, but outside the normal window.
         expect(shape[20], shape[40]);
         final gap = cumulative[40] - cumulative[20];
         expect(gap, lessThan(400));
@@ -252,7 +252,7 @@ void main() {
         }
 
         // A burst of wide-cornering fixes through the danger zone — offset
-        // enough to exceed even the speed-adjusted recovery trigger for
+        // enough to exceed even the speed-adjusted off-route threshold for
         // several consecutive fixes, as a bike's wider turning radius
         // plausibly would on a spur originally recorded on foot.
         for (var i = 19; i <= 22; i++) {
@@ -278,7 +278,7 @@ void main() {
 
     test(
       'bike cornering: moderate cross-track fixes at bike speed stay in the '
-      'normal window instead of forcing recovery',
+      'normal window instead of counting as off the route',
       () {
         final shape = _straightShape();
         final cumulative = _cumulativeMeters(shape);
