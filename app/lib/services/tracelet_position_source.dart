@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart' as geo;
 import 'package:tracelet/tracelet.dart' as tl;
 import 'package:wanderer/provider/foreground_position_stream_provider.dart'
     show LocationMarkerPosition;
+import 'package:wanderer/services/notification_icon.dart';
 import 'package:wanderer/services/rest_detector.dart';
 
 /// Seed [geo.Position] for [TraceletPositionSource.start] from an
@@ -212,7 +213,7 @@ class TraceletPositionSource {
     channelName: 'Wanderer Tracking',
     notificationTitle: notificationTitle,
     notificationText: notificationText,
-    notificationSmallIcon: 'ic_notification_icon',
+    notificationSmallIcon: androidNotificationIcon,
   );
 
   Future<void> start({

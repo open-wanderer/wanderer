@@ -1,8 +1,25 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:wanderer/services/notification_icon.dart';
 
+/// Notifications about downloads.
+///
+/// Best-effort throughout: a missing permission or a failing plugin must never
+/// stop the download itself.
 class DownloadNotificationService {
+  DownloadNotificationService({this._now = DateTime.now});
+
+  final DateTime Function() _now;
+
+  /// Android drops the updates of an app that sends more than about five a
+  /// second, the final message included. The notification then stays at 100%.
+  static const _progressInterval = Duration(seconds: 1);
+
+  /// When each notification last showed progress.
+  final _lastProgress = <int, DateTime>{};
+
   static const _notificationId = 42;
   static const _channelId = 'trail_download';
   static const _channelName = 'Trail Downloads';
@@ -23,7 +40,7 @@ class DownloadNotificationService {
     if (_initialized) return;
 
     const androidSettings = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
+      androidNotificationIcon,
     );
     const iosSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
@@ -47,9 +64,30 @@ class DownloadNotificationService {
     _initialized = true;
   }
 
-  Future<void> showProgress(String trailName, int done, int total) async {
-    await _ensureInitialized();
+  Future<void> _show(
+    int id,
+    String title,
+    String body,
+    NotificationDetails details, {
+    bool isProgress = false,
+  }) async {
+    if (isProgress) {
+      final now = _now();
+      final last = _lastProgress[id];
+      if (last != null && now.difference(last) < _progressInterval) return;
+      _lastProgress[id] = now;
+    } else {
+      _lastProgress.remove(id);
+    }
+    try {
+      await _ensureInitialized();
+      await _plugin.show(id, title, body, details);
+    } catch (e) {
+      debugPrint('DownloadNotificationService: showing $id failed — $e');
+    }
+  }
 
+  Future<void> showProgress(String trailName, int done, int total) async {
     final androidDetails = AndroidNotificationDetails(
       _channelId,
       _channelName,
@@ -70,13 +108,14 @@ class DownloadNotificationService {
       presentSound: false,
     );
 
-    await _plugin.show(
+    await _show(
       _notificationId,
       trailName,
       total > 0
           ? 'Downloading trail... ${((done / total) * 100).clamp(0, 100).round()}%'
           : 'Preparing download...',
       NotificationDetails(android: androidDetails, iOS: iosDetails),
+      isProgress: true,
     );
   }
 
@@ -91,8 +130,6 @@ class DownloadNotificationService {
   // dart format off
   Future<void> showAggregateProgress(String title, String body, int done, int total) async {
     // dart format on
-    await _ensureInitialized();
-
     final androidDetails = AndroidNotificationDetails(
       _channelId,
       _channelName,
@@ -113,16 +150,16 @@ class DownloadNotificationService {
       presentSound: false,
     );
 
-    await _plugin.show(
+    await _show(
       _notificationId,
       title,
       body,
       NotificationDetails(android: androidDetails, iOS: iosDetails),
+      isProgress: true,
     );
   }
 
   Future<void> showSuccess(String trailName) async {
-    await _ensureInitialized();
     const androidDetails = AndroidNotificationDetails(
       _channelId,
       _channelName,
@@ -137,7 +174,7 @@ class DownloadNotificationService {
       presentBadge: false,
       presentSound: false,
     );
-    await _plugin.show(
+    await _show(
       _notificationId,
       trailName,
       'Saved for offline use',
@@ -146,7 +183,6 @@ class DownloadNotificationService {
   }
 
   Future<void> showError(String trailName) async {
-    await _ensureInitialized();
     const androidDetails = AndroidNotificationDetails(
       _channelId,
       _channelName,
@@ -161,7 +197,7 @@ class DownloadNotificationService {
       presentBadge: false,
       presentSound: false,
     );
-    await _plugin.show(
+    await _show(
       _notificationId,
       trailName,
       'Download failed',
@@ -170,6 +206,7 @@ class DownloadNotificationService {
   }
 
   Future<void> dismiss() async {
+    _lastProgress.remove(_notificationId);
     if (!_initialized) return;
     await _plugin.cancel(_notificationId);
   }
@@ -189,8 +226,6 @@ class DownloadNotificationService {
     String body,
     int percent,
   ) async {
-    await _ensureInitialized();
-
     final androidDetails = AndroidNotificationDetails(
       _regionChannelId,
       _regionChannelName,
@@ -210,11 +245,12 @@ class DownloadNotificationService {
       presentSound: false,
     );
 
-    await _plugin.show(
+    await _show(
       id,
       title,
       body,
       NotificationDetails(android: androidDetails, iOS: iosDetails),
+      isProgress: true,
     );
   }
 
@@ -223,8 +259,6 @@ class DownloadNotificationService {
   /// can swipe it away — an `ongoing: true` notification is not dismissable
   /// and would strand a finished download in the shade forever.
   Future<void> showRegionResult(int id, String title, String body) async {
-    await _ensureInitialized();
-
     const androidDetails = AndroidNotificationDetails(
       _regionChannelId,
       _regionChannelName,
@@ -240,7 +274,7 @@ class DownloadNotificationService {
       presentSound: false,
     );
 
-    await _plugin.show(
+    await _show(
       id,
       title,
       body,
@@ -251,6 +285,7 @@ class DownloadNotificationService {
   /// Clears one region package's notification outright — used on cancel,
   /// where there is no outcome worth reporting.
   Future<void> dismissRegion(int id) async {
+    _lastProgress.remove(id);
     if (!_initialized) return;
     await _plugin.cancel(id);
   }
