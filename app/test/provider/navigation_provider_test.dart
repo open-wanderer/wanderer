@@ -161,6 +161,67 @@ NavigateResponse _buildNarrowSpurResponse() {
   );
 }
 
+/// A place [offset] metres east and north of the trailhead.
+Geographic _place((double, double) offset) {
+  const metersPerDegree = 111195.0;
+  return Geographic(
+    lat: 47 + offset.$2 / metersPerDegree,
+    lon: 9 + offset.$1 / (metersPerDegree * math.cos(47 * math.pi / 180)),
+  );
+}
+
+/// A route along [points], with a maneuver at every [turnEvery]th of them.
+NavigateResponse _buildRoute(
+  List<(double, double)> points, {
+  required int turnEvery,
+}) => NavigateResponse(
+  shape: [
+    for (final point in points.map(_place)) [point.lat, point.lon],
+  ],
+  maneuvers: [
+    for (var i = 0; i < points.length; i += turnEvery)
+      NavigateManeuver(instruction: 'Turn $i', length: 0, beginShapeIndex: i),
+  ],
+);
+
+/// A navigation session fed with noisy positions.
+class _Walk {
+  _Walk(
+    NavigateResponse route,
+    int seed, {
+    int? resumeIndex,
+    List<(double, double)>? walked,
+  }) : _random = math.Random(seed),
+       _provider = navigationProvider(
+         route,
+         resumeManeuverIndex: resumeIndex,
+         resumeBreadcrumb: [
+           for (final point in (walked ?? const []).map(_place))
+             Wpt(lat: point.lat, lon: point.lon),
+         ],
+       ) {
+    addTearDown(_container.dispose);
+    _container.listen(_provider, (_, _) {});
+  }
+
+  final _container = ProviderContainer();
+  final math.Random _random;
+  final NavigationProvider _provider;
+
+  NavigationState get state => _container.read(_provider);
+  bool get arrived =>
+      state.currentManeuverIndex == state.response.maneuvers.length - 1;
+
+  void walk(Iterable<(double, double)> path, {double accuracy = 8}) {
+    double noise() => 10 * (_random.nextDouble() * 2 - 1);
+    for (final (x, y) in path) {
+      _container
+          .read(_provider.notifier)
+          .onPosition(_place((x + noise(), y + noise())), accuracy: accuracy);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -245,6 +306,119 @@ void main() {
       test('of $length m walked backwards reports no arrival', () {
         for (var seed = 0; seed < 10; seed++) {
           expect(walk(0, -length, seed), isNull);
+        }
+      });
+    }
+  });
+
+  group('a square round trip', () {
+    for (final length in [200.0, 400.0, 800.0]) {
+      final side = length / 4;
+
+      /// North, east, south and back west to the trailhead.
+      (double, double) corner(double along) {
+        final d = along % length;
+        if (d < side) return (0, d);
+        if (d < 2 * side) return (d - side, side);
+        if (d < 3 * side) return (side, 3 * side - d);
+        return (length - d, 0);
+      }
+
+      final loop = _buildRoute([
+        for (var d = 0.0; d <= length; d += 10) corner(d),
+      ], turnEvery: side ~/ 10);
+
+      List<(double, double)> loopFrom(double from, double to) => [
+        for (var d = from; d <= to; d += 5) corner(d),
+      ];
+
+      for (final away in [45.0, 60.0, 100.0]) {
+        test('of $length m, reached from $away m beside its last leg', () {
+          for (var seed = 0; seed < 20; seed++) {
+            final session = _Walk(loop, seed);
+            session.walk([
+              for (var x = away; x > 0; x -= 5) (x, -5),
+              ...loopFrom(0, side / 2),
+            ]);
+            expect(session.arrived, isFalse, reason: 'seed $seed');
+            // The first corner is ahead, not one the approach skipped.
+            expect(session.state.nextActionIndex, 1, reason: 'seed $seed');
+
+            session.walk(loopFrom(side / 2, length - 50));
+            expect(session.arrived, isFalse, reason: 'seed $seed');
+            session.walk(loopFrom(length - 50, length));
+            expect(session.arrived, isTrue, reason: 'seed $seed');
+          }
+        });
+      }
+
+      test('of $length m, with an inaccurate first position', () {
+        for (var seed = 0; seed < 20; seed++) {
+          final session = _Walk(loop, seed)
+            ..walk([(50, -10)], accuracy: 30)
+            ..walk(loopFrom(0, length - 50));
+          expect(session.arrived, isFalse, reason: 'seed $seed');
+          session.walk(loopFrom(length - 50, length));
+          expect(session.arrived, isTrue, reason: 'seed $seed');
+        }
+      });
+
+      test('of $length m, resumed at the trailhead', () {
+        for (var seed = 0; seed < 20; seed++) {
+          final session = _Walk(loop, seed, resumeIndex: 0)
+            ..walk([for (var i = 0; i < 10; i++) (0, 0)])
+            ..walk(loopFrom(0, length - 50));
+          expect(session.arrived, isFalse, reason: 'seed $seed');
+          session.walk(loopFrom(length - 50, length));
+          expect(session.arrived, isTrue, reason: 'seed $seed');
+        }
+      });
+
+      test('of $length m, joined halfway', () {
+        for (var seed = 0; seed < 20; seed++) {
+          final forwards = _Walk(loop, seed)
+            ..walk(loopFrom(length / 2, length));
+          expect(forwards.arrived, isTrue, reason: 'seed $seed');
+
+          final backwards = _Walk(loop, seed)
+            ..walk(loopFrom(0, length / 2).reversed);
+          expect(backwards.arrived, isFalse, reason: 'seed $seed');
+        }
+      });
+
+      test('of $length m, resumed after most of it', () {
+        for (var seed = 0; seed < 20; seed++) {
+          final session = _Walk(
+            loop,
+            seed,
+            resumeIndex: 3,
+            walked: loopFrom(0, length * 0.8),
+          )..walk(loopFrom(length * 0.8, length));
+          expect(session.arrived, isTrue, reason: 'seed $seed');
+        }
+      });
+
+      test('of $length m, resumed after the arrival', () {
+        for (var seed = 0; seed < 20; seed++) {
+          final session = _Walk(loop, seed, resumeIndex: 4)
+            ..walk([for (var i = 0; i < 10; i++) (0, 0)]);
+          expect(session.arrived, isTrue, reason: 'seed $seed');
+        }
+      });
+
+      test('of $length m there and back, reached from the side', () {
+        final half = length / 2;
+        (double, double) at(double d) => (0, d <= half ? d : length - d);
+        final route = _buildRoute([
+          for (var d = 0.0; d <= length; d += 10) at(d),
+        ], turnEvery: half ~/ 10);
+        for (var seed = 0; seed < 20; seed++) {
+          final session = _Walk(route, seed)
+            ..walk([for (var x = 60.0; x > 0; x -= 5) (x, 0)])
+            ..walk([for (var d = 0.0; d <= length - 50; d += 5) at(d)]);
+          expect(session.arrived, isFalse, reason: 'seed $seed');
+          session.walk([for (var d = length - 50; d <= length; d += 5) at(d)]);
+          expect(session.arrived, isTrue, reason: 'seed $seed');
         }
       });
     }

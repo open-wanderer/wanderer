@@ -87,8 +87,9 @@ class NavigationAlertService {
   }
 
   Future<void> _clear(int id) async {
-    if (!_initialized) return;
     try {
+      // Also reaches notifications left by an app that was killed.
+      await _ensureInitialized();
       await _plugin.cancel(id);
     } catch (e) {
       debugPrint('NavigationAlertService: clearing $id failed — $e');

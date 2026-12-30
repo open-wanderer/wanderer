@@ -24,12 +24,14 @@ class NavigationState {
 
   final NavigateResponse response;
 
-  /// Never decrements — advancement is forward-only.
+  /// Forward-only, unless the matcher finds that the user is only now beginning
+  /// the route, see [MapMatchResult.restarted].
   final int currentManeuverIndex;
 
   /// The upcoming maneuver the user has to act on, as shown in the banner and
-  /// on the map. Forward-only, and separate from [currentManeuverIndex], which
-  /// runs [Navigation._kManeuverAdvanceThresholdMeters] ahead of the user.
+  /// on the map. Forward-only in the same way, and separate from
+  /// [currentManeuverIndex], which runs
+  /// [Navigation._kManeuverAdvanceThresholdMeters] ahead of the user.
   final int nextActionIndex;
 
   /// Along-track distance in metres to [nextActionIndex]; null until the
@@ -141,7 +143,8 @@ class Navigation extends _$Navigation {
     if (resumeManeuverIndex != null) {
       initialManeuverIndex = resumeManeuverIndex;
       final maneuvers = response.maneuvers;
-      if (maneuvers.isNotEmpty && shape.isNotEmpty) {
+      // At index 0 the user may not have begun yet, as in a new session.
+      if (resumeManeuverIndex > 0 && maneuvers.isNotEmpty && shape.isNotEmpty) {
         final clampedManeuver = resumeManeuverIndex.clamp(
           0,
           maneuvers.length - 1,
@@ -154,6 +157,7 @@ class Navigation extends _$Navigation {
       shape: shape,
       shapeCumulativeMeters: _shapeCumulativeMeters,
       initialAlongTrackMeters: seedAlongTrackMeters,
+      covered: _hasCoveredRoute(resumeManeuverIndex, resumeBreadcrumb),
     );
 
     // A resumed index can be a turn that is still up to the advance threshold
@@ -175,6 +179,21 @@ class Navigation extends _$Navigation {
       breadcrumbLength: _breadcrumb.length,
       segmentStarts: resumeSegmentStarts ?? const [],
     );
+  }
+
+  /// Whether a resumed session was far enough along for the end of the route to
+  /// count, see [RouteMapMatcher]: it had arrived, or the recorded track is at
+  /// least half as long as the route.
+  bool _hasCoveredRoute(int? maneuverIndex, List<Wpt>? track) {
+    if (maneuverIndex == null || _shapeCumulativeMeters.isEmpty) return false;
+    if (maneuverIndex >= response.maneuvers.length - 1) return true;
+    var meters = 0.0;
+    for (var i = 1; i < (track?.length ?? 0); i++) {
+      meters += SphericalGreatCircle(
+        Geographic(lat: track![i - 1].lat!, lon: track[i - 1].lon!),
+      ).distanceTo(Geographic(lat: track[i].lat!, lon: track[i].lon!));
+    }
+    return meters >= _shapeCumulativeMeters.last / 2;
   }
 
   /// Feeds a GPS fix into the map matcher and advances
@@ -244,7 +263,7 @@ class Navigation extends _$Navigation {
     final atd = result.alongTrackMeters;
 
     final maneuvers = state.response.maneuvers;
-    final current = state.currentManeuverIndex;
+    final current = result.restarted ? 0 : state.currentManeuverIndex;
 
     // Advance to the highest maneuver reached; break on the first not-yet-reached
     // one so a single fix can skip multiple maneuvers if the user shortcutted.
@@ -262,7 +281,9 @@ class Navigation extends _$Navigation {
     // The next action moves on only once the turn is behind the user. A turn
     // right behind another one is passed earlier, so the second is already
     // shown before the first is reached.
-    var next = state.nextActionIndex;
+    var next = result.restarted
+        ? nextActionIndexFrom(maneuvers, 0)
+        : state.nextActionIndex;
     while (next < lastIndex) {
       final following = nextActionIndexFrom(maneuvers, next + 1);
       final gap =
@@ -280,7 +301,7 @@ class Navigation extends _$Navigation {
 
     final meters = math.max(0.0, _maneuverCumulativeMeters[next] - atd);
 
-    if (newIndex != current ||
+    if (newIndex != state.currentManeuverIndex ||
         next != state.nextActionIndex ||
         meters != state.metersToNextAction) {
       state = state.copyWith(

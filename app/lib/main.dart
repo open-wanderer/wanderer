@@ -34,6 +34,7 @@ import 'package:wanderer/store/local_trail_store.dart';
 import 'package:wanderer/actions/launch_navigation.dart';
 import 'package:wanderer/services/app_shortcuts.dart';
 import 'package:wanderer/services/session_gap_backfill.dart';
+import 'package:wanderer/services/navigation_alert_service.dart';
 import 'package:wanderer/services/tracelet_position_source.dart';
 
 import 'i18n/app_localizations.dart';
@@ -379,6 +380,9 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
       unawaited(TraceletPositionSource.stopOrphanedTracking());
       return;
     }
+
+    // The app may have been killed while one of them was showing.
+    unawaited(NavigationAlertService().clearAll());
 
     if (row.sessionType == ActiveSessionType.rec) {
       _resumeWhenRouterSettled(() => _maybeResumeRecording(store, row));
