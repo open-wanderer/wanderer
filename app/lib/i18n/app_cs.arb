@@ -1,38 +1,38 @@
 {
   "@@locale": "cs",
-  "about": "O aplikaci",
+  "about": "Informace",
   "@about": {
     "description": "Standalone heading used in three places: the 'About' tab on the trail detail panel (about the trail), prefixed to a username as 'About <username>' on the account screen, and the settings entry and title of the screen about the app itself. Needs to read as a section heading in all of them."
   },
-  "about_changelog": "What's new",
+  "about_changelog": "Co je nového",
   "@about_changelog": {
     "description": "About screen: link to the wanderer changelog website."
   },
-  "about_discord_subtitle": "Chat with the community",
+  "about_discord_subtitle": "Popovídejte si s komunitou",
   "@about_discord_subtitle": {
     "description": "About screen: subtitle under the 'Discord' link."
   },
-  "about_github_subtitle": "Source code, issues and contributions",
+  "about_github_subtitle": "Zdrojový kód, hlášení problémů a příspěvky",
   "@about_github_subtitle": {
     "description": "About screen: subtitle under the 'GitHub' link."
   },
-  "about_license": "License",
+  "about_license": "Licence",
   "@about_license": {
     "description": "About screen: link to wanderer's own license on GitHub. Singular, as opposed to 'about_licenses' (the libraries' licenses)."
   },
-  "about_licenses": "Open source licenses",
+  "about_licenses": "Licence knihoven s otevřeným zdrojovým kódem",
   "@about_licenses": {
     "description": "About screen: opens the list of licenses of the libraries the app uses."
   },
-  "about_privacy_policy": "Privacy policy",
+  "about_privacy_policy": "Zásady ochrany osobních údajů",
   "@about_privacy_policy": {
     "description": "About screen: link to the privacy policy website."
   },
-  "about_report_bug": "Report a bug",
+  "about_report_bug": "Nahlásit chybu",
   "@about_report_bug": {
     "description": "About screen: opens the app bug report form on GitHub."
   },
-  "about_version": "Version {version}",
+  "about_version": "Verze {version}",
   "@about_version": {
     "description": "About screen: the installed app version below the logo. {version} is e.g. '0.1.0 (10)', the number in brackets being the build.",
     "placeholders": {
@@ -44,8 +44,9 @@
   "appearance": "Vzhled",
   "account": "Účet",
   "account_delete_confirm": "Chystáte se smazat svůj účet. Smazány budou i všechny vaše trasy. Chcete pokračovat?",
-  "account_privacy": "Ochrana osobních údajů",
+  "account_privacy": "Soukromí účtu",
   "add_bio": "Přidat informace o mně",
+  "bio_saved_successfully": "Bio saved successfully",
   "add_waypoint": "Přidat bod trasy",
   "after": "Po",
   "@after": {
@@ -104,8 +105,8 @@
   "completion_status": "Stav dokončení",
   "confirm_deletion": "Potvrdit odstranění",
   "couldnt_start_navigation": "Navigaci se nepodařilo spustit. Zkontrolujte připojení a zkuste to znovu.",
-  "location_services_disabled": "Polohové služby jsou vypnuté. Chcete-li používat navigaci, zapněte GPS.",
-  "location_permission_denied": "Navigace vyžaduje oprávnění k poloze.",
+  "location_services_disabled": "Polohové služby jsou vypnuté. Zapněte GPS.",
+  "location_permission_denied": "Povolte aplikaci přístup k poloze.",
   "location_permission_permanently_denied": "Přístup k poloze je trvale zamítnut. Povolte jej v nastavení.",
   "location_unavailable": "Vaši polohu se nepodařilo určit. Zkuste to znovu.",
   "copy_link": "Kopírovat odkaz",
@@ -124,14 +125,14 @@
     "description": "Verb. Menu action that opens a downloaded trail from the library. Not the adjective 'open' and not the opposite of 'closed'."
   },
   "delete_account": "Odstranit účet",
-  "delete_trail_confirm": "Doopravdy chcete tuto trasu smazat? Tuto akci nelze vrátit zpět.",
+  "delete_trail_confirm": "Opravdu chcete tuto trasu smazat? Tuto akci nelze vrátit zpět.",
   "delete_blocked_while_uploading": "Tato trasa se právě nahrává. Počkejte na dokončení nahrávání a poté to zkuste znovu.",
   "delete_unsynced_trail_confirm": "Smazat tuto trasu? Ještě nebyla nahrána, takže tuto akci nelze vrátit zpět.",
   "delete_needs_connection": "Tato trasa již je na serveru. Chcete-li ji smazat, připojte se k internetu.",
   "description": "Popis",
   "difficult": "Náročné",
   "difficulty": "Obtížnost",
-  "directions": "Navigovat",
+  "directions": "Navigovat na začátek trasy",
   "distance": "Vzdálenost",
   "download": "Stáhnout",
   "duration": "Doba trvání",
@@ -145,7 +146,19 @@
   },
   "elevation_gain": "Stoupání",
   "elevation_loss": "Klesání",
+  "elevation_no_terrain_data": "Pro tuto trasu nejsou k dispozici použitelná výšková data terénu. Nic se nezměnilo.",
+  "@elevation_no_terrain_data": {
+    "description": "Toast after choosing 'Update elevation with terrain data' from the trail or summit log menu when the server has no terrain data for the track. The correction was refused and nothing was changed."
+  },
   "elevation_profile": "Výškový profil",
+  "elevation_update_failed": "Výškové údaje se nepodařilo aktualizovat. Nic se nezměnilo.",
+  "@elevation_update_failed": {
+    "description": "Toast when changing the elevation of a trail or summit log from its menu failed for any reason other than missing terrain data. Nothing was changed."
+  },
+  "elevation_updated": "Výškové údaje byly aktualizovány",
+  "@elevation_updated": {
+    "description": "Success toast after the trail or summit log menu switched the stored elevation gain and loss to terrain data or back to the file's heights."
+  },
   "email": "E-mail",
   "email_not_unique": "Tato e-mailová adresa je již obsazena.",
   "email_updated": "E-mail byl aktualizován",
@@ -157,9 +170,13 @@
   "explore": "Objevování",
   "exit_navigation": "Ukončit",
   "stop_navigation_confirm": "Zastavit navigaci a vrátit se k trase?",
-  "stop_recording": "Zastavit nahrávání",
-  "stop_recording_confirm": "Zastavit nahrávání?",
+  "stop_recording": "Zastavit záznam",
+  "stop_recording_confirm": "Zastavit záznam trasy?",
   "search_this_area": "Hledat v této oblasti",
+  "filter_category_deselect_hint": "Dlouhým stisknutím kategorie zrušíte její výběr",
+  "@filter_category_deselect_hint": {
+    "description": "Hint above the category chips on the trail filter screen. A long press removes a category from the selection."
+  },
   "filter_tags": "Filtrovat podle štítků",
   "filter_trails": "Filtrovat trasy",
   "finish": "Konec",
@@ -171,19 +188,35 @@
   "followers": "Sledující",
   "following": "Sleduji",
   "from_photos": "Z fotografií",
+  "gpx_error_malformed": "Soubor GPX se nepodařilo přečíst.",
+  "@gpx_error_malformed": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_malformed code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_too_complex": "Trasa v souboru GPX je příliš složitá a nelze ji zpracovat.",
+  "@gpx_error_too_complex": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_too_complex code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_too_large": "Soubor GPX je příliš velký.",
+  "@gpx_error_too_large": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_too_large code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_truncated": "Soubor GPX je neúplný. Exportujte ho znovu a opakujte pokus.",
+  "@gpx_error_truncated": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_truncated code, for example while importing a file or saving a trail."
+  },
   "help": "Nápověda",
   "hiking": "Turistika",
   "home": "Hlavní stránka",
-  "icon": "Ikonka",
+  "icon": "Ikona",
   "@icon": {
     "description": "Noun. Label of the icon picker field in the waypoint form — which symbol to show for this waypoint on the map."
   },
   "imperial": "Imperiální jednotky",
-  "joined": "Připojeno",
+  "joined": "Členem od",
   "language": "Jazyk",
   "latitude": "Zeměpisná šířka",
   "like_status": "Status „Líbí se mi“",
-  "liked": "Líbilo se",
+  "liked": "Líbí se mi",
   "@liked": {
     "description": "Adjective. Filter toggle that narrows the list to trails you have liked."
   },
@@ -200,7 +233,7 @@
   "location": "Poloha",
   "locations": "Místa",
   "center_on_my_location": "Vycentrovat na mou polohu",
-  "location_tracking_notification_title": "Wanderer",
+  "location_tracking_notification_title": "wanderer",
   "location_tracking_notification_text": "Probíhá záznam trasy",
   "location_tracking_notification_text_navigating": "Navigace po trase {trail}",
   "@location_tracking_notification_text_navigating": {
@@ -210,6 +243,26 @@
       }
     }
   },
+  "forgot_password": "Forgot your password?",
+  "forgot_password_text": "We will send a link to your email address that lets you set a new password.",
+  "forgot_password_send": "Send link",
+  "forgot_password_error": "The email could not be requested. Check your connection and try again.",
+  "forgot_password_sent_title": "Check your inbox",
+  "forgot_password_sent_text": "If there is an account for {email} on {server}, you will get an email shortly. Open the link in it to set a new password, then log in here.",
+  "@forgot_password_sent_text": {
+    "description": "Shown after requesting a password reset. The server does not reveal whether the account exists, so this must not claim that an email was sent.",
+    "placeholders": {
+      "email": {
+        "type": "String"
+      },
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "forgot_password_sent_hint": "Nothing arrived? Check your spam folder. If it is not there either, ask the administrator of your server.",
+  "forgot_password_other_address": "Use another address",
+  "back_to_login": "Back to login",
   "login": "Přihlásit se",
   "logout": "Odhlásit se",
   "longitude": "Zeměpisná délka",
@@ -247,6 +300,10 @@
   "no_comments_so_far": "Zatím žádné komentáře",
   "no_data": "Žádná data",
   "no_description_for_now": "Zatím bez popisu",
+  "no_difficulty": "Neuvedeno",
+  "@no_difficulty": {
+    "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
+  },
   "no_gps_data_in_image": "Obrázek neobsahuje GPS data",
   "no_preference": "Bez preference",
   "no_trails_found": "Nebyly nalezeny žádné trasy",
@@ -294,7 +351,7 @@
   "reached_end_of_trail": "Dorazili jste na konec trasy.",
   "register": "Registrace",
   "reorder_photos_hint": "Dlouhým stisknutím a přetažením změníte pořadí fotografií.",
-  "reset": "Obnovit",
+  "reset": "Zrušit filtry",
   "@reset": {
     "description": "Verb. Button that clears every active filter back to its default. Not 'restart' and not 'reset password'."
   },
@@ -307,7 +364,7 @@
       }
     }
   },
-  "resume_recording_prompt": "Obnovit nahrávání?",
+  "resume_recording_prompt": "Pokračovat v záznamu trasy?",
   "route": "{n, plural, =1 {Trasa} few {Trasy} other {Tras}}",
   "@route": {
     "placeholders": {
@@ -319,8 +376,13 @@
   },
   "follow_roads": "Vést po cestách",
   "follow_roads_description": "Přizpůsobit zaznamenanou trasu nejbližším silnicím a stezkám.",
+  "follow_roads_saved_description": "Přizpůsobit uloženou trasu nejbližším silnicím a stezkám. Původní výškové údaje se nahradí hodnotami z mapy.",
   "recalculate_heights": "Přepočítat nadmořské výšky",
   "recalculate_heights_description": "Nahradit zaznamenané údaje o nadmořské výšce z GPS přesnějšími hodnotami z mapy.",
+  "recalculate_heights_on_upload": "Při nahrání trasy server nahradí původní výškové údaje hodnotami z mapy.",
+  "recalculate_heights_follow_roads": "S volbou „Vést po cestách“ je přepočet vždy zapnutý. Body přesunuté na cesty nemají vlastní údaj o nadmořské výšce.",
+  "trail_saved_elevation_failed": "Trasa byla uložena, ale výškové údaje se nepodařilo aktualizovat.",
+  "track_transform_failed": "Trasu se nepodařilo upravit. Zkontrolujte připojení a zkuste to znovu.",
   "save": "Uložit",
   "save_track": "Uložit trasu",
   "search": "Vyhledat",
@@ -344,9 +406,13 @@
   "settings_privacy_trails_public": "Vaše trasy jsou ve výchozím nastavení veřejné. Uvidí je kdokoli. Toto nastavení můžete u jednotlivých tras kdykoli změnit.",
   "share": "Sdílet",
   "share_profile": "Sdílet profil",
-  "shared": "Sdíleno",
+  "shared": "Sdíleno se mnou",
   "@shared": {
     "description": "Adjective. Filter toggle that narrows the list to trails other users have shared with you."
+  },
+  "shortcut_new_trail": "Nová trasa",
+  "@shortcut_new_trail": {
+    "description": "App shortcut shown when long-pressing the app icon on the home screen (Android) or Home Screen (iOS); opens the screen to plan, record or import a new trail. Keep it short: launchers truncate shortcut labels after about 10 to 25 characters."
   },
   "show_on_map": "Zobrazit na mapě",
   "signout_unsynced_warning": "{count, plural, =1 {Máte 1 dosud nenahranou trasu. Odhlášením ji nesmažete — po opětovném přihlášení zde zůstane — ale do té doby se nenahraje.} few {Máte {count} dosud nenahrané trasy. Odhlášením je nesmažete — po opětovném přihlášení zde zůstanou — ale do té doby se nenahrají.} other {Máte {count} dosud nenahraných tras. Odhlášením je nesmažete — po opětovném přihlášení zde zůstanou — ale do té doby se nenahrají.}}",
@@ -367,7 +433,7 @@
   "@speed": {
     "description": "Noun. Label of the current-speed readout on the live navigation screen."
   },
-  "start": "Spustit",
+  "start": "Start",
   "@start": {
     "description": "Noun. Label of the first row in the trail's waypoint timeline, marking the trailhead. Not the verb 'to start'."
   },
@@ -376,20 +442,20 @@
     "description": "Label for the subcategories filter section"
   },
   "summit_book": "Vrcholová kniha",
-  "sync_discard_draft_confirm": "Delete this recording? It hasn't been uploaded anywhere.",
-  "sync_draft": "Draft",
+  "sync_discard_draft_confirm": "Smazat tento záznam? Zatím nebyl nikam nahrán.",
+  "sync_draft": "Koncept",
   "sync_failed": "Nahrávání selhalo · Klepnutím opakujete",
   "sync_pending": "Čeká na nahrání",
-  "sync_section_failed_body": "The upload didn't go through. Try again.",
-  "sync_section_pending_online_body": "Uploads automatically in a moment.",
-  "sync_section_uploading_body": "Sending this trail to your server.",
-  "sync_section_draft_body": "This recording is only on this device.",
-  "sync_section_draft_title": "Not uploaded yet",
-  "sync_section_failed_title": "Upload failed",
-  "sync_section_pending_offline_body": "Uploads when you're back online",
-  "sync_section_retry": "Retry",
-  "sync_section_upload": "Upload",
-  "sync_section_upload_now": "Upload now",
+  "sync_section_failed_body": "Trasu se nepodařilo nahrát. Zkuste to znovu.",
+  "sync_section_pending_online_body": "Trasa se za chvíli automaticky nahraje.",
+  "sync_section_uploading_body": "Trasa se odesílá na váš server.",
+  "sync_section_draft_body": "Tento záznam je uložen pouze v tomto zařízení.",
+  "sync_section_draft_title": "Zatím nenahráno",
+  "sync_section_failed_title": "Nahrávání selhalo",
+  "sync_section_pending_offline_body": "Trasa se nahraje, jakmile budete znovu online.",
+  "sync_section_retry": "Opakovat",
+  "sync_section_upload": "Nahrát",
+  "sync_section_upload_now": "Nahrát nyní",
   "sync_uploading": "Nahrávání…",
   "tags": "Štítky",
   "theme_dark": "Tmavý",
@@ -410,13 +476,17 @@
   "trail_uploaded_reopen_to_edit": "Nahrávání této trasy bylo dokončeno. Chcete-li pokračovat v úpravách, znovu ji otevřete ze svých tras.",
   "some_waypoints_failed_to_save": "Trasa byla uložena, některé body trasy se však nepodařilo uložit",
   "units": "Jednotky",
+  "update_elevation_with_terrain_data": "Přepočítat výškové údaje podle terénu",
+  "@update_elevation_with_terrain_data": {
+    "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards. Replaces the track's stored elevation gain and loss with values computed from terrain data."
+  },
   "users": "Uživatelé",
   "username": "Uživatelské jméno",
   "username_not_unique": "Toto uživatelské jméno je již obsazeno. Zkuste prosím jiné.",
   "visibilty_status": "Stav viditelnosti",
-  "web": "Web",
+  "web": "App and web",
   "@web": {
-    "description": "Noun naming a notification delivery channel: notifications shown in the web app, as opposed to push notifications on the phone. Appears as a toggle label under each notification type."
+    "description": "Noun naming a notification delivery channel: notifications listed in the app and on the web, as opposed to those sent by email. Appears as a toggle label under each notification type."
   },
   "waypoints": "{n, plural, =1 {Bod trasy} few {Body trasy} other {Bodů trasy}}",
   "@waypoints": {
@@ -427,14 +497,26 @@
       }
     }
   },
-  "welcome_to": "Vítejte v",
+  "welcome_to": "Vítejte v aplikaci",
   "@welcome_to": {
     "description": "Sentence fragment on the welcome screen, followed by the untranslated product name: 'Welcome to wanderer'. Keep it as a fragment; the brand name is appended in code and must not be included in the translation."
   },
   "wrong_username_or_password": "Nesprávné uživatelské jméno nebo heslo",
-  "server_incompatible_title": "Server not supported",
-  "server_incompatible": "This server runs a version of wanderer that the app does not support. Signing in becomes possible once it is updated.",
-  "server_incompatible_version": "Server version: {version}",
+  "oauth_provider_unavailable": "Server už tento způsob přihlášení nenabízí.",
+  "oauth_login_rate_limited": "Příliš mnoho pokusů o přihlášení z vaší sítě. Zkuste to znovu za minutu.",
+  "oauth_login_rate_limited_seconds": "Příliš mnoho pokusů o přihlášení z vaší sítě. Zkuste to znovu za {seconds, plural, =1 {1 sekundu} few {{seconds} sekundy} other {{seconds} sekund}}.",
+  "@oauth_login_rate_limited_seconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "oauth_login_server_unavailable": "Server je dočasně nedostupný. Zkuste se přihlásit později.",
+  "oauth_login_rejected": "Server nemohl zahájit přihlášení. Zkuste to znovu. Pokud potíže přetrvávají, aktualizujte aplikaci.",
+  "server_incompatible_title": "Nepodporovaný server",
+  "server_incompatible": "Na tomto serveru běží verze Wandereru, kterou aplikace nepodporuje. Přihlásit se budete moci po aktualizaci serveru.",
+  "server_incompatible_version": "Verze serveru: {version}",
   "@server_incompatible_version": {
     "placeholders": {
       "version": {
@@ -442,11 +524,11 @@
       }
     }
   },
-  "server_incompatible_docs": "How to update the server",
+  "server_incompatible_docs": "Jak aktualizovat server",
   "you_have_arrived": "Dorazili jste",
   "settings_categories_confirm_disable_title": "Skrýt tuto kategorii?",
   "settings_categories_confirm_disable_subcategory_title": "Skrýt tuto podkategorii?",
-  "settings_categories_confirm_disable_body": "Počet vašich tras používajících tuto kategorii: {count}. Trasy zůstanou zveřejněné, ale tento filtr bude skrytý.",
+  "settings_categories_confirm_disable_body": "Počet dotčených tras: {count}. Trasy zůstanou zveřejněné, ale tento filtr bude skrytý.",
   "@settings_categories_confirm_disable_body": {
     "placeholders": {
       "count": {
@@ -461,7 +543,7 @@
   "settings_categories_reorder_hint": "Kategorie určují, které typy tras uvidíte a v jakém pořadí. Vypnutím kategorie ji skryjete ve filtrech — vaše trasy zůstanou zveřejněné, pouze se přestanou zobrazovat pod touto kategorií. Klepnutím na kategorii můžete samostatně spravovat její podkategorie.\n\nChcete-li změnit pořadí, dlouze stiskněte řádek a přetáhněte jej na nové místo. Zvolené pořadí se použije všude, kde se zobrazují kategorie.",
   "something_went_wrong": "Něco se pokazilo",
   "technical_details": "Technické podrobnosti",
-  "link": "Propojit",
+  "link": "Odkaz",
   "url": "Adresa URL",
   "open_in_new_tab": "Otevřít na nové kartě",
   "remove": "Odebrat",
@@ -476,7 +558,10 @@
   "auto_routing": "Automatické trasování",
   "auto_routing_hint": "Automaticky vést po silnicích a cestách mezi body trasy.",
   "travel_profile": "Způsob přesunu",
-  "no_track_data": "Žádná data trasy",
+  "no_elevation_data": "Chybí údaje o nadmořské výšce",
+  "@no_elevation_data": {
+    "description": "Shown in place of the elevation chart when a trail has too few points with elevation. The track itself may still exist."
+  },
   "available_offline": "Dostupné offline",
   "no_lists_found": "Nebyly nalezeny žádné seznamy",
   "search_lists": "Vyhledat v seznamech…",
@@ -494,16 +579,6 @@
   "@filter": {
     "description": "Button label that opens the filter options for a trail collection. Verb or noun, whichever reads better as a short button."
   },
-  "no_label_yet": "Zatím žádné {label}.",
-  "@no_label_yet": {
-    "placeholders": {
-      "label": {
-        "type": "String",
-        "description": "The already-localized noun describing what's missing, e.g. 'followers' or 'following'"
-      }
-    }
-  },
-  "no_lists_yet": "Zatím žádné seznamy.",
   "no_bio_yet": "Zatím bez informací o uživateli.",
   "show_more": "Zobrazit více",
   "@show_more": {
@@ -513,13 +588,58 @@
   "@show_less": {
     "description": "Button label that collapses an expanded profile bio back to its truncated form"
   },
+  "timeline": "Timeline",
+  "@timeline": {
+    "description": "Heading above the days and posts on a profile."
+  },
+  "today": "Today",
+  "@today": {
+    "description": "Heading above the timeline posts of the current day."
+  },
+  "yesterday": "Yesterday",
+  "@yesterday": {
+    "description": "Heading above the timeline posts of the day before."
+  },
+  "timeline_shared_trail": "shared a trail",
+  "@timeline_shared_trail": {
+    "description": "Follows a username in the timeline, as in: alice shared a trail."
+  },
+  "timeline_created_list": "created a list",
+  "@timeline_created_list": {
+    "description": "Follows a username in the timeline, as in: alice created a list."
+  },
+  "timeline_logged_summit": "logged a summit",
+  "@timeline_logged_summit": {
+    "description": "Follows a username in the timeline, as in: alice logged a summit."
+  },
+  "timeline_list_more": "{count} more",
+  "@timeline_list_more": {
+    "description": "Below the first trails of a list in the timeline: how many more it holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeline_end": "You're all caught up.",
+  "@timeline_end": {
+    "description": "At the end of the timeline, once every post has loaded."
+  },
+  "timeline_load_more_failed": "More posts could not be loaded.",
+  "@timeline_load_more_failed": {
+    "description": "At the end of the timeline when the next posts failed to load. A Try again button follows it."
+  },
+  "profile_about": "About",
+  "@profile_about": {
+    "description": "Heading above the bio on a profile."
+  },
   "profile_feed_empty_own": "Zatím nemáte žádnou aktivitu.",
   "@profile_feed_empty_own": {
-    "description": "Shown under the Feed heading on your own profile when it has no activity yet. A New Trail button follows it."
+    "description": "Shown under the Timeline heading on your own profile when it has no activity yet. A New Trail button follows it."
   },
   "profile_feed_empty_other": "{username} zatím nemá žádnou aktivitu.",
   "@profile_feed_empty_other": {
-    "description": "Shown under the Feed heading on another user profile when it has no activity yet.",
+    "description": "Shown under the Timeline heading on another user profile when it has no activity yet.",
     "placeholders": {
       "username": {
         "type": "String",
@@ -527,7 +647,47 @@
       }
     }
   },
-  "no_trails_yet": "Zatím žádné trasy.",
+  "find_people": "Vyhledat lidi",
+  "profile_trails_empty_other_title": "Zatím žádné veřejné trasy",
+  "profile_trails_empty_other_body": "Zde se zobrazí trasy, které {username} zveřejní.",
+  "@profile_trails_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "profile_lists_empty_own_title": "Zatím žádné seznamy",
+  "profile_lists_empty_own_body": "Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.",
+  "profile_lists_empty_other_title": "Zatím žádné veřejné seznamy",
+  "profile_lists_empty_other_body": "Zde se zobrazí seznamy, které {username} zveřejní.",
+  "@profile_lists_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "profile_following_empty_title": "Zatím žádné sledované účty",
+  "profile_following_empty_own_body": "Sledujte ostatní a mějte přehled o jejich nejnovějších veřejných trasách. Sledovat můžete i lidi z jiných instancí.",
+  "profile_following_empty_other_body": "Zde se zobrazí účty, které {username} sleduje.",
+  "@profile_following_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "profile_followers_empty_title": "Zatím žádní sledující",
+  "profile_followers_empty_own_body": "Zde se zobrazí lidé, kteří vás sledují. Budou mít přehled o vašich nejnovějších veřejných trasách.",
+  "profile_followers_empty_other_body": "Zde se zobrazí lidé, kteří sledují účet {username}.",
+  "@profile_followers_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
   "library_empty_title": "Žádné stažené trasy",
   "library_empty_body": "Stažené trasy jsou uloženy zde, abyste je mohli otevírat offline.",
   "library_empty_search_body": "Zkuste jiný hledaný výraz nebo vymažte filtry.",
@@ -542,6 +702,10 @@
     }
   },
   "use_custom_url_instead": "Místo toho použít vlastní URL",
+  "reset_elevation_data": "Obnovit původní výškové údaje",
+  "@reset_elevation_data": {
+    "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards, shown once the elevation was replaced with terrain data. Resets the elevation gain and loss to the values computed from the heights recorded in the track file."
+  },
   "select_instance": "Vybrat instanci",
   "enter_server_url_hint": "Zadejte URL serveru (např. wanderer.to)",
   "last_used": "Naposledy použité",
@@ -567,6 +731,7 @@
   "italic": "Kurzíva",
   "underline": "Podtržení",
   "bullet_list": "Seznam s odrážkami",
+  "mention_someone": "Mention someone",
   "ordered_list": "Číslovaný seznam",
   "blockquote": "Citace",
   "library": "Knihovna",
@@ -658,7 +823,349 @@
   "@offline_trail_search_body": {
     "description": "Body copy shown inside the map screen's draggable trail-results sheet when offline."
   },
-  "selected_location": "Selected location",
-  "distance_from_your_location": "{distance} from your location",
-  "plan_route_from_here": "Plan route from here"
+  "selected_location": "Vybrané místo",
+  "@selected_location": {
+    "description": "Heading of the map screen panel shown after tapping an empty spot on the map."
+  },
+  "distance_from_your_location": "{distance} od vaší polohy",
+  "@distance_from_your_location": {
+    "description": "Body of the map screen's selected-location panel. distance is pre-formatted with its unit, e.g. '2.40 km' or '350 m'.",
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "plan_route_from_here": "Naplánovat trasu odtud",
+  "@plan_route_from_here": {
+    "description": "Button in the map screen's selected-location panel that opens the route planner centered on that location."
+  },
+  "recent_searches": "Nedávná vyhledávání",
+  "@recent_searches": {
+    "description": "Heading above the search history shown on the search screens while the query is empty."
+  },
+  "clear_search_history": "Vymazat historii vyhledávání",
+  "@clear_search_history": {
+    "description": "Tooltip of the trashcan next to the search history heading, and title of its confirmation dialog."
+  },
+  "clear_search_history_confirm": "Odstranit všechna nedávná vyhledávání?",
+  "@clear_search_history_confirm": {
+    "description": "Body of the dialog confirming that the whole search history is removed."
+  },
+  "destination": "Cíl",
+  "@destination": {
+    "description": "Noun. Shown in the navigation banner after the last turn, when the next point is the end of the route. A countdown such as 'in 400 m' is shown below it."
+  },
+  "show_track": "Zobrazit plánovanou trasu",
+  "@show_track": {
+    "description": "Label of an on/off button on the navigation map that shows or hides the planned trail with its markers, not the track being recorded."
+  },
+  "add_comment": "Přidat komentář",
+  "@add_comment": {
+    "description": "Label of the field on a trail's comments tab that opens the comment editor, and title of that editor."
+  },
+  "edit_comment": "Upravit komentář",
+  "post_comment": "Zveřejnit",
+  "@post_comment": {
+    "description": "Verb. Button that publishes a new comment."
+  },
+  "delete_comment_confirm": "Smazat tento komentář? Tuto akci nelze vrátit zpět.",
+  "discard_comment_confirm": "Zahodit rozepsaný komentář?",
+  "@discard_comment_confirm": {
+    "description": "Asked when leaving the comment editor with text that was not posted or saved. Answered with 'Discard' or 'Cancel'."
+  },
+  "error_saving_comment": "Komentář se nepodařilo uložit. Zkuste to znovu.",
+  "error_deleting_comment": "Chyba při mazání komentáře",
+  "comment_placeholder": "Napište komentář…",
+  "@comment_placeholder": {
+    "description": "Hint shown inside the empty text editor for a trail comment."
+  },
+  "create": "Create",
+  "@create": {
+    "description": "Title of the screen behind the plus button, with a section each for a new trail and a new list."
+  },
+  "new_list": "New List",
+  "edit_list": "Edit List",
+  "create_list": "Create list",
+  "create_list_description": "Group trails into a collection, like a multi-day trek or your local favorites.",
+  "list_image_add": "Add image",
+  "list_image_change": "Change image",
+  "list_image_remove": "Remove image",
+  "list_image_too_large": "This image is too large. Choose one below 5 MB.",
+  "list_add_trails": "Add trails",
+  "list_reorder_trails_hint": "Long-press and drag to reorder trails.",
+  "manage_lists": "Manage lists",
+  "no_own_lists": "You have no lists yet",
+  "list_no_trails": "This list has no trails yet.",
+  "list_hidden_trails": "{count, plural, =1 {This list also holds 1 trail you can't see. It stays in the list.} other {This list also holds {count} trails you can't see. They stay in the list.}}",
+  "@list_hidden_trails": {
+    "description": "Below the trails in the list editor, when others added private trails that are not shared with the user.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "search_trails": "Search trails…",
+  "your_trails": "Your trails",
+  "@your_trails": {
+    "description": "Heading above the trails offered for a list before the user types a search."
+  },
+  "public_federation_hint": "Public content is also sent to your followers on other servers. Setting it back to private does not remove those copies. Only deleting it does.",
+  "private_federation_hint": "Copies already sent to other servers stay there. Only deleting removes them.",
+  "list_private_trails_confirm": "{count, plural, =1 {This list is public, but 1 of your trails in it is private. Others won't see that trail unless you make it public too.} other {This list is public, but {count} of your trails in it are private. Others won't see those trails unless you make them public too.}}",
+  "@list_private_trails_confirm": {
+    "description": "Asked when saving a public list. Answered with 'Cancel', 'Keep private' or 'Make public'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "keep_private": "Keep private",
+  "make_public": "Make public",
+  "list_saved_successfully": "List saved successfully",
+  "error_saving_list": "Error saving list",
+  "error_loading_list": "The list could not be loaded.",
+  "error_deleting_list": "Error deleting list",
+  "delete_list_confirm": "Do you really want to delete this list? The trails in the list will still be available.",
+  "discard_list_confirm": "Discard your changes to this list?",
+  "no_notifications": "No notifications",
+  "mark_all_as_read": "Mark all as read",
+  "notification_unread": "Unread",
+  "error_marking_notifications": "Not all notifications could be marked as read.",
+  "offline_notifications_body": "Your notifications will show up here once you are back online.",
+  "notification_trail_share": "{user} shared a trail with you",
+  "@notification_trail_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_list_share": "{user} shared a list with you",
+  "@notification_list_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_new_follower": "You have a new follower",
+  "notification_trail_comment": "{user} left a comment on your trail \"{trail}\"",
+  "@notification_trail_comment": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_trail_like": "{user} liked your trail \"{trail}\"",
+  "@notification_trail_like": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_summit_log_create": "{user} created a summit log on your trail \"{trail}\"",
+  "@notification_summit_log_create": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_comment_mention": "{user} mentioned you in a comment",
+  "@notification_comment_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_trail_mention": "{user} mentioned you in a trail",
+  "@notification_trail_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_summit_log_mention": "{user} mentioned you in a summit log",
+  "@notification_summit_log_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_unknown": "New notification from {user}",
+  "@notification_unknown": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "share_trail": "Share trail",
+  "share_list": "Share list",
+  "share_search_hint": "Name or @user@server",
+  "share_nobody_found": "Nobody else found",
+  "shared_with": "Shared with",
+  "not_shared": "Not shared with anyone",
+  "can_view": "Can view",
+  "can_edit": "Can edit",
+  "share_remote_view_only": "People on other servers can only view.",
+  "share_trail_must_be_public": "A trail must be public to be shared with people on other servers.",
+  "share_list_must_be_public": "A list must be public to be shared with people on other servers.",
+  "share_list_info": "Sharing a list also shares your private trails in it with people on your server. People on other servers only see public trails.",
+  "stop_sharing_confirm": "Stop sharing with {user}?",
+  "@stop_sharing_confirm": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "stop_sharing_list_note": "Trails that were shared along with the list stay shared.",
+  "public_access": "Public access",
+  "link_access_limited": "Limited",
+  "link_access_limited_description": "Only people with access can open the link",
+  "link_access_everyone": "Everyone with the link",
+  "link_access_everyone_description": "Anyone on the internet who has the link can see this trail",
+  "share_public_hint": "This is public: everyone can open the link.",
+  "share_list_private_hint": "Only people with access can open the link.",
+  "link_copied": "Link copied",
+  "error_sharing": "The change could not be saved.",
+  "error_loading_shares": "Could not load who this is shared with.",
+  "error_sharing_list_trails": "The list is shared, but not all of your private trails in it.",
+  "share_new_trails_confirm": "{count, plural, =1 {{names} can open this list, but not the private trail you are adding. Share the trail as well?} other {{names} can open this list, but not the {count} private trails you are adding. Share the trails as well?}}",
+  "@share_new_trails_confirm": {
+    "description": "Asked when adding private trails to a shared list. {names} is one or more names. Answered with 'Don't share' or 'Share'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "dont_share": "Don't share",
+  "error_sharing_trails": "The list was saved, but the trails could not be shared.",
+  "shared_by_view": "Shared by {user}. You can view it.",
+  "@shared_by_view": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "shared_by_edit": "Shared by {user}. You can edit it.",
+  "@shared_by_edit": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "export": "Export",
+  "export_trail": "Export trail",
+  "export_format": "File format",
+  "export_include": "Include",
+  "export_zip_hint": "With photos or the summit book you get a ZIP file.",
+  "needs_connection": "Needs a connection",
+  "export_saved": "Trail exported",
+  "error_exporting_trail": "The trail could not be exported.",
+  "select_all": "Select all",
+  "deselect_all": "Deselect all",
+  "selected_of_total": "{selected} of {total} selected",
+  "@selected_of_total": {
+    "placeholders": {
+      "selected": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "take_photo": "Take a photo",
+  "photo_waypoint_failed": "The photo could not be added.",
+  "camera_unavailable": "The camera could not be opened. Check the camera permission in the settings.",
+  "exit_deletes_photos": "{count, plural, =1 {Exiting without saving deletes the photo you took.} other {Exiting without saving deletes the {count} photos you took.}}",
+  "@exit_deletes_photos": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "description": "The number of photos taken during the recording or navigation"
+      }
+    }
+  },
+  "navigation": "Navigation",
+  "off_route_title": "You've left the trail",
+  "off_route_distance": "The trail is {distance} away",
+  "@off_route_distance": {
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "off_route_alert": "Off-route alert",
+  "off_route_alert_description": "Vibrates and shows a message when you leave the trail while navigating.",
+  "arrival_alert": "Arrival alert",
+  "arrival_alert_description": "Vibrates and shows a message when you reach the end of the trail while navigating.",
+  "distance_to_end": "To the end",
+  "@distance_to_end": {
+    "description": "Label above the distance left to the end of the trail, on the navigation screen. Keep it short: a third of the screen's width."
+  },
+  "maneuver_start": "Follow the trail",
+  "@maneuver_start": {
+    "description": "This and the other maneuver_ texts are directions shown on the navigation screen and in notifications, on foot and by bike, for example 'Turn right'. Short, without a full stop. English users never see these texts: they get the server's English, which also names the street. Leave a text out rather than copying the English one."
+  },
+  "maneuver_straight": "Continue straight ahead",
+  "maneuver_slight_right": "Turn slightly right",
+  "maneuver_right": "Turn right",
+  "maneuver_sharp_right": "Turn sharp right",
+  "maneuver_u_turn": "Turn around",
+  "maneuver_sharp_left": "Turn sharp left",
+  "maneuver_left": "Turn left",
+  "maneuver_slight_left": "Turn slightly left",
+  "maneuver_ramp_right": "Take the ramp on the right",
+  "maneuver_ramp_left": "Take the ramp on the left",
+  "maneuver_exit_right": "Take the exit on the right",
+  "maneuver_exit_left": "Take the exit on the left",
+  "maneuver_keep_right": "Keep right",
+  "maneuver_keep_left": "Keep left",
+  "maneuver_enter_roundabout": "Enter the roundabout",
+  "maneuver_exit_roundabout": "Leave the roundabout",
+  "maneuver_ferry": "Take the ferry",
+  "maneuver_leave_ferry": "Leave the ferry",
+  "maneuver_merge_right": "Merge right",
+  "maneuver_merge_left": "Merge left",
+  "turn_cues": "Turn cues",
+  "turn_cues_description": "Vibrates and shows a message shortly before a turn while navigating.",
+  "turn_cue_then": "Then, after {distance}: {instruction}",
+  "@turn_cue_then": {
+    "description": "Second line of a turn notification, for the turn that follows: 'Then, after 45 m: Turn left.'",
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      },
+      "instruction": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -10,32 +10,33 @@ class AppLocalizationsCs extends AppLocalizations {
   AppLocalizationsCs([String locale = 'cs']) : super(locale);
 
   @override
-  String get about => 'O aplikaci';
+  String get about => 'Informace';
 
   @override
-  String get about_changelog => 'What\'s new';
+  String get about_changelog => 'Co je nového';
 
   @override
-  String get about_discord_subtitle => 'Chat with the community';
+  String get about_discord_subtitle => 'Popovídejte si s komunitou';
 
   @override
-  String get about_github_subtitle => 'Source code, issues and contributions';
+  String get about_github_subtitle =>
+      'Zdrojový kód, hlášení problémů a příspěvky';
 
   @override
-  String get about_license => 'License';
+  String get about_license => 'Licence';
 
   @override
-  String get about_licenses => 'Open source licenses';
+  String get about_licenses => 'Licence knihoven s otevřeným zdrojovým kódem';
 
   @override
-  String get about_privacy_policy => 'Privacy policy';
+  String get about_privacy_policy => 'Zásady ochrany osobních údajů';
 
   @override
-  String get about_report_bug => 'Report a bug';
+  String get about_report_bug => 'Nahlásit chybu';
 
   @override
   String about_version(String version) {
-    return 'Version $version';
+    return 'Verze $version';
   }
 
   @override
@@ -49,7 +50,7 @@ class AppLocalizationsCs extends AppLocalizations {
       'Chystáte se smazat svůj účet. Smazány budou i všechny vaše trasy. Chcete pokračovat?';
 
   @override
-  String get account_privacy => 'Ochrana osobních údajů';
+  String get account_privacy => 'Soukromí účtu';
 
   @override
   String get add_bio => 'Přidat informace o mně';
@@ -161,11 +162,10 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get location_services_disabled =>
-      'Polohové služby jsou vypnuté. Chcete-li používat navigaci, zapněte GPS.';
+      'Polohové služby jsou vypnuté. Zapněte GPS.';
 
   @override
-  String get location_permission_denied =>
-      'Navigace vyžaduje oprávnění k poloze.';
+  String get location_permission_denied => 'Povolte aplikaci přístup k poloze.';
 
   @override
   String get location_permission_permanently_denied =>
@@ -207,7 +207,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get delete_trail_confirm =>
-      'Doopravdy chcete tuto trasu smazat? Tuto akci nelze vrátit zpět.';
+      'Opravdu chcete tuto trasu smazat? Tuto akci nelze vrátit zpět.';
 
   @override
   String get delete_blocked_while_uploading =>
@@ -231,7 +231,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get difficulty => 'Obtížnost';
 
   @override
-  String get directions => 'Navigovat';
+  String get directions => 'Navigovat na začátek trasy';
 
   @override
   String get distance => 'Vzdálenost';
@@ -266,17 +266,17 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get elevation_no_terrain_data =>
-      'There is no usable terrain data for this track. Nothing was changed.';
+      'Pro tuto trasu nejsou k dispozici použitelná výšková data terénu. Nic se nezměnilo.';
 
   @override
   String get elevation_profile => 'Výškový profil';
 
   @override
   String get elevation_update_failed =>
-      'The elevation could not be updated. Nothing was changed.';
+      'Výškové údaje se nepodařilo aktualizovat. Nic se nezměnilo.';
 
   @override
-  String get elevation_updated => 'Elevation updated';
+  String get elevation_updated => 'Výškové údaje byly aktualizovány';
 
   @override
   String get email => 'E-mail';
@@ -313,17 +313,17 @@ class AppLocalizationsCs extends AppLocalizations {
       'Zastavit navigaci a vrátit se k trase?';
 
   @override
-  String get stop_recording => 'Zastavit nahrávání';
+  String get stop_recording => 'Zastavit záznam';
 
   @override
-  String get stop_recording_confirm => 'Zastavit nahrávání?';
+  String get stop_recording_confirm => 'Zastavit záznam trasy?';
 
   @override
   String get search_this_area => 'Hledat v této oblasti';
 
   @override
   String get filter_category_deselect_hint =>
-      'Press and hold to deselect a category';
+      'Dlouhým stisknutím kategorie zrušíte její výběr';
 
   @override
   String get filter_tags => 'Filtrovat podle štítků';
@@ -351,18 +351,18 @@ class AppLocalizationsCs extends AppLocalizations {
   String get from_photos => 'Z fotografií';
 
   @override
-  String get gpx_error_malformed => 'The GPX file could not be read.';
+  String get gpx_error_malformed => 'Soubor GPX se nepodařilo přečíst.';
 
   @override
   String get gpx_error_too_complex =>
-      'The GPX track is too complex to process.';
+      'Trasa v souboru GPX je příliš složitá a nelze ji zpracovat.';
 
   @override
-  String get gpx_error_too_large => 'The GPX file is too large.';
+  String get gpx_error_too_large => 'Soubor GPX je příliš velký.';
 
   @override
   String get gpx_error_truncated =>
-      'The GPX file is incomplete. Export it again and try once more.';
+      'Soubor GPX je neúplný. Exportujte ho znovu a opakujte pokus.';
 
   @override
   String get help => 'Nápověda';
@@ -374,13 +374,13 @@ class AppLocalizationsCs extends AppLocalizations {
   String get home => 'Hlavní stránka';
 
   @override
-  String get icon => 'Ikonka';
+  String get icon => 'Ikona';
 
   @override
   String get imperial => 'Imperiální jednotky';
 
   @override
-  String get joined => 'Připojeno';
+  String get joined => 'Členem od';
 
   @override
   String get language => 'Jazyk';
@@ -392,7 +392,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get like_status => 'Status „Líbí se mi“';
 
   @override
-  String get liked => 'Líbilo se';
+  String get liked => 'Líbí se mi';
 
   @override
   String get likes => 'Líbí se';
@@ -419,7 +419,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get center_on_my_location => 'Vycentrovat na mou polohu';
 
   @override
-  String get location_tracking_notification_title => 'Wanderer';
+  String get location_tracking_notification_title => 'wanderer';
 
   @override
   String get location_tracking_notification_text => 'Probíhá záznam trasy';
@@ -540,7 +540,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get no_description_for_now => 'Zatím bez popisu';
 
   @override
-  String get no_difficulty => 'Not specified';
+  String get no_difficulty => 'Neuvedeno';
 
   @override
   String get no_gps_data_in_image => 'Obrázek neobsahuje GPS data';
@@ -639,7 +639,7 @@ class AppLocalizationsCs extends AppLocalizations {
       'Dlouhým stisknutím a přetažením změníte pořadí fotografií.';
 
   @override
-  String get reset => 'Obnovit';
+  String get reset => 'Zrušit filtry';
 
   @override
   String get resume => 'Pokračovat';
@@ -650,7 +650,7 @@ class AppLocalizationsCs extends AppLocalizations {
   }
 
   @override
-  String get resume_recording_prompt => 'Obnovit nahrávání?';
+  String get resume_recording_prompt => 'Pokračovat v záznamu trasy?';
 
   @override
   String route(num n) {
@@ -673,7 +673,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get follow_roads_saved_description =>
-      'Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.';
+      'Přizpůsobit uloženou trasu nejbližším silnicím a stezkám. Původní výškové údaje se nahradí hodnotami z mapy.';
 
   @override
   String get recalculate_heights => 'Přepočítat nadmořské výšky';
@@ -684,19 +684,19 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get recalculate_heights_on_upload =>
-      'The server replaces the elevation with values from the map when the trail is uploaded.';
+      'Při nahrání trasy server nahradí původní výškové údaje hodnotami z mapy.';
 
   @override
   String get recalculate_heights_follow_roads =>
-      'Always on with Follow roads: snapped points have no elevation of their own.';
+      'S volbou „Vést po cestách“ je přepočet vždy zapnutý. Body přesunuté na cesty nemají vlastní údaj o nadmořské výšce.';
 
   @override
   String get trail_saved_elevation_failed =>
-      'Trail saved, but the elevation could not be updated.';
+      'Trasa byla uložena, ale výškové údaje se nepodařilo aktualizovat.';
 
   @override
   String get track_transform_failed =>
-      'Couldn\'t adjust the track. Check your connection and try again.';
+      'Trasu se nepodařilo upravit. Zkontrolujte připojení a zkuste to znovu.';
 
   @override
   String get save => 'Uložit';
@@ -778,10 +778,10 @@ class AppLocalizationsCs extends AppLocalizations {
   String get share_profile => 'Sdílet profil';
 
   @override
-  String get shared => 'Sdíleno';
+  String get shared => 'Sdíleno se mnou';
 
   @override
-  String get shortcut_new_trail => 'New trail';
+  String get shortcut_new_trail => 'Nová trasa';
 
   @override
   String get show_on_map => 'Zobrazit na mapě';
@@ -810,7 +810,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get speed => 'Rychlost';
 
   @override
-  String get start => 'Spustit';
+  String get start => 'Start';
 
   @override
   String get subcategories => 'Podkategorie';
@@ -820,10 +820,10 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get sync_discard_draft_confirm =>
-      'Delete this recording? It hasn\'t been uploaded anywhere.';
+      'Smazat tento záznam? Zatím nebyl nikam nahrán.';
 
   @override
-  String get sync_draft => 'Draft';
+  String get sync_draft => 'Koncept';
 
   @override
   String get sync_failed => 'Nahrávání selhalo · Klepnutím opakujete';
@@ -833,38 +833,37 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get sync_section_failed_body =>
-      'The upload didn\'t go through. Try again.';
+      'Trasu se nepodařilo nahrát. Zkuste to znovu.';
 
   @override
   String get sync_section_pending_online_body =>
-      'Uploads automatically in a moment.';
+      'Trasa se za chvíli automaticky nahraje.';
 
   @override
-  String get sync_section_uploading_body =>
-      'Sending this trail to your server.';
+  String get sync_section_uploading_body => 'Trasa se odesílá na váš server.';
 
   @override
   String get sync_section_draft_body =>
-      'This recording is only on this device.';
+      'Tento záznam je uložen pouze v tomto zařízení.';
 
   @override
-  String get sync_section_draft_title => 'Not uploaded yet';
+  String get sync_section_draft_title => 'Zatím nenahráno';
 
   @override
-  String get sync_section_failed_title => 'Upload failed';
+  String get sync_section_failed_title => 'Nahrávání selhalo';
 
   @override
   String get sync_section_pending_offline_body =>
-      'Uploads when you\'re back online';
+      'Trasa se nahraje, jakmile budete znovu online.';
 
   @override
-  String get sync_section_retry => 'Retry';
+  String get sync_section_retry => 'Opakovat';
 
   @override
-  String get sync_section_upload => 'Upload';
+  String get sync_section_upload => 'Nahrát';
 
   @override
-  String get sync_section_upload_now => 'Upload now';
+  String get sync_section_upload_now => 'Nahrát nyní';
 
   @override
   String get sync_uploading => 'Nahrávání…';
@@ -916,7 +915,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get update_elevation_with_terrain_data =>
-      'Update elevation with terrain data';
+      'Přepočítat výškové údaje podle terénu';
 
   @override
   String get users => 'Uživatelé';
@@ -932,7 +931,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get visibilty_status => 'Stav viditelnosti';
 
   @override
-  String get web => 'Web';
+  String get web => 'App and web';
 
   @override
   String waypoints(num n) {
@@ -947,7 +946,7 @@ class AppLocalizationsCs extends AppLocalizations {
   }
 
   @override
-  String get welcome_to => 'Vítejte v';
+  String get welcome_to => 'Vítejte v aplikaci';
 
   @override
   String get wrong_username_or_password =>
@@ -955,45 +954,46 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get oauth_provider_unavailable =>
-      'This server no longer offers this sign-in option.';
+      'Server už tento způsob přihlášení nenabízí.';
 
   @override
   String get oauth_login_rate_limited =>
-      'Too many sign-in attempts from your network. Try again in a minute.';
+      'Příliš mnoho pokusů o přihlášení z vaší sítě. Zkuste to znovu za minutu.';
 
   @override
   String oauth_login_rate_limited_seconds(int seconds) {
     String _temp0 = intl.Intl.pluralLogic(
       seconds,
       locale: localeName,
-      other: '$seconds seconds',
-      one: '1 second',
+      other: '$seconds sekund',
+      few: '$seconds sekundy',
+      one: '1 sekundu',
     );
-    return 'Too many sign-in attempts from your network. Try again in $_temp0.';
+    return 'Příliš mnoho pokusů o přihlášení z vaší sítě. Zkuste to znovu za $_temp0.';
   }
 
   @override
   String get oauth_login_server_unavailable =>
-      'The server is temporarily unavailable. Try signing in again later.';
+      'Server je dočasně nedostupný. Zkuste se přihlásit později.';
 
   @override
   String get oauth_login_rejected =>
-      'The server could not start this sign-in. Try again, and update the app if it keeps failing.';
+      'Server nemohl zahájit přihlášení. Zkuste to znovu. Pokud potíže přetrvávají, aktualizujte aplikaci.';
 
   @override
-  String get server_incompatible_title => 'Server not supported';
+  String get server_incompatible_title => 'Nepodporovaný server';
 
   @override
   String get server_incompatible =>
-      'This server runs a version of wanderer that the app does not support. Signing in becomes possible once it is updated.';
+      'Na tomto serveru běží verze Wandereru, kterou aplikace nepodporuje. Přihlásit se budete moci po aktualizaci serveru.';
 
   @override
   String server_incompatible_version(String version) {
-    return 'Server version: $version';
+    return 'Verze serveru: $version';
   }
 
   @override
-  String get server_incompatible_docs => 'How to update the server';
+  String get server_incompatible_docs => 'Jak aktualizovat server';
 
   @override
   String get you_have_arrived => 'Dorazili jste';
@@ -1008,7 +1008,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String settings_categories_confirm_disable_body(int count) {
-    return 'Počet vašich tras používajících tuto kategorii: $count. Trasy zůstanou zveřejněné, ale tento filtr bude skrytý.';
+    return 'Počet dotčených tras: $count. Trasy zůstanou zveřejněné, ale tento filtr bude skrytý.';
   }
 
   @override
@@ -1035,7 +1035,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get technical_details => 'Technické podrobnosti';
 
   @override
-  String get link => 'Propojit';
+  String get link => 'Odkaz';
 
   @override
   String get url => 'Adresa URL';
@@ -1074,7 +1074,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get travel_profile => 'Způsob přesunu';
 
   @override
-  String get no_elevation_data => 'No elevation data';
+  String get no_elevation_data => 'Chybí údaje o nadmořské výšce';
 
   @override
   String get available_offline => 'Dostupné offline';
@@ -1146,53 +1146,53 @@ class AppLocalizationsCs extends AppLocalizations {
   }
 
   @override
-  String get find_people => 'Find people';
+  String get find_people => 'Vyhledat lidi';
 
   @override
-  String get profile_trails_empty_other_title => 'No public trails yet';
+  String get profile_trails_empty_other_title => 'Zatím žádné veřejné trasy';
 
   @override
   String profile_trails_empty_other_body(String username) {
-    return 'Trails $username makes public will appear here.';
+    return 'Zde se zobrazí trasy, které $username zveřejní.';
   }
 
   @override
-  String get profile_lists_empty_own_title => 'No lists yet';
+  String get profile_lists_empty_own_title => 'Zatím žádné seznamy';
 
   @override
   String get profile_lists_empty_own_body =>
       'Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.';
 
   @override
-  String get profile_lists_empty_other_title => 'No public lists yet';
+  String get profile_lists_empty_other_title => 'Zatím žádné veřejné seznamy';
 
   @override
   String profile_lists_empty_other_body(String username) {
-    return 'Lists $username makes public will appear here.';
+    return 'Zde se zobrazí seznamy, které $username zveřejní.';
   }
 
   @override
-  String get profile_following_empty_title => 'Not following anyone yet';
+  String get profile_following_empty_title => 'Zatím žádné sledované účty';
 
   @override
   String get profile_following_empty_own_body =>
-      'Follow people to stay up to date with their newest public trails, including people on other instances.';
+      'Sledujte ostatní a mějte přehled o jejich nejnovějších veřejných trasách. Sledovat můžete i lidi z jiných instancí.';
 
   @override
   String profile_following_empty_other_body(String username) {
-    return 'Accounts $username follows will appear here.';
+    return 'Zde se zobrazí účty, které $username sleduje.';
   }
 
   @override
-  String get profile_followers_empty_title => 'No followers yet';
+  String get profile_followers_empty_title => 'Zatím žádní sledující';
 
   @override
   String get profile_followers_empty_own_body =>
-      'People who follow you will appear here and stay up to date with your newest public trails.';
+      'Zde se zobrazí lidé, kteří vás sledují. Budou mít přehled o vašich nejnovějších veřejných trasách.';
 
   @override
   String profile_followers_empty_other_body(String username) {
-    return 'People who follow $username will appear here.';
+    return 'Zde se zobrazí lidé, kteří sledují účet $username.';
   }
 
   @override
@@ -1218,7 +1218,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get use_custom_url_instead => 'Místo toho použít vlastní URL';
 
   @override
-  String get reset_elevation_data => 'Reset elevation data';
+  String get reset_elevation_data => 'Obnovit původní výškové údaje';
 
   @override
   String get select_instance => 'Vybrat instanci';
@@ -1403,56 +1403,57 @@ class AppLocalizationsCs extends AppLocalizations {
       'Chcete-li vyhledávat trasy, připojte se k internetu. Stažené trasy jsou nadále dostupné.';
 
   @override
-  String get selected_location => 'Selected location';
+  String get selected_location => 'Vybrané místo';
 
   @override
   String distance_from_your_location(String distance) {
-    return '$distance from your location';
+    return '$distance od vaší polohy';
   }
 
   @override
-  String get plan_route_from_here => 'Plan route from here';
+  String get plan_route_from_here => 'Naplánovat trasu odtud';
 
   @override
-  String get recent_searches => 'Recent searches';
+  String get recent_searches => 'Nedávná vyhledávání';
 
   @override
-  String get clear_search_history => 'Clear search history';
+  String get clear_search_history => 'Vymazat historii vyhledávání';
 
   @override
-  String get clear_search_history_confirm => 'Remove all recent searches?';
+  String get clear_search_history_confirm =>
+      'Odstranit všechna nedávná vyhledávání?';
 
   @override
-  String get destination => 'Destination';
+  String get destination => 'Cíl';
 
   @override
-  String get show_track => 'Show track';
+  String get show_track => 'Zobrazit plánovanou trasu';
 
   @override
-  String get add_comment => 'Add a comment';
+  String get add_comment => 'Přidat komentář';
 
   @override
-  String get edit_comment => 'Edit comment';
+  String get edit_comment => 'Upravit komentář';
 
   @override
-  String get post_comment => 'Post';
+  String get post_comment => 'Zveřejnit';
 
   @override
   String get delete_comment_confirm =>
-      'Delete this comment? This can\'t be undone.';
+      'Smazat tento komentář? Tuto akci nelze vrátit zpět.';
 
   @override
-  String get discard_comment_confirm => 'Discard your comment?';
+  String get discard_comment_confirm => 'Zahodit rozepsaný komentář?';
 
   @override
   String get error_saving_comment =>
-      'Your comment could not be saved. Try again.';
+      'Komentář se nepodařilo uložit. Zkuste to znovu.';
 
   @override
-  String get error_deleting_comment => 'Error deleting comment';
+  String get error_deleting_comment => 'Chyba při mazání komentáře';
 
   @override
-  String get comment_placeholder => 'Write a comment…';
+  String get comment_placeholder => 'Napište komentář…';
 
   @override
   String get create => 'Create';

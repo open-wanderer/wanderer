@@ -147,9 +147,18 @@
   "elevation_gain": "Höhenunterschied (aufw.)",
   "elevation_loss": "Höhenunterschied (abw.)",
   "elevation_no_terrain_data": "Für diese Strecke gibt es keine verwendbaren Geländedaten. Es wurde nichts geändert.",
+  "@elevation_no_terrain_data": {
+    "description": "Toast after choosing 'Update elevation with terrain data' from the trail or summit log menu when the server has no terrain data for the track. The correction was refused and nothing was changed."
+  },
   "elevation_profile": "Höhenprofil",
   "elevation_update_failed": "Die Höhe konnte nicht aktualisiert werden. Es wurde nichts geändert.",
+  "@elevation_update_failed": {
+    "description": "Toast when changing the elevation of a trail or summit log from its menu failed for any reason other than missing terrain data. Nothing was changed."
+  },
   "elevation_updated": "Höhe aktualisiert",
+  "@elevation_updated": {
+    "description": "Success toast after the trail or summit log menu switched the stored elevation gain and loss to terrain data or back to the file's heights."
+  },
   "email": "E-Mail",
   "email_not_unique": "Diese Email_Adresse wird bereits verwendet",
   "email_updated": "E_Mail aktualisiert",
@@ -164,6 +173,10 @@
   "stop_recording": "Aufnahme stoppen",
   "stop_recording_confirm": "Aufnahme stoppen?",
   "search_this_area": "In diesem Bereich suchen",
+  "filter_category_deselect_hint": "Press and hold to deselect a category",
+  "@filter_category_deselect_hint": {
+    "description": "Hint above the category chips on the trail filter screen. A long press removes a category from the selection."
+  },
   "filter_tags": "Tags filtern",
   "filter_trails": "Routen filtern",
   "finish": "Ziel",
@@ -175,6 +188,22 @@
   "followers": "Follower",
   "following": "Folgt",
   "from_photos": "Aus Fotos",
+  "gpx_error_malformed": "The GPX file could not be read.",
+  "@gpx_error_malformed": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_malformed code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_too_complex": "The GPX track is too complex to process.",
+  "@gpx_error_too_complex": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_too_complex code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_too_large": "The GPX file is too large.",
+  "@gpx_error_too_large": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_too_large code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_truncated": "The GPX file is incomplete. Export it again and try once more.",
+  "@gpx_error_truncated": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_truncated code, for example while importing a file or saving a trail."
+  },
   "help": "Hilfe",
   "hiking": "Wandern",
   "home": "Zuhause",
@@ -220,6 +249,17 @@
   "forgot_password_error": "Die E-Mail konnte nicht angefordert werden. Prüfe deine Verbindung und versuche es erneut.",
   "forgot_password_sent_title": "Schau in dein Postfach",
   "forgot_password_sent_text": "Falls es auf {server} ein Konto für {email} gibt, erhältst du in Kürze eine E-Mail. Öffne den Link darin, um ein neues Passwort festzulegen, und melde dich dann hier an.",
+  "@forgot_password_sent_text": {
+    "description": "Shown after requesting a password reset. The server does not reveal whether the account exists, so this must not claim that an email was sent.",
+    "placeholders": {
+      "email": {
+        "type": "String"
+      },
+      "server": {
+        "type": "String"
+      }
+    }
+  },
   "forgot_password_sent_hint": "Nichts angekommen? Sieh im Spam-Ordner nach. Falls die E-Mail auch dort nicht ist, wende dich an die Administration deines Servers.",
   "forgot_password_other_address": "Andere Adresse verwenden",
   "back_to_login": "Zurück zum Login",
@@ -260,6 +300,10 @@
   "no_comments_so_far": "Bisher keine Kommentare",
   "no_data": "Keine Daten",
   "no_description_for_now": "Noch keine Beschreibung",
+  "no_difficulty": "Not specified",
+  "@no_difficulty": {
+    "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
+  },
   "no_gps_data_in_image": "Keine GPS Daten im Bild",
   "no_preference": "Keine Präferenz",
   "no_trails_found": "Keine Routen gefunden",
@@ -311,7 +355,6 @@
   "@reset": {
     "description": "Verb. Button that clears every active filter back to its default. Not 'restart' and not 'reset password'."
   },
-  "reset_elevation_data": "Höhendaten zurücksetzen",
   "resume": "Fortsetzen",
   "resume_navigation_prompt": "Navigation von {trail} fortsetzen?",
   "@resume_navigation_prompt": {
@@ -339,6 +382,7 @@
   "recalculate_heights_on_upload": "Der Server ersetzt die Höhendaten durch Werte aus der Karte, sobald die Route hochgeladen ist.",
   "recalculate_heights_follow_roads": "Bei „Straßen folgen“ immer an: Ausgerichtete Punkte haben keine eigenen Höhendaten.",
   "trail_saved_elevation_failed": "Route gespeichert, aber die Höhendaten konnten nicht aktualisiert werden.",
+  "track_transform_failed": "Couldn't adjust the track. Check your connection and try again.",
   "save": "Speichern",
   "save_track": "Pfad speichern",
   "search": "Suche",
@@ -365,6 +409,10 @@
   "shared": "Geteilt",
   "@shared": {
     "description": "Adjective. Filter toggle that narrows the list to trails other users have shared with you."
+  },
+  "shortcut_new_trail": "New trail",
+  "@shortcut_new_trail": {
+    "description": "App shortcut shown when long-pressing the app icon on the home screen (Android) or Home Screen (iOS); opens the screen to plan, record or import a new trail. Keep it short: launchers truncate shortcut labels after about 10 to 25 characters."
   },
   "show_on_map": "Auf der Karte anzeigen",
   "signout_unsynced_warning": "{count, plural, =1 {Du hast 1 Route noch nicht hochgeladen. Abmelden löscht sie nicht – sie ist immer noch hier, wenn du wiederkommst –, aber sie wird bis dahin nicht hochgeladen.} other {Du hast {count} Routen noch nicht hochgeladen. Abmelden löscht sie nicht — sie sind immer noch hier, wenn du wiederkommst — aber sie werden bis dahin nicht hochgeladen.}}",
@@ -428,13 +476,17 @@
   "trail_uploaded_reopen_to_edit": "Diese Route wurde hochgeladen. Öffne sie erneut von deinen Routen, um sie weiter zu bearbeiten.",
   "some_waypoints_failed_to_save": "Route gespeichert, aber einige Wegpunkte konnten nicht gespeichert werden",
   "units": "Einheiten",
+  "update_elevation_with_terrain_data": "Höhe mit Geländedaten aktualisieren",
+  "@update_elevation_with_terrain_data": {
+    "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards. Replaces the track's stored elevation gain and loss with values computed from terrain data."
+  },
   "users": "Benutzer",
   "username": "Nutzername",
   "username_not_unique": "Dieser Nutzername ist bereits vergeben. Bitte versuche es mit einem anderen.",
   "visibilty_status": "Sichtbarkeit",
   "web": "App und Web",
   "@web": {
-    "description": "Noun naming a notification delivery channel: notifications shown in the web app, as opposed to push notifications on the phone. Appears as a toggle label under each notification type."
+    "description": "Noun naming a notification delivery channel: notifications listed in the app and on the web, as opposed to those sent by email. Appears as a toggle label under each notification type."
   },
   "waypoints": "{n, plural, =1 {Wegpunkt} other {Wegpunkte}}",
   "@waypoints": {
@@ -450,6 +502,18 @@
     "description": "Sentence fragment on the welcome screen, followed by the untranslated product name: 'Welcome to wanderer'. Keep it as a fragment; the brand name is appended in code and must not be included in the translation."
   },
   "wrong_username_or_password": "Falscher Nutzername oder falsches Passwort",
+  "oauth_provider_unavailable": "This server no longer offers this sign-in option.",
+  "oauth_login_rate_limited": "Too many sign-in attempts from your network. Try again in a minute.",
+  "oauth_login_rate_limited_seconds": "Too many sign-in attempts from your network. Try again in {seconds, plural, =1{1 second} other{{seconds} seconds}}.",
+  "@oauth_login_rate_limited_seconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "oauth_login_server_unavailable": "The server is temporarily unavailable. Try signing in again later.",
+  "oauth_login_rejected": "The server could not start this sign-in. Try again, and update the app if it keeps failing.",
   "server_incompatible_title": "Server nicht unterstützt",
   "server_incompatible": "Auf diesem Server läuft eine wanderer-Version, die die App nicht unterstützt. Anmelden ist möglich, sobald er aktualisiert wurde.",
   "server_incompatible_version": "Serverversion: {version}",
@@ -494,7 +558,10 @@
   "auto_routing": "Auto-Routing aktivieren",
   "auto_routing_hint": "Automatisch den Straßen und Pfaden zwischen den Ankerpunkten folgen.",
   "travel_profile": "Fortbewegungsmittel",
-  "no_track_data": "Keine Pfad-Daten",
+  "no_elevation_data": "No elevation data",
+  "@no_elevation_data": {
+    "description": "Shown in place of the elevation chart when a trail has too few points with elevation. The track itself may still exist."
+  },
   "available_offline": "Offline verfügbar",
   "no_lists_found": "Keine Listen gefunden",
   "search_lists": "Liste suchen…",
@@ -512,16 +579,6 @@
   "@filter": {
     "description": "Button label that opens the filter options for a trail collection. Verb or noun, whichever reads better as a short button."
   },
-  "no_label_yet": "Noch kein {label}.",
-  "@no_label_yet": {
-    "placeholders": {
-      "label": {
-        "type": "String",
-        "description": "The already-localized noun describing what's missing, e.g. 'followers' or 'following'"
-      }
-    }
-  },
-  "no_lists_yet": "Noch keine Listen vorhanden.",
   "no_bio_yet": "Noch keine Biografie.",
   "show_more": "Mehr anzeigen",
   "@show_more": {
@@ -532,22 +589,57 @@
     "description": "Button label that collapses an expanded profile bio back to its truncated form"
   },
   "timeline": "Timeline",
+  "@timeline": {
+    "description": "Heading above the days and posts on a profile."
+  },
   "today": "Heute",
+  "@today": {
+    "description": "Heading above the timeline posts of the current day."
+  },
   "yesterday": "Gestern",
+  "@yesterday": {
+    "description": "Heading above the timeline posts of the day before."
+  },
   "timeline_shared_trail": "hat eine Route geteilt",
+  "@timeline_shared_trail": {
+    "description": "Follows a username in the timeline, as in: alice shared a trail."
+  },
   "timeline_created_list": "hat eine Liste erstellt",
+  "@timeline_created_list": {
+    "description": "Follows a username in the timeline, as in: alice created a list."
+  },
   "timeline_logged_summit": "hat einen Gipfel eingetragen",
+  "@timeline_logged_summit": {
+    "description": "Follows a username in the timeline, as in: alice logged a summit."
+  },
   "timeline_list_more": "{count} weitere",
+  "@timeline_list_more": {
+    "description": "Below the first trails of a list in the timeline: how many more it holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "timeline_end": "Du bist auf dem neuesten Stand.",
+  "@timeline_end": {
+    "description": "At the end of the timeline, once every post has loaded."
+  },
   "timeline_load_more_failed": "Weitere Beiträge konnten nicht geladen werden.",
+  "@timeline_load_more_failed": {
+    "description": "At the end of the timeline when the next posts failed to load. A Try again button follows it."
+  },
   "profile_about": "Über",
+  "@profile_about": {
+    "description": "Heading above the bio on a profile."
+  },
   "profile_feed_empty_own": "Du hast noch keine Aktivitäten.",
   "@profile_feed_empty_own": {
-    "description": "Shown under the Feed heading on your own profile when it has no activity yet. A New Trail button follows it."
+    "description": "Shown under the Timeline heading on your own profile when it has no activity yet. A New Trail button follows it."
   },
   "profile_feed_empty_other": "{username} hat noch keine Aktivitäten.",
   "@profile_feed_empty_other": {
-    "description": "Shown under the Feed heading on another user profile when it has no activity yet.",
+    "description": "Shown under the Timeline heading on another user profile when it has no activity yet.",
     "placeholders": {
       "username": {
         "type": "String",
@@ -555,7 +647,47 @@
       }
     }
   },
-  "no_trails_yet": "Noch keine Routen.",
+  "find_people": "Find people",
+  "profile_trails_empty_other_title": "No public trails yet",
+  "profile_trails_empty_other_body": "Trails {username} makes public will appear here.",
+  "@profile_trails_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "profile_lists_empty_own_title": "No lists yet",
+  "profile_lists_empty_own_body": "Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.",
+  "profile_lists_empty_other_title": "No public lists yet",
+  "profile_lists_empty_other_body": "Lists {username} makes public will appear here.",
+  "@profile_lists_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "profile_following_empty_title": "Not following anyone yet",
+  "profile_following_empty_own_body": "Follow people to stay up to date with their newest public trails, including people on other instances.",
+  "profile_following_empty_other_body": "Accounts {username} follows will appear here.",
+  "@profile_following_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "profile_followers_empty_title": "No followers yet",
+  "profile_followers_empty_own_body": "People who follow you will appear here and stay up to date with your newest public trails.",
+  "profile_followers_empty_other_body": "People who follow {username} will appear here.",
+  "@profile_followers_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
   "library_empty_title": "Keine heruntergeladenen Routen",
   "library_empty_body": "Routen, die du herunterlädst, werden hier gespeichert, damit du sie offline öffnen kannst.",
   "library_empty_search_body": "Versuche einen anderen Suchbegriff oder setze die Filter zurück.",
@@ -569,8 +701,11 @@
       }
     }
   },
-  "update_elevation_with_terrain_data": "Höhe mit Geländedaten aktualisieren",
   "use_custom_url_instead": "Eigene URL verwenden",
+  "reset_elevation_data": "Höhendaten zurücksetzen",
+  "@reset_elevation_data": {
+    "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards, shown once the elevation was replaced with terrain data. Resets the elevation gain and loss to the values computed from the heights recorded in the track file."
+  },
   "select_instance": "Instanz auswählen",
   "enter_server_url_hint": "Server-URL eingeben (z.B. wanderer.to)",
   "last_used": "Zuletzt verwendet",
@@ -595,8 +730,8 @@
   "bold": "Fett",
   "italic": "Kursiv",
   "underline": "Unterstrichen",
-  "mention_someone": "Jemanden erwähnen",
   "bullet_list": "Aufzählung",
+  "mention_someone": "Jemanden erwähnen",
   "ordered_list": "Geordnete Liste",
   "blockquote": "Zitat",
   "library": "Bibliothek",
@@ -696,7 +831,9 @@
   "@distance_from_your_location": {
     "description": "Body of the map screen's selected-location panel. distance is pre-formatted with its unit, e.g. '2.40 km' or '350 m'.",
     "placeholders": {
-      "distance": { "type": "String" }
+      "distance": {
+        "type": "String"
+      }
     }
   },
   "plan_route_from_here": "Route von hier planen",
@@ -704,17 +841,49 @@
     "description": "Button in the map screen's selected-location panel that opens the route planner centered on that location."
   },
   "recent_searches": "Letzte Suchanfragen",
+  "@recent_searches": {
+    "description": "Heading above the search history shown on the search screens while the query is empty."
+  },
   "clear_search_history": "Suchverlauf löschen",
+  "@clear_search_history": {
+    "description": "Tooltip of the trashcan next to the search history heading, and title of its confirmation dialog."
+  },
   "clear_search_history_confirm": "Alle letzten Suchanfragen entfernen?",
+  "@clear_search_history_confirm": {
+    "description": "Body of the dialog confirming that the whole search history is removed."
+  },
+  "destination": "Ziel",
+  "@destination": {
+    "description": "Noun. Shown in the navigation banner after the last turn, when the next point is the end of the route. A countdown such as 'in 400 m' is shown below it."
+  },
+  "show_track": "Show track",
+  "@show_track": {
+    "description": "Label of an on/off button on the navigation map that shows or hides the planned trail with its markers, not the track being recorded."
+  },
   "add_comment": "Kommentar hinzufügen",
+  "@add_comment": {
+    "description": "Label of the field on a trail's comments tab that opens the comment editor, and title of that editor."
+  },
   "edit_comment": "Kommentar bearbeiten",
   "post_comment": "Posten",
+  "@post_comment": {
+    "description": "Verb. Button that publishes a new comment."
+  },
   "delete_comment_confirm": "Diesen Kommentar löschen? Das kann nicht rückgängig gemacht werden.",
   "discard_comment_confirm": "Deinen Kommentar verwerfen?",
+  "@discard_comment_confirm": {
+    "description": "Asked when leaving the comment editor with text that was not posted or saved. Answered with 'Discard' or 'Cancel'."
+  },
   "error_saving_comment": "Dein Kommentar konnte nicht gespeichert werden. Versuche es erneut.",
   "error_deleting_comment": "Fehler beim Löschen des Kommentars",
   "comment_placeholder": "Schreibe einen Kommentar…",
+  "@comment_placeholder": {
+    "description": "Hint shown inside the empty text editor for a trail comment."
+  },
   "create": "Erstellen",
+  "@create": {
+    "description": "Title of the screen behind the plus button, with a section each for a new trail and a new list."
+  },
   "new_list": "Neue Liste",
   "edit_list": "Liste bearbeiten",
   "create_list": "Liste erstellen",
@@ -729,11 +898,30 @@
   "no_own_lists": "Du hast noch keine Listen",
   "list_no_trails": "Diese Liste enthält noch keine Routen.",
   "list_hidden_trails": "{count, plural, =1 {Diese Liste enthält auch 1 Route, die du nicht sehen kannst. Sie bleibt in der Liste.} other {Diese Liste enthält auch {count} Routen, die du nicht sehen kannst. Sie bleiben in der Liste.}}",
+  "@list_hidden_trails": {
+    "description": "Below the trails in the list editor, when others added private trails that are not shared with the user.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "search_trails": "Routen suchen…",
   "your_trails": "Deine Routen",
+  "@your_trails": {
+    "description": "Heading above the trails offered for a list before the user types a search."
+  },
   "public_federation_hint": "Öffentliche Inhalte werden auch an deine Follower auf anderen Servern geschickt. Stellst du sie wieder auf privat, bleiben diese Kopien bestehen. Nur Löschen entfernt sie.",
   "private_federation_hint": "Bereits an andere Server geschickte Kopien bleiben dort bestehen. Nur Löschen entfernt sie.",
   "list_private_trails_confirm": "{count, plural, =1 {Diese Liste ist öffentlich, aber 1 deiner Routen darin ist privat. Andere sehen diese Route nur, wenn du sie auch veröffentlichst.} other {Diese Liste ist öffentlich, aber {count} deiner Routen darin sind privat. Andere sehen diese Routen nur, wenn du sie auch veröffentlichst.}}",
+  "@list_private_trails_confirm": {
+    "description": "Asked when saving a public list. Answered with 'Cancel', 'Keep private' or 'Make public'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "keep_private": "Privat lassen",
   "make_public": "Veröffentlichen",
   "list_saved_successfully": "Liste gespeichert",
@@ -748,15 +936,87 @@
   "error_marking_notifications": "Nicht alle Benachrichtigungen konnten als gelesen markiert werden.",
   "offline_notifications_body": "Deine Benachrichtigungen erscheinen hier, sobald du wieder online bist.",
   "notification_trail_share": "{user} hat eine Route mit dir geteilt",
+  "@notification_trail_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "notification_list_share": "{user} hat eine Liste mit dir geteilt",
+  "@notification_list_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "notification_new_follower": "Du hast einen neuen Follower",
   "notification_trail_comment": "{user} hat deine Route „{trail}“ kommentiert",
+  "@notification_trail_comment": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
   "notification_trail_like": "{user} gefällt deine Route „{trail}“",
+  "@notification_trail_like": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
   "notification_summit_log_create": "{user} hat einen Gipfelbuch-Eintrag zu deiner Route „{trail}“ erstellt",
+  "@notification_summit_log_create": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
   "notification_comment_mention": "{user} hat dich in einem Kommentar erwähnt",
+  "@notification_comment_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "notification_trail_mention": "{user} hat dich in einer Route erwähnt",
+  "@notification_trail_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "notification_summit_log_mention": "{user} hat dich in einem Gipfelbuch-Eintrag erwähnt",
+  "@notification_summit_log_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "notification_unknown": "Neue Benachrichtigung von {user}",
+  "@notification_unknown": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "share_trail": "Route teilen",
   "share_list": "Liste teilen",
   "share_search_hint": "Name oder @nutzer@server",
@@ -770,6 +1030,13 @@
   "share_list_must_be_public": "Eine Liste muss öffentlich sein, um sie mit Personen auf anderen Servern zu teilen.",
   "share_list_info": "Wenn du eine Liste teilst, teilst du mit Personen auf deinem Server auch deine privaten Routen darin. Personen auf anderen Servern sehen nur öffentliche Routen.",
   "stop_sharing_confirm": "Nicht mehr mit {user} teilen?",
+  "@stop_sharing_confirm": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "stop_sharing_list_note": "Routen, die mit der Liste geteilt wurden, bleiben geteilt.",
   "public_access": "Öffentlicher Zugriff",
   "link_access_limited": "Begrenzt",
@@ -783,10 +1050,35 @@
   "error_loading_shares": "Es konnte nicht geladen werden, mit wem geteilt wird.",
   "error_sharing_list_trails": "Die Liste ist geteilt, aber nicht alle deine privaten Routen darin.",
   "share_new_trails_confirm": "{count, plural, =1 {Diese Liste können auch andere öffnen ({names}), die private Route, die du hinzufügst, aber nicht. Auch die Route teilen?} other {Diese Liste können auch andere öffnen ({names}), die {count} privaten Routen, die du hinzufügst, aber nicht. Auch die Routen teilen?}}",
+  "@share_new_trails_confirm": {
+    "description": "Asked when adding private trails to a shared list. {names} is one or more names. Answered with 'Don't share' or 'Share'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "dont_share": "Nicht teilen",
   "error_sharing_trails": "Die Liste wurde gespeichert, aber die Routen konnten nicht geteilt werden.",
   "shared_by_view": "Von {user} geteilt. Du kannst sie ansehen.",
+  "@shared_by_view": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "shared_by_edit": "Von {user} geteilt. Du kannst sie bearbeiten.",
+  "@shared_by_edit": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "export": "Exportieren",
   "export_trail": "Route exportieren",
   "export_format": "Dateiformat",
@@ -798,20 +1090,50 @@
   "select_all": "Alle auswählen",
   "deselect_all": "Alle abwählen",
   "selected_of_total": "{selected} von {total} ausgewählt",
+  "@selected_of_total": {
+    "placeholders": {
+      "selected": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "take_photo": "Foto aufnehmen",
   "photo_waypoint_failed": "Das Foto konnte nicht hinzugefügt werden.",
   "camera_unavailable": "Die Kamera konnte nicht geöffnet werden. Prüfe die Kameraberechtigung in den Einstellungen.",
   "exit_deletes_photos": "{count, plural, =1 {Beim Beenden ohne Speichern wird dein aufgenommenes Foto gelöscht.} other {Beim Beenden ohne Speichern werden deine {count} aufgenommenen Fotos gelöscht.}}",
+  "@exit_deletes_photos": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "description": "The number of photos taken during the recording or navigation"
+      }
+    }
+  },
   "navigation": "Navigation",
   "off_route_title": "Du hast die Route verlassen",
   "off_route_distance": "Die Route ist {distance} entfernt",
+  "@off_route_distance": {
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
   "off_route_alert": "Warnung abseits der Route",
   "off_route_alert_description": "Vibriert und zeigt eine Meldung, wenn du während der Navigation die Route verlässt.",
   "arrival_alert": "Hinweis bei Ankunft",
   "arrival_alert_description": "Vibriert und zeigt eine Meldung, wenn du während der Navigation das Ende der Route erreichst.",
   "distance_to_end": "Bis zum Ziel",
-  "destination": "Ziel",
+  "@distance_to_end": {
+    "description": "Label above the distance left to the end of the trail, on the navigation screen. Keep it short: a third of the screen's width."
+  },
   "maneuver_start": "Der Route folgen",
+  "@maneuver_start": {
+    "description": "This and the other maneuver_ texts are directions shown on the navigation screen and in notifications, on foot and by bike, for example 'Turn right'. Short, without a full stop. English users never see these texts: they get the server's English, which also names the street. Leave a text out rather than copying the English one."
+  },
   "maneuver_straight": "Geradeaus weiter",
   "maneuver_slight_right": "Leicht rechts abbiegen",
   "maneuver_right": "Rechts abbiegen",

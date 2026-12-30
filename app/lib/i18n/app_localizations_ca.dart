@@ -322,7 +322,7 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get filter_category_deselect_hint =>
-      'Press and hold to deselect a category';
+      'Manteniu premut per desseleccionar una categoria';
 
   @override
   String get filter_tags => 'Filtra les etiquetes';
@@ -693,7 +693,7 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get track_transform_failed =>
-      'Couldn\'t adjust the track. Check your connection and try again.';
+      'No s\'ha pogut ajustar la ruta. Comproveu la connexió i torneu-ho a provar.';
 
   @override
   String get save => 'Desa';
@@ -782,7 +782,7 @@ class AppLocalizationsCa extends AppLocalizations {
   String get shared => 'Compartit';
 
   @override
-  String get shortcut_new_trail => 'New trail';
+  String get shortcut_new_trail => 'Nova ruta';
 
   @override
   String get show_on_map => 'Mostra al mapa';
@@ -930,7 +930,7 @@ class AppLocalizationsCa extends AppLocalizations {
   String get visibilty_status => 'Estat de visibilitat';
 
   @override
-  String get web => 'Web';
+  String get web => 'App and web';
 
   @override
   String waypoints(num n) {
@@ -952,30 +952,30 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get oauth_provider_unavailable =>
-      'This server no longer offers this sign-in option.';
+      'Aquest servidor ja no ofereix aquesta opció d\'inici de sessió.';
 
   @override
   String get oauth_login_rate_limited =>
-      'Too many sign-in attempts from your network. Try again in a minute.';
+      'Massa intents d\'inici de sessió des de la vostra xarxa. Torneu-ho a provar d\'aquí a un minut.';
 
   @override
   String oauth_login_rate_limited_seconds(int seconds) {
     String _temp0 = intl.Intl.pluralLogic(
       seconds,
       locale: localeName,
-      other: '$seconds seconds',
-      one: '1 second',
+      other: '$seconds segons',
+      one: '1 segon',
     );
-    return 'Too many sign-in attempts from your network. Try again in $_temp0.';
+    return 'Massa intents d\'inici de sessió des de la vostra xarxa. Torneu-ho a provar d\'aquí a $_temp0.';
   }
 
   @override
   String get oauth_login_server_unavailable =>
-      'The server is temporarily unavailable. Try signing in again later.';
+      'El servidor no està disponible temporalment. Torneu a iniciar la sessió més tard.';
 
   @override
   String get oauth_login_rejected =>
-      'The server could not start this sign-in. Try again, and update the app if it keeps failing.';
+      'El servidor no ha pogut iniciar aquesta sessió. Torneu-ho a intentar i actualitzeu l\'aplicació si continua fallant.';
 
   @override
   String get server_incompatible_title => 'Servidor no compatible';
@@ -1072,7 +1072,7 @@ class AppLocalizationsCa extends AppLocalizations {
   String get travel_profile => 'Perfil de desplaçament';
 
   @override
-  String get no_elevation_data => 'No elevation data';
+  String get no_elevation_data => 'Sense dades d\'elevació';
 
   @override
   String get available_offline => 'Disponible sense connexió';
@@ -1144,53 +1144,55 @@ class AppLocalizationsCa extends AppLocalizations {
   }
 
   @override
-  String get find_people => 'Find people';
+  String get find_people => 'Cerca persones';
 
   @override
-  String get profile_trails_empty_other_title => 'No public trails yet';
+  String get profile_trails_empty_other_title =>
+      'Encara no hi ha senders públics';
 
   @override
   String profile_trails_empty_other_body(String username) {
-    return 'Trails $username makes public will appear here.';
+    return 'Els itineraris que $username faci públics apareixeran aquí.';
   }
 
   @override
-  String get profile_lists_empty_own_title => 'No lists yet';
+  String get profile_lists_empty_own_title => 'Encara no hi ha llistes';
 
   @override
   String get profile_lists_empty_own_body =>
       'Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.';
 
   @override
-  String get profile_lists_empty_other_title => 'No public lists yet';
+  String get profile_lists_empty_other_title =>
+      'Encara no hi ha llistes públiques';
 
   @override
   String profile_lists_empty_other_body(String username) {
-    return 'Lists $username makes public will appear here.';
+    return 'Les llistes que $username faci públiques apareixeran aquí.';
   }
 
   @override
-  String get profile_following_empty_title => 'Not following anyone yet';
+  String get profile_following_empty_title => 'Encara no segueixes a ningú';
 
   @override
   String get profile_following_empty_own_body =>
-      'Follow people to stay up to date with their newest public trails, including people on other instances.';
+      'Segueix persones per estar al dia de les seves rutes públiques més recents, incloent-hi persones d\'altres instàncies.';
 
   @override
   String profile_following_empty_other_body(String username) {
-    return 'Accounts $username follows will appear here.';
+    return 'Els comptes que segueix $username apareixeran aquí.';
   }
 
   @override
-  String get profile_followers_empty_title => 'No followers yet';
+  String get profile_followers_empty_title => 'Encara no hi ha seguidors';
 
   @override
   String get profile_followers_empty_own_body =>
-      'People who follow you will appear here and stay up to date with your newest public trails.';
+      'Les persones que et segueixen apareixeran aquí i estaran al dia de les teves rutes públiques més recents.';
 
   @override
   String profile_followers_empty_other_body(String username) {
-    return 'People who follow $username will appear here.';
+    return 'Les persones que segueixen $username apareixeran aquí.';
   }
 
   @override
@@ -1403,24 +1405,25 @@ class AppLocalizationsCa extends AppLocalizations {
       'Connecta\'t a internet per cercar senders. Els senders baixats encara estan disponibles.';
 
   @override
-  String get selected_location => 'Selected location';
+  String get selected_location => 'Ubicació seleccionada';
 
   @override
   String distance_from_your_location(String distance) {
-    return '$distance from your location';
+    return '$distance fins a la vostra ubicació';
   }
 
   @override
-  String get plan_route_from_here => 'Plan route from here';
+  String get plan_route_from_here => 'Planifica la ruta des d\'aquí';
 
   @override
-  String get recent_searches => 'Recent searches';
+  String get recent_searches => 'Cerques recents';
 
   @override
-  String get clear_search_history => 'Clear search history';
+  String get clear_search_history => 'Esborra l\'historial de cerca';
 
   @override
-  String get clear_search_history_confirm => 'Remove all recent searches?';
+  String get clear_search_history_confirm =>
+      'Voleu suprimir totes les cerques recents?';
 
   @override
   String get destination => 'Destination';

@@ -19,13 +19,13 @@ class AppLocalizationsRu extends AppLocalizations {
   String get about_discord_subtitle => 'Чат с сообществом';
 
   @override
-  String get about_github_subtitle => 'Source code, issues and contributions';
+  String get about_github_subtitle => 'Исходный код, запросы и пулл-реквесты';
 
   @override
   String get about_license => 'Лицензия';
 
   @override
-  String get about_licenses => 'Open source licenses';
+  String get about_licenses => 'Лицензии открытого ПО';
 
   @override
   String get about_privacy_policy => 'Политика конфиденциальности';
@@ -42,7 +42,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get appearance => 'Внешний вид';
 
   @override
-  String get account => 'Account';
+  String get account => 'Учётная запись';
 
   @override
   String get account_delete_confirm =>
@@ -64,7 +64,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get after => 'После';
 
   @override
-  String get all => 'All';
+  String get all => 'Все';
 
   @override
   String get altitude => 'Высота';
@@ -77,13 +77,13 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Permissions → Location and choose \"Allow all the time\".';
+      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
 
   @override
   String get background_location_confirm => 'Открыть настройки';
 
   @override
-  String get background_location_title => 'Keep recording in the background';
+  String get background_location_title => 'Продолжать запись в фоновом режиме';
 
   @override
   String get basic_info => 'Основная информация';
@@ -98,10 +98,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get cancel => 'Отмена';
 
   @override
-  String get discard => 'Discard';
+  String get discard => 'Сбросить';
 
   @override
-  String get discard_trail_confirm => 'Discard this trail and its changes?';
+  String get discard_trail_confirm => 'Удалить этот маршрут и его изменения?';
 
   @override
   String card(num n) {
@@ -154,23 +154,23 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get couldnt_start_navigation =>
-      'Couldn\'t start navigation. Check your connection and try again.';
+      'Не удалось запустить навигацию. Проверьте подключение к интернету и повторите попытку.';
 
   @override
   String get location_services_disabled =>
-      'Location services are disabled. Please enable GPS to use navigation.';
+      'Службы геолокации отключены. Пожалуйста, включите GPS для использования навигации.';
 
   @override
   String get location_permission_denied =>
-      'Location permission is required for navigation.';
+      'Для работы навигации требуется разрешение геолокации.';
 
   @override
   String get location_permission_permanently_denied =>
-      'Location permission is permanently denied. Please enable it in Settings.';
+      'Доступ к геолокации заблокирован. Пожалуйста, включите его в настройках.';
 
   @override
   String get location_unavailable =>
-      'Unable to determine your location. Please try again.';
+      'Не удалось определить ваше местоположение. Пожалуйста, попробуйте снова.';
 
   @override
   String get copy_link => 'Копировать ссылку';
@@ -207,15 +207,15 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get delete_blocked_while_uploading =>
-      'This trail is uploading right now. Wait for the upload to finish, then try again.';
+      'Этот маршрут загружается. Дождитесь завершения загрузки, а затем попробуйте снова.';
 
   @override
   String get delete_unsynced_trail_confirm =>
-      'Delete this trail? It hasn\'t been uploaded yet, so this can\'t be undone.';
+      'Удалить этот маршрут? Он еще не был загружен, поэтому это действие нельзя отменить.';
 
   @override
   String get delete_needs_connection =>
-      'This trail is already on the server. Connect to the internet to delete it.';
+      'Этот маршрут уже находится на сервере. Подключитесь к интернету, чтобы удалить его.';
 
   @override
   String get description => 'Описание';
@@ -924,7 +924,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get visibilty_status => 'Статус видимости';
 
   @override
-  String get web => 'Web';
+  String get web => 'App and web';
 
   @override
   String waypoints(num n) {

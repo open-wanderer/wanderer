@@ -13,25 +13,25 @@ class AppLocalizationsFr extends AppLocalizations {
   String get about => 'Informations';
 
   @override
-  String get about_changelog => 'What\'s new';
+  String get about_changelog => 'Nouveautés';
 
   @override
-  String get about_discord_subtitle => 'Chat with the community';
+  String get about_discord_subtitle => 'Discuter avec la communauté';
 
   @override
-  String get about_github_subtitle => 'Source code, issues and contributions';
+  String get about_github_subtitle => 'Code source, tickets et contributions';
 
   @override
-  String get about_license => 'License';
+  String get about_license => 'Licence';
 
   @override
-  String get about_licenses => 'Open source licenses';
+  String get about_licenses => 'Licences open source';
 
   @override
-  String get about_privacy_policy => 'Privacy policy';
+  String get about_privacy_policy => 'Politique de confidentialité';
 
   @override
-  String get about_report_bug => 'Report a bug';
+  String get about_report_bug => 'Signaler un bug';
 
   @override
   String about_version(String version) {
@@ -39,10 +39,10 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get appearance => 'Appearance';
+  String get appearance => 'Apparence';
 
   @override
-  String get account => 'Account';
+  String get account => 'Compte';
 
   @override
   String get account_delete_confirm =>
@@ -64,7 +64,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get after => 'Après';
 
   @override
-  String get all => 'All';
+  String get all => 'Tout';
 
   @override
   String get altitude => 'Altitude';
@@ -77,13 +77,14 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Permissions → Location and choose \"Allow all the time\".';
+      'wanderer collecte des données de localisation en arrière-plan afin de poursuivre l\'enregistrement de votre itinéraire lorsque l\'écran est éteint ou que l\'application est fermée. La trace enregistrée reste sur votre appareil jusqu\'à ce que vous choisissiez d\'enregistrer l\'itinéraire.\n\nAndroid ne propose cette option que dans les paramètres système : ouvrez Autorisations → Position et choisissez « Toujours autoriser ».';
 
   @override
-  String get background_location_confirm => 'Open settings';
+  String get background_location_confirm => 'Ouvrir les paramètres';
 
   @override
-  String get background_location_title => 'Keep recording in the background';
+  String get background_location_title =>
+      'Poursuivre l\'enregistrement en arrière-plan';
 
   @override
   String get basic_info => 'Informations de base';
@@ -98,10 +99,11 @@ class AppLocalizationsFr extends AppLocalizations {
   String get cancel => 'Annuler';
 
   @override
-  String get discard => 'Discard';
+  String get discard => 'Abandonner';
 
   @override
-  String get discard_trail_confirm => 'Discard this trail and its changes?';
+  String get discard_trail_confirm =>
+      'Abandonner cet itinéraire et ses modifications ?';
 
   @override
   String card(num n) {
@@ -127,7 +129,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get change_password => 'Changer de mot de passe';
 
   @override
-  String get clear_all => 'Cacher tous';
+  String get clear_all => 'Tout effacer';
 
   @override
   String get close => 'Fermer';
@@ -154,23 +156,23 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get couldnt_start_navigation =>
-      'Couldn\'t start navigation. Check your connection and try again.';
+      'Impossible de lancer la navigation. Vérifiez votre connexion et réessayez.';
 
   @override
   String get location_services_disabled =>
-      'Location services are disabled. Please enable GPS to use navigation.';
+      'Les services de localisation sont désactivés. Activez le GPS pour utiliser la navigation.';
 
   @override
   String get location_permission_denied =>
-      'Location permission is required for navigation.';
+      'L\'autorisation de localisation est requise pour la navigation.';
 
   @override
   String get location_permission_permanently_denied =>
-      'Location permission is permanently denied. Please enable it in Settings.';
+      'L\'autorisation de localisation est refusée définitivement. Activez-la dans les paramètres.';
 
   @override
   String get location_unavailable =>
-      'Unable to determine your location. Please try again.';
+      'Impossible de déterminer votre position. Veuillez réessayer.';
 
   @override
   String get copy_link => 'Copier le lien';
@@ -194,10 +196,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get delete => 'Supprimer';
 
   @override
-  String get not_now => 'Not now';
+  String get not_now => 'Pas maintenant';
 
   @override
-  String get open => 'Open';
+  String get open => 'Ouvrir';
 
   @override
   String get delete_account => 'Supprimer le compte';
@@ -208,15 +210,15 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get delete_blocked_while_uploading =>
-      'This trail is uploading right now. Wait for the upload to finish, then try again.';
+      'Cet itinéraire est en cours d\'envoi. Attendez la fin de l\'envoi, puis réessayez.';
 
   @override
   String get delete_unsynced_trail_confirm =>
-      'Delete this trail? It hasn\'t been uploaded yet, so this can\'t be undone.';
+      'Supprimer cet itinéraire ? Il n\'a pas encore été envoyé, cette action est donc irréversible.';
 
   @override
   String get delete_needs_connection =>
-      'This trail is already on the server. Connect to the internet to delete it.';
+      'Cet itinéraire est déjà sur le serveur. Connectez-vous à Internet pour le supprimer.';
 
   @override
   String get description => 'Description';
@@ -228,7 +230,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get difficulty => 'Difficulté';
 
   @override
-  String get directions => 'Directions';
+  String get directions => 'S\'y rendre';
 
   @override
   String get distance => 'Distance';
@@ -247,7 +249,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get edit_needs_connection =>
-      'Editing works on the server copy of this trail. Connect to the internet to edit it.';
+      'La modification porte sur la copie de cet itinéraire présente sur le serveur. Connectez-vous à Internet pour le modifier.';
 
   @override
   String get edit_waypoint => 'Éditer le point de passage';
@@ -263,35 +265,37 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get elevation_no_terrain_data =>
-      'There is no usable terrain data for this track. Nothing was changed.';
+      'Aucune donnée de terrain exploitable pour cette trace. Rien n\'a été modifié.';
 
   @override
-  String get elevation_profile => 'Elevation Profile';
+  String get elevation_profile => 'Profil altimétrique';
 
   @override
   String get elevation_update_failed =>
-      'The elevation could not be updated. Nothing was changed.';
+      'L\'altitude n\'a pas pu être mise à jour. Rien n\'a été modifié.';
 
   @override
-  String get elevation_updated => 'Elevation updated';
+  String get elevation_updated => 'Altitude mise à jour';
 
   @override
-  String get email => 'Email';
+  String get email => 'E-mail';
 
   @override
-  String get email_not_unique => 'This email address is already in use.';
+  String get email_not_unique => 'Cette adresse e-mail est déjà utilisée.';
 
   @override
   String get email_updated => 'Adresse mail mise à jour';
 
   @override
-  String get error_deleting_trail => 'Error deleting trail';
+  String get error_deleting_trail =>
+      'Erreur lors de la suppression de l\'itinéraire';
 
   @override
   String get error_reading_file => 'Erreur de lecture du fichier';
 
   @override
-  String get error_saving_settings => 'Error saving settings';
+  String get error_saving_settings =>
+      'Erreur lors de l\'enregistrement des paramètres';
 
   @override
   String get error_saving_trail =>
@@ -305,11 +309,11 @@ class AppLocalizationsFr extends AppLocalizations {
   String get explore => 'Explorer';
 
   @override
-  String get exit_navigation => 'Exit';
+  String get exit_navigation => 'Quitter';
 
   @override
   String get stop_navigation_confirm =>
-      'Stop navigation and return to the trail?';
+      'Arrêter la navigation et revenir à l\'itinéraire ?';
 
   @override
   String get stop_recording => 'Arrêter l\'enregistrement';
@@ -318,24 +322,24 @@ class AppLocalizationsFr extends AppLocalizations {
   String get stop_recording_confirm => 'Arrêter l\'enregistrement ?';
 
   @override
-  String get search_this_area => 'Search this area';
+  String get search_this_area => 'Rechercher dans cette zone';
 
   @override
   String get filter_category_deselect_hint =>
-      'Press and hold to deselect a category';
+      'Appuyez et maintenez pour désélectionner une catégorie';
 
   @override
   String get filter_tags => 'Filtrer par étiquettes';
 
   @override
-  String get filter_trails => 'Filter trails';
+  String get filter_trails => 'Filtrer les itinéraires';
 
   @override
   String get finish => 'Arrivée';
 
   @override
   String get finish_disabled_hint =>
-      'Add at least 2 anchors to finish your route.';
+      'Ajoutez au moins 2 points d\'ancrage pour terminer votre itinéraire.';
 
   @override
   String get follow => 'Suivre';
@@ -350,18 +354,18 @@ class AppLocalizationsFr extends AppLocalizations {
   String get from_photos => 'Depuis les photos';
 
   @override
-  String get gpx_error_malformed => 'The GPX file could not be read.';
+  String get gpx_error_malformed => 'Le fichier GPX n\'a pas pu être lu.';
 
   @override
   String get gpx_error_too_complex =>
-      'The GPX track is too complex to process.';
+      'La trace GPX est trop complexe pour être traitée.';
 
   @override
-  String get gpx_error_too_large => 'The GPX file is too large.';
+  String get gpx_error_too_large => 'Le fichier GPX est trop volumineux.';
 
   @override
   String get gpx_error_truncated =>
-      'The GPX file is incomplete. Export it again and try once more.';
+      'Le fichier GPX est incomplet. Exportez-le à nouveau, puis réessayez.';
 
   @override
   String get help => 'Aide';
@@ -411,20 +415,21 @@ class AppLocalizationsFr extends AppLocalizations {
   String get location => 'Localisation';
 
   @override
-  String get locations => 'Locations';
+  String get locations => 'Lieux';
 
   @override
-  String get center_on_my_location => 'Center on my location';
+  String get center_on_my_location => 'Centrer sur ma position';
 
   @override
   String get location_tracking_notification_title => 'wanderer';
 
   @override
-  String get location_tracking_notification_text => 'Recording your trail';
+  String get location_tracking_notification_text =>
+      'Enregistrement de votre itinéraire';
 
   @override
   String location_tracking_notification_text_navigating(String trail) {
-    return 'Navigating $trail';
+    return 'Navigation sur $trail';
   }
 
   @override
@@ -482,14 +487,14 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String in_distance(String distance) {
-    return 'in $distance';
+    return 'dans $distance';
   }
 
   @override
   String get name => 'Nom de l\'itinéraire';
 
   @override
-  String get navigate => 'Navigate';
+  String get navigate => 'Naviguer';
 
   @override
   String get new_password => 'Nouveau mot de passe';
@@ -501,32 +506,32 @@ class AppLocalizationsFr extends AppLocalizations {
   String get new_trail => 'Nouvel itinéraire';
 
   @override
-  String get trail_source_planner => 'Open trail planner';
+  String get trail_source_planner => 'Ouvrir le planificateur d\'itinéraires';
 
   @override
   String get trail_source_planner_description =>
-      'Draw a new route on the map, waypoint by waypoint.';
+      'Tracez un nouvel itinéraire sur la carte, point par point.';
 
   @override
-  String get trail_source_record => 'Record trail';
+  String get trail_source_record => 'Enregistrer un itinéraire';
 
   @override
   String get trail_source_record_description =>
-      'Track your live coordinates and log your journey in real-time.';
+      'Suivez votre position en direct et enregistrez votre parcours en temps réel.';
 
   @override
-  String get trail_source_import => 'Import file';
+  String get trail_source_import => 'Importer un fichier';
 
   @override
   String get trail_source_import_description =>
-      'Upload GPX, KML, KMZ, TCX or FIT files directly from your device storage.';
+      'Importez des fichiers GPX, KML, KMZ, TCX ou FIT directement depuis le stockage de votre appareil.';
 
   @override
-  String get trail_source_import_error => 'Could not import file';
+  String get trail_source_import_error => 'Impossible d\'importer le fichier';
 
   @override
   String get trail_source_offline_import_error =>
-      'Only GPX files can be imported offline';
+      'Seuls les fichiers GPX peuvent être importés hors ligne';
 
   @override
   String get no_comments_so_far => 'Aucun commentaire pour l\'instant';
@@ -538,7 +543,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get no_description_for_now => 'Pas de description pour le moment';
 
   @override
-  String get no_difficulty => 'Not specified';
+  String get no_difficulty => 'Non précisée';
 
   @override
   String get no_gps_data_in_image => 'Aucune donnée GPS dans l\'image';
@@ -547,7 +552,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get no_preference => 'Tout afficher';
 
   @override
-  String get no_trails_found => 'No trails found';
+  String get no_trails_found => 'Aucun itinéraire trouvé';
 
   @override
   String get not_completed => 'Non terminés';
@@ -563,17 +568,17 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get own_trails_empty_body =>
-      'Trails you record or save offline appear here, and upload automatically once you\'re back online.';
+      'Les itinéraires que vous enregistrez ou sauvegardez hors ligne apparaissent ici et sont envoyés automatiquement dès que vous êtes de nouveau en ligne.';
 
   @override
-  String get own_trails_empty_title => 'Nothing saved yet';
+  String get own_trails_empty_title => 'Rien d\'enregistré pour l\'instant';
 
   @override
   String get own_trails_offline_banner =>
-      'Offline — showing only trails on this device.';
+      'Hors ligne : seuls les itinéraires présents sur cet appareil sont affichés.';
 
   @override
-  String get trails_on_device => 'Trails (on device)';
+  String get trails_on_device => 'Itinéraires (sur l\'appareil)';
 
   @override
   String get pause => 'Pause';
@@ -586,29 +591,29 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get passwords_must_match =>
-      'Les mots de passes doivent être identiques';
+      'Les mots de passe doivent être identiques';
 
   @override
   String photo_copy_failed_toast(num count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Trail saved, but $count photos couldn\'t be saved.',
-      one: 'Trail saved, but 1 photo couldn\'t be saved.',
+      other: 'Itinéraire enregistré, mais $count photos n\'ont pas pu l\'être.',
+      one: 'Itinéraire enregistré, mais 1 photo n\'a pas pu l\'être.',
     );
     return '$_temp0';
   }
 
   @override
-  String get photos => 'Photos';
+  String get photos => 'Photos et vidéos';
 
   @override
   String photos_skipped_no_gps(num count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count photos skipped — no GPS data',
-      one: '1 photo skipped — no GPS data',
+      other: '$count photos ignorées : aucune donnée GPS',
+      one: '1 photo ignorée : aucune donnée GPS',
     );
     return '$_temp0';
   }
@@ -620,29 +625,31 @@ class AppLocalizationsFr extends AppLocalizations {
   String get private => 'Privé';
 
   @override
-  String get profile => 'Profile';
+  String get profile => 'Profil';
 
   @override
-  String get public => 'Publique';
+  String get public => 'Public';
 
   @override
-  String get reached_end_of_trail => 'You\'ve reached the end of the trail.';
+  String get reached_end_of_trail =>
+      'Vous avez atteint la fin de l\'itinéraire.';
 
   @override
   String get register => 'Créer un compte';
 
   @override
-  String get reorder_photos_hint => 'Long-press and drag to reorder photos.';
+  String get reorder_photos_hint =>
+      'Appuyez longuement et faites glisser pour réorganiser les photos.';
 
   @override
   String get reset => 'Réinitialiser';
 
   @override
-  String get resume => 'Resume';
+  String get resume => 'Reprendre';
 
   @override
   String resume_navigation_prompt(String trail) {
-    return 'Resume navigation on $trail?';
+    return 'Reprendre la navigation sur $trail ?';
   }
 
   @override
@@ -660,22 +667,22 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get follow_roads => 'Follow roads';
+  String get follow_roads => 'Suivre les routes';
 
   @override
   String get follow_roads_description =>
-      'Snap the recorded path to the nearest roads and trails.';
+      'Aligner la trace enregistrée sur les routes et sentiers les plus proches.';
 
   @override
   String get follow_roads_saved_description =>
       'Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.';
 
   @override
-  String get recalculate_heights => 'Recalculate heights';
+  String get recalculate_heights => 'Recalculer les altitudes';
 
   @override
   String get recalculate_heights_description =>
-      'Replace recorded GPS elevation with more accurate values from the map.';
+      'Remplacer les altitudes GPS enregistrées par des valeurs plus précises issues de la carte.';
 
   @override
   String get recalculate_heights_on_upload =>
@@ -691,22 +698,23 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get track_transform_failed =>
-      'Couldn\'t adjust the track. Check your connection and try again.';
+      'Impossible d\'ajuster la trace. Vérifiez votre connexion et réessayez.';
 
   @override
   String get save => 'Sauvegarder';
 
   @override
-  String get save_track => 'Save track';
+  String get save_track => 'Enregistrer la trace';
 
   @override
-  String get search => 'Search';
+  String get search => 'Rechercher';
 
   @override
-  String get search_for_trails_places => 'Chercher un itinéraire ou un lieu';
+  String get search_for_trails_places =>
+      'Rechercher un itinéraire, une liste ou un lieu';
 
   @override
-  String get select_date => 'Select date';
+  String get select_date => 'Sélectionner une date';
 
   @override
   String get settings => 'Paramètres';
@@ -717,29 +725,30 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settings_notification_list_share =>
-      'Quelqu\'un à partagé une liste avec vous';
+      'Quelqu\'un a partagé une liste avec vous';
 
   @override
   String get settings_notification_new_follower => 'Vous avez un nouvel abonné';
 
   @override
   String get settings_notification_summit_log_create =>
-      'Quelqu\'un a créé un journal de sommet sur votre chemin';
+      'Quelqu\'un a créé un compte rendu de sortie sur votre itinéraire';
 
   @override
   String get settings_notification_summit_log_mention =>
-      'Quelqu’un vous a mentionné dans un journal de sommet';
+      'Quelqu’un vous a mentionné dans un compte rendu de sortie';
 
   @override
   String get settings_notification_trail_comment =>
       'Quelqu\'un a commenté votre itinéraire';
 
   @override
-  String get settings_notification_trail_like => 'Somone liked your trail';
+  String get settings_notification_trail_like =>
+      'Quelqu\'un a aimé votre itinéraire';
 
   @override
   String get settings_notification_trail_mention =>
-      'Quelqu’un vous a mentionné dans un chemin';
+      'Quelqu’un vous a mentionné dans un itinéraire';
 
   @override
   String get settings_notification_trail_share =>
@@ -779,7 +788,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get shared => 'Partagé';
 
   @override
-  String get shortcut_new_trail => 'New trail';
+  String get shortcut_new_trail => 'Nouvel itinéraire';
 
   @override
   String get show_on_map => 'Voir sur la carte';
@@ -790,8 +799,8 @@ class AppLocalizationsFr extends AppLocalizations {
       count,
       locale: localeName,
       other:
-          'You have $count trails not uploaded yet. Signing out won\'t delete them — they\'ll be here when you sign back in — but they won\'t upload until then.',
-      one: 'You have 1 trail not uploaded yet. Signing out won\'t delete it — it\'ll be here when you sign back in — but it won\'t upload until then.',
+          'Vous avez $count itinéraires pas encore envoyés. La déconnexion ne les supprimera pas : vous les retrouverez à votre prochaine connexion, mais ils ne seront pas envoyés d\'ici là.',
+      one: 'Vous avez 1 itinéraire pas encore envoyé. La déconnexion ne le supprimera pas : vous le retrouverez à votre prochaine connexion, mais il ne sera pas envoyé d\'ici là.',
     );
     return '$_temp0';
   }
@@ -812,73 +821,72 @@ class AppLocalizationsFr extends AppLocalizations {
   String get subcategories => 'Sous-catégories';
 
   @override
-  String get summit_book => 'Liste des ascensions';
+  String get summit_book => 'Carnet de sorties';
 
   @override
   String get sync_discard_draft_confirm =>
-      'Delete this recording? It hasn\'t been uploaded anywhere.';
+      'Souhaitez-vous supprimer cet enregistrement ? Il n\'a été envoyé nulle part.';
 
   @override
-  String get sync_draft => 'Draft';
+  String get sync_draft => 'Brouillon';
 
   @override
-  String get sync_failed => 'Upload failed · Tap to retry';
+  String get sync_failed => 'Échec de l\'envoi · Appuyez pour réessayer';
 
   @override
-  String get sync_pending => 'Waiting to upload';
+  String get sync_pending => 'En attente d\'envoi';
 
   @override
-  String get sync_section_failed_body =>
-      'The upload didn\'t go through. Try again.';
+  String get sync_section_failed_body => 'L\'envoi n\'a pas abouti. Réessayez.';
 
   @override
   String get sync_section_pending_online_body =>
-      'Uploads automatically in a moment.';
+      'Envoi automatique dans un instant.';
 
   @override
   String get sync_section_uploading_body =>
-      'Sending this trail to your server.';
+      'Envoi de cet itinéraire vers votre serveur.';
 
   @override
   String get sync_section_draft_body =>
-      'This recording is only on this device.';
+      'Cet enregistrement se trouve uniquement sur cet appareil.';
 
   @override
-  String get sync_section_draft_title => 'Not uploaded yet';
+  String get sync_section_draft_title => 'Pas encore envoyé';
 
   @override
-  String get sync_section_failed_title => 'Upload failed';
+  String get sync_section_failed_title => 'Échec de l\'envoi';
 
   @override
   String get sync_section_pending_offline_body =>
-      'Uploads when you\'re back online';
+      'Envoi dès que vous serez de nouveau en ligne';
 
   @override
-  String get sync_section_retry => 'Retry';
+  String get sync_section_retry => 'Réessayer';
 
   @override
-  String get sync_section_upload => 'Upload';
+  String get sync_section_upload => 'Envoyer';
 
   @override
-  String get sync_section_upload_now => 'Upload now';
+  String get sync_section_upload_now => 'Envoyer maintenant';
 
   @override
-  String get sync_uploading => 'Uploading…';
+  String get sync_uploading => 'Envoi en cours…';
 
   @override
   String get tags => 'Étiquettes';
 
   @override
-  String get theme_dark => 'Dark';
+  String get theme_dark => 'Sombre';
 
   @override
-  String get theme_light => 'Light';
+  String get theme_light => 'Clair';
 
   @override
-  String get theme_system => 'Follow system';
+  String get theme_system => 'Suivre le système';
 
   @override
-  String get time_in_motion => 'Time in Motion';
+  String get time_in_motion => 'Temps en mouvement';
 
   @override
   String trail(num n) {
@@ -892,42 +900,42 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get trail_saved_successfully => 'Itinéraire enregistrée';
+  String get trail_saved_successfully => 'Itinéraire enregistré';
 
   @override
   String get trail_not_on_this_device =>
-      'This trail is no longer on this device.';
+      'Cet itinéraire n\'est plus sur cet appareil.';
 
   @override
   String get trail_uploaded_reopen_to_edit =>
-      'This trail finished uploading. Re-open it from your trails to keep editing.';
+      'L\'envoi de cet itinéraire est terminé. Rouvrez-le depuis vos itinéraires pour continuer à le modifier.';
 
   @override
   String get some_waypoints_failed_to_save =>
-      'Trail saved, but some waypoints failed to save';
+      'Itinéraire enregistré, mais certains points de passage n\'ont pas pu l\'être';
 
   @override
   String get units => 'Unités';
 
   @override
   String get update_elevation_with_terrain_data =>
-      'Update elevation with terrain data';
+      'Mettre à jour l\'altitude avec les données de terrain';
 
   @override
-  String get users => 'Users';
+  String get users => 'Utilisateurs';
 
   @override
   String get username => 'Nom d\'utilisateur';
 
   @override
   String get username_not_unique =>
-      'This username is already taken. Please try another.';
+      'Ce nom d\'utilisateur est déjà pris. Veuillez en essayer un autre.';
 
   @override
   String get visibilty_status => 'État de visibilité';
 
   @override
-  String get web => 'Web';
+  String get web => 'App and web';
 
   @override
   String waypoints(num n) {
@@ -941,7 +949,7 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get welcome_to => 'Welcome to';
+  String get welcome_to => 'Bienvenue sur';
 
   @override
   String get wrong_username_or_password =>
@@ -949,86 +957,88 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get oauth_provider_unavailable =>
-      'This server no longer offers this sign-in option.';
+      'Ce serveur ne propose plus ce mode de connexion.';
 
   @override
   String get oauth_login_rate_limited =>
-      'Too many sign-in attempts from your network. Try again in a minute.';
+      'Trop de tentatives de connexion depuis votre réseau. Réessayez dans une minute.';
 
   @override
   String oauth_login_rate_limited_seconds(int seconds) {
     String _temp0 = intl.Intl.pluralLogic(
       seconds,
       locale: localeName,
-      other: '$seconds seconds',
-      one: '1 second',
+      other: '$seconds secondes',
+      one: '1 seconde',
     );
-    return 'Too many sign-in attempts from your network. Try again in $_temp0.';
+    return 'Trop de tentatives de connexion depuis votre réseau. Réessayez dans $_temp0.';
   }
 
   @override
   String get oauth_login_server_unavailable =>
-      'The server is temporarily unavailable. Try signing in again later.';
+      'Le serveur est temporairement indisponible. Réessayez de vous connecter plus tard.';
 
   @override
   String get oauth_login_rejected =>
-      'The server could not start this sign-in. Try again, and update the app if it keeps failing.';
+      'Le serveur n\'a pas pu lancer cette connexion. Réessayez, puis mettez l\'application à jour si le problème persiste.';
 
   @override
-  String get server_incompatible_title => 'Server not supported';
+  String get server_incompatible_title => 'Serveur non pris en charge';
 
   @override
   String get server_incompatible =>
-      'This server runs a version of wanderer that the app does not support. Signing in becomes possible once it is updated.';
+      'Ce serveur utilise une version de wanderer que l\'application ne prend pas en charge. La connexion sera possible une fois qu\'il aura été mis à jour.';
 
   @override
   String server_incompatible_version(String version) {
-    return 'Server version: $version';
+    return 'Version du serveur : $version';
   }
 
   @override
-  String get server_incompatible_docs => 'How to update the server';
+  String get server_incompatible_docs => 'Comment mettre à jour le serveur';
 
   @override
-  String get you_have_arrived => 'You\'ve arrived';
+  String get you_have_arrived => 'Vous êtes arrivé';
 
   @override
-  String get settings_categories_confirm_disable_title => 'Hide this category?';
+  String get settings_categories_confirm_disable_title =>
+      'Masquer cette catégorie ?';
 
   @override
   String get settings_categories_confirm_disable_subcategory_title =>
-      'Hide this subcategory?';
+      'Masquer cette sous-catégorie ?';
 
   @override
   String settings_categories_confirm_disable_body(int count) {
-    return '$count of your trails use this category. They will stay published but this filter will be hidden.';
+    return '$count de vos itinéraires utilisent cette catégorie. Ils resteront publiés, mais ce filtre sera masqué.';
   }
 
   @override
-  String get settings_categories_confirm_view_trails => 'View trails';
+  String get settings_categories_confirm_view_trails => 'Voir les itinéraires';
 
   @override
-  String get settings_categories_confirm_disable_confirm => 'Disable anyway';
+  String get settings_categories_confirm_disable_confirm =>
+      'Masquer quand même';
 
   @override
-  String get settings_categories_empty_title => 'No subcategories';
+  String get settings_categories_empty_title => 'Aucune sous-catégorie';
 
   @override
   String get settings_categories_empty_body =>
-      'This category has no subcategories to configure.';
+      'Cette catégorie n\'a aucune sous-catégorie à configurer.';
 
   @override
   String get settings_categories_reorder_hint =>
-      'Categories control which trail types you see and in what order. Turn one off to hide it as a filter — your trails stay published, they just won\'t appear under that category. Tap a category to manage its subcategories individually.\n\nTo change the order, press and hold a row, then drag it to a new position. The order you set here is reflected everywhere categories are shown.';
+      'Les catégories déterminent les types d\'itinéraires que vous voyez et leur ordre. Désactivez-en une pour la masquer des filtres : vos itinéraires restent publiés, ils n\'apparaîtront simplement plus sous cette catégorie. Appuyez sur une catégorie pour gérer ses sous-catégories une par une.\n\nPour changer l\'ordre, appuyez longuement sur une ligne, puis faites-la glisser vers sa nouvelle position. L\'ordre défini ici s\'applique partout où les catégories sont affichées.';
 
   @override
-  String get something_went_wrong => 'Something went wrong';
+  String get something_went_wrong => 'Une erreur s\'est produite';
 
   @override
-  String get technical_details => 'Technical Details';
+  String get technical_details => 'Détails techniques';
 
   @override
-  String get link => 'Link';
+  String get link => 'Lien';
 
   @override
   String get url => 'URL';
@@ -1037,66 +1047,66 @@ class AppLocalizationsFr extends AppLocalizations {
   String get open_in_new_tab => 'Ouvrir dans un nouvel onglet';
 
   @override
-  String get remove => 'Remove';
+  String get remove => 'Retirer';
 
   @override
   String get remove_download_confirm_body =>
-      'This removes the downloaded copy from this device. The trail itself is not deleted — you\'ll need to download it again to use it offline.';
+      'Cette action supprime la copie téléchargée sur cet appareil. L\'itinéraire lui-même n\'est pas supprimé : vous devrez le télécharger à nouveau pour l\'utiliser hors ligne.';
 
   @override
-  String get apply => 'Apply';
+  String get apply => 'Appliquer';
 
   @override
   String get add_at_least_2_anchors_hint =>
-      'Add at least 2 anchors to see the elevation profile.';
+      'Ajoutez au moins 2 points d\'ancrage pour voir le profil altimétrique.';
 
   @override
   String get reverse_direction => 'Inverser la direction';
 
   @override
-  String get delete_all => 'Delete all';
+  String get delete_all => 'Tout supprimer';
 
   @override
-  String get auto_routing => 'Auto-routing';
+  String get auto_routing => 'Routage automatique';
 
   @override
   String get auto_routing_hint =>
-      'Automatically follow roads and paths between anchors.';
+      'Suivre automatiquement les routes et les chemins entre les points d\'ancrage.';
 
   @override
-  String get travel_profile => 'Travel profile';
+  String get travel_profile => 'Mode de déplacement';
 
   @override
-  String get no_elevation_data => 'No elevation data';
+  String get no_elevation_data => 'Aucune donnée d\'altitude';
 
   @override
-  String get available_offline => 'Available offline';
+  String get available_offline => 'Disponible hors ligne';
 
   @override
-  String get no_lists_found => 'No lists found';
+  String get no_lists_found => 'Aucune liste trouvée';
 
   @override
-  String get search_lists => 'Search lists…';
+  String get search_lists => 'Rechercher des listes…';
 
   @override
-  String get search_for_a_location => 'Search for a location';
+  String get search_for_a_location => 'Rechercher un lieu';
 
   @override
   String no_results_for_query(String query) {
-    return 'No results for \"$query\"';
+    return 'Aucun résultat pour « $query »';
   }
 
   @override
-  String get filter => 'Filter';
+  String get filter => 'Filtrer';
 
   @override
-  String get no_bio_yet => 'No bio yet.';
+  String get no_bio_yet => 'Pas encore de description.';
 
   @override
-  String get show_more => 'Show more';
+  String get show_more => 'Afficher plus';
 
   @override
-  String get show_less => 'Show less';
+  String get show_less => 'Afficher moins';
 
   @override
   String get timeline => 'Timeline';
@@ -1139,284 +1149,296 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get find_people => 'Find people';
+  String get find_people => 'Trouver des personnes';
 
   @override
-  String get profile_trails_empty_other_title => 'No public trails yet';
+  String get profile_trails_empty_other_title =>
+      'Aucun itinéraire public pour l\'instant';
 
   @override
   String profile_trails_empty_other_body(String username) {
-    return 'Trails $username makes public will appear here.';
+    return 'Les itinéraires que $username rend publics apparaîtront ici.';
   }
 
   @override
-  String get profile_lists_empty_own_title => 'No lists yet';
+  String get profile_lists_empty_own_title => 'Aucune liste pour l\'instant';
 
   @override
   String get profile_lists_empty_own_body =>
       'Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.';
 
   @override
-  String get profile_lists_empty_other_title => 'No public lists yet';
+  String get profile_lists_empty_other_title =>
+      'Aucune liste publique pour l\'instant';
 
   @override
   String profile_lists_empty_other_body(String username) {
-    return 'Lists $username makes public will appear here.';
+    return 'Les listes que $username rend publiques apparaîtront ici.';
   }
 
   @override
-  String get profile_following_empty_title => 'Not following anyone yet';
+  String get profile_following_empty_title =>
+      'Aucun abonnement pour l\'instant';
 
   @override
   String get profile_following_empty_own_body =>
-      'Follow people to stay up to date with their newest public trails, including people on other instances.';
+      'Suivez des personnes pour rester au courant de leurs derniers itinéraires publics, y compris sur d\'autres instances.';
 
   @override
   String profile_following_empty_other_body(String username) {
-    return 'Accounts $username follows will appear here.';
+    return 'Les comptes suivis par $username apparaîtront ici.';
   }
 
   @override
-  String get profile_followers_empty_title => 'No followers yet';
+  String get profile_followers_empty_title => 'Aucun abonné pour l\'instant';
 
   @override
   String get profile_followers_empty_own_body =>
-      'People who follow you will appear here and stay up to date with your newest public trails.';
+      'Les personnes qui vous suivent apparaîtront ici et resteront au courant de vos derniers itinéraires publics.';
 
   @override
   String profile_followers_empty_other_body(String username) {
-    return 'People who follow $username will appear here.';
+    return 'Les personnes qui suivent $username apparaîtront ici.';
   }
 
   @override
-  String get library_empty_title => 'No downloaded trails';
+  String get library_empty_title => 'Aucun itinéraire téléchargé';
 
   @override
   String get library_empty_body =>
-      'Trails you download are kept here so you can open them offline.';
+      'Les itinéraires que vous téléchargez sont conservés ici pour que vous puissiez les ouvrir hors ligne.';
 
   @override
   String get library_empty_search_body =>
-      'Try a different search term or clear your filters.';
+      'Essayez un autre terme de recherche ou effacez vos filtres.';
 
   @override
-  String get search_location => 'Search location';
+  String get search_location => 'Rechercher un lieu';
 
   @override
   String no_servers_match_query(String query) {
-    return 'No servers match \"$query\"';
+    return 'Aucun serveur ne correspond à « $query »';
   }
 
   @override
-  String get use_custom_url_instead => 'Use custom URL instead';
+  String get use_custom_url_instead => 'Utiliser plutôt une URL personnalisée';
 
   @override
-  String get reset_elevation_data => 'Reset elevation data';
+  String get reset_elevation_data => 'Réinitialiser les données d\'altitude';
 
   @override
-  String get select_instance => 'Select Instance';
+  String get select_instance => 'Sélectionner une instance';
 
   @override
-  String get enter_server_url_hint => 'Enter server URL (e.g. wanderer.to)';
+  String get enter_server_url_hint =>
+      'Saisissez l\'URL du serveur (ex. : wanderer.to)';
 
   @override
-  String get last_used => 'Last used';
+  String get last_used => 'Dernière utilisation';
 
   @override
-  String get community_instances => 'Community instances';
+  String get community_instances => 'Instances de la communauté';
 
   @override
-  String get search_library => 'Search library…';
+  String get search_library => 'Rechercher dans la bibliothèque…';
 
   @override
   String language_and_units(String language, String units) {
-    return '$language & $units';
+    return '$language et $units';
   }
 
   @override
   String get edit_route => 'Modifier l\'itinéraire';
 
   @override
-  String get undo => 'Undo';
+  String get undo => 'Annuler';
 
   @override
-  String get redo => 'Redo';
+  String get redo => 'Rétablir';
 
   @override
-  String get bold => 'Bold';
+  String get bold => 'Gras';
 
   @override
-  String get italic => 'Italic';
+  String get italic => 'Italique';
 
   @override
-  String get underline => 'Underline';
+  String get underline => 'Souligné';
 
   @override
-  String get bullet_list => 'Bullet list';
+  String get bullet_list => 'Liste à puces';
 
   @override
   String get mention_someone => 'Mention someone';
 
   @override
-  String get ordered_list => 'Ordered list';
+  String get ordered_list => 'Liste numérotée';
 
   @override
-  String get blockquote => 'Blockquote';
+  String get blockquote => 'Citation';
 
   @override
-  String get library => 'Library';
+  String get library => 'Bibliothèque';
 
   @override
-  String get settings_offline_regions_title => 'Offline Maps/Regions';
+  String get settings_offline_regions_title => 'Cartes et régions hors ligne';
 
   @override
-  String get regions_search_hint => 'Search regions';
+  String get regions_search_hint => 'Rechercher des régions';
 
   @override
-  String get regions_dem_toggle_label => 'Download elevation data (DEM)';
+  String get regions_dem_toggle_label =>
+      'Télécharger les données d\'altitude (MNT)';
 
   @override
   String get regions_dem_toggle_caption =>
-      'Adds hillshading; increases download size';
+      'Ajoute l\'ombrage du relief ; augmente la taille du téléchargement';
 
   @override
-  String get regions_update_available => 'Update available';
+  String get regions_update_available => 'Mise à jour disponible';
 
   @override
-  String get regions_update_action => 'Update';
+  String get regions_update_action => 'Mettre à jour';
 
   @override
-  String get regions_retry => 'Retry';
+  String get regions_retry => 'Réessayer';
 
   @override
-  String get regions_not_yet_available => 'Not yet available';
+  String get regions_not_yet_available => 'Pas encore disponible';
 
   @override
-  String get regions_build_failed => 'Build failed';
+  String get regions_build_failed => 'Échec de la génération';
 
   @override
   String regions_delete_confirm_title(String name) {
-    return 'Delete $name?';
+    return 'Supprimer $name ?';
   }
 
   @override
   String get regions_delete_confirm_body =>
-      'This removes the downloaded map and elevation data for this region. You\'ll need to download it again to use it offline.';
+      'Cette action supprime la carte et les données d\'altitude téléchargées pour cette région. Vous devrez les télécharger à nouveau pour les utiliser hors ligne.';
 
   @override
-  String get regions_delete_confirm_action => 'Delete';
+  String get regions_delete_confirm_action => 'Supprimer';
 
   @override
   String regions_disk_usage_summary(String size, num count) {
-    return '$size used across $count downloaded region(s)';
+    return '$size utilisés pour $count région(s) téléchargée(s)';
   }
 
   @override
-  String get regions_empty_search_title => 'No matching regions';
+  String get regions_empty_search_title => 'Aucune région correspondante';
 
   @override
-  String get regions_empty_search_body => 'Try a different search term.';
+  String get regions_empty_search_body =>
+      'Essayez un autre terme de recherche.';
 
   @override
-  String get regions_empty_catalog_title => 'No offline regions available';
+  String get regions_empty_catalog_title =>
+      'Aucune région hors ligne disponible';
 
   @override
   String get regions_empty_catalog_body =>
-      'Ask your Wanderer instance administrator to configure downloadable regions.';
+      'Demandez à l\'administrateur de votre instance Wanderer de configurer des régions à télécharger.';
 
   @override
-  String get regions_vector_tile_title => 'Vector';
+  String get regions_vector_tile_title => 'Carte vectorielle';
 
   @override
-  String get regions_dem_tile_title => 'Elevation data';
+  String get regions_dem_tile_title => 'Données d\'altitude';
 
   @override
-  String get regions_download_failed => 'Download failed';
+  String get regions_download_failed => 'Échec du téléchargement';
 
   @override
-  String get regions_dem_locked_subtitle => 'Download map data first';
+  String get regions_dem_locked_subtitle =>
+      'Téléchargez d\'abord les données de la carte';
 
   @override
-  String get regions_offline_unavailable_title => 'Can\'t load regions';
+  String get regions_offline_unavailable_title =>
+      'Impossible de charger les régions';
 
   @override
   String get regions_offline_unavailable_body =>
-      'Connect to the internet to browse and manage downloadable regions.';
+      'Connectez-vous à Internet pour parcourir et gérer les régions à télécharger.';
 
   @override
-  String get regions_map_geometry_failed => 'Could not load region outline';
+  String get regions_map_geometry_failed =>
+      'Impossible de charger le contour de la région';
 
   @override
-  String get regions_map_back_label => 'Back to regions';
+  String get regions_map_back_label => 'Retour aux régions';
 
   @override
   String regions_group_expand_label(String name) {
-    return 'Expand $name';
+    return 'Déplier $name';
   }
 
   @override
   String regions_group_collapse_label(String name) {
-    return 'Collapse $name';
+    return 'Replier $name';
   }
 
   @override
-  String get offline_title => 'You\'re offline';
+  String get offline_title => 'Vous êtes hors ligne';
 
   @override
-  String get offline_try_again => 'Try again';
+  String get offline_try_again => 'Réessayer';
 
   @override
   String get offline_map_body =>
-      'Connect to the internet to load the map. Downloaded trails are still available.';
+      'Connectez-vous à Internet pour charger la carte. Les itinéraires téléchargés restent disponibles.';
 
   @override
-  String get offline_list_body => 'Connect to the internet to load lists.';
+  String get offline_list_body =>
+      'Connectez-vous à Internet pour charger les listes.';
 
   @override
   String get offline_profile_body =>
-      'Connect to the internet to load your full profile.';
+      'Connectez-vous à Internet pour charger votre profil complet.';
 
   @override
   String get offline_settings_banner =>
-      'You\'re offline. Settings are read-only until you reconnect.';
+      'Vous êtes hors ligne. Les paramètres sont en lecture seule jusqu\'à votre reconnexion.';
 
   @override
   String get offline_action_unavailable =>
-      'You\'re offline — try again once you\'re back online.';
+      'Vous êtes hors ligne. Réessayez une fois de nouveau en ligne.';
 
   @override
   String get offline_categories_body =>
-      'Connect to the internet to manage categories.';
+      'Connectez-vous à Internet pour gérer les catégories.';
 
   @override
   String get offline_trail_search_body =>
-      'Connect to the internet to search for trails. Downloaded trails are still available.';
+      'Connectez-vous à Internet pour rechercher des itinéraires. Les itinéraires téléchargés restent disponibles.';
 
   @override
-  String get selected_location => 'Selected location';
+  String get selected_location => 'Lieu sélectionné';
 
   @override
   String distance_from_your_location(String distance) {
-    return '$distance from your location';
+    return 'À $distance de votre position';
   }
 
   @override
-  String get plan_route_from_here => 'Plan route from here';
+  String get plan_route_from_here => 'Planifier un itinéraire depuis ici';
 
   @override
-  String get recent_searches => 'Recent searches';
+  String get recent_searches => 'Recherches récentes';
 
   @override
-  String get clear_search_history => 'Clear search history';
+  String get clear_search_history => 'Effacer l\'historique de recherche';
 
   @override
-  String get clear_search_history_confirm => 'Remove all recent searches?';
+  String get clear_search_history_confirm =>
+      'Supprimer toutes les recherches récentes ?';
 
   @override
   String get destination => 'Destination';
 
   @override
-  String get show_track => 'Show track';
+  String get show_track => 'Afficher l\'itinéraire';
 
   @override
   String get add_comment => 'Add a comment';

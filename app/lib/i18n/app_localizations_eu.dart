@@ -13,36 +13,37 @@ class AppLocalizationsEu extends AppLocalizations {
   String get about => 'Honi buruz';
 
   @override
-  String get about_changelog => 'What\'s new';
+  String get about_changelog => 'Berriak';
 
   @override
-  String get about_discord_subtitle => 'Chat with the community';
+  String get about_discord_subtitle => 'Komunitatearekin hitz egin';
 
   @override
-  String get about_github_subtitle => 'Source code, issues and contributions';
+  String get about_github_subtitle =>
+      'Iturburu kodea, jaulkipenak eta ekarpenak';
 
   @override
-  String get about_license => 'License';
+  String get about_license => 'Lizentzia';
 
   @override
-  String get about_licenses => 'Open source licenses';
+  String get about_licenses => 'Kode irekiko lizentziak';
 
   @override
-  String get about_privacy_policy => 'Privacy policy';
+  String get about_privacy_policy => 'Pribatutasun politika';
 
   @override
-  String get about_report_bug => 'Report a bug';
+  String get about_report_bug => 'Programazio errore baten berri ematea';
 
   @override
   String about_version(String version) {
-    return 'Version $version';
+    return '$version bertsioa';
   }
 
   @override
-  String get appearance => 'Appearance';
+  String get appearance => 'Itxura';
 
   @override
-  String get account => 'Account';
+  String get account => 'Kontua';
 
   @override
   String get account_delete_confirm =>
@@ -64,7 +65,7 @@ class AppLocalizationsEu extends AppLocalizations {
   String get after => 'Ondoren';
 
   @override
-  String get all => 'All';
+  String get all => 'Dena';
 
   @override
   String get altitude => 'Altuera';
@@ -77,13 +78,13 @@ class AppLocalizationsEu extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Permissions → Location and choose \"Allow all the time\".';
+      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
 
   @override
-  String get background_location_confirm => 'Open settings';
+  String get background_location_confirm => 'Ireki ezarpenak';
 
   @override
-  String get background_location_title => 'Keep recording in the background';
+  String get background_location_title => 'Segi grabatzen atzeko planoan';
 
   @override
   String get basic_info => 'Oinarrizko informazioa';
@@ -98,10 +99,11 @@ class AppLocalizationsEu extends AppLocalizations {
   String get cancel => 'Utzi';
 
   @override
-  String get discard => 'Discard';
+  String get discard => 'Baztertu';
 
   @override
-  String get discard_trail_confirm => 'Discard this trail and its changes?';
+  String get discard_trail_confirm =>
+      'Baztertu ibilbide hau eta bere aldaketak?';
 
   @override
   String card(num n) {
@@ -154,23 +156,23 @@ class AppLocalizationsEu extends AppLocalizations {
 
   @override
   String get couldnt_start_navigation =>
-      'Couldn\'t start navigation. Check your connection and try again.';
+      'Nabigazioa ezin izan da hasi. Konprobatu zure konexioa eta saiatu berriro.';
 
   @override
   String get location_services_disabled =>
-      'Location services are disabled. Please enable GPS to use navigation.';
+      'Kokapen-zerbitzuak desaktibatuta daude. Mesedez, gaitu GPSa nabigazioa erabiltzeko.';
 
   @override
   String get location_permission_denied =>
-      'Location permission is required for navigation.';
+      'Kokapen-baimena behar da nabigatzeko.';
 
   @override
   String get location_permission_permanently_denied =>
-      'Location permission is permanently denied. Please enable it in Settings.';
+      'Kokapen-baimena betiko ukatuta geratzen da. Mesedez, aktibatu Ezarpenak atalean.';
 
   @override
   String get location_unavailable =>
-      'Unable to determine your location. Please try again.';
+      'Ezin izan da zure kokapena zehaztu. Mesedez, saiatu berriro.';
 
   @override
   String get copy_link => 'Kopiatu Lotura';
@@ -194,10 +196,10 @@ class AppLocalizationsEu extends AppLocalizations {
   String get delete => 'Ezabatu';
 
   @override
-  String get not_now => 'Not now';
+  String get not_now => 'Orain ez';
 
   @override
-  String get open => 'Open';
+  String get open => 'Ireki';
 
   @override
   String get delete_account => 'Ezabako kontua';
@@ -208,15 +210,15 @@ class AppLocalizationsEu extends AppLocalizations {
 
   @override
   String get delete_blocked_while_uploading =>
-      'This trail is uploading right now. Wait for the upload to finish, then try again.';
+      'Ibilbide hau igotzen ari da une honetan. Itxaron igoera amaitu arte, eta saiatu berriro.';
 
   @override
   String get delete_unsynced_trail_confirm =>
-      'Delete this trail? It hasn\'t been uploaded yet, so this can\'t be undone.';
+      'Ibilbide hau ezabatu? Oraindik ez da igo, beraz, hau ezin da desegin.';
 
   @override
   String get delete_needs_connection =>
-      'This trail is already on the server. Connect to the internet to delete it.';
+      'Ibilbide hau jadanik zerbitzarian dago. Internetera konektatu, ezabatzeko.';
 
   @override
   String get description => 'Deskribapena';
@@ -247,7 +249,7 @@ class AppLocalizationsEu extends AppLocalizations {
 
   @override
   String get edit_needs_connection =>
-      'Editing works on the server copy of this trail. Connect to the internet to edit it.';
+      'Bidexka honen kopia zerbitzarian editatzen da. Konektatu Internetera editatzeko.';
 
   @override
   String get edit_waypoint => 'Editatu bidepuntua';
@@ -266,7 +268,7 @@ class AppLocalizationsEu extends AppLocalizations {
       'There is no usable terrain data for this track. Nothing was changed.';
 
   @override
-  String get elevation_profile => 'Elevation Profile';
+  String get elevation_profile => 'Altuera Profila';
 
   @override
   String get elevation_update_failed =>
@@ -279,19 +281,19 @@ class AppLocalizationsEu extends AppLocalizations {
   String get email => 'Eposta';
 
   @override
-  String get email_not_unique => 'This email address is already in use.';
+  String get email_not_unique => 'Posta-elektroniko hau erabilita dago.';
 
   @override
   String get email_updated => 'Eposta eguneratuta';
 
   @override
-  String get error_deleting_trail => 'Error deleting trail';
+  String get error_deleting_trail => 'Errorea ibilbidea ezabatzean';
 
   @override
   String get error_reading_file => 'Errorea fitxategia irakurtzean';
 
   @override
-  String get error_saving_settings => 'Error saving settings';
+  String get error_saving_settings => 'Errorea ezarpenak gordetzean';
 
   @override
   String get error_saving_trail => 'Errorea ibilbidea gordetzean';
@@ -303,20 +305,20 @@ class AppLocalizationsEu extends AppLocalizations {
   String get explore => 'Arakatu';
 
   @override
-  String get exit_navigation => 'Exit';
+  String get exit_navigation => 'Irten';
 
   @override
   String get stop_navigation_confirm =>
       'Stop navigation and return to the trail?';
 
   @override
-  String get stop_recording => 'Stop recording';
+  String get stop_recording => 'Grabazioa gelditu';
 
   @override
-  String get stop_recording_confirm => 'Stop recording?';
+  String get stop_recording_confirm => 'Grabazioa gelditu?';
 
   @override
-  String get search_this_area => 'Search this area';
+  String get search_this_area => 'Eremu hau bilatu';
 
   @override
   String get filter_category_deselect_hint =>
@@ -326,14 +328,14 @@ class AppLocalizationsEu extends AppLocalizations {
   String get filter_tags => 'Iragazi etiketak';
 
   @override
-  String get filter_trails => 'Filter trails';
+  String get filter_trails => 'Iragazi ibilbideak';
 
   @override
   String get finish => 'Amaiera';
 
   @override
   String get finish_disabled_hint =>
-      'Add at least 2 anchors to finish your route.';
+      'Gehitu gutxienez 2 aingura zure ibilbidea amaitzeko.';
 
   @override
   String get follow => 'Jarraitu';
@@ -409,16 +411,16 @@ class AppLocalizationsEu extends AppLocalizations {
   String get location => 'Kokalekua';
 
   @override
-  String get locations => 'Locations';
+  String get locations => 'Kokalekua';
 
   @override
-  String get center_on_my_location => 'Center on my location';
+  String get center_on_my_location => 'Zentroa nire kokapenean';
 
   @override
   String get location_tracking_notification_title => 'wanderer';
 
   @override
-  String get location_tracking_notification_text => 'Recording your trail';
+  String get location_tracking_notification_text => 'Zure ibilbidea grabatzen';
 
   @override
   String location_tracking_notification_text_navigating(String trail) {
@@ -487,7 +489,7 @@ class AppLocalizationsEu extends AppLocalizations {
   String get name => 'Izena';
 
   @override
-  String get navigate => 'Navigate';
+  String get navigate => 'Nabigatu';
 
   @override
   String get new_password => 'Pasahitz berria';
@@ -506,14 +508,14 @@ class AppLocalizationsEu extends AppLocalizations {
       'Draw a new route on the map, waypoint by waypoint.';
 
   @override
-  String get trail_source_record => 'Record trail';
+  String get trail_source_record => 'Ibilbidea grabatu';
 
   @override
   String get trail_source_record_description =>
       'Track your live coordinates and log your journey in real-time.';
 
   @override
-  String get trail_source_import => 'Import file';
+  String get trail_source_import => 'Inportatu fitxategia';
 
   @override
   String get trail_source_import_description =>
@@ -912,20 +914,20 @@ class AppLocalizationsEu extends AppLocalizations {
       'Update elevation with terrain data';
 
   @override
-  String get users => 'Users';
+  String get users => 'Erabiltzaileak';
 
   @override
   String get username => 'Erabiltzaile-izena';
 
   @override
   String get username_not_unique =>
-      'This username is already taken. Please try another.';
+      'Erabiltzaile-izen hau dagoeneko hartuta dago. Mesedez, saiatu beste bat.';
 
   @override
   String get visibilty_status => 'Ikuspen-egoera';
 
   @override
-  String get web => 'Web';
+  String get web => 'App and web';
 
   @override
   String waypoints(num n) {
@@ -939,7 +941,7 @@ class AppLocalizationsEu extends AppLocalizations {
   }
 
   @override
-  String get welcome_to => 'Welcome to';
+  String get welcome_to => 'Ongi etorri';
 
   @override
   String get wrong_username_or_password =>
