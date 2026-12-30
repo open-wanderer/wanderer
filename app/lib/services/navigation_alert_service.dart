@@ -14,6 +14,8 @@ class NavigationAlertService {
   static const _offRouteChannelId = 'off_route';
   static const _arrivalId = 44;
   static const _arrivalChannelId = 'arrival';
+  static const _turnId = 45;
+  static const _turnChannelId = 'turn_cues';
 
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
@@ -48,9 +50,19 @@ class NavigationAlertService {
     required String channelName,
   }) => _show(_arrivalId, _arrivalChannelId, channelName, title, body);
 
+  /// Replaces the cue for an earlier turn.
+  Future<void> showTurn({
+    required String title,
+    required String body,
+    required String channelName,
+  }) => _show(_turnId, _turnChannelId, channelName, title, body);
+
+  Future<void> clearTurn() => _clear(_turnId);
+
   Future<void> clearAll() async {
     await _clear(_offRouteId);
     await _clear(_arrivalId);
+    await _clear(_turnId);
   }
 
   Future<void> _show(

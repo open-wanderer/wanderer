@@ -1806,4 +1806,16 @@ class AppLocalizationsNo extends AppLocalizations {
   @override
   String get arrival_alert_description =>
       'Vibrates and shows a message when you reach the end of the trail while navigating.';
+
+  @override
+  String get turn_cues => 'Turn cues';
+
+  @override
+  String get turn_cues_description =>
+      'Vibrates and shows a message shortly before a turn while navigating.';
+
+  @override
+  String turn_cue_then(String distance, String instruction) {
+    return 'Then, after $distance: $instruction';
+  }
 }

@@ -19,11 +19,20 @@ class _FakeSettings extends LocalSettingsNotifier {
   Future<void> setArrivalAlertEnabled(bool enabled) async {
     state = LocalSettingsEntity(arrivalAlertDisabled: !enabled);
   }
+
+  @override
+  Future<void> setTurnCuesEnabled(bool enabled) async {
+    state = LocalSettingsEntity(turnCuesEnabled: enabled);
+  }
 }
 
 void main() {
-  for (final title in ['Off-route alert', 'Arrival alert']) {
-    testWidgets('$title is on by default and can be switched off', (
+  for (final (title, byDefault) in [
+    ('Off-route alert', true),
+    ('Arrival alert', true),
+    ('Turn cues', false),
+  ]) {
+    testWidgets('$title is ${byDefault ? 'on' : 'off'} by default', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -41,12 +50,15 @@ void main() {
       bool isOn(String title) => tester
           .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, title))
           .value;
-      expect(isOn(title), isTrue);
+      expect(isOn(title), byDefault);
 
       await tester.tap(find.text(title));
       await tester.pump();
+      expect(isOn(title), !byDefault);
+      // The others keep their defaults.
       expect(isOn('Off-route alert'), title != 'Off-route alert');
       expect(isOn('Arrival alert'), title != 'Arrival alert');
+      expect(isOn('Turn cues'), title == 'Turn cues');
     });
   }
 }

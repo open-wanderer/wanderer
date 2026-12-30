@@ -48,6 +48,17 @@ void main() {
     expect(calls, ['left 100', 'returned', 'left 120']);
   });
 
+  test('knows whether the user is on the trail with the alert switched off', () {
+    enabled = false;
+    beside(100);
+    expect(alert.isOnTrail, isFalse, reason: 'still on the way to it');
+    beside(0);
+    expect(alert.isOnTrail, isTrue);
+    beside(100);
+    expect(alert.isOnTrail, isFalse);
+    expect(calls, isEmpty);
+  });
+
   test('does not alert while paused, but once resumed off the trail', () {
     beside(0);
     beside(100, paused: true);

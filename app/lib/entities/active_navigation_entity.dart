@@ -47,6 +47,10 @@ class ActiveNavigationEntity {
   /// Whether the user closed the message that they have arrived.
   bool arrivalDismissed;
 
+  /// The last maneuver announced by a turn cue, so that a restart does not
+  /// announce it again. Null before the first.
+  int? lastCuedManeuverIndex;
+
   /// The traveled points (`NavigationState.breadcrumb`), encoded via
   /// `PolylineUtil.encode`/`.decode`. Shared/session-agnostic field — for a
   /// future `rec` session this would be the primary payload.
@@ -108,6 +112,7 @@ class ActiveNavigationEntity {
     this.recordingCosting,
     this.currentManeuverIndex,
     this.arrivalDismissed = false,
+    this.lastCuedManeuverIndex,
     this.breadcrumbPolyline,
     this.elevations,
     this.timestampsUtc,

@@ -26,6 +26,10 @@ class OffRouteAlert {
   ValueListenable<double?> get distanceMeters => _distanceMeters;
   final _distanceMeters = ValueNotifier<double?>(null);
 
+  /// Whether the user has reached the trail and not left it since, even with the
+  /// alert switched off.
+  bool get isOnTrail => _detector.hasReachedTrail && !_detector.isOffRoute;
+
   bool _stopped = false;
 
   void onPosition(
