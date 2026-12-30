@@ -91,7 +91,7 @@ flutter gen-l10n
 
 This also refreshes [`lib/i18n/untranslated_messages.json`](lib/i18n/untranslated_messages.json), a committed report of strings that are still English-only in other locales. Commit it with your change, so a growing gap shows up in the diff.
 
-When Crowdin syncs, check the `@@locale` value of each ARB file: Crowdin writes regional codes (`es-ES`, `pt-PT`, `zh-CN`) that `gen-l10n` rejects. Reset them to the bare language code (`es`, `pt`, `zh`).
+Do not add an `@@locale` line to `app_en.arb`. `gen-l10n` takes the language from the file name, and with the line in the source file Crowdin writes regional codes (`es-ES`, `pt-PT`, `zh-CN`) into the translations, which `gen-l10n` rejects. If a sync still brings such a code in, remove the `@@locale` line from that file.
 
 ## Testing
 
