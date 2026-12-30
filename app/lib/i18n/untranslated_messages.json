@@ -165,6 +165,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -336,6 +337,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -539,6 +541,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -710,6 +713,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -881,6 +885,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -1052,6 +1057,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -1223,6 +1229,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -1394,6 +1401,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -1565,6 +1573,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -1736,6 +1745,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -1907,6 +1917,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -2078,6 +2089,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"
@@ -2249,6 +2261,7 @@
     "off_route_alert_description",
     "arrival_alert",
     "arrival_alert_description",
+    "distance_to_end",
     "turn_cues",
     "turn_cues_description",
     "turn_cue_then"

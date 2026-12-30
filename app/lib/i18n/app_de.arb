@@ -809,6 +809,7 @@
   "off_route_alert_description": "Vibriert und zeigt eine Meldung, wenn du während der Navigation die Route verlässt.",
   "arrival_alert": "Hinweis bei Ankunft",
   "arrival_alert_description": "Vibriert und zeigt eine Meldung, wenn du während der Navigation das Ende der Route erreichst.",
+  "distance_to_end": "Bis zum Ziel",
   "turn_cues": "Abbiegehinweise",
   "turn_cues_description": "Vibriert und zeigt eine Meldung kurz vor dem Abbiegen während der Navigation.",
   "turn_cue_then": "Nach weiteren {distance}: {instruction}",

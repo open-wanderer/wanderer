@@ -16,6 +16,8 @@ class TrackPositionMatcher {
     required List<Geographic> shape,
     required List<double> cumulativeMeters,
     this.onTrackThresholdMeters = 50.0,
+    double? initialMeters,
+    bool covered = false,
   }) : assert(
          shape.length == cumulativeMeters.length,
          'shape and cumulativeMeters must be the same length',
@@ -25,10 +27,15 @@ class TrackPositionMatcher {
        _matcher = RouteMapMatcher(
          shape: shape,
          shapeCumulativeMeters: cumulativeMeters,
+         initialAlongTrackMeters: initialMeters,
+         covered: covered,
        );
 
   final List<Geographic> _shape;
   final List<double> _cumulative;
+
+  /// Length of the whole track.
+  double get totalMeters => _cumulative.isEmpty ? 0 : _cumulative.last;
   final RouteMapMatcher _matcher;
 
   /// Distance (metres) from a fix to the point the matcher committed to,
@@ -81,8 +88,7 @@ class TrackPositionMatcher {
     final segLen = _cumulative[i + 1] - _cumulative[i];
     if (segLen <= 0) return _shape[i];
     final t = ((alongTrackMeters - _cumulative[i]) / segLen).clamp(0.0, 1.0);
-    return SphericalGreatCircle(
-      _shape[i],
-    ).intermediatePointTo(_shape[i + 1], fraction: t);
+    return SphericalGreatCircle(_shape[i])
+        .intermediatePointTo(_shape[i + 1], fraction: t);
   }
 }

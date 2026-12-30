@@ -74,6 +74,7 @@ import 'package:wanderer/services/rest_detector.dart';
 import 'package:wanderer/services/tracelet_position_source.dart';
 import 'package:wanderer/services/turn_cues.dart';
 import 'package:wanderer/actions/import_trail_file.dart';
+import 'package:wanderer/util/route/remaining_distance.dart';
 import 'package:wanderer/util/route/valhalla.dart';
 import 'package:wanderer/util/trail/photo_waypoint_merge.dart';
 
@@ -406,8 +407,14 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   Future<void>? _photoCapture;
 
   static const _kSheetMinSize = 0.2;
-  static const _kSheetStatsSize = 0.3;
+  static const _kSheetRecordingStatsSize = 0.3;
+  static const _kSheetNavigationStatsSize = 0.38;
   static const _kSheetElevationSize = 0.45;
+
+  /// Navigating shows one more value than recording, in a second row.
+  double get _sheetStatsSize => widget.isRecording
+      ? _kSheetRecordingStatsSize
+      : _kSheetNavigationStatsSize;
 
   ml.MapController? _controller;
 
@@ -703,17 +710,20 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   /// Builds [_trackMatcher] from the navigated trail's [gpx], once, from the
   /// post-frame callback in [initState] — never from the per-fix hot path.
-  /// Uses [buildRawTrackPoints] (not the chart's 250-point thinning) so
-  /// switchbacks are not chord-cut, and the same raw `distanceM` axis the
-  /// chart plots on. Leaves [_trackMatcher] null (no live marker) when
-  /// [gpx] is absent or has fewer than 2 plottable points.
+  /// Leaves [_trackMatcher] null (no live marker, no distance to the end) when
+  /// [gpx] is absent or has no track.
   void _initTrackMatcher(Gpx? gpx) {
     if (gpx == null) return;
-    final raw = buildRawTrackPoints(gpx);
-    if (raw.length < 2) return;
-    _trackMatcher = TrackPositionMatcher(
-      shape: raw.map((p) => p.lonlat).toList(growable: false),
-      cumulativeMeters: raw.map((p) => p.distanceM).toList(growable: false),
+    final resumeSession = widget.resumeSession;
+    _trackMatcher = trackMatcherFor(
+      gpx,
+      route: widget.response,
+      resumed: resumeSession == null
+          ? null
+          : (
+              maneuverIndex: resumeSession.currentManeuverIndex ?? 0,
+              walkedMeters: resumeSession.distanceMeters,
+            ),
     );
   }
 
@@ -2230,7 +2240,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     final theme = Theme.of(context);
     final maxSize = _sheetAtElevationSize
         ? _kSheetElevationSize
-        : _kSheetStatsSize;
+        : _sheetStatsSize;
 
     return DraggableScrollableSheet(
       controller: _sheetController,
@@ -2314,11 +2324,15 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                 localizations.distance,
                 formatDistance(stats.distanceMeters, unit: unit),
               ),
-              _buildStatCell(
-                context,
-                localizations.elevation_gain,
-                formatElevation(stats.elevationGainMeters, unit: unit),
-              ),
+              if (widget.isRecording)
+                _buildElevationGainCell(context, localizations, stats, unit)
+              else
+                _buildDistanceToEndCell(
+                  context,
+                  localizations,
+                  trailAsync.value?.distance,
+                  unit,
+                ),
             ],
           ),
         ),
@@ -2329,7 +2343,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           builder: (ctx, child) {
             final targetSize = _showingElevation
                 ? _kSheetElevationSize
-                : _kSheetStatsSize;
+                : _sheetStatsSize;
             final t = _sheetController.isAttached
                 ? ((_sheetController.size - _kSheetMinSize) /
                           (targetSize - _kSheetMinSize))
@@ -2375,13 +2389,19 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         mainAxisSize: MainAxisSize.min,
         children: [
           const SizedBox(height: 12),
+          if (!widget.isRecording) ...[
+            Row(
+              children: [
+                _buildElevationGainCell(context, localizations, stats, unit),
+                _buildElevationLossCell(context, localizations, stats, unit),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
-              _buildStatCell(
-                context,
-                localizations.elevation_loss,
-                formatElevation(stats.elevationLossMeters, unit: unit),
-              ),
+              if (widget.isRecording)
+                _buildElevationLossCell(context, localizations, stats, unit),
               _buildStatCell(
                 context,
                 localizations.speed,
@@ -2399,31 +2419,85 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
   }
 
-  Widget _buildStatCell(BuildContext context, String label, String value) {
+  Widget _buildElevationGainCell(
+    BuildContext context,
+    AppLocalizations localizations,
+    NavigationStats stats,
+    String unit,
+  ) => _buildStatCell(
+    context,
+    localizations.elevation_gain,
+    formatElevation(stats.elevationGainMeters, unit: unit),
+  );
+
+  Widget _buildElevationLossCell(
+    BuildContext context,
+    AppLocalizations localizations,
+    NavigationStats stats,
+    String unit,
+  ) => _buildStatCell(
+    context,
+    localizations.elevation_loss,
+    formatElevation(stats.elevationLossMeters, unit: unit),
+  );
+
+  /// The distance left to the end of the trail; "–" while the user is off the
+  /// trail or their place on it is uncertain.
+  Widget _buildDistanceToEndCell(
+    BuildContext context,
+    AppLocalizations localizations,
+    double? trailMeters,
+    String unit,
+  ) => Expanded(
+    child: Consumer(
+      builder: (context, ref, _) {
+        final arrived = ref.watch(_navProviderInstance.select(_hasArrived));
+        return ValueListenableBuilder(
+          valueListenable: _liveTrackMeters,
+          builder: (context, alongMeters, _) {
+            final meters = remainingTrailMeters(
+              alongMeters: alongMeters,
+              trackMeters: _trackMatcher?.totalMeters,
+              trailMeters: trailMeters,
+              arrived: arrived,
+            );
+            return _buildStat(
+              context,
+              localizations.distance_to_end,
+              meters == null ? '–' : formatDistance(meters, unit: unit),
+            );
+          },
+        );
+      },
+    ),
+  );
+
+  Widget _buildStatCell(BuildContext context, String label, String value) =>
+      Expanded(child: _buildStat(context, label, value));
+
+  Widget _buildStat(BuildContext context, String label, String value) {
     final theme = Theme.of(context);
-    return Expanded(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
           ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
   }
 
@@ -2591,7 +2665,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           // sheet is never clamped mid-animation.
           setState(() => _showingElevation = false);
           _sheetController.animateTo(
-            _kSheetStatsSize,
+            _sheetStatsSize,
             duration: const Duration(milliseconds: 300),
             curve: Curves.easeInOut,
           );

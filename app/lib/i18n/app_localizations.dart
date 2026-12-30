@@ -3136,6 +3136,12 @@ abstract class AppLocalizations {
   /// **'Vibrates and shows a message when you reach the end of the trail while navigating.'**
   String get arrival_alert_description;
 
+  /// Label above the distance left to the end of the trail, on the navigation screen. Keep it short: a third of the screen's width.
+  ///
+  /// In en, this message translates to:
+  /// **'To the end'**
+  String get distance_to_end;
+
   /// No description provided for @turn_cues.
   ///
   /// In en, this message translates to:

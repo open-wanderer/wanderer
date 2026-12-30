@@ -1813,6 +1813,9 @@ class AppLocalizationsEu extends AppLocalizations {
       'Vibrates and shows a message when you reach the end of the trail while navigating.';
 
   @override
+  String get distance_to_end => 'To the end';
+
+  @override
   String get turn_cues => 'Turn cues';
 
   @override
