@@ -852,7 +852,7 @@
   "@clear_search_history_confirm": {
     "description": "Body of the dialog confirming that the whole search history is removed."
   },
-  "destination": "Destination",
+  "destination": "Ziel",
   "@destination": {
     "description": "Noun. Shown in the navigation banner after the last turn, when the next point is the end of the route. A countdown such as 'in 400 m' is shown below it."
   },
@@ -1125,5 +1125,47 @@
   "off_route_alert": "Warnung abseits der Route",
   "off_route_alert_description": "Vibriert und zeigt eine Meldung, wenn du während der Navigation die Route verlässt.",
   "arrival_alert": "Hinweis bei Ankunft",
-  "arrival_alert_description": "Vibriert und zeigt eine Meldung, wenn du während der Navigation das Ende der Route erreichst."
+  "arrival_alert_description": "Vibriert und zeigt eine Meldung, wenn du während der Navigation das Ende der Route erreichst.",
+  "distance_to_end": "Bis zum Ziel",
+  "@distance_to_end": {
+    "description": "Label above the distance left to the end of the trail, on the navigation screen. Keep it short: a third of the screen's width."
+  },
+  "maneuver_start": "Der Route folgen",
+  "@maneuver_start": {
+    "description": "This and the other maneuver_ texts are directions shown on the navigation screen and in notifications, on foot and by bike, for example 'Turn right'. Short, without a full stop. English users never see these texts: they get the server's English, which also names the street. Leave a text out rather than copying the English one."
+  },
+  "maneuver_straight": "Geradeaus weiter",
+  "maneuver_slight_right": "Leicht rechts abbiegen",
+  "maneuver_right": "Rechts abbiegen",
+  "maneuver_sharp_right": "Scharf rechts abbiegen",
+  "maneuver_u_turn": "Umkehren",
+  "maneuver_sharp_left": "Scharf links abbiegen",
+  "maneuver_left": "Links abbiegen",
+  "maneuver_slight_left": "Leicht links abbiegen",
+  "maneuver_ramp_right": "Rechts auf die Auffahrt",
+  "maneuver_ramp_left": "Links auf die Auffahrt",
+  "maneuver_exit_right": "Ausfahrt rechts nehmen",
+  "maneuver_exit_left": "Ausfahrt links nehmen",
+  "maneuver_keep_right": "Rechts halten",
+  "maneuver_keep_left": "Links halten",
+  "maneuver_enter_roundabout": "In den Kreisverkehr einfahren",
+  "maneuver_exit_roundabout": "Kreisverkehr verlassen",
+  "maneuver_ferry": "Fähre nehmen",
+  "maneuver_leave_ferry": "Fähre verlassen",
+  "maneuver_merge_right": "Rechts einordnen",
+  "maneuver_merge_left": "Links einordnen",
+  "turn_cues": "Abbiegehinweise",
+  "turn_cues_description": "Vibriert und zeigt eine Meldung kurz vor dem Abbiegen während der Navigation.",
+  "turn_cue_then": "Nach weiteren {distance}: {instruction}",
+  "@turn_cue_then": {
+    "description": "Second line of a turn notification, for the turn that follows: 'Then, after 45 m: Turn left.'",
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      },
+      "instruction": {
+        "type": "String"
+      }
+    }
+  }
 }
