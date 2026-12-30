@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre/maplibre.dart';
+import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/i18n/app_localizations_en.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/util/route/maneuver.dart';
 
@@ -11,6 +13,11 @@ NavigateManeuver _m(int type, [int shapeIndex = 0]) => NavigateManeuver(
   type: type,
 );
 
+/// A language without texts of its own gets the English ones.
+class _Untranslated extends AppLocalizationsEn {
+  _Untranslated() : super('xx');
+}
+
 /// A first maneuver plus [middle] types plus a final destination.
 List<NavigateManeuver> _route(
   List<int> middle, {
@@ -19,6 +26,65 @@ List<NavigateManeuver> _route(
 }) => [_m(first), for (final t in middle) _m(t), _m(last)];
 
 void main() {
+  group('maneuverText', () {
+    String text(int type, AppLocalizations localizations) =>
+        maneuverText(_m(type), localizations);
+    final german = lookupAppLocalizations(const Locale('de'));
+    final english = lookupAppLocalizations(const Locale('en'));
+
+    test('is German for every type that has an icon', () {
+      for (var type = 1; type <= 38; type++) {
+        final hasIcon =
+            type <= 8 || iconForManeuverType(type) != Icons.navigation;
+        expect(
+          text(type, german),
+          hasIcon ? isNot('m$type') : 'm$type',
+          reason: 'type $type',
+        );
+      }
+      expect(text(10, german), 'Rechts abbiegen');
+      expect(text(15, german), 'Links abbiegen');
+      expect(text(26, german), 'In den Kreisverkehr einfahren');
+    });
+
+    test('names the same side as the icon', () {
+      for (var type = 9; type <= 38; type++) {
+        final icon = iconForManeuverType(type);
+        // A turn around is the same either way.
+        if (icon == Icons.u_turn_left || icon == Icons.u_turn_right) continue;
+        final right = [
+          Icons.turn_slight_right,
+          Icons.turn_right,
+          Icons.turn_sharp_right,
+        ].contains(icon);
+        final left = [
+          Icons.turn_slight_left,
+          Icons.turn_left,
+          Icons.turn_sharp_left,
+        ].contains(icon);
+        final words = text(type, german).toLowerCase();
+        expect(words.contains('rechts'), right, reason: 'type $type');
+        expect(words.contains('links'), left, reason: 'type $type');
+      }
+    });
+
+    test('stays as the server words it in English', () {
+      for (var type = 0; type <= 40; type++) {
+        expect(text(type, english), 'm$type');
+      }
+    });
+
+    test('stays as it is for a type without words', () {
+      for (final type in [0, 25, 30, 36, 99]) {
+        expect(text(type, german), 'm$type');
+      }
+    });
+
+    test('stays as it is in a language without a translation', () {
+      expect(text(10, _Untranslated()), 'm10');
+    });
+  });
+
   group('isManeuverAction', () {
     test('turns, forks and untyped maneuvers in the middle are actions', () {
       for (final type in [0, 10, 15, 22, 26]) {

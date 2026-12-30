@@ -787,13 +787,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       final localizations = AppLocalizations.of(context)!;
       unawaited(
         _alerts.showTurn(
-          title: maneuver.instruction,
+          title: maneuverText(maneuver, localizations),
           body: [
             localizations.in_distance(formatDistance(meters, unit: unit)),
             if (then != null)
               localizations.turn_cue_then(
                 formatDistance(thenMeters, unit: unit),
-                then.instruction,
+                maneuverText(then, localizations),
               ),
           ].join('\n'),
           channelName: localizations.turn_cues,
@@ -2171,7 +2171,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // until the end of the route is reached.
     final instruction = safeIndex == maneuvers.length - 1
         ? localizations.destination
-        : maneuver.instruction;
+        : maneuverText(maneuver, localizations);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,

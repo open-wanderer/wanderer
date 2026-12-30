@@ -1426,7 +1426,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Alle letzten Suchanfragen entfernen?';
 
   @override
-  String get destination => 'Destination';
+  String get destination => 'Ziel';
 
   @override
   String get show_track => 'Show track';
@@ -1835,6 +1835,69 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get distance_to_end => 'Bis zum Ziel';
+
+  @override
+  String get maneuver_start => 'Der Route folgen';
+
+  @override
+  String get maneuver_straight => 'Geradeaus weiter';
+
+  @override
+  String get maneuver_slight_right => 'Leicht rechts abbiegen';
+
+  @override
+  String get maneuver_right => 'Rechts abbiegen';
+
+  @override
+  String get maneuver_sharp_right => 'Scharf rechts abbiegen';
+
+  @override
+  String get maneuver_u_turn => 'Umkehren';
+
+  @override
+  String get maneuver_sharp_left => 'Scharf links abbiegen';
+
+  @override
+  String get maneuver_left => 'Links abbiegen';
+
+  @override
+  String get maneuver_slight_left => 'Leicht links abbiegen';
+
+  @override
+  String get maneuver_ramp_right => 'Rechts auf die Auffahrt';
+
+  @override
+  String get maneuver_ramp_left => 'Links auf die Auffahrt';
+
+  @override
+  String get maneuver_exit_right => 'Ausfahrt rechts nehmen';
+
+  @override
+  String get maneuver_exit_left => 'Ausfahrt links nehmen';
+
+  @override
+  String get maneuver_keep_right => 'Rechts halten';
+
+  @override
+  String get maneuver_keep_left => 'Links halten';
+
+  @override
+  String get maneuver_enter_roundabout => 'In den Kreisverkehr einfahren';
+
+  @override
+  String get maneuver_exit_roundabout => 'Kreisverkehr verlassen';
+
+  @override
+  String get maneuver_ferry => 'Fähre nehmen';
+
+  @override
+  String get maneuver_leave_ferry => 'Fähre verlassen';
+
+  @override
+  String get maneuver_merge_right => 'Rechts einordnen';
+
+  @override
+  String get maneuver_merge_left => 'Links einordnen';
 
   @override
   String get turn_cues => 'Abbiegehinweise';
