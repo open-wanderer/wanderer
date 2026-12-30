@@ -8,6 +8,7 @@ import 'package:wanderer/components/base/platform_view_pop_guard.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/map/map_skeleton.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
+import 'package:wanderer/util/map/deliver_map_event.dart';
 
 /// A lightweight, trail-agnostic native MapLibre GL map host.
 ///
@@ -191,7 +192,11 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
         }
         _onStyleLoaded(style);
       },
-      onEvent: (event) => widget.onMapEvent?.call(event),
+      onEvent: (event) => deliverMapEvent(
+        this,
+        event,
+        (event) => widget.onMapEvent?.call(event),
+      ),
       layers: widget.layers ?? const [],
       children:
           widget.children ??
