@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:wanderer/services/notification_icon.dart';
 
 /// Notifications that have to reach a user whose phone is in a pocket.
 ///
@@ -69,7 +70,7 @@ class NavigationAlertService {
           android: AndroidNotificationDetails(
             channelId,
             channelName,
-            icon: 'ic_notification_icon',
+            icon: androidNotificationIcon,
             importance: Importance.high,
             priority: Priority.high,
             category: AndroidNotificationCategory.navigation,
@@ -100,7 +101,7 @@ class NavigationAlertService {
     if (_initialized) return;
     await _plugin.initialize(
       const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings(androidNotificationIcon),
         iOS: DarwinInitializationSettings(
           requestAlertPermission: false,
           requestBadgePermission: false,
