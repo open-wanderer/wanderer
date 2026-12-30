@@ -1834,6 +1834,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'Vibriert und zeigt eine Meldung, wenn du während der Navigation das Ende der Route erreichst.';
 
   @override
+  String get distance_to_end => 'Bis zum Ziel';
+
+  @override
   String get turn_cues => 'Abbiegehinweise';
 
   @override
