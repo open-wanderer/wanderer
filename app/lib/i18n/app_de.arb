@@ -1111,5 +1111,17 @@
         "description": "The number of photos taken during the recording or navigation"
       }
     }
-  }
+  },
+  "navigation": "Navigation",
+  "off_route_title": "Du hast die Route verlassen",
+  "off_route_distance": "Die Route ist {distance} entfernt",
+  "@off_route_distance": {
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "off_route_alert": "Warnung abseits der Route",
+  "off_route_alert_description": "Vibriert und zeigt eine Meldung, wenn du während der Navigation die Route verlässt."
 }
