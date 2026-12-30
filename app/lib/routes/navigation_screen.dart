@@ -25,6 +25,7 @@ import 'package:wanderer/components/map/location_marker_layer.dart';
 import 'package:wanderer/components/map/next_action_layer.dart';
 import 'package:wanderer/components/map/trail_layer.dart';
 import 'package:wanderer/components/map/trail_outline.dart';
+import 'package:wanderer/components/navigation/arrival_banner.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/components/trail/waypoint_sheet.dart';
 import 'package:wanderer/entities/active_navigation_entity.dart';
@@ -66,6 +67,7 @@ import 'package:wanderer/util/route/maneuver.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
 import 'package:wanderer/util/route/track_position_matcher.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
+import 'package:wanderer/services/arrival_alert.dart';
 import 'package:wanderer/services/navigation_alert_service.dart';
 import 'package:wanderer/services/off_route_alert.dart';
 import 'package:wanderer/services/rest_detector.dart';
@@ -279,6 +281,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// Null while recording without a trail, and until the trail has been read.
   OffRouteAlert? _offRouteAlert;
   final _alerts = NavigationAlertService();
+  late final ArrivalAlert _arrivalAlert;
+
+  /// Whether the user closed the message that they have arrived.
+  bool _arrivalDismissed = false;
 
   /// Latest on-track along-track metres for the elevation chart's live
   /// marker, null = off-track/unknown. A [ValueNotifier], like
@@ -530,6 +536,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       _paused = next.isPaused;
     });
 
+    _arrivalDismissed = resumeSession?.arrivalDismissed ?? false;
+    _arrivalAlert = ArrivalAlert(
+      alreadyArrived: _hasArrived(ref.read(_navProviderInstance)),
+      isEnabled: () => !ref.read(localSettingsProvider).arrivalAlertDisabled,
+      onArrived: _onArrived,
+    );
+
     if (resumeSession == null) {
       // Fresh session: clear any stale prior-trail row, then write an
       // initial zeroed row for this trail.
@@ -587,6 +600,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       if (!mounted) return;
       _initTrackMatcher(trail?.expand?.gpx);
       _initOffRouteAlert(trail?.expand?.gpx);
+      _prepareAlerts();
       if (trail == null) return;
       final name = trail.name;
       if (name.isEmpty) return;
@@ -654,6 +668,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         if (advanced) {
           if (_hasArrived(ref.read(_navProviderInstance))) {
             _offRouteAlert?.stop();
+            _arrivalAlert.onPosition(arrived: true, paused: _paused);
           }
           _persistNow();
         }
@@ -699,9 +714,34 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         onReturned: () => unawaited(_alerts.clearOffRoute()),
       );
     });
-    if (!ref.read(localSettingsProvider).offRouteAlertDisabled) {
-      unawaited(_alerts.prepare());
+  }
+
+  /// Asks for the notification permission, unless no alert can come anymore.
+  void _prepareAlerts() {
+    final settings = ref.read(localSettingsProvider);
+    if (settings.offRouteAlertDisabled && settings.arrivalAlertDisabled) return;
+    if (_hasArrived(ref.read(_navProviderInstance))) return;
+    unawaited(_alerts.prepare());
+  }
+
+  void _onArrived() {
+    if (_uiVisible) {
+      unawaited(HapticFeedback.vibrate());
+      return;
     }
+    final localizations = AppLocalizations.of(context)!;
+    unawaited(
+      _alerts.showArrival(
+        title: localizations.you_have_arrived,
+        body: localizations.reached_end_of_trail,
+        channelName: localizations.arrival_alert,
+      ),
+    );
+  }
+
+  void _dismissArrival() {
+    setState(() => _arrivalDismissed = true);
+    _persistNow();
   }
 
   void _onLeftTrail(double distanceMeters) {
@@ -945,7 +985,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       case AppLifecycleState.resumed:
         _uiVisible = true;
         // The banner takes over from here.
-        unawaited(_alerts.clearOffRoute());
+        unawaited(_alerts.clearAll());
         unawaited(_positionSource.setForeground(true));
         _startHeadingSub();
         _syncBearingFollowTicker();
@@ -993,7 +1033,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     _currentPosition.dispose();
     _liveTrackMeters.dispose();
     _offRouteAlert?.dispose();
-    unawaited(_alerts.clearOffRoute());
+    unawaited(_alerts.clearAll());
     _sheetController.dispose();
     _waypointSheetController.dispose();
     super.dispose();
@@ -1022,6 +1062,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       pendingPhotoLat: _pendingPhotoPosition?.lat,
       pendingPhotoLon: _pendingPhotoPosition?.lon,
       currentManeuverIndex: navState.currentManeuverIndex,
+      arrivalDismissed: _arrivalDismissed,
       breadcrumbPolyline: PolylineUtil.encode(
         navState.breadcrumb
             .map((wpt) => ml.Geographic(lon: wpt.lon!, lat: wpt.lat!))
@@ -1885,7 +1926,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                     ),
                   ),
 
-                  if (!widget.isRecording)
+                  if (!widget.isRecording && !(isArrived && _arrivalDismissed))
                     SafeArea(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
@@ -1985,7 +2026,12 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
         child: isArrived
-            ? _buildCompletionBannerContent(context, localizations)
+            ? ArrivalBanner(
+                onClose: _dismissArrival,
+                canSave: _hasSavableTrack(),
+                saving: _savingTrack,
+                onSave: () => _saveRecordedTrack(context),
+              )
             : ValueListenableBuilder(
                 valueListenable:
                     _offRouteAlert?.distanceMeters ?? _neverOffRoute,
@@ -2114,55 +2160,6 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
             Icons.cloud_off,
             color: Theme.of(context).colorScheme.onSurface,
             size: 20,
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildCompletionBannerContent(
-    BuildContext context,
-    AppLocalizations localizations,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            FaIcon(FontAwesomeIcons.circleCheck, color: Colors.greenAccent),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    localizations.you_have_arrived,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    localizations.reached_end_of_trail,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        if (_hasSavableTrack()) ...[
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _savingTrack ? null : () => _saveRecordedTrack(context),
-            icon: _savingTrack
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const FaIcon(FontAwesomeIcons.floppyDisk, size: 16),
-            label: Text(localizations.save_track),
           ),
         ],
       ],

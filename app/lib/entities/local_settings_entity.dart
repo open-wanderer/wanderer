@@ -52,6 +52,9 @@ class LocalSettingsEntity {
   /// the alert is on by default.
   bool offRouteAlertDisabled;
 
+  /// The same for the alert at the end of the trail.
+  bool arrivalAlertDisabled;
+
   LocalSettingsEntity({
     this.themeMode = 'system',
     this.backgroundLocationAsked = false,
@@ -61,5 +64,6 @@ class LocalSettingsEntity {
     this.demTileTemplate = '',
     this.recentServersJson = '',
     this.offRouteAlertDisabled = false,
+    this.arrivalAlertDisabled = false,
   });
 }

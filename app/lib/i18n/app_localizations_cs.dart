@@ -1816,4 +1816,11 @@ class AppLocalizationsCs extends AppLocalizations {
   @override
   String get off_route_alert_description =>
       'Vibrates and shows a message when you leave the trail while navigating.';
+
+  @override
+  String get arrival_alert => 'Arrival alert';
+
+  @override
+  String get arrival_alert_description =>
+      'Vibrates and shows a message when you reach the end of the trail while navigating.';
 }

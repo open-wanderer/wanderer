@@ -7,7 +7,12 @@ class MapMatchResult {
   const MapMatchResult({
     required this.alongTrackMeters,
     required this.shapeIndex,
+    this.restarted = false,
   });
+
+  /// Whether the matcher took back where it had placed the user, who is only
+  /// now beginning the route, see [RouteMapMatcher._startsOver].
+  final bool restarted;
 
   /// Committed along-track distance (metres) from the route start to the
   /// matched position.
@@ -58,11 +63,16 @@ class _Hypothesis {
 /// consecutive fixes before it's trusted — exactly the same evidence a
 /// genuine cross-country shortcut also produces, just confirmed over time
 /// instead of on the first fix.
+///
+/// On a round trip the end lies where the user starts. Its last metres are
+/// therefore left out until the user has followed a good part of the route, see
+/// [_covered].
 class RouteMapMatcher {
   RouteMapMatcher({
     required this._shape,
     required List<double> shapeCumulativeMeters,
     double? initialAlongTrackMeters,
+    this._covered = false,
     this.accuracyFloorMeters = 8.0,
     this.transitionSigmaMeters = 12.0,
     this.headingSigmaDegrees = 35.0,
@@ -113,8 +123,7 @@ class RouteMapMatcher {
 
   /// Search window (metres, from the route start) used only for the first
   /// fix of a session, when there's no prior position to measure movement
-  /// from. Also guards against a loop trail's near-trailhead endpoint
-  /// segment winning the very first fix.
+  /// from. See also [_preferStart].
   final double coldStartLookAheadMeters;
 
   /// Warm-update forward search window = `max(warmWindowFloorMeters,
@@ -195,6 +204,22 @@ class RouteMapMatcher {
 
   double get _totalLength => _cumulative.isEmpty ? 0.0 : _cumulative.last;
 
+  /// Whether the route ends about where it starts.
+  late final bool _isRoundTrip =
+      _shape.length >= 2 &&
+      SphericalGreatCircle(_shape.first).distanceTo(_shape.last) <= 100;
+
+  /// How much of a round trip the user has to follow before its end counts:
+  /// more than the way from a nearby car park along the last leg.
+  late final double _coverMeters = math.min(1000, _totalLength / 4);
+
+  /// How much of the end of a round trip is left out until then.
+  late final double _closingMeters = math.min(100, _totalLength / 5);
+
+  /// Whether the user has followed enough of the route for its end to count.
+  bool _covered;
+  double _followedMeters = 0;
+
   /// Feeds one GPS fix into the matcher and returns the newly committed
   /// match. [heading]/[headingAccuracy]/[speed]/[accuracy] are all optional;
   /// omitting them degrades to emission-by-cross-track-only, and disables
@@ -211,7 +236,13 @@ class RouteMapMatcher {
       return const MapMatchResult(alongTrackMeters: 0, shapeIndex: 0);
     }
 
-    final isFirstFix = _lastPos == null;
+    final restarted = _startsOver(pos);
+    if (restarted) {
+      _hypotheses = const [];
+      _followedMeters = 0;
+    }
+    final previousAtd = _committedAtd;
+    final isFirstFix = _lastPos == null || restarted;
     final groundDistance = isFirstFix
         ? 0.0
         : SphericalGreatCircle(_lastPos!).distanceTo(pos);
@@ -246,7 +277,9 @@ class RouteMapMatcher {
         math.max(0.0, baseAtd),
         math.min(_totalLength, baseAtd + coldStartLookAheadMeters),
       );
-      candidatesBysegment = {for (final c in candidates) c.segmentIndex: c};
+      candidatesBysegment = {
+        for (final c in _preferStart(candidates)) c.segmentIndex: c,
+      };
     } else {
       final normalWindow = (groundDistance * warmWindowFactor).clamp(
         warmWindowFloorMeters,
@@ -398,10 +431,63 @@ class RouteMapMatcher {
       _gateCommit(globalBest, plausibleStep, groundDistance);
     }
 
+    // An alternative on the first part can also win on its own.
+    final tookBack =
+        _isRoundTrip &&
+        !_covered &&
+        previousAtd > _coverMeters &&
+        _committedAtd <= _coverMeters &&
+        previousAtd - _committedAtd > backMarginMeters;
+
+    if (!isFirstFix) _follow(pos, _committedAtd - previousAtd, groundDistance);
+
     return MapMatchResult(
       alongTrackMeters: _committedAtd,
       shapeIndex: _committedSegmentIndex,
+      restarted: restarted || tookBack,
     );
+  }
+
+  /// Adds [advance] to what the user has followed, as far as they really moved
+  /// that far, on the route.
+  void _follow(Geographic pos, double advance, double groundDistance) {
+    if (_covered || !_isRoundTrip) return;
+    if (advance > 0 && _distanceToCommitted(pos) > _reachMeters) return;
+    _followedMeters = math.max(
+      0,
+      _followedMeters + math.min(advance, 2 * groundDistance + 10),
+    );
+    if (_followedMeters >= _coverMeters) _covered = true;
+  }
+
+  /// Whether [pos] shows that the user is only now beginning a round trip: they
+  /// are on its first part, while the matcher had placed them further along
+  /// without them having followed the route there. That happens on the way to
+  /// the trailhead beside a later leg, or after an inaccurate first position.
+  bool _startsOver(Geographic pos) =>
+      _lastPos != null &&
+      _isRoundTrip &&
+      !_covered &&
+      _committedAtd > _coverMeters &&
+      _distanceToCommitted(pos) > _reachMeters &&
+      _candidatesInWindow(
+        pos,
+        0,
+        _coverMeters,
+      ).any((c) => c.crossTrackMeters <= _reachMeters);
+
+  double get _reachMeters => offRouteCrossTrackThresholdMeters;
+
+  double _distanceToCommitted(Geographic pos) {
+    final i = _committedSegmentIndex;
+    final length = _cumulative[i + 1] - _cumulative[i];
+    final point = length <= 0
+        ? _shape[i]
+        : SphericalGreatCircle(_shape[i]).intermediatePointTo(
+            _shape[i + 1],
+            fraction: ((_committedAtd - _cumulative[i]) / length).clamp(0, 1),
+          );
+    return SphericalGreatCircle(point).distanceTo(pos);
   }
 
   /// Updates [_committedAtd]/[_committedSegmentIndex] from this fix's
@@ -471,6 +557,27 @@ class RouteMapMatcher {
     return bestMatch;
   }
 
+  /// Keeps a session that begins at the trailhead from beginning at the end of
+  /// a round trip, whose last metres lie in the same place: the user would be
+  /// told they have arrived before taking a step.
+  ///
+  /// When the start of the route is within reach, candidates on its second half
+  /// are left out.
+  List<_Candidate> _preferStart(List<_Candidate> candidates) {
+    // A resumed session.
+    if (_covered || _hypotheses.isNotEmpty) return candidates;
+    final startInReach = candidates.any(
+      (c) =>
+          c.alongTrackMeters <= offRouteCrossTrackThresholdMeters &&
+          c.crossTrackMeters <= offRouteCrossTrackThresholdMeters,
+    );
+    if (!startInReach) return candidates;
+    return [
+      for (final c in candidates)
+        if (c.alongTrackMeters <= _totalLength / 2) c,
+    ];
+  }
+
   int _shapeIndexForAlongTrack(double atd) {
     var idx = _lowerBound(_cumulative, atd);
     if (idx > 0) idx -= 1;
@@ -489,6 +596,10 @@ class RouteMapMatcher {
     var start = _lowerBound(_cumulative, minAtd);
     if (start > 0) start -= 1;
     start = start.clamp(0, _shape.length - 2).toInt();
+
+    final end = _isRoundTrip && !_covered
+        ? _totalLength - _closingMeters
+        : double.infinity;
 
     const metersPerDegree = 111320.0;
     final candidates = <_Candidate>[];
@@ -525,6 +636,7 @@ class RouteMapMatcher {
 
       final segmentMeters = SphericalGreatCircle(a).distanceTo(b);
       final atd = _cumulative[i] + t * segmentMeters;
+      if (atd > end) continue;
       final bearing = SphericalGreatCircle(a).initialBearingTo(b);
 
       candidates.add(

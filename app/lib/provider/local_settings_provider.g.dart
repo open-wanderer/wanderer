@@ -42,7 +42,7 @@ final class LocalSettingsNotifierProvider
 }
 
 String _$localSettingsNotifierHash() =>
-    r'd7eec237d685d1d5da56aa72e9180b4b5230d099';
+    r'0332917663a11ffe010077e16373d69d9bfb182e';
 
 abstract class _$LocalSettingsNotifier extends $Notifier<LocalSettingsEntity> {
   LocalSettingsEntity build();
