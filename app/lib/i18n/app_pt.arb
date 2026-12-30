@@ -1111,5 +1111,17 @@
         "description": "The number of photos taken during the recording or navigation"
       }
     }
-  }
+  },
+  "navigation": "Navigation",
+  "off_route_title": "You've left the trail",
+  "off_route_distance": "The trail is {distance} away",
+  "@off_route_distance": {
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "off_route_alert": "Off-route alert",
+  "off_route_alert_description": "Vibrates and shows a message when you leave the trail while navigating."
 }
