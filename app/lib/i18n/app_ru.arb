@@ -12,7 +12,7 @@
   "@about_discord_subtitle": {
     "description": "About screen: subtitle under the 'Discord' link."
   },
-  "about_github_subtitle": "Source code, issues and contributions",
+  "about_github_subtitle": "Исходный код, запросы и пулл-реквесты",
   "@about_github_subtitle": {
     "description": "About screen: subtitle under the 'GitHub' link."
   },
@@ -20,7 +20,7 @@
   "@about_license": {
     "description": "About screen: link to wanderer's own license on GitHub. Singular, as opposed to 'about_licenses' (the libraries' licenses)."
   },
-  "about_licenses": "Open source licenses",
+  "about_licenses": "Лицензии открытого ПО",
   "@about_licenses": {
     "description": "About screen: opens the list of licenses of the libraries the app uses."
   },
@@ -42,7 +42,7 @@
     }
   },
   "appearance": "Внешний вид",
-  "account": "Account",
+  "account": "Учётная запись",
   "account_delete_confirm": "Вы собираетесь удалить аккаунт. Все ваши треки также будут удалены. Продолжить?",
   "account_privacy": "Приватность аккаунта",
   "add_bio": "Рассказать о себе",
@@ -52,7 +52,7 @@
   "@after": {
     "description": "Used two ways. (1) Label above the date picker that filters for trails dated after the chosen day. (2) Prefixed to a distance on the waypoint sheet as 'After 2.4 km', meaning how far along the trail the waypoint sits. Pick wording that works for both a date and a distance."
   },
-  "all": "All",
+  "all": "Все",
   "@all": {
     "description": "Filter chip in global search meaning 'all result categories' (trails, lists, places and users together), as opposed to one specific category."
   },
@@ -64,7 +64,7 @@
   "average_speed": "Ср. скорость",
   "background_location_body": "wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".",
   "background_location_confirm": "Открыть настройки",
-  "background_location_title": "Keep recording in the background",
+  "background_location_title": "Продолжать запись в фоновом режиме",
   "basic_info": "Основная информация",
   "before": "До",
   "@before": {
@@ -75,8 +75,8 @@
     "description": "Byline preposition, rendered lowercase and immediately followed by a username: 'by alice'. Appears on trail cards, list cards and summit log entries. Not the standalone word 'by' in any other sense."
   },
   "cancel": "Отмена",
-  "discard": "Discard",
-  "discard_trail_confirm": "Discard this trail and its changes?",
+  "discard": "Сбросить",
+  "discard_trail_confirm": "Удалить этот маршрут и его изменения?",
   "card": "{n, plural, =1 {Карточка} other {Карточки}}",
   "@card": {
     "placeholders": {
@@ -104,11 +104,11 @@
   "completed": "Завершено",
   "completion_status": "Статус прохождения",
   "confirm_deletion": "Подтвердите удаление",
-  "couldnt_start_navigation": "Couldn't start navigation. Check your connection and try again.",
-  "location_services_disabled": "Location services are disabled. Please enable GPS to use navigation.",
-  "location_permission_denied": "Location permission is required for navigation.",
-  "location_permission_permanently_denied": "Location permission is permanently denied. Please enable it in Settings.",
-  "location_unavailable": "Unable to determine your location. Please try again.",
+  "couldnt_start_navigation": "Не удалось запустить навигацию. Проверьте подключение к интернету и повторите попытку.",
+  "location_services_disabled": "Службы геолокации отключены. Пожалуйста, включите GPS для использования навигации.",
+  "location_permission_denied": "Для работы навигации требуется разрешение геолокации.",
+  "location_permission_permanently_denied": "Доступ к геолокации заблокирован. Пожалуйста, включите его в настройках.",
+  "location_unavailable": "Не удалось определить ваше местоположение. Пожалуйста, попробуйте снова.",
   "copy_link": "Копировать ссылку",
   "create_waypoint": "Создать путевую точку",
   "creation_date": "Дата создания",
@@ -126,9 +126,9 @@
   },
   "delete_account": "Удалить аккаунт",
   "delete_trail_confirm": "Удалить этот трек? Действие необратимо.",
-  "delete_blocked_while_uploading": "This trail is uploading right now. Wait for the upload to finish, then try again.",
-  "delete_unsynced_trail_confirm": "Delete this trail? It hasn't been uploaded yet, so this can't be undone.",
-  "delete_needs_connection": "This trail is already on the server. Connect to the internet to delete it.",
+  "delete_blocked_while_uploading": "Этот маршрут загружается. Дождитесь завершения загрузки, а затем попробуйте снова.",
+  "delete_unsynced_trail_confirm": "Удалить этот маршрут? Он еще не был загружен, поэтому это действие нельзя отменить.",
+  "delete_needs_connection": "Этот маршрут уже находится на сервере. Подключитесь к интернету, чтобы удалить его.",
   "description": "Описание",
   "difficult": "Сложный",
   "difficulty": "Сложность",
