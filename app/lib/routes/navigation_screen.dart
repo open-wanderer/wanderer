@@ -65,6 +65,7 @@ import 'package:wanderer/util/route/maneuver.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
 import 'package:wanderer/util/route/track_position_matcher.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
+import 'package:wanderer/services/rest_detector.dart';
 import 'package:wanderer/services/tracelet_position_source.dart';
 import 'package:wanderer/actions/import_trail_file.dart';
 import 'package:wanderer/util/route/valhalla.dart';
@@ -159,11 +160,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   late final Stream<geo.Position> _positionStream;
   StreamSubscription<geo.Position>? _sub;
 
-  /// Drives `NavigationStatsNotifier.setStationary` from tracelet's native
-  /// speed-motion engine (via [TraceletPositionSource.isMovingStream]), so
-  /// the timer/GPS/stats auto-freeze while stationary and auto-resume on
-  /// motion.
-  StreamSubscription<bool>? _movingSub;
+  /// Drives `NavigationStatsNotifier.setStationary` from
+  /// [TraceletPositionSource.restStream], so the timer, the stats and the
+  /// recorded track freeze during a rest and resume by themselves.
+  StreamSubscription<RestChange>? _restSub;
 
   /// ObjectBox store, read once in [initState] — used to persist/clear the
   /// single active-session row via `active_navigation_store`.
@@ -524,11 +524,14 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
     _positionSource = TraceletPositionSource();
     _positionStream = _positionSource.stream;
-    // Couples tracelet's native speed-motion engine to the stats notifier:
-    // stationary → freeze timer/GPS-power/stats; moving → auto-resume. The
-    // notifier never computes motion itself, it only reacts to this stream.
-    _movingSub = _positionSource.isMovingStream.listen((moving) {
-      _statsNotifier.setStationary(!moving);
+    // Resting freezes the timer, the stats and the recorded track; walking on
+    // resumes them. The notifier never detects rests itself.
+    _restSub = _positionSource.restStream.listen((change) {
+      _statsNotifier.setStationary(
+        change.resting,
+        at: change.at,
+        positionsMissing: change.positionsMissing,
+      );
     });
     // AppLocalizations.of(context) isn't safe to call synchronously here —
     // inherited-widget dependencies aren't established until after the first
@@ -582,7 +585,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         // argument, which deep-walks the full route shape (see the
         // _navProviderInstance field docs).
         //
-        // Frozen (manually paused and/or tracelet-detected stationary) must
+        // Frozen (manually paused and/or resting) must
         // not append to the breadcrumb — that's the data persisted to disk
         // and exported as the saved trail's GPX. Maneuver-advance detection
         // is unrelated bookkeeping and must keep running even while frozen,
@@ -893,7 +896,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
-    _movingSub?.cancel();
+    _restSub?.cancel();
     _headingSub?.cancel();
     _persistTimer?.cancel();
     _positionAnimController.dispose();
@@ -2363,8 +2366,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   /// Dominant Pause/Resume, icon-only FAB — shared verbatim between nav mode
   /// (center slot) and recording mode (left slot). Reflects only the manual
-  /// [NavigationStats.isPaused] flag — isStationary (auto-freeze by
-  /// tracelet's motion engine) still freezes the timer/breadcrumb but must
+  /// [NavigationStats.isPaused] flag — isStationary (auto-freeze
+  /// during a rest) still freezes the timer/breadcrumb but must
   /// not flip this button to its "paused" state, since the user never asked
   /// to pause and onPressed always toggles the manual flag regardless of
   /// isStationary.

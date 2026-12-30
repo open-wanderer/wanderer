@@ -5,6 +5,7 @@ import 'package:tracelet/tracelet.dart' as tl;
 import 'package:wanderer/entities/active_navigation_entity.dart';
 import 'package:wanderer/provider/navigation_stats_provider.dart'
     show NavigationStatsNotifier;
+import 'package:wanderer/services/rest_detector.dart';
 import 'package:wanderer/services/tracelet_position_source.dart'
     show hasUsableAltitude;
 import 'package:wanderer/util/geo/polyline.dart';
@@ -104,6 +105,25 @@ Future<int> backfillSessionGap(
   var lastTimeMs = lastMs;
   var added = 0;
 
+  // The same rest detection as live, replayed over the stored positions and
+  // starting from the last one already in the breadcrumb.
+  DateTime? restBegan;
+  var rested = Duration.zero;
+  final rests = RestDetector((change) {
+    if (change.resting) {
+      restBegan = change.at;
+    } else if (!change.positionsMissing) {
+      rested += change.at.difference(restBegan!);
+    }
+  });
+  rests.addPosition(
+    latitude: lastPoint.lat,
+    longitude: lastPoint.lon,
+    speed: 0,
+    accuracy: 0,
+    at: DateTime.fromMillisecondsSinceEpoch(lastMs, isUtc: true),
+  );
+
   for (final location in stored) {
     final DateTime time;
     try {
@@ -116,12 +136,23 @@ Future<int> backfillSessionGap(
 
     // Mirrors the live breadcrumb gate: a stationary fix is not walked
     // distance, and appending it would plant a cluster at every rest stop.
+    // tracelet itself only reports rests in sessions begun by an older version
+    // of the app, see `_motionConfig` in tracelet_position_source.dart.
     if (!location.isMoving) {
       lastTimeMs = ms;
       continue;
     }
 
     final c = location.coords;
+    rests.addPosition(
+      latitude: c.latitude,
+      longitude: c.longitude,
+      speed: c.speed,
+      accuracy: c.accuracy,
+      at: time.toUtc(),
+    );
+    if (rests.resting) continue;
+
     final here = ml.Geographic(lat: c.latitude, lon: c.longitude);
     distance += ml.SphericalGreatCircle(lastPoint).distanceTo(here);
     lastPoint = here;
@@ -157,7 +188,9 @@ Future<int> backfillSessionGap(
       }
     }
 
-    final step = Duration(milliseconds: ms - lastTimeMs);
+    var step = Duration(milliseconds: ms - lastTimeMs) - rested;
+    if (step.isNegative) step = Duration.zero;
+    rested = Duration.zero;
     elapsed += step > _kMaxStepElapsed ? _kMaxStepElapsed : step;
     lastTimeMs = ms;
 
