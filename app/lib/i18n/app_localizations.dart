@@ -3123,6 +3123,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Vibrates and shows a message when you leave the trail while navigating.'**
   String get off_route_alert_description;
+
+  /// No description provided for @arrival_alert.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrival alert'**
+  String get arrival_alert;
+
+  /// No description provided for @arrival_alert_description.
+  ///
+  /// In en, this message translates to:
+  /// **'Vibrates and shows a message when you reach the end of the trail while navigating.'**
+  String get arrival_alert_description;
 }
 
 class _AppLocalizationsDelegate

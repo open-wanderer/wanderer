@@ -44,6 +44,9 @@ class ActiveNavigationEntity {
   /// Nullable, trail-specific (no maneuvers exist for a future `rec` session).
   int? currentManeuverIndex;
 
+  /// Whether the user closed the message that they have arrived.
+  bool arrivalDismissed;
+
   /// The traveled points (`NavigationState.breadcrumb`), encoded via
   /// `PolylineUtil.encode`/`.decode`. Shared/session-agnostic field — for a
   /// future `rec` session this would be the primary payload.
@@ -104,6 +107,7 @@ class ActiveNavigationEntity {
     this.trailId,
     this.recordingCosting,
     this.currentManeuverIndex,
+    this.arrivalDismissed = false,
     this.breadcrumbPolyline,
     this.elevations,
     this.timestampsUtc,

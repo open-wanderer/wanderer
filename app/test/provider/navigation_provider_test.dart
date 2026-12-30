@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpx/gpx.dart';
@@ -164,6 +166,90 @@ NavigateResponse _buildNarrowSpurResponse() {
 // ---------------------------------------------------------------------------
 
 void main() {
+  // Issue #1534: the end of a round trip lies where it starts.
+  group('a round trip', () {
+    const metersPerDegree = 111195.0;
+
+    for (final length in [200.0, 800.0, 3000.0]) {
+      final radius = length / (2 * math.pi);
+
+      /// The point [along] metres into the loop, with GPS noise.
+      Geographic at(double along, math.Random random) {
+        double noise() => 10 * (random.nextDouble() * 2 - 1);
+        final angle = along / radius;
+        return Geographic(
+          lat: 47 + (radius * math.sin(angle) + noise()) / metersPerDegree,
+          lon:
+              9 +
+              (radius * (1 - math.cos(angle)) + noise()) /
+                  (metersPerDegree * math.cos(47 * math.pi / 180)),
+        );
+      }
+
+      final steps = length ~/ 10;
+      final loop = NavigateResponse(
+        shape: [
+          for (var i = 0; i <= steps; i++)
+            [
+              47 +
+                  radius *
+                      math.sin(2 * math.pi * i / steps) /
+                      metersPerDegree,
+              9 +
+                  radius *
+                      (1 - math.cos(2 * math.pi * i / steps)) /
+                      (metersPerDegree * math.cos(47 * math.pi / 180)),
+            ],
+        ],
+        maneuvers: [
+          const NavigateManeuver(
+            instruction: 'Start',
+            length: 0,
+            beginShapeIndex: 0,
+          ),
+          NavigateManeuver(
+            instruction: 'Arrive',
+            length: 0,
+            beginShapeIndex: steps,
+          ),
+        ],
+      );
+
+      /// Walks from [from] to [to] and returns where the arrival was reported,
+      /// or null.
+      double? walk(double from, double to, int seed) {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final provider = navigationProvider(loop);
+        container.listen(provider, (_, _) {});
+        final random = math.Random(seed);
+        final direction = to > from ? 1 : -1;
+        for (var d = 0.0; d <= (to - from).abs(); d += 5) {
+          final along = from + direction * d;
+          container
+              .read(provider.notifier)
+              .onPosition(at(along, random), accuracy: 8);
+          if (container.read(provider).currentManeuverIndex == 1) return along;
+        }
+        return null;
+      }
+
+      test('of $length m reports the arrival only at the end', () {
+        for (var seed = 0; seed < 10; seed++) {
+          expect(walk(0, length, seed), greaterThan(length - 60));
+          // Starting just before the trailhead, on the last metres of the loop.
+          expect(walk(-15, length, seed), greaterThan(length - 60));
+        }
+      });
+
+      test('of $length m walked backwards reports no arrival', () {
+        for (var seed = 0; seed < 10; seed++) {
+          expect(walk(0, -length, seed), isNull);
+        }
+      });
+    }
+  });
+
   group('a resumed recording', () {
     const noRoute = NavigateResponse(maneuvers: [], shape: []);
     // The last point before the app was closed, ten minutes ago.

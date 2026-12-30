@@ -30,6 +30,14 @@ class SettingsNavigationScreen extends ConsumerWidget {
                 .read(localSettingsProvider.notifier)
                 .setOffRouteAlertEnabled(value),
           ),
+          SwitchListTile(
+            title: Text(l10n.arrival_alert),
+            subtitle: Text(l10n.arrival_alert_description),
+            value: !settings.arrivalAlertDisabled,
+            onChanged: (value) => ref
+                .read(localSettingsProvider.notifier)
+                .setArrivalAlertEnabled(value),
+          ),
         ],
       ),
     );

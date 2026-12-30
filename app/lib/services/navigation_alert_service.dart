@@ -3,7 +3,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 /// Notifications that have to reach a user whose phone is in a pocket.
 ///
-/// They have their own Android channel, because the user can mute channels one
+/// Each kind has its own Android channel, because the user can mute channels one
 /// by one and Android fixes a channel's vibration when it is first created.
 ///
 /// Best-effort throughout: a missing permission or a failing plugin must never
@@ -11,6 +11,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 class NavigationAlertService {
   static const _offRouteId = 43;
   static const _offRouteChannelId = 'off_route';
+  static const _arrivalId = 44;
+  static const _arrivalChannelId = 'arrival';
 
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
@@ -35,16 +37,37 @@ class NavigationAlertService {
     required String title,
     required String body,
     required String channelName,
-  }) async {
+  }) => _show(_offRouteId, _offRouteChannelId, channelName, title, body);
+
+  Future<void> clearOffRoute() => _clear(_offRouteId);
+
+  Future<void> showArrival({
+    required String title,
+    required String body,
+    required String channelName,
+  }) => _show(_arrivalId, _arrivalChannelId, channelName, title, body);
+
+  Future<void> clearAll() async {
+    await _clear(_offRouteId);
+    await _clear(_arrivalId);
+  }
+
+  Future<void> _show(
+    int id,
+    String channelId,
+    String channelName,
+    String title,
+    String body,
+  ) async {
     try {
       await _ensureInitialized();
       await _plugin.show(
-        _offRouteId,
+        id,
         title,
         body,
         NotificationDetails(
           android: AndroidNotificationDetails(
-            _offRouteChannelId,
+            channelId,
             channelName,
             icon: 'ic_notification_icon',
             importance: Importance.high,
@@ -59,16 +82,16 @@ class NavigationAlertService {
         ),
       );
     } catch (e) {
-      debugPrint('NavigationAlertService: showOffRoute failed — $e');
+      debugPrint('NavigationAlertService: $channelId failed — $e');
     }
   }
 
-  Future<void> clearOffRoute() async {
+  Future<void> _clear(int id) async {
     if (!_initialized) return;
     try {
-      await _plugin.cancel(_offRouteId);
+      await _plugin.cancel(id);
     } catch (e) {
-      debugPrint('NavigationAlertService: clearOffRoute failed — $e');
+      debugPrint('NavigationAlertService: clearing $id failed — $e');
     }
   }
 

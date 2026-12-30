@@ -162,7 +162,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "cs": [
@@ -328,7 +330,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "de": [
@@ -526,7 +530,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "eu": [
@@ -692,7 +698,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "fr": [
@@ -858,7 +866,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "hu": [
@@ -1024,7 +1034,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "it": [
@@ -1190,7 +1202,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "nl": [
@@ -1356,7 +1370,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "no": [
@@ -1522,7 +1538,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "pl": [
@@ -1688,7 +1706,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "pt": [
@@ -1854,7 +1874,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "ru": [
@@ -2020,7 +2042,9 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ],
 
   "zh": [
@@ -2186,6 +2210,8 @@
     "off_route_title",
     "off_route_distance",
     "off_route_alert",
-    "off_route_alert_description"
+    "off_route_alert_description",
+    "arrival_alert",
+    "arrival_alert_description"
   ]
 }

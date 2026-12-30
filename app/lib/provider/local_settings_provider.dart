@@ -40,6 +40,13 @@ class LocalSettingsNotifier extends _$LocalSettingsNotifier {
     ref.invalidateSelf();
   }
 
+  Future<void> setArrivalAlertEnabled(bool enabled) async {
+    final entity = _box.getAll().firstOrNull ?? LocalSettingsEntity();
+    entity.arrivalAlertDisabled = !enabled;
+    _box.put(entity);
+    ref.invalidateSelf();
+  }
+
   String _modeToString(ThemeMode mode) => switch (mode) {
     ThemeMode.light => 'light',
     ThemeMode.dark => 'dark',

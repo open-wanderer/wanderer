@@ -648,7 +648,7 @@
     },
     {
       "id": "8:5734302023385580278",
-      "lastPropertyId": "10:8425962685774700407",
+      "lastPropertyId": "11:5921152306843345119",
       "name": "LocalSettingsEntity",
       "properties": [
         {
@@ -695,6 +695,11 @@
         {
           "id": "10:8425962685774700407",
           "name": "offRouteAlertDisabled",
+          "type": 1
+        },
+        {
+          "id": "11:5921152306843345119",
+          "name": "arrivalAlertDisabled",
           "type": 1
         }
       ],
@@ -760,7 +765,7 @@
     },
     {
       "id": "10:8580051984298238879",
-      "lastPropertyId": "24:3923688968662636770",
+      "lastPropertyId": "25:2120537616779762842",
       "name": "ActiveNavigationEntity",
       "properties": [
         {
@@ -870,6 +875,11 @@
           "id": "24:3923688968662636770",
           "name": "segmentStarts",
           "type": 27
+        },
+        {
+          "id": "25:2120537616779762842",
+          "name": "arrivalDismissed",
+          "type": 1
         }
       ],
       "relations": []

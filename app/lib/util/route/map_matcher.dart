@@ -113,8 +113,7 @@ class RouteMapMatcher {
 
   /// Search window (metres, from the route start) used only for the first
   /// fix of a session, when there's no prior position to measure movement
-  /// from. Also guards against a loop trail's near-trailhead endpoint
-  /// segment winning the very first fix.
+  /// from. See also [_preferStart].
   final double coldStartLookAheadMeters;
 
   /// Warm-update forward search window = `max(warmWindowFloorMeters,
@@ -246,7 +245,9 @@ class RouteMapMatcher {
         math.max(0.0, baseAtd),
         math.min(_totalLength, baseAtd + coldStartLookAheadMeters),
       );
-      candidatesBysegment = {for (final c in candidates) c.segmentIndex: c};
+      candidatesBysegment = {
+        for (final c in _preferStart(candidates)) c.segmentIndex: c,
+      };
     } else {
       final normalWindow = (groundDistance * warmWindowFactor).clamp(
         warmWindowFloorMeters,
@@ -469,6 +470,26 @@ class RouteMapMatcher {
       }
     }
     return bestMatch;
+  }
+
+  /// Keeps a session that begins at the trailhead from beginning at the end of
+  /// a round trip, whose last metres lie in the same place: the user would be
+  /// told they have arrived before taking a step.
+  ///
+  /// When the start of the route is within reach, candidates on its second half
+  /// are left out.
+  List<_Candidate> _preferStart(List<_Candidate> candidates) {
+    if (_hypotheses.isNotEmpty) return candidates; // A resumed session.
+    final startInReach = candidates.any(
+      (c) =>
+          c.alongTrackMeters <= offRouteCrossTrackThresholdMeters &&
+          c.crossTrackMeters <= offRouteCrossTrackThresholdMeters,
+    );
+    if (!startInReach) return candidates;
+    return [
+      for (final c in candidates)
+        if (c.alongTrackMeters <= _totalLength / 2) c,
+    ];
   }
 
   int _shapeIndexForAlongTrack(double atd) {

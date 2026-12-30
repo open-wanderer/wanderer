@@ -1825,4 +1825,11 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get off_route_alert_description =>
       'Vibriert und zeigt eine Meldung, wenn du während der Navigation die Route verlässt.';
+
+  @override
+  String get arrival_alert => 'Hinweis bei Ankunft';
+
+  @override
+  String get arrival_alert_description =>
+      'Vibriert und zeigt eine Meldung, wenn du während der Navigation das Ende der Route erreichst.';
 }
