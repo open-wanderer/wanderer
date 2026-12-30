@@ -11,6 +11,12 @@ on:
       - '.github/workflows/web.yaml'
       - 'web/**'
 
+# Crowdin pushes one commit per file, so only the last one of a sync should run
+# to the end.
+concurrency:
+  group: web-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
