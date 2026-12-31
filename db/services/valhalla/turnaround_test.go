@@ -66,23 +66,31 @@ func TestSplitAtTurnarounds(t *testing.T) {
 }
 
 func TestJoinSections(t *testing.T) {
-	track := metersTrack(5, [2]float64{0, 0}, [2]float64{0, 500}, [2]float64{0, 0})
+	sections := [][]ShapePoint{
+		metersTrack(5, [2]float64{0, 0}, [2]float64{0, 500}),
+		metersTrack(5, [2]float64{0, 500}, [2]float64{0, 0}),
+	}
 	out := metersTrack(20, [2]float64{0, 0}, [2]float64{0, 500})
 	back := metersTrack(20, [2]float64{0, 500}, [2]float64{0, 0})
 
-	joined, ok := JoinSections(track, [][]ShapePoint{out, back})
+	joined, ok := JoinSections(sections, [][]ShapePoint{out, back})
 	if !ok || len(joined) != len(out)+len(back)-1 {
 		t.Errorf("joined %d points, ok %v, want %d and true", len(joined), ok, len(out)+len(back)-1)
 	}
 
 	refused := map[string][][]ShapePoint{
-		"gap":           {out, metersTrack(20, [2]float64{0, 440}, [2]float64{0, 0})},
-		"lost dead end": {metersTrack(20, [2]float64{0, 0}, [2]float64{0, 400}), metersTrack(20, [2]float64{0, 400}, [2]float64{0, 0})},
-		"empty section": {out, nil},
-		"no sections":   nil,
+		"gap":              {out, metersTrack(20, [2]float64{0, 440}, [2]float64{0, 0})},
+		"lost dead end":    {metersTrack(20, [2]float64{0, 0}, [2]float64{0, 400}), metersTrack(20, [2]float64{0, 400}, [2]float64{0, 0})},
+		"return cut short": {out, metersTrack(20, [2]float64{0, 500}, [2]float64{0, 300})},
+		"start missing":    {metersTrack(20, [2]float64{0, 200}, [2]float64{0, 500}), back},
+		// Every point is covered, but the track would end at the wrong place.
+		"return ends elsewhere": {out, metersTrack(20, [2]float64{0, 500}, [2]float64{0, 0}, [2]float64{0, 200})},
+		"empty section":         {out, nil},
+		"missing section":       {out},
+		"no sections":           nil,
 	}
 	for name, shapes := range refused {
-		if _, ok := JoinSections(track, shapes); ok {
+		if _, ok := JoinSections(sections, shapes); ok {
 			t.Errorf("%s: joined, want refused", name)
 		}
 	}

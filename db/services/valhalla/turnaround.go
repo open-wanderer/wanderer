@@ -17,8 +17,9 @@ const (
 	// closed with a straight line.
 	joinMaxGap = 50.0
 	// joinMaxDeviation is how far in meters a recorded point may lie from the
-	// joined shape. A section on a way missing from OSM is matched to whatever is
-	// near its ends, so the gap alone does not reveal that it was lost.
+	// matched shape of its section, and the ends of the recording from the ends of
+	// the joined shape. A section on a way missing from OSM is matched to whatever
+	// is near its ends, so the gap alone does not reveal that it was lost.
 	joinMaxDeviation = 50.0
 )
 
@@ -98,21 +99,25 @@ func SplitAtTurnarounds(track []ShapePoint) [][]ShapePoint {
 	return append(sections, track[start:])
 }
 
-// JoinSections concatenates the matched shapes of the sections of track. It
-// reports false when two neighbors do not meet or when the result strays from
-// track.
-func JoinSections(track []ShapePoint, shapes [][]ShapePoint) ([]ShapePoint, bool) {
-	if len(track) == 0 {
+// JoinSections concatenates shapes, the matched shapes of sections. It reports
+// false when two neighbors do not meet, when a recorded point of a section is
+// not covered by the shape of that section, or when the result does not start and
+// end where the recording does.
+//
+// Each section is compared with its own shape only: on an out-and-back the way
+// out also covers the points of the way back, so a comparison with the joined
+// shape would not notice that part of the way back is missing.
+func JoinSections(sections, shapes [][]ShapePoint) ([]ShapePoint, bool) {
+	if len(shapes) == 0 || len(sections) != len(shapes) {
 		return nil, false
 	}
 	joined := make([]ShapePoint, 0)
-	for _, shape := range shapes {
-		if len(shape) == 0 {
+	for i, shape := range shapes {
+		if len(sections[i]) == 0 || len(shape) == 0 || !covers(shape, sections[i]) {
 			return nil, false
 		}
 		if len(joined) > 0 {
-			ends := planar(shape[0], []ShapePoint{joined[len(joined)-1], shape[0]})
-			if ends[0].distance(ends[1]) > joinMaxGap {
+			if separation(joined[len(joined)-1], shape[0]) > joinMaxGap {
 				return nil, false
 			}
 			if joined[len(joined)-1] == shape[0] {
@@ -125,13 +130,29 @@ func JoinSections(track []ShapePoint, shapes [][]ShapePoint) ([]ShapePoint, bool
 		return nil, false
 	}
 
-	line := planar(track[0], joined)
-	for _, p := range planar(track[0], track) {
-		if distanceToLine(p, line) > joinMaxDeviation {
-			return nil, false
-		}
+	last := sections[len(sections)-1]
+	if separation(sections[0][0], joined[0]) > joinMaxDeviation ||
+		separation(last[len(last)-1], joined[len(joined)-1]) > joinMaxDeviation {
+		return nil, false
 	}
 	return joined, true
+}
+
+// separation is the distance between two points in meters.
+func separation(a, b ShapePoint) float64 {
+	p := planar(a, []ShapePoint{a, b})
+	return p[0].distance(p[1])
+}
+
+// covers reports whether every point of section lies near shape.
+func covers(shape, section []ShapePoint) bool {
+	line := planar(section[0], shape)
+	for _, p := range planar(section[0], section) {
+		if distanceToLine(p, line) > joinMaxDeviation {
+			return false
+		}
+	}
+	return true
 }
 
 // distanceToLine is the distance from p to the nearest segment of line.

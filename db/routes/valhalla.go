@@ -452,7 +452,7 @@ func matchSections(e *core.RequestEvent, base string, shape []upstreamPoint, cos
 		start += len(section) - 1
 	}
 
-	joined, ok := valhalla.JoinSections(track, matched)
+	joined, ok := valhalla.JoinSections(sections, matched)
 	if !ok {
 		return nil, partialMatch()
 	}

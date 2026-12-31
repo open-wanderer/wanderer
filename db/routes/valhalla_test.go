@@ -1364,6 +1364,12 @@ func TestValhallaTraceRouteTurnaround(t *testing.T) {
 		"the sections do not meet": {func(section [][]float64) (int, string) {
 			return onePiece(section[3 : len(section)-3])
 		}, "partial_match"},
+		"the way back is cut short": {func(section [][]float64) (int, string) {
+			if section[0][0] > section[len(section)-1][0] {
+				section = section[:len(section)/2]
+			}
+			return onePiece(section)
+		}, "partial_match"},
 	}
 	for name, c := range refused {
 		t.Run("answers 502 when "+name, func(t *testing.T) {
