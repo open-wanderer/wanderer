@@ -328,7 +328,9 @@ class Router extends _$Router {
         ),
         GoRoute(
           path: '/profile/statistics',
-          builder: (context, state) => const StatisticsScreen(),
+          pageBuilder: mapPageBuilder(
+            (context, state) => const StatisticsScreen(),
+          ),
         ),
         GoRoute(
           path: '/settings',

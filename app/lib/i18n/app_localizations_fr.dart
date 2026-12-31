@@ -2021,4 +2021,18 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get offline_statistics_body =>
       'Connect to the internet to see your statistics.';
+
+  @override
+  String get statistics_show_all_routes => 'Show all routes';
+
+  @override
+  String statistics_without_route(num n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n activities without a route',
+      one: '1 activity without a route',
+    );
+    return '$_temp0';
+  }
 }

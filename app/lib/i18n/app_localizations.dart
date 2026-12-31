@@ -3453,6 +3453,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Connect to the internet to see your statistics.'**
   String get offline_statistics_body;
+
+  /// Statistics: button on the map that zooms out until every route is in view. Read by screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all routes'**
+  String get statistics_show_all_routes;
+
+  /// Statistics: number of activities that are counted but not on the map, because their trail has no route.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1 {1 activity without a route} other {{n} activities without a route}}'**
+  String statistics_without_route(num n);
 }
 
 class _AppLocalizationsDelegate

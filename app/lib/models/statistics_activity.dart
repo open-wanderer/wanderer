@@ -16,6 +16,9 @@ class StatisticsActivity {
   final ListPreviewTrail? trail;
   final String? categoryId;
 
+  /// The trail's route, encoded; null without one.
+  final String? polyline;
+
   final double? distance;
   final double? elevationGain;
 
@@ -24,6 +27,7 @@ class StatisticsActivity {
     required this.day,
     this.trail,
     this.categoryId,
+    this.polyline,
     this.distance,
     this.elevationGain,
   });
@@ -43,6 +47,7 @@ class StatisticsActivity {
           ? ListPreviewTrail.fromJson(trail)
           : null,
       categoryId: trail is Map ? trail['category'] as String? : null,
+      polyline: trail is Map ? trail['polyline'] as String? : null,
       distance: (json['distance'] as num?)?.toDouble(),
       elevationGain: (json['elevation_gain'] as num?)?.toDouble(),
     );
