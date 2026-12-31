@@ -25,6 +25,7 @@ const (
 	maxRouteLocations      = 20
 	maxHeightShapePoints   = 20000
 	maxCostingLength       = 32
+	maxLanguageLength      = 35
 	maxCostingOptionsBytes = 8 << 10
 	maxUpstreamDetailBytes = 4 << 10
 )
@@ -32,6 +33,10 @@ const (
 // costingPattern is the shape of a Valhalla costing model name. Operators may
 // configure any model, so the names are not enumerated.
 var costingPattern = regexp.MustCompile("^[a-z][a-z_]*$")
+
+// languagePattern is the shape of a language tag such as de-DE. Which tags exist
+// depends on the Valhalla release, so they are not enumerated.
+var languagePattern = regexp.MustCompile("^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$")
 
 // valhallaError builds the error as a literal: PocketBase's own constructors
 // sentence-case the message and replace the data, and clients match the exact
@@ -299,10 +304,11 @@ const (
 )
 
 // valhallaTraceBody is the body of the navigate and trace-route routes. Unknown
-// fields are ignored.
+// fields are ignored. Only navigate uses the language.
 type valhallaTraceBody struct {
-	Shape   []valhallaPoint `json:"shape"`
-	Costing *string         `json:"costing"`
+	Shape    []valhallaPoint `json:"shape"`
+	Costing  *string         `json:"costing"`
+	Language json.RawMessage `json:"language"`
 }
 
 // valhallaTraceRequest is the map-match request sent to Valhalla.
@@ -310,6 +316,7 @@ type valhallaTraceRequest struct {
 	Shape          []upstreamPoint `json:"shape"`
 	Costing        string          `json:"costing"`
 	DirectionsType string          `json:"directions_type,omitempty"`
+	Language       string          `json:"language,omitempty"`
 	ShapeMatch     string          `json:"shape_match"`
 	CostingOptions map[string]any  `json:"costing_options,omitempty"`
 }
@@ -318,80 +325,93 @@ func unexpectedShape() error {
 	return valhallaError(http.StatusBadGateway, "valhalla_error", map[string]any{"detail": "unexpected response shape"})
 }
 
+// traceLanguage returns the language tag of a map-match request, or an empty
+// string when it is absent or not a tag. A bad tag is dropped instead of refused:
+// Valhalla then answers in its default language, as it does for a tag it does not
+// know, and navigation still starts.
+func traceLanguage(raw json.RawMessage) string {
+	var language string
+	if err := json.Unmarshal(raw, &language); err != nil || len(language) > maxLanguageLength || !languagePattern.MatchString(language) {
+		return ""
+	}
+	return language
+}
+
 // decodeTraceBody reads and validates the body of a map-match route. An absent
 // or null costing means pedestrian.
-func decodeTraceBody(e *core.RequestEvent) ([]upstreamPoint, string, error) {
+func decodeTraceBody(e *core.RequestEvent) (shape []upstreamPoint, costing, language string, err error) {
 	raw, err := io.ReadAll(e.Request.Body)
 	if err != nil {
-		return nil, "", valhallaError(http.StatusRequestEntityTooLarge, "request_body_too_large", nil)
+		return nil, "", "", valhallaError(http.StatusRequestEntityTooLarge, "request_body_too_large", nil)
 	}
 	var body valhallaTraceBody
 	if err := json.Unmarshal(raw, &body); err != nil {
-		return nil, "", invalidParams("invalid_body")
+		return nil, "", "", invalidParams("invalid_body")
 	}
 	if len(body.Shape) < 2 {
-		return nil, "", invalidParams("at_least_two_shape_points")
+		return nil, "", "", invalidParams("at_least_two_shape_points")
 	}
 	shape, ok := upstreamPoints(body.Shape, 2, maxTraceShapePoints)
 	if !ok {
-		return nil, "", invalidParams("shape")
+		return nil, "", "", invalidParams("shape")
 	}
-	costing := "pedestrian"
+	costing = "pedestrian"
 	if body.Costing != nil {
 		costing = *body.Costing
 	}
 	if costing != "pedestrian" && costing != "bicycle" {
-		return nil, "", invalidParams("costing")
+		return nil, "", "", invalidParams("costing")
 	}
-	return shape, costing, nil
+	return shape, costing, traceLanguage(body.Language), nil
 }
 
 // decodeTraceRequest returns the Valhalla to ask and the validated body of a
 // map-match route.
-func decodeTraceRequest(e *core.RequestEvent) (string, []upstreamPoint, string, error) {
-	base, err := resolveValhalla()
+func decodeTraceRequest(e *core.RequestEvent) (base string, shape []upstreamPoint, costing, language string, err error) {
+	base, err = resolveValhalla()
 	if err != nil {
-		return "", nil, "", err
+		return "", nil, "", "", err
 	}
-	shape, costing, err := decodeTraceBody(e)
-	return base, shape, costing, err
+	shape, costing, language, err = decodeTraceBody(e)
+	return base, shape, costing, language, err
 }
 
 // traceRouteUpstream map-matches the shape on Valhalla and returns the legs of
-// every matched piece. Any Valhalla failure, including a non-2xx answer whatever
-// its status, answers 502 so that the caller's own request is never reported as
-// the faulty one.
-func traceRouteUpstream(ctx context.Context, e *core.RequestEvent, base string, shape []upstreamPoint, costing string, withInstructions bool) ([][]any, error) {
+// every matched piece and the language of their instructions. Any Valhalla
+// failure, including a non-2xx answer whatever its status, answers 502 so that
+// the caller's own request is never reported as the faulty one.
+func traceRouteUpstream(ctx context.Context, e *core.RequestEvent, base string, shape []upstreamPoint, costing, language string, withInstructions bool) ([][]any, string, error) {
 	request := valhallaTraceRequest{
 		Shape:          shape,
 		Costing:        costing,
 		ShapeMatch:     "map_snap",
 		CostingOptions: valhalla.TraceCostingOptions(costing),
+		Language:       language,
 	}
 	if withInstructions {
 		request.DirectionsType = "instructions"
 	}
 	upstream, err := json.Marshal(request)
 	if err != nil {
-		return nil, valhallaError(http.StatusInternalServerError, "internal_error", nil)
+		return nil, "", valhallaError(http.StatusInternalServerError, "internal_error", nil)
 	}
 
 	status, raw, err := valhalla.Post(ctx, base, "/trace_route", upstream)
 	if err != nil {
-		return nil, upstreamFailed(e, "/trace_route", err)
+		return nil, "", upstreamFailed(e, "/trace_route", err)
 	}
 	if status < 200 || status > 299 {
-		return nil, valhallaError(http.StatusBadGateway, "valhalla_error", upstreamErrorData(status, raw))
+		return nil, "", valhallaError(http.StatusBadGateway, "valhalla_error", upstreamErrorData(status, raw))
 	}
 	var data any
 	if err := json.Unmarshal(raw, &data); err != nil {
-		return nil, unexpectedShape()
+		return nil, "", unexpectedShape()
 	}
 	trips := valhalla.TraceRouteTrips(data)
 	if len(trips) == 0 {
-		return nil, unexpectedShape()
+		return nil, "", unexpectedShape()
 	}
-	return trips, nil
+	return trips, valhalla.TraceRouteLanguage(data), nil
 }
 
 func partialMatch() error {
@@ -417,7 +437,7 @@ func matchSections(e *core.RequestEvent, base string, shape []upstreamPoint, cos
 	matched := make([][]valhalla.ShapePoint, 0, len(sections))
 	start := 0
 	for _, section := range sections {
-		trips, err := traceRouteUpstream(ctx, e, base, shape[start:start+len(section)], costing, false)
+		trips, _, err := traceRouteUpstream(ctx, e, base, shape[start:start+len(section)], costing, "", false)
 		if err != nil {
 			return nil, err
 		}
@@ -442,11 +462,11 @@ func matchSections(e *core.RequestEvent, base string, shape []upstreamPoint, cos
 // ValhallaNavigate handles POST /valhalla/navigate. It answers the maneuvers and
 // the shape of the map-matched trail, stitched across every matched piece.
 func ValhallaNavigate(e *core.RequestEvent) error {
-	base, shape, costing, err := decodeTraceRequest(e)
+	base, shape, costing, language, err := decodeTraceRequest(e)
 	if err != nil {
 		return err
 	}
-	trips, err := traceRouteUpstream(e.Request.Context(), e, base, shape, costing, true)
+	trips, language, err := traceRouteUpstream(e.Request.Context(), e, base, shape, costing, language, true)
 	if err != nil {
 		return err
 	}
@@ -454,6 +474,7 @@ func ValhallaNavigate(e *core.RequestEvent) error {
 	if err != nil {
 		return unexpectedShape()
 	}
+	response.Language = language
 	return e.JSON(http.StatusOK, response)
 }
 
@@ -465,11 +486,11 @@ func ValhallaNavigate(e *core.RequestEvent) error {
 // any other break (a path missing from OSM) is refused, which keeps the
 // recording, since the app falls back to it on any error.
 func ValhallaTraceRoute(e *core.RequestEvent) error {
-	base, track, costing, err := decodeTraceRequest(e)
+	base, track, costing, _, err := decodeTraceRequest(e)
 	if err != nil {
 		return err
 	}
-	trips, err := traceRouteUpstream(e.Request.Context(), e, base, track, costing, false)
+	trips, _, err := traceRouteUpstream(e.Request.Context(), e, base, track, costing, "", false)
 	if err != nil {
 		return err
 	}
