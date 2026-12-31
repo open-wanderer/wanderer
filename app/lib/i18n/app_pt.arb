@@ -61,7 +61,7 @@
     "description": "Noun. Heading and input placeholder for the filter that narrows trails to a specific author's username."
   },
   "average_speed": "Vel. média",
-  "background_location_body": "wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".",
+  "background_location_body": "O wanderer recolhe dados de localização em segundo plano para que o seu percurso continue a ser gravado quando o ecrã está desligado ou a aplicação está fechada. O trajeto gravado permanece no seu dispositivo até decidir guardar o percurso.\n\nO Android só oferece esta opção nas definições do sistema: abra Autorizações → Localização e escolha \"Permitir sempre\".",
   "background_location_confirm": "Open settings",
   "background_location_title": "Keep recording in the background",
   "basic_info": "Informações básicas",
@@ -303,7 +303,7 @@
   "@no_difficulty": {
     "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
   },
-  "no_gps_data_in_image": "No GPS data in image",
+  "no_gps_data_in_image": "Não foram encontrados dados GPS nesta foto.",
   "no_preference": "Nenhuma preferência",
   "no_trails_found": "No trails found",
   "not_completed": "Não preenchido",
@@ -394,7 +394,7 @@
   "settings_notification_summit_log_create": "Someone created a summit log on your trail",
   "settings_notification_summit_log_mention": "Someone mentioned you in a summit log",
   "settings_notification_trail_comment": "Someone left a comment on your trail",
-  "settings_notification_trail_like": "Somone liked your trail",
+  "settings_notification_trail_like": "Alguém gostou do seu percurso",
   "settings_notification_trail_mention": "Someone mentioned you in a trail",
   "settings_notification_trail_share": "Someone shared a trail with you",
   "settings_privacy_account_private": "Only you can see your profile. You will not appear in search results. Other users cannot follow you or share trails with you. You can still publish trails or lists.",
