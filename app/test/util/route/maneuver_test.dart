@@ -18,6 +18,11 @@ class _Untranslated extends AppLocalizationsEn {
   _Untranslated() : super('xx');
 }
 
+/// The same for a language Valhalla knows.
+class _Copied extends AppLocalizationsEn {
+  _Copied() : super('fr');
+}
+
 /// A first maneuver plus [middle] types plus a final destination.
 List<NavigateManeuver> _route(
   List<int> middle, {
@@ -27,10 +32,59 @@ List<NavigateManeuver> _route(
 
 void main() {
   group('maneuverText', () {
-    String text(int type, AppLocalizations localizations) =>
-        maneuverText(_m(type), localizations);
+    String text(
+      int type,
+      AppLocalizations localizations, {
+      String response = 'en',
+    }) => maneuverText(
+      _m(type),
+      localizations,
+      responseLanguage: response,
+    );
     final german = lookupAppLocalizations(const Locale('de'));
     final english = lookupAppLocalizations(const Locale('en'));
+    final norwegian = lookupAppLocalizations(const Locale('no'));
+
+    NavigateManeuver turn(String instruction, [int type = 10]) =>
+        NavigateManeuver(
+          instruction: instruction,
+          length: 0,
+          beginShapeIndex: 0,
+          type: type,
+        );
+    final inEnglish = turn('Turn right onto Hauptstraße.');
+    final inGerman = turn('Rechts auf Hauptstraße abbiegen.');
+
+    test('is the server\'s sentence in the app\'s language', () {
+      for (var type = 0; type <= 40; type++) {
+        expect(text(type, german, response: 'de-DE'), 'm$type');
+      }
+      expect(text(10, norwegian, response: 'nb-NO'), 'm10');
+      expect(text(10, _Copied(), response: 'fr-FR'), 'm10');
+    });
+
+    test('is the app\'s words when the server\'s are English', () {
+      String of(AppLocalizations l) =>
+          maneuverText(inEnglish, l, responseLanguage: 'en');
+      expect(of(german), 'Rechts abbiegen');
+      expect(of(_Copied()), inEnglish.instruction);
+      expect(of(english), inEnglish.instruction);
+    });
+
+    test('is English rather than a third language', () {
+      String of(AppLocalizations l) =>
+          maneuverText(inGerman, l, responseLanguage: 'de-DE');
+      expect(of(english), 'Turn right');
+      expect(of(_Copied()), 'Turn right');
+    });
+
+    test('is the server\'s sentence when there is nothing else to show', () {
+      final untyped = turn('Rechts auf Hauptstraße abbiegen.', 0);
+      expect(
+        maneuverText(untyped, english, responseLanguage: 'de-DE'),
+        untyped.instruction,
+      );
+    });
 
     test('is German for every type that has an icon', () {
       for (var type = 1; type <= 38; type++) {
@@ -82,6 +136,39 @@ void main() {
 
     test('stays as it is in a language without a translation', () {
       expect(text(10, _Untranslated()), 'm10');
+    });
+  });
+
+  group('maneuverTextIn', () {
+    final german = lookupAppLocalizations(const Locale('de'));
+    String? textIn(
+      String language,
+      int type, {
+      String response = 'en',
+      AppLocalizations? localizations,
+    }) => maneuverTextIn(
+      language,
+      _m(type),
+      responseLanguage: response,
+      localizations: localizations ?? german,
+    );
+
+    test('takes the server\'s sentence in the language asked for', () {
+      expect(textIn('en', 0), 'm0');
+      expect(textIn('de', 0, response: 'de-DE'), 'm0');
+    });
+
+    test('takes the app\'s words otherwise', () {
+      expect(textIn('de', 10), 'Rechts abbiegen');
+      expect(textIn('en', 10, response: 'de-DE'), 'Turn right');
+    });
+
+    test('has nothing without words in that language', () {
+      expect(textIn('de', 0), isNull);
+      expect(textIn('en', 0, response: 'de-DE'), isNull);
+      expect(textIn('fr', 10, localizations: _Copied()), isNull);
+      // The localizations only know the app's language and English.
+      expect(textIn('fr', 10), isNull);
     });
   });
 

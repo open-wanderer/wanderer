@@ -44,8 +44,12 @@ class TrailDownloadService {
   /// what scopes the offline library per account. A null id (no signed-in user)
   /// adds no membership, so the trail stays invisible to every library rather
   /// than leaking into all of them.
+  ///
+  /// [appLanguage] is the language the instructions are asked for in, passed in
+  /// for the same reason as [subcategories].
   Future<void> downloadTrail(
     Trail trail, {
+    required String appLanguage,
     CancelToken? cancelToken,
     void Function(int done, int total)? onProgress,
     List<Subcategory> subcategories = const [],
@@ -165,7 +169,11 @@ class TrailDownloadService {
 
           final res = await _api.post(
             '/valhalla/navigate',
-            data: {'shape': shape, 'costing': costing},
+            data: navigateRequest(
+              shape: shape,
+              costing: costing,
+              appLanguage: appLanguage,
+            ),
             cancelToken: cancelToken,
           );
 

@@ -1890,4 +1890,41 @@ class AppLocalizationsPt extends AppLocalizations {
   String turn_cue_then(String distance, String instruction) {
     return 'Then, after $distance: $instruction';
   }
+
+  @override
+  String spoken_turn_meters(int count, String instruction) {
+    return 'In $count metres: $instruction';
+  }
+
+  @override
+  String spoken_turn_feet(int count, String instruction) {
+    return 'In $count feet: $instruction';
+  }
+
+  @override
+  String spoken_then_meters(int count, String instruction) {
+    return 'Then, after $count metres: $instruction';
+  }
+
+  @override
+  String spoken_then_feet(int count, String instruction) {
+    return 'Then, after $count feet: $instruction';
+  }
+
+  @override
+  String get spoken_instructions => 'Spoken instructions';
+
+  @override
+  String get spoken_instructions_description =>
+      'Says each turn aloud while navigating, and tells you when you leave the trail. Other audio gets quieter meanwhile.';
+
+  @override
+  String get spoken_instructions_no_voice =>
+      'Your phone has no offline voice for the instructions. It vibrates or shows a message instead.';
+
+  @override
+  String get mute_voice => 'Mute the voice';
+
+  @override
+  String get unmute_voice => 'Unmute the voice';
 }

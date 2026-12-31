@@ -51,6 +51,10 @@ class ActiveNavigationEntity {
   /// announce it again. Null before the first.
   int? lastCuedManeuverIndex;
 
+  /// Whether the user muted the voice for this session. The setting stays as it
+  /// is, so the next session speaks again.
+  bool voiceMuted;
+
   /// The traveled points (`NavigationState.breadcrumb`), encoded via
   /// `PolylineUtil.encode`/`.decode`. Shared/session-agnostic field — for a
   /// future `rec` session this would be the primary payload.
@@ -113,6 +117,7 @@ class ActiveNavigationEntity {
     this.currentManeuverIndex,
     this.arrivalDismissed = false,
     this.lastCuedManeuverIndex,
+    this.voiceMuted = false,
     this.breadcrumbPolyline,
     this.elevations,
     this.timestampsUtc,

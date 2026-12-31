@@ -1910,4 +1910,41 @@ class AppLocalizationsDe extends AppLocalizations {
   String turn_cue_then(String distance, String instruction) {
     return 'Nach weiteren $distance: $instruction';
   }
+
+  @override
+  String spoken_turn_meters(int count, String instruction) {
+    return 'In $count Metern: $instruction';
+  }
+
+  @override
+  String spoken_turn_feet(int count, String instruction) {
+    return 'In $count Fuß: $instruction';
+  }
+
+  @override
+  String spoken_then_meters(int count, String instruction) {
+    return 'Dann nach $count Metern: $instruction';
+  }
+
+  @override
+  String spoken_then_feet(int count, String instruction) {
+    return 'Dann nach $count Fuß: $instruction';
+  }
+
+  @override
+  String get spoken_instructions => 'Sprachansagen';
+
+  @override
+  String get spoken_instructions_description =>
+      'Sagt während der Navigation jede Abbiegung an und meldet, wenn du die Route verlässt. Andere Töne werden dabei leiser.';
+
+  @override
+  String get spoken_instructions_no_voice =>
+      'Auf deinem Gerät fehlt eine Offline-Stimme für die Ansagen. Stattdessen vibriert es oder zeigt eine Meldung.';
+
+  @override
+  String get mute_voice => 'Stimme stummschalten';
+
+  @override
+  String get unmute_voice => 'Stimme einschalten';
 }

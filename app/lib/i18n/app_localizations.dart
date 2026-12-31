@@ -3142,7 +3142,7 @@ abstract class AppLocalizations {
   /// **'To the end'**
   String get distance_to_end;
 
-  /// This and the other maneuver_ texts are directions shown on the navigation screen and in notifications, on foot and by bike, for example 'Turn right'. Short, without a full stop. English users never see these texts: they get the server's English, which also names the street. Leave a text out rather than copying the English one.
+  /// This and the other maneuver_ texts are directions shown on the navigation screen, in notifications and spoken aloud, on foot and by bike, for example 'Turn right'. Short, without a full stop. They are used whenever the server's instruction, which also names the street, is in another language than the app's, for English users too. Leave a text out rather than copying the English one.
   ///
   /// In en, this message translates to:
   /// **'Follow the trail'**
@@ -3285,6 +3285,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Then, after {distance}: {instruction}'**
   String turn_cue_then(String distance, String instruction);
+
+  /// Read aloud while navigating, for example 'In 90 metres: Turn right'. The number is a multiple of 10. Write units out, they are spoken. Leave a text out rather than copying the English one.
+  ///
+  /// In en, this message translates to:
+  /// **'In {count} metres: {instruction}'**
+  String spoken_turn_meters(int count, String instruction);
+
+  /// As spoken_turn_meters, with imperial units.
+  ///
+  /// In en, this message translates to:
+  /// **'In {count} feet: {instruction}'**
+  String spoken_turn_feet(int count, String instruction);
+
+  /// Read aloud after spoken_turn_meters when a second turn follows closely: 'Then, after 20 metres: Turn left'. Write units out. Leave a text out rather than copying the English one.
+  ///
+  /// In en, this message translates to:
+  /// **'Then, after {count} metres: {instruction}'**
+  String spoken_then_meters(int count, String instruction);
+
+  /// As spoken_then_meters, with imperial units.
+  ///
+  /// In en, this message translates to:
+  /// **'Then, after {count} feet: {instruction}'**
+  String spoken_then_feet(int count, String instruction);
+
+  /// Navigation settings: switch for reading the turn instructions aloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Spoken instructions'**
+  String get spoken_instructions;
+
+  /// Navigation settings: explanation below the 'Spoken instructions' switch. 'Other audio' is music or a podcast from another app.
+  ///
+  /// In en, this message translates to:
+  /// **'Says each turn aloud while navigating, and tells you when you leave the trail. Other audio gets quieter meanwhile.'**
+  String get spoken_instructions_description;
+
+  /// Short message after switching on spoken instructions when the phone has no text-to-speech voice for the language that works offline.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone has no offline voice for the instructions. It vibrates or shows a message instead.'**
+  String get spoken_instructions_no_voice;
+
+  /// Button on the navigation screen that silences the spoken instructions for this navigation only. Read by screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute the voice'**
+  String get mute_voice;
+
+  /// Button on the navigation screen that turns the silenced spoken instructions back on. Read by screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute the voice'**
+  String get unmute_voice;
 }
 
 class _AppLocalizationsDelegate
