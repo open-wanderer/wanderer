@@ -46,7 +46,11 @@ class _FakeEngine implements SpeechEngine {
   }
 
   @override
-  Future<bool> speak(String text, {required String language}) async => hasVoice;
+  Future<bool> speak(
+    String text, {
+    required String language,
+    bool ifQuiet = false,
+  }) async => hasVoice;
 
   @override
   Future<void> stop() async => log.add('stop');
@@ -100,10 +104,7 @@ void main() {
       await tester.pump();
       expect(isOn(tester, title), !byDefault);
       // The others keep their defaults.
-      expect(
-        isOn(tester, 'Off-route alert'),
-        title != 'Off-route alert',
-      );
+      expect(isOn(tester, 'Off-route alert'), title != 'Off-route alert');
       expect(isOn(tester, 'Arrival alert'), title != 'Arrival alert');
       expect(isOn(tester, 'Turn cues'), title == 'Turn cues');
       expect(

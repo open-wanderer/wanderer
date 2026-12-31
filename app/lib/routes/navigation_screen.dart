@@ -575,6 +575,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       isEnabled: () =>
           ref.read(localSettingsProvider).turnCuesEnabled || _voice.isOn,
       onCue: _onTurnCue,
+      onImminent: _onTurnImminent,
       onPassed: () {
         unawaited(_alerts.clearTurn());
         // Only the turn: leaving the trail also passes it, just after that has
@@ -640,7 +641,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       if (!mounted) return;
       _initTrackMatcher(trail?.expand?.gpx);
       _initOffRouteAlert(trail?.expand?.gpx);
-      _prepareAlerts();
+      _prepareAlerts(isNew: resumeSession == null);
       if (trail == null) return;
       final name = trail.name;
       if (name.isEmpty) return;
@@ -774,8 +775,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   }
 
   /// Asks for the notification permission, unless no alert can come anymore,
-  /// and loads the voice, so that the first sentence is not late.
-  void _prepareAlerts() {
+  /// and loads the voice, so that the first sentence is not late. A new
+  /// navigation begins with a word, so that the user knows the voice works.
+  void _prepareAlerts({required bool isNew}) {
     if (_hasArrived(ref.read(_navProviderInstance))) return;
     final settings = ref.read(localSettingsProvider);
     final speaks = settings.spokenInstructionsEnabled;
@@ -784,7 +786,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         widget.response.language,
         AppLocalizations.of(context)!,
       );
-      unawaited(ref.read(speechEngineProvider).prepare(language));
+      unawaited(
+        ref.read(speechEngineProvider).prepare(language).then((_) {
+          // Not over a turn, nor after a pause that came first.
+          if (!mounted || !isNew || !_voice.isUnused) return;
+          _sayPhrase(SpeechKind.start, (l) => l.spoken_start);
+        }),
+      );
     }
     // A turn the voice cannot say is shown as a notification.
     if (settings.offRouteAlertDisabled &&
@@ -796,7 +804,34 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     unawaited(_alerts.prepare());
   }
 
+  void _sayPhrase(
+    SpeechKind kind,
+    String Function(AppLocalizations l) phrase, {
+    Duration delay = Duration.zero,
+  }) {
+    if (!_voice.isOn) return;
+    _voice.say(
+      kind,
+      spokenPhrase(
+        phrase,
+        responseLanguage: widget.response.language,
+        localizations: AppLocalizations.of(context)!,
+      ),
+      delay: delay,
+    );
+  }
+
   void _onArrived() {
+    final notified = !_uiVisible;
+    _alertArrived();
+    _sayPhrase(
+      SpeechKind.arrival,
+      (l) => l.spoken_arrival,
+      delay: notified ? _afterNotification : Duration.zero,
+    );
+  }
+
+  void _alertArrived() {
     if (_uiVisible) {
       unawaited(HapticFeedback.vibrate());
       return;
@@ -873,6 +908,26 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     _persistNow();
   }
 
+  /// Only the voice calls a turn out again, as its cue has already vibrated, and
+  /// not over a sentence that is still being said.
+  void _onTurnImminent(
+    NavigateManeuver maneuver,
+    NavigateManeuver? then,
+    double thenMeters,
+  ) {
+    if (!_voice.isOn) return;
+    final text = spokenTurn(
+      maneuver,
+      0,
+      then,
+      thenMeters,
+      responseLanguage: widget.response.language,
+      localizations: AppLocalizations.of(context)!,
+      unit: ref.read(unitProvider),
+    );
+    if (text != null) _voice.sayIfQuiet(SpeechKind.turn, text);
+  }
+
   void _dismissArrival() {
     setState(() => _arrivalDismissed = true);
     _persistNow();
@@ -881,13 +936,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   void _onLeftTrail(double distanceMeters) {
     final notified = !_uiVisible;
     _alertLeftTrail(distanceMeters);
-    if (!_voice.isOn) return;
-    _voice.say(
+    _sayPhrase(
       SpeechKind.offRoute,
-      spokenOffRoute(
-        responseLanguage: widget.response.language,
-        localizations: AppLocalizations.of(context)!,
-      ),
+      (l) => l.off_route_title,
       delay: notified ? _afterNotification : Duration.zero,
     );
   }

@@ -1224,5 +1224,7 @@
   "spoken_instructions_description": "Sagt während der Navigation jede Abbiegung an und meldet, wenn du die Route verlässt. Andere Töne werden dabei leiser.",
   "spoken_instructions_no_voice": "Auf deinem Gerät fehlt eine Offline-Stimme für die Ansagen. Stattdessen vibriert es oder zeigt eine Meldung.",
   "mute_voice": "Stimme stummschalten",
-  "unmute_voice": "Stimme einschalten"
+  "unmute_voice": "Stimme einschalten",
+  "spoken_start": "Los geht's",
+  "spoken_arrival": "Route geschafft"
 }

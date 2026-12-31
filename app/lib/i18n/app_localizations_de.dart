@@ -2045,4 +2045,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get statistics_no_category => 'No category';
+
+  @override
+  String get spoken_start => 'Los geht\'s';
+
+  @override
+  String get spoken_arrival => 'Route geschafft';
 }

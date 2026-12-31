@@ -15,7 +15,14 @@ abstract interface class SpeechEngine {
 
   /// Replaces whatever is being said. Completes with true once the voice has
   /// started, with false if it cannot speak.
-  Future<bool> speak(String text, {required String language});
+  ///
+  /// With [ifQuiet] a sentence being said goes on instead, and the answer is
+  /// false.
+  Future<bool> speak(
+    String text, {
+    required String language,
+    bool ifQuiet = false,
+  });
 
   Future<void> stop();
 
@@ -47,11 +54,19 @@ class PlatformSpeechEngine implements SpeechEngine {
   }
 
   @override
-  Future<bool> speak(String text, {required String language}) async {
+  Future<bool> speak(
+    String text, {
+    required String language,
+    bool ifQuiet = false,
+  }) async {
     if (text.isEmpty) return false;
     try {
       final started = await speechChannel
-          .invokeMethod<bool>('speak', {'text': text, 'tags': _tags(language)})
+          .invokeMethod<bool>('speak', {
+            'text': text,
+            'tags': _tags(language),
+            'ifQuiet': ifQuiet,
+          })
           .timeout(_speakTimeout);
       return started ?? false;
     } on TimeoutException {

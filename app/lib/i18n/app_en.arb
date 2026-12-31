@@ -2552,5 +2552,13 @@
   "statistics_no_category": "No category",
   "@statistics_no_category": {
     "description": "Statistics: name for activities whose trail has no category, or is not available."
+  },
+  "spoken_start": "Let's go",
+  "@spoken_start": {
+    "description": "Read aloud when navigation starts, so that the user knows the voice works. Short and encouraging. Leave it out rather than copying the English one."
+  },
+  "spoken_arrival": "Trail completed",
+  "@spoken_arrival": {
+    "description": "Read aloud when the user reaches the end of the trail while navigating. Short. Leave it out rather than copying the English one."
   }
 }

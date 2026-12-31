@@ -96,7 +96,11 @@ class SpeechChannel(private val context: Context, messenger: BinaryMessenger) {
             }
             "speak" -> {
                 val text = call.argument<String>("text").orEmpty()
-                post { speak(text, tags, reply) }
+                val ifQuiet = call.argument<Boolean>("ifQuiet") ?: false
+                post {
+                    if (ifQuiet && sentence != null) reply(false)
+                    else speak(text, tags, reply)
+                }
             }
             "stop" -> post {
                 silence()

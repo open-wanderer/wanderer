@@ -75,7 +75,11 @@ SpokenText? _say(
 );
 
 SpokenText? _offRoute(AppLocalizations localizations, String response) =>
-    spokenOffRoute(responseLanguage: response, localizations: localizations);
+    spokenPhrase(
+      (l) => l.off_route_title,
+      responseLanguage: response,
+      localizations: localizations,
+    );
 
 void main() {
   final german = lookupAppLocalizations(const Locale('de'));
@@ -317,6 +321,24 @@ void main() {
         language: 'fr',
       ));
     });
+  });
+
+  test('start and end of a navigation are said in the app\'s language', () {
+    SpokenText? say(String app, String response, bool start) => spokenPhrase(
+      (l) => start ? l.spoken_start : l.spoken_arrival,
+      responseLanguage: response,
+      localizations: lookupAppLocalizations(Locale(app)),
+    );
+    expect(say('de', 'en', true), (text: 'Los geht\'s', language: 'de'));
+    expect(say('de', 'de-DE', false), (
+      text: 'Route geschafft',
+      language: 'de',
+    ));
+    expect(say('en', 'en-US', true), (text: 'Let\'s go', language: 'en'));
+    expect(say('eu', 'en-US', false), (
+      text: 'Trail completed',
+      language: 'en',
+    ));
   });
 
   test('one navigation has one voice, the app\'s or English', () {

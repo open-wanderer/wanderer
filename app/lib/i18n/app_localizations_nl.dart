@@ -2024,4 +2024,10 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get statistics_no_category => 'No category';
+
+  @override
+  String get spoken_start => 'Let\'s go';
+
+  @override
+  String get spoken_arrival => 'Trail completed';
 }
