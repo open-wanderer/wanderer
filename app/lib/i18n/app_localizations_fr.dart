@@ -245,7 +245,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get easy => 'Facile';
 
   @override
-  String get edit => 'Editer';
+  String get edit => 'Modifier';
 
   @override
   String get edit_needs_connection =>

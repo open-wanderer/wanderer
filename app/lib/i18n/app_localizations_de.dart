@@ -281,10 +281,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get email => 'E-Mail';
 
   @override
-  String get email_not_unique => 'Diese Email_Adresse wird bereits verwendet';
+  String get email_not_unique => 'Diese E-Mail-Adresse wird bereits verwendet.';
 
   @override
-  String get email_updated => 'E_Mail aktualisiert';
+  String get email_updated => 'E-Mail aktualisiert';
 
   @override
   String get error_deleting_trail => 'Fehler beim Löschen der Route';
@@ -1337,7 +1337,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get regions_vector_tile_title => 'Vektor';
 
   @override
-  String get regions_dem_tile_title => 'Höhenandaten';
+  String get regions_dem_tile_title => 'Höhendaten';
 
   @override
   String get regions_download_failed => 'Download fehlgeschlagen';

@@ -77,7 +77,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
+      'O wanderer recolhe dados de localização em segundo plano para que o seu percurso continue a ser gravado quando o ecrã está desligado ou a aplicação está fechada. O trajeto gravado permanece no seu dispositivo até decidir guardar o percurso.\n\nO Android só oferece esta opção nas definições do sistema: abra Autorizações → Localização e escolha \"Permitir sempre\".';
 
   @override
   String get background_location_confirm => 'Open settings';
@@ -539,7 +539,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get no_difficulty => 'Not specified';
 
   @override
-  String get no_gps_data_in_image => 'No GPS data in image';
+  String get no_gps_data_in_image =>
+      'Não foram encontrados dados GPS nesta foto.';
 
   @override
   String get no_preference => 'Nenhuma preferência';
@@ -732,7 +733,8 @@ class AppLocalizationsPt extends AppLocalizations {
       'Someone left a comment on your trail';
 
   @override
-  String get settings_notification_trail_like => 'Somone liked your trail';
+  String get settings_notification_trail_like =>
+      'Alguém gostou do seu percurso';
 
   @override
   String get settings_notification_trail_mention =>

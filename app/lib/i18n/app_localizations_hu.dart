@@ -77,7 +77,7 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
+      'A wanderer a háttérben is gyűjt helyadatokat, így az útvonalad rögzítése akkor is folytatódik, ha a képernyő ki van kapcsolva vagy az alkalmazás be van zárva. A rögzített nyomvonal az eszközödön marad, amíg úgy nem döntesz, hogy mented az útvonalat.\n\nAz Android ezt csak a rendszerbeállításokban kínálja fel: nyisd meg az Engedélyek → Hely menüpontot, és válaszd a „Mindig engedélyezve” lehetőséget.';
 
   @override
   String get background_location_confirm => 'Open settings';
@@ -380,7 +380,7 @@ class AppLocalizationsHu extends AppLocalizations {
   String get joined => 'Joined';
 
   @override
-  String get language => 'Nyelf';
+  String get language => 'Nyelv';
 
   @override
   String get latitude => 'Szélesség';
@@ -539,7 +539,7 @@ class AppLocalizationsHu extends AppLocalizations {
   String get no_difficulty => 'Not specified';
 
   @override
-  String get no_gps_data_in_image => 'No GPS data in image';
+  String get no_gps_data_in_image => 'Ez a fotó nem tartalmaz GPS-adatokat.';
 
   @override
   String get no_preference => 'Nincs preferált';
@@ -732,7 +732,8 @@ class AppLocalizationsHu extends AppLocalizations {
       'Someone left a comment on your trail';
 
   @override
-  String get settings_notification_trail_like => 'Somone liked your trail';
+  String get settings_notification_trail_like =>
+      'Valakinek tetszik az útvonalad';
 
   @override
   String get settings_notification_trail_mention =>

@@ -78,7 +78,7 @@ class AppLocalizationsEu extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
+      'wanderer-ek kokapen-datuak biltzen ditu atzeko planoan, zure ibilbidea grabatzen jarrai dezan pantaila itzalita edo aplikazioa itxita dagoenean. Grabatutako ibilbidea zure gailuan geratzen da, gordetzea erabakitzen duzun arte.\n\nAndroidek sistemaren ezarpenetan bakarrik eskaintzen du aukera hau: ireki Baimenak → Kokapena eta aukeratu \"Baimendu beti\".';
 
   @override
   String get background_location_confirm => 'Ireki ezarpenak';
@@ -735,7 +735,8 @@ class AppLocalizationsEu extends AppLocalizations {
       'Norbaitek iruzkina utzi du zure ibilbide baten';
 
   @override
-  String get settings_notification_trail_like => 'Somone liked your trail';
+  String get settings_notification_trail_like =>
+      'Norbaiti zure ibilbidea gustatu zaio';
 
   @override
   String get settings_notification_trail_mention =>

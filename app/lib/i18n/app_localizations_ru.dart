@@ -77,7 +77,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
+      'wanderer собирает данные о местоположении в фоновом режиме, чтобы запись трека продолжалась, когда экран выключен или приложение закрыто. Записанный трек остаётся на вашем устройстве, пока вы не решите его сохранить.\n\nAndroid предлагает это только в настройках системы: откройте «Разрешения» → «Местоположение» и выберите «Разрешить в любом режиме».';
 
   @override
   String get background_location_confirm => 'Открыть настройки';
@@ -539,7 +539,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get no_difficulty => 'Not specified';
 
   @override
-  String get no_gps_data_in_image => 'No GPS data in image';
+  String get no_gps_data_in_image => 'В этом фото нет данных GPS.';
 
   @override
   String get no_preference => 'Любые';
@@ -614,7 +614,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get privacy => 'Приватность';
 
   @override
-  String get private => 'Зкрытый';
+  String get private => 'Закрытый';
 
   @override
   String get profile => 'Профиль';
