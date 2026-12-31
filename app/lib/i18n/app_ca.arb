@@ -119,7 +119,15 @@
   },
   "discard_trail_confirm": "Voleu descartar aquest sender i els seus canvis?",
   "@discard_trail_confirm": {
-    "description": "Question when leaving the trail form or the route planner with unsaved changes. Buttons: 'Cancel' and 'Discard'."
+    "description": "Question when leaving the trail form or the route planner with a new trail that was never saved. Buttons: 'Cancel' and 'Discard'."
+  },
+  "discard_trail_changes_confirm": "Discard your changes to this trail?",
+  "@discard_trail_changes_confirm": {
+    "description": "Question when leaving the trail form or the route planner with unsaved changes to a trail that already exists. Only the changes are lost. Buttons: 'Cancel' and 'Discard'."
+  },
+  "discard_draft_changes_confirm": "Discard your changes? The recording stays in your library as a draft.",
+  "@discard_draft_changes_confirm": {
+    "description": "Question when leaving the trail form after a recording without saving. The recording itself is kept on the device. Use the same words as 'library' and 'sync_draft'. Buttons: 'Cancel' and 'Discard'."
   },
   "card": "{n, plural, =1 {Targeta} other {Targetes}}",
   "@card": {
@@ -1546,6 +1554,23 @@
   "@blockquote": {
     "description": "Text editor: button for a quoted, indented paragraph."
   },
+  "library_drafts": "Drafts ({n})",
+  "@library_drafts": {
+    "description": "Library: tab with finished recordings that were not saved or uploaded yet. Keep it short. Use the same word as 'sync_draft'. {n} is how many there are.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "library_empty_drafts_search_body": "Try a different search term.",
+  "@library_empty_drafts_search_body": {
+    "description": "Library: text below 'No trails found' when the search matches no draft."
+  },
+  "library_downloads": "Downloaded",
+  "@library_downloads": {
+    "description": "Library: tab with the downloaded trails, next to the tab 'Drafts'. Adjective, the trails that were downloaded. Keep it short."
+  },
   "library": "Biblioteca",
   "@library": {
     "description": "Navigation tab with the trails downloaded to the device. Also a shortcut when long-pressing the app icon."
@@ -2237,7 +2262,7 @@
   "@navigation": {
     "description": "Settings: entry and title of the screen for alerts while navigating."
   },
-  "off_route_title": "You've left the trail",
+  "off_route_title": "Has sortit del sender",
   "@off_route_title": {
     "description": "Title of the notification when the user is too far from the trail during navigation."
   },
@@ -2374,7 +2399,7 @@
       }
     }
   },
-  "spoken_turn_meters": "In {count} metres: {instruction}",
+  "spoken_turn_meters": "D'aquí a {count} metres: {instruction}",
   "@spoken_turn_meters": {
     "description": "Read aloud while navigating, for example 'In 90 metres: Turn right'. The number is a multiple of 10. Write units out, they are spoken. Leave a text out rather than copying the English one.",
     "placeholders": {
@@ -2386,7 +2411,7 @@
       }
     }
   },
-  "spoken_turn_feet": "In {count} feet: {instruction}",
+  "spoken_turn_feet": "D'aquí a {count} peus: {instruction}",
   "@spoken_turn_feet": {
     "description": "As spoken_turn_meters, with imperial units.",
     "placeholders": {
@@ -2398,7 +2423,7 @@
       }
     }
   },
-  "spoken_then_meters": "Then, after {count} metres: {instruction}",
+  "spoken_then_meters": "Després, al cap de {count} metres: {instruction}",
   "@spoken_then_meters": {
     "description": "Read aloud after spoken_turn_meters when a second turn follows closely: 'Then, after 20 metres: Turn left'. Write units out. Leave a text out rather than copying the English one.",
     "placeholders": {
@@ -2410,7 +2435,7 @@
       }
     }
   },
-  "spoken_then_feet": "Then, after {count} feet: {instruction}",
+  "spoken_then_feet": "Després, al cap de {count} peus: {instruction}",
   "@spoken_then_feet": {
     "description": "As spoken_then_meters, with imperial units.",
     "placeholders": {
@@ -2441,5 +2466,67 @@
   },
   "@unmute_voice": {
     "description": "Button on the navigation screen that turns the silenced spoken instructions back on. Read by screen readers."
+  },
+  "statistics": "Statistics",
+  "@statistics": {
+    "description": "Button on the user's own profile, and title of the screen it opens: a look back at the user's own activities, with totals and a list."
+  },
+  "statistics_activities": "Activities",
+  "@statistics_activities": {
+    "description": "Statistics: label below the number of activities. An activity is a hike, bike ride and so on, not only a hike."
+  },
+  "statistics_activity_count": "{n, plural, =1 {1 activity} other {{n} activities}}",
+  "@statistics_activity_count": {
+    "description": "Statistics: number of activities in a month, next to the month's name.",
+    "placeholders": {
+      "n": {
+        "type": "num",
+        "description": "The number of activities"
+      }
+    }
+  },
+  "statistics_all_categories": "All categories",
+  "@statistics_all_categories": {
+    "description": "Statistics: choice in the category filter that shows the activities of every category."
+  },
+  "statistics_all_time": "All time",
+  "@statistics_all_time": {
+    "description": "Statistics: choice in the year filter that shows the activities of every year."
+  },
+  "statistics_period": "Period",
+  "@statistics_period": {
+    "description": "Statistics: title of the sheet with the years to choose from."
+  },
+  "statistics_empty_title": "Nothing counted yet",
+  "@statistics_empty_title": {
+    "description": "Statistics: title when the user has no activities at all."
+  },
+  "statistics_empty_body": "An activity counts once you mark its trail as completed or add a summit log. Recorded trails count on the day of the recording.",
+  "@statistics_empty_body": {
+    "description": "Statistics: explanation when the user has no activities. 'Completed' is the setting in the trail editor. A summit log is a dated entry about having done a trail."
+  },
+  "statistics_empty_action": "Trails not completed",
+  "@statistics_empty_action": {
+    "description": "Statistics: button that opens the user's own trails, filtered to those not marked as completed."
+  },
+  "statistics_no_match_title": "No activities here",
+  "@statistics_no_match_title": {
+    "description": "Statistics: title when the chosen year and category have no activities, but others do."
+  },
+  "statistics_no_match_body": "Try another year or category.",
+  "@statistics_no_match_body": {
+    "description": "Statistics: text below 'No activities here'."
+  },
+  "statistics_show_all_categories": "Show all categories",
+  "@statistics_show_all_categories": {
+    "description": "Statistics: button that removes the category filter when it leaves no activities."
+  },
+  "statistics_trail_unavailable": "Trail not available",
+  "@statistics_trail_unavailable": {
+    "description": "Statistics: shown instead of the trail's name when the user can no longer see the trail of an activity."
+  },
+  "offline_statistics_body": "Connect to the internet to see your statistics.",
+  "@offline_statistics_body": {
+    "description": "Statistics: text of the offline state, below 'You're offline'."
   }
 }
