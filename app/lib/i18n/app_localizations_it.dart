@@ -77,7 +77,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
+      'wanderer raccoglie dati sulla posizione in background, così il tuo percorso continua a essere registrato quando lo schermo è spento o l\'app è chiusa. La traccia registrata resta sul tuo dispositivo finché non decidi di salvare il percorso.\n\nAndroid offre questa opzione solo nelle impostazioni di sistema: apri Autorizzazioni → Posizione e scegli \"Consenti sempre\".';
 
   @override
   String get background_location_confirm => 'Open settings';
@@ -540,7 +540,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get no_difficulty => 'Not specified';
 
   @override
-  String get no_gps_data_in_image => 'No GPS data in image';
+  String get no_gps_data_in_image => 'Nessun dato GPS trovato in questa foto.';
 
   @override
   String get no_preference => 'Nessuna preferenza';
@@ -733,7 +733,8 @@ class AppLocalizationsIt extends AppLocalizations {
       'Qualcuno ha lasciato un commento sul tuo percorso';
 
   @override
-  String get settings_notification_trail_like => 'Somone liked your trail';
+  String get settings_notification_trail_like =>
+      'A qualcuno è piaciuto il tuo percorso';
 
   @override
   String get settings_notification_trail_mention =>
@@ -757,7 +758,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settings_privacy_lists_public =>
-      'Le tue liste sono pubbliche per impostazione predefinita. Tutto potrànno vederle. Puoi cambiare queste impostazione in qualsiasi momento per liste specifiche.';
+      'Le tue liste sono pubbliche per impostazione predefinita. Tutti potranno vederle. Puoi cambiare questa impostazione in qualsiasi momento per liste specifiche.';
 
   @override
   String get settings_privacy_trails_private =>
@@ -765,7 +766,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settings_privacy_trails_public =>
-      'Le tuoi percorsi sono pubblici per impostazione predefinita. Tutti potranno vederli. Puoi cambiare queste impostazione in qualsiasi momento per percorsi specifici.';
+      'I tuoi percorsi sono pubblici per impostazione predefinita. Tutti potranno vederli. Puoi cambiare questa impostazione in qualsiasi momento per percorsi specifici.';
 
   @override
   String get share => 'Condividi';

@@ -77,7 +77,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
+      'wanderer zbiera dane o lokalizacji w tle, dzięki czemu szlak jest nadal nagrywany, gdy ekran jest wyłączony lub aplikacja jest zamknięta. Nagrany ślad pozostaje na urządzeniu, dopóki nie zdecydujesz się zapisać szlaku.\n\nAndroid oferuje tę opcję tylko w ustawieniach systemu: otwórz Uprawnienia → Lokalizacja i wybierz „Zezwalaj zawsze”.';
 
   @override
   String get background_location_confirm => 'Open settings';
@@ -539,7 +539,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get no_difficulty => 'Not specified';
 
   @override
-  String get no_gps_data_in_image => 'No GPS data in image';
+  String get no_gps_data_in_image => 'Nie znaleziono danych GPS w tym zdjęciu.';
 
   @override
   String get no_preference => 'Brak preferencji';

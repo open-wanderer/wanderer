@@ -77,7 +77,7 @@ class AppLocalizationsNo extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
+      'wanderer samler inn posisjonsdata i bakgrunnen, slik at stien din fortsatt tas opp når skjermen er av eller appen er lukket. Sporet som er tatt opp, blir værende på enheten din til du velger å lagre stien.\n\nAndroid tilbyr dette bare i systeminnstillingene: åpne Tillatelser → Posisjon og velg «Tillat hele tiden».';
 
   @override
   String get background_location_confirm => 'Open settings';

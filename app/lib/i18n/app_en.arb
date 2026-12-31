@@ -41,12 +41,33 @@
     }
   },
   "appearance": "Appearance",
+  "@appearance": {
+    "description": "Settings: entry and title of the screen where the light or dark theme is chosen."
+  },
   "account": "Account",
+  "@account": {
+    "description": "Title of the account settings screen (email, password, bio, delete account)."
+  },
   "account_delete_confirm": "You are about to delete your account. All your trails will also be deleted. Do you want to proceed?",
+  "@account_delete_confirm": {
+    "description": "Text of the dialog that asks for confirmation before the user's own account is deleted."
+  },
   "account_privacy": "Account privacy",
+  "@account_privacy": {
+    "description": "Privacy settings: heading above the choice between a public and a private account."
+  },
   "add_bio": "Add Bio",
+  "@add_bio": {
+    "description": "Button on the user's own profile without a bio, and label of the bio field in the account settings. 'Bio' is a short text about oneself."
+  },
   "bio_saved_successfully": "Bio saved successfully",
+  "@bio_saved_successfully": {
+    "description": "Short message after the user saved their bio (the short text about themselves)."
+  },
   "add_waypoint": "Add Waypoint",
+  "@add_waypoint": {
+    "description": "Title of the form for a new waypoint, a marked point along a trail."
+  },
   "after": "After",
   "@after": {
     "description": "Used two ways. (1) Label above the date picker that filters for trails dated after the chosen day. (2) Prefixed to a distance on the waypoint sheet as 'After 2.4 km', meaning how far along the trail the waypoint sits. Pick wording that works for both a date and a distance."
@@ -61,10 +82,25 @@
     "description": "Noun. Heading and input placeholder for the filter that narrows trails to a specific author's username."
   },
   "average_speed": "Avg. Speed",
+  "@average_speed": {
+    "description": "Label above the average speed while navigating or recording. Little space: keep it short, an abbreviation is fine."
+  },
   "background_location_body": "wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Permissions → Location and choose \"Allow all the time\".",
+  "@background_location_body": {
+    "description": "Text of the dialog that explains why the app needs the location in the background, shown on Android before the system settings open. Google Play requires this explanation, so keep the full meaning."
+  },
   "background_location_confirm": "Open settings",
+  "@background_location_confirm": {
+    "description": "Button in the dialog about background location. Goes on to the system's permission settings."
+  },
   "background_location_title": "Keep recording in the background",
+  "@background_location_title": {
+    "description": "Title of the dialog that asks for access to the location in the background, so that recording goes on when the screen is off."
+  },
   "basic_info": "Basic Info",
+  "@basic_info": {
+    "description": "Trail form: heading above the name, location, description and similar fields."
+  },
   "before": "Before",
   "@before": {
     "description": "Label above the date picker that filters for trails dated before the chosen day. Pairs with the 'after' string."
@@ -74,8 +110,17 @@
     "description": "Byline preposition, rendered lowercase and immediately followed by a username: 'by alice'. Appears on trail cards, list cards and summit log entries. Not the standalone word 'by' in any other sense."
   },
   "cancel": "Cancel",
+  "@cancel": {
+    "description": "Button that closes a dialog without doing anything. Verb."
+  },
   "discard": "Discard",
+  "@discard": {
+    "description": "Button that throws away unsaved changes or a recording that was not uploaded. Verb."
+  },
   "discard_trail_confirm": "Discard this trail and its changes?",
+  "@discard_trail_confirm": {
+    "description": "Question when leaving the trail form or the route planner with unsaved changes. Buttons: 'Cancel' and 'Discard'."
+  },
   "card": "{n, plural, =1 {Card} other {Cards}}",
   "@card": {
     "placeholders": {
@@ -86,13 +131,29 @@
     }
   },
   "categories": "Categories",
+  "@categories": {
+    "description": "Trail categories such as hiking or cycling. Title of the settings screen for them, and heading in the trail filter."
+  },
   "category": "Category",
+  "@category": {
+    "description": "Trail form: label of the field for the type of activity, such as hiking or cycling."
+  },
   "change_email": "Change email",
+  "@change_email": {
+    "description": "Account settings: opens the form for a new email address. Also the button that submits it. Verb."
+  },
   "change_password": "Change password",
+  "@change_password": {
+    "description": "Account settings: opens the form for a new password. Also the button that submits it. Verb."
+  },
   "clear_all": "Clear all",
   "close": "Close",
+  "@close": {
+    "description": "Button that closes a panel or a message. Verb, not the adjective 'near'."
+  },
   "comment": "{n, plural, =1 {Comment} other {Comments}}",
   "@comment": {
+    "description": "Tab on the trail screen with the comments of other users. Always called with n = 2 there and shown without a number.",
     "placeholders": {
       "n": {
         "type": "num",
@@ -101,55 +162,157 @@
     }
   },
   "completed": "Completed",
+  "@completed": {
+    "description": "State of a trail: the user has already hiked or ridden it. Option in the trail form and in the trail filter."
+  },
   "completion_status": "Completion Status",
+  "@completion_status": {
+    "description": "Heading above the options 'Completed' and 'Not completed' in the trail form and the trail filter."
+  },
   "confirm_deletion": "Confirm Deletion",
+  "@confirm_deletion": {
+    "description": "Title of the dialog shown before the user's own account is deleted."
+  },
   "couldnt_start_navigation": "Couldn't start navigation. Check your connection and try again.",
+  "@couldnt_start_navigation": {
+    "description": "Error message after tapping 'Navigate' on a trail."
+  },
   "location_services_disabled": "Location services are disabled. Please enable GPS to use navigation.",
+  "@location_services_disabled": {
+    "description": "Error message when starting navigation or a recording while location is switched off on the whole phone."
+  },
   "location_permission_denied": "Location permission is required for navigation.",
+  "@location_permission_denied": {
+    "description": "Error message when starting navigation or a recording and the user refused access to the location."
+  },
   "location_permission_permanently_denied": "Location permission is permanently denied. Please enable it in Settings.",
+  "@location_permission_permanently_denied": {
+    "description": "Error message when the user refused access to the location for good. 'Settings' means the phone's system settings."
+  },
   "location_unavailable": "Unable to determine your location. Please try again.",
+  "@location_unavailable": {
+    "description": "Error message when the phone finds no position, on starting a recording or taking a photo during one."
+  },
   "copy_link": "Copy Link",
+  "@copy_link": {
+    "description": "Button that copies the link to a trail, a list or a profile. Verb."
+  },
   "create_waypoint": "Create waypoint",
+  "@create_waypoint": {
+    "description": "Trail form: button that adds a waypoint, a marked point along the trail. Verb."
+  },
   "creation_date": "Creation date",
+  "@creation_date": {
+    "description": "Sort option for trails and lists: by the date they were created."
+  },
   "current_password": "Current password",
+  "@current_password": {
+    "description": "Label of the field for the password in use now, needed to change the email address or the password."
+  },
   "danger_zone": "Danger zone",
+  "@danger_zone": {
+    "description": "Account settings: heading above 'Delete Account', for actions that cannot be undone."
+  },
   "date": "Date",
   "@date": {
     "description": "Noun. Used as a sort option ('sort trails by date'), as the heading of the date-range filter sheet, and as the label of the date field in the trail form. A single neutral noun is needed for all three."
   },
   "delete": "Delete",
+  "@delete": {
+    "description": "Button or menu entry that permanently deletes something, such as a trail, a list, a comment or a waypoint. Verb. See 'remove' for taking something away without deleting it."
+  },
   "not_now": "Not now",
+  "@not_now": {
+    "description": "Button in the dialog about background location: go on without allowing it."
+  },
   "open": "Open",
   "@open": {
     "description": "Verb. Menu action that opens a downloaded trail from the library. Not the adjective 'open' and not the opposite of 'closed'."
   },
   "delete_account": "Delete Account",
+  "@delete_account": {
+    "description": "Account settings: button that deletes the user's own account, also in the confirmation dialog. Verb."
+  },
   "delete_trail_confirm": "Do you really want to delete this trail? This action cannot be undone.",
+  "@delete_trail_confirm": {
+    "description": "Question before a trail is deleted from the server."
+  },
   "delete_blocked_while_uploading": "This trail is uploading right now. Wait for the upload to finish, then try again.",
+  "@delete_blocked_while_uploading": {
+    "description": "Message when the user tries to delete a trail that is being sent to the server."
+  },
   "delete_unsynced_trail_confirm": "Delete this trail? It hasn't been uploaded yet, so this can't be undone.",
+  "@delete_unsynced_trail_confirm": {
+    "description": "Question before deleting a trail that exists only on this device."
+  },
   "delete_needs_connection": "This trail is already on the server. Connect to the internet to delete it.",
+  "@delete_needs_connection": {
+    "description": "Message when the user tries to delete a trail while offline."
+  },
   "description": "Description",
+  "@description": {
+    "description": "Label of the text field that describes a trail, a list or a waypoint, and heading above that text. Noun."
+  },
   "difficult": "Difficult",
+  "@difficult": {
+    "description": "Highest level of trail difficulty: easy, moderate, difficult."
+  },
   "difficulty": "Difficulty",
+  "@difficulty": {
+    "description": "How hard a trail is (easy, moderate, difficult). Label in the trail form, heading in the filter, and sort option."
+  },
   "directions": "Directions",
+  "@directions": {
+    "description": "Menu entry of a trail that shows the way to its start in another map app, and title of the list of these apps. Means route directions, not compass directions or instructions."
+  },
   "distance": "Distance",
+  "@distance": {
+    "description": "Length of a trail or of the distance covered so far. Label, filter heading and sort option."
+  },
   "download": "Download",
+  "@download": {
+    "description": "Button that saves a trail or a map region on the device for use without internet. Verb."
+  },
   "duration": "Duration",
+  "@duration": {
+    "description": "Sort option: the time a trail takes."
+  },
   "easy": "Easy",
+  "@easy": {
+    "description": "Lowest level of trail difficulty: easy, moderate, difficult."
+  },
   "edit": "Edit",
+  "@edit": {
+    "description": "Button or menu entry that opens a trail, a list, a comment or a waypoint for editing. Verb."
+  },
   "edit_needs_connection": "Editing works on the server copy of this trail. Connect to the internet to edit it.",
+  "@edit_needs_connection": {
+    "description": "Message when the user tries to edit an uploaded trail while offline. 'Server copy' means the version stored on the server."
+  },
   "edit_waypoint": "Edit Waypoint",
+  "@edit_waypoint": {
+    "description": "Title of the form for an existing waypoint, a marked point along a trail."
+  },
   "edited": "edited",
   "@edited": {
     "description": "Adjective appended in parentheses after a comment's timestamp to mark that the comment was changed after posting: '2 hours ago (edited)'. Rendered lowercase."
   },
   "elevation_gain": "Elevation Gain",
+  "@elevation_gain": {
+    "description": "Total metres climbed on a trail. Label, filter heading and sort option."
+  },
   "elevation_loss": "Elevation Loss",
+  "@elevation_loss": {
+    "description": "Total metres descended on a trail. Label, filter heading and sort option."
+  },
   "elevation_no_terrain_data": "There is no usable terrain data for this track. Nothing was changed.",
   "@elevation_no_terrain_data": {
     "description": "Toast after choosing 'Update elevation with terrain data' from the trail or summit log menu when the server has no terrain data for the track. The correction was refused and nothing was changed."
   },
   "elevation_profile": "Elevation Profile",
+  "@elevation_profile": {
+    "description": "Chart of the height along a trail. Button during navigation and heading on the trail's map."
+  },
   "elevation_update_failed": "The elevation could not be updated. Nothing was changed.",
   "@elevation_update_failed": {
     "description": "Toast when changing the elevation of a trail or summit log from its menu failed for any reason other than missing terrain data. Nothing was changed."
@@ -159,34 +322,94 @@
     "description": "Success toast after the trail or summit log menu switched the stored elevation gain and loss to terrain data or back to the file's heights."
   },
   "email": "Email",
+  "@email": {
+    "description": "Label of a field for an email address. On the login screen it follows 'Username' and a slash: 'Username/Email'."
+  },
   "email_not_unique": "This email address is already in use.",
+  "@email_not_unique": {
+    "description": "Error message on the registration screen."
+  },
   "email_updated": "Email updated",
+  "@email_updated": {
+    "description": "Short message after the email address was changed."
+  },
   "error_deleting_trail": "Error deleting trail",
+  "@error_deleting_trail": {
+    "description": "Error message after a trail could not be deleted."
+  },
   "error_reading_file": "Error reading file",
+  "@error_reading_file": {
+    "description": "Shown during navigation in place of the elevation profile when the trail's track cannot be read."
+  },
   "error_saving_settings": "Error saving settings",
+  "@error_saving_settings": {
+    "description": "Error message on the settings screens when a change could not be saved."
+  },
   "error_saving_trail": "Error saving trail",
+  "@error_saving_trail": {
+    "description": "Error message when a trail, recording or planned route could not be saved."
+  },
   "error_updating_password": "Error updating password",
+  "@error_updating_password": {
+    "description": "Error message in the form for changing the password."
+  },
   "explore": "Explore",
   "exit_navigation": "Exit",
+  "@exit_navigation": {
+    "description": "Button in the dialog shown when leaving navigation or a recording: leave without saving. Verb."
+  },
   "stop_navigation_confirm": "Stop navigation and return to the trail?",
+  "@stop_navigation_confirm": {
+    "description": "Question in the dialog shown when leaving navigation. Goes back to the screen of the trail."
+  },
   "stop_recording": "Stop recording",
+  "@stop_recording": {
+    "description": "Button that ends the recording of a trail. Verb."
+  },
   "stop_recording_confirm": "Stop recording?",
+  "@stop_recording_confirm": {
+    "description": "Question in the dialog shown when leaving a recording."
+  },
   "search_this_area": "Search this area",
+  "@search_this_area": {
+    "description": "Button on the map after moving it: looks for trails in the visible part of the map."
+  },
   "filter_category_deselect_hint": "Press and hold to deselect a category",
   "@filter_category_deselect_hint": {
     "description": "Hint above the category chips on the trail filter screen. A long press removes a category from the selection."
   },
   "filter_tags": "Filter tags",
+  "@filter_tags": {
+    "description": "Trail filter: hint in the field for choosing tags, keywords attached to trails. Verb: 'filter by tags'."
+  },
   "filter_trails": "Filter trails",
+  "@filter_trails": {
+    "description": "Title of the screen with the trail filters. Verb."
+  },
   "finish": "Finish",
   "@finish": {
     "description": "Used two ways. (1) Noun: label of the last row in the trail's waypoint timeline, marking the end of the trail. (2) Tooltip on the route planner's confirm action, meaning 'finish planning this route'. Prefer wording that carries both, or the noun sense if it must be one."
   },
   "finish_disabled_hint": "Add at least 2 anchors to finish your route.",
+  "@finish_disabled_hint": {
+    "description": "Route planner: explains why the finish button is disabled. Anchors are the points the user sets on the map to shape the route."
+  },
   "follow": "Follow",
+  "@follow": {
+    "description": "Button on another user's profile: follow this person. Verb."
+  },
   "followers": "Followers",
+  "@followers": {
+    "description": "People who follow a user. Label next to their number on the profile, and title of the list."
+  },
   "following": "Following",
+  "@following": {
+    "description": "People a user follows. Label next to their number on the profile, title of the list, and the button on a profile the user already follows."
+  },
   "from_photos": "From Photos",
+  "@from_photos": {
+    "description": "Trail form, under the waypoints: button that creates waypoints from photos, using the location stored in them."
+  },
   "gpx_error_malformed": "The GPX file could not be read.",
   "@gpx_error_malformed": {
     "description": "Shown when the server rejects a GPX file with the validation_gpx_malformed code, for example while importing a file or saving a trail."
@@ -211,17 +434,36 @@
     "description": "Noun. Label of the icon picker field in the waypoint form — which symbol to show for this waypoint on the map."
   },
   "imperial": "Imperial",
+  "@imperial": {
+    "description": "Settings: system of units with miles and feet."
+  },
   "joined": "Joined",
+  "@joined": {
+    "description": "On a profile, followed by the date the user registered: 'Joined 3/12/2026'. The date is added in code."
+  },
   "language": "Language",
+  "@language": {
+    "description": "Settings: the app's language. Also inserted into 'language_and_units' as the first part of 'Language & Units'."
+  },
   "latitude": "Latitude",
+  "@latitude": {
+    "description": "Label of the field for the geographic latitude of a waypoint."
+  },
   "like_status": "Like Status",
+  "@like_status": {
+    "description": "Trail filter: heading above the filter by whether the user liked a trail."
+  },
   "liked": "Liked",
   "@liked": {
     "description": "Adjective. Filter toggle that narrows the list to trails you have liked."
   },
   "likes": "Likes",
+  "@likes": {
+    "description": "Sort option: by the number of likes of a trail. Noun."
+  },
   "list": "{n, plural, =1 {List} other {Lists}}",
   "@list": {
+    "description": "A list is a collection of trails. Used as a navigation tab, title and heading, always with n = 2 and without a number.",
     "placeholders": {
       "n": {
         "type": "num",
@@ -230,12 +472,28 @@
     }
   },
   "location": "Location",
+  "@location": {
+    "description": "Trail form: label of the field for the place where the trail is, such as a town or region."
+  },
   "locations": "Locations",
+  "@locations": {
+    "description": "Search: category of results for places such as towns and mountains, next to trails, lists and users."
+  },
   "center_on_my_location": "Center on my location",
+  "@center_on_my_location": {
+    "description": "Button on the map that moves it to the user's current position. Read out by screen readers. Verb."
+  },
   "location_tracking_notification_title": "wanderer",
+  "@location_tracking_notification_title": {
+    "description": "Title of the system notification while the app uses the location. This is the name of the app: do not translate it, and keep it in lower case."
+  },
   "location_tracking_notification_text": "Recording your trail",
+  "@location_tracking_notification_text": {
+    "description": "Text of the system notification while a trail is being recorded."
+  },
   "location_tracking_notification_text_navigating": "Navigating {trail}",
   "@location_tracking_notification_text_navigating": {
+    "description": "Text of the system notification during navigation. {trail} is the name of the trail being followed.",
     "placeholders": {
       "trail": {
         "type": "String"
@@ -243,10 +501,25 @@
     }
   },
   "forgot_password": "Forgot your password?",
+  "@forgot_password": {
+    "description": "Link on the login screen, and heading of the screen for resetting the password."
+  },
   "forgot_password_text": "We will send a link to your email address that lets you set a new password.",
+  "@forgot_password_text": {
+    "description": "Explains, above the email field, what happens on the screen for resetting the password."
+  },
   "forgot_password_send": "Send link",
+  "@forgot_password_send": {
+    "description": "Button that requests the email for setting a new password. Verb."
+  },
   "forgot_password_error": "The email could not be requested. Check your connection and try again.",
+  "@forgot_password_error": {
+    "description": "Error message when the email for setting a new password could not be requested."
+  },
   "forgot_password_sent_title": "Check your inbox",
+  "@forgot_password_sent_title": {
+    "description": "Heading after the email for setting a new password was requested."
+  },
   "forgot_password_sent_text": "If there is an account for {email} on {server}, you will get an email shortly. Open the link in it to set a new password, then log in here.",
   "@forgot_password_sent_text": {
     "description": "Shown after requesting a password reset. The server does not reveal whether the account exists, so this must not claim that an email was sent.",
@@ -256,17 +529,48 @@
     }
   },
   "forgot_password_sent_hint": "Nothing arrived? Check your spam folder. If it is not there either, ask the administrator of your server.",
+  "@forgot_password_sent_hint": {
+    "description": "Small text below the message that the email for setting a new password is on its way."
+  },
   "forgot_password_other_address": "Use another address",
+  "@forgot_password_other_address": {
+    "description": "Button that goes back to the email field after requesting a new password. 'Address' means an email address."
+  },
   "back_to_login": "Back to login",
+  "@back_to_login": {
+    "description": "Button that goes from the screen for resetting the password back to the login screen."
+  },
   "login": "Login",
+  "@login": {
+    "description": "Button that signs the user in, also on the welcome screen."
+  },
   "logout": "Logout",
+  "@logout": {
+    "description": "Settings: button that signs the user out, also in the confirmation dialog."
+  },
   "longitude": "Longitude",
+  "@longitude": {
+    "description": "Label of the field for the geographic longitude of a waypoint."
+  },
   "map": "Map",
+  "@map": {
+    "description": "Noun. Button that goes back from a list of trails to the map, and heading above the map of a list."
+  },
   "metric": "Metric",
+  "@metric": {
+    "description": "Settings: system of units with kilometres and metres."
+  },
   "moderate": "Moderate",
+  "@moderate": {
+    "description": "Middle level of trail difficulty: easy, moderate, difficult. Adjective, not the verb for moderating comments."
+  },
   "my_account": "My Account",
+  "@my_account": {
+    "description": "Settings: entry that opens the account settings."
+  },
   "in_distance": "in {distance}",
   "@in_distance": {
+    "description": "Notification before a turn, on the line below an instruction such as 'Turn left': 'in 200 m'. {distance} already contains the unit.",
     "placeholders": {
       "distance": {
         "type": "String"
@@ -278,50 +582,132 @@
     "description": "Noun. Used as a sort option ('sort by name') and as the label of the trail name field in the trail form."
   },
   "navigate": "Navigate",
+  "@navigate": {
+    "description": "Button that starts navigation along a trail. Verb."
+  },
   "new_password": "New password",
+  "@new_password": {
+    "description": "Label of the field for the new password in the account settings."
+  },
   "new_password_success": "The new password has been set",
+  "@new_password_success": {
+    "description": "Short message after the password was changed."
+  },
   "new_trail": "New Trail",
+  "@new_trail": {
+    "description": "Heading above the ways to create a trail, and button that starts a new one. A trail that is new, not the verb."
+  },
   "trail_source_planner": "Open trail planner",
+  "@trail_source_planner": {
+    "description": "Create screen: opens the planner, where a route is drawn on the map. Verb."
+  },
   "trail_source_planner_description": "Draw a new route on the map, waypoint by waypoint.",
+  "@trail_source_planner_description": {
+    "description": "Create screen: text below 'Open trail planner'."
+  },
   "trail_source_record": "Record trail",
+  "@trail_source_record": {
+    "description": "Create screen: records a trail with GPS while the user is moving. Verb."
+  },
   "trail_source_record_description": "Track your live coordinates and log your journey in real-time.",
+  "@trail_source_record_description": {
+    "description": "Create screen: text below 'Record trail'."
+  },
   "trail_source_import": "Import file",
+  "@trail_source_import": {
+    "description": "Create screen: creates a trail from a file, such as GPX. Verb."
+  },
   "trail_source_import_description": "Upload GPX, KML, KMZ, TCX or FIT files directly from your device storage.",
+  "@trail_source_import_description": {
+    "description": "Create screen: text below 'Import file'. The names of the file formats stay as they are."
+  },
   "trail_source_import_error": "Could not import file",
+  "@trail_source_import_error": {
+    "description": "Error message when a trail file cannot be read or has an unsupported format."
+  },
   "trail_source_offline_import_error": "Only GPX files can be imported offline",
   "@trail_source_offline_import_error": {
     "description": "Shown when the user picks a non-GPX file for import while offline. Names the formats that need a connection and points at GPX as the offline-capable alternative."
   },
   "no_comments_so_far": "No comments so far",
+  "@no_comments_so_far": {
+    "description": "Shown in the comments tab of a trail without comments."
+  },
   "no_data": "No data",
+  "@no_data": {
+    "description": "Shown in the summit book of a trail without entries."
+  },
   "no_description_for_now": "No description for now",
+  "@no_description_for_now": {
+    "description": "Shown on the trail screen in place of the description when the trail has none."
+  },
   "no_difficulty": "Not specified",
   "@no_difficulty": {
     "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
   },
   "no_gps_data_in_image": "No GPS data found in this photo.",
+  "@no_gps_data_in_image": {
+    "description": "Error message when a photo without a stored location is chosen to set the position of a waypoint."
+  },
   "no_preference": "No preference",
+  "@no_preference": {
+    "description": "Trail filter by completion: show both completed and not completed trails."
+  },
   "no_trails_found": "No trails found",
+  "@no_trails_found": {
+    "description": "Shown when a search or filter has no results."
+  },
   "not_completed": "Not completed",
+  "@not_completed": {
+    "description": "State of a trail: the user has not hiked or ridden it yet. Option in the trail form and in the trail filter."
+  },
   "notifications": "Notifications",
+  "@notifications": {
+    "description": "Title of the list of notifications, button on the profile that opens it, and entry in the settings."
+  },
   "only_me": "Only me",
+  "@only_me": {
+    "description": "Privacy settings: option for new trails and lists that only the user can see. The opposite is 'Public'."
+  },
   "or": "or",
   "@or": {
     "description": "Divider word between the email login form and the OAuth provider buttons on the login screen."
   },
   "own_trails_empty_body": "Trails you record or save offline appear here, and upload automatically once you're back online.",
+  "@own_trails_empty_body": {
+    "description": "Text below 'Nothing saved yet' on the user's own list of trails."
+  },
   "own_trails_empty_title": "Nothing saved yet",
+  "@own_trails_empty_title": {
+    "description": "Heading on the user's own list of trails when it is empty."
+  },
   "own_trails_offline_banner": "Offline — showing only trails on this device.",
+  "@own_trails_offline_banner": {
+    "description": "Notice at the top of the user's own list of trails while the device is offline."
+  },
   "trails_on_device": "Trails (on device)",
   "@trails_on_device": {
     "description": "Label of the profile trail count card when the count comes from local storage (unsynced captures plus downloaded trails) because the device is offline."
   },
   "pause": "Pause",
+  "@pause": {
+    "description": "Button that pauses navigation or a recording. Verb. The opposite is 'Resume'."
+  },
   "password": "Password",
+  "@password": {
+    "description": "Label of the password field on the login and registration screens."
+  },
   "password_confirm": "Confirm password",
+  "@password_confirm": {
+    "description": "Label of the field where the new password is typed a second time. Verb."
+  },
   "passwords_must_match": "Passwords must match",
+  "@passwords_must_match": {
+    "description": "Error message when the new password and its repetition differ."
+  },
   "photo_copy_failed_toast": "{count, plural, =1 {Trail saved, but 1 photo couldn't be saved.} other {Trail saved, but {count} photos couldn't be saved.}}",
   "@photo_copy_failed_toast": {
+    "description": "Message after saving a trail when some of its photos could not be stored on the device. {count} is the number of photos.",
     "placeholders": {
       "count": {
         "type": "num",
@@ -330,8 +716,12 @@
     }
   },
   "photos": "Photos & Videos",
+  "@photos": {
+    "description": "Heading above the photos and videos of a trail or waypoint, and in the export. Also the name of the folder in an exported ZIP file, so avoid characters that are not allowed in file names."
+  },
   "photos_skipped_no_gps": "{count, plural, =1 {1 photo skipped — no GPS data} other {{count} photos skipped — no GPS data}}",
   "@photos_skipped_no_gps": {
+    "description": "Message when creating waypoints from photos: {count} photos have no stored location and were left out.",
     "placeholders": {
       "count": {
         "type": "num",
@@ -340,19 +730,44 @@
     }
   },
   "privacy": "Privacy",
+  "@privacy": {
+    "description": "Title and entry of the privacy settings, and label of the choice between 'Private' and 'Public' in the trail and list forms."
+  },
   "private": "Private",
+  "@private": {
+    "description": "Visible only to the user and the people it is shared with. State of a trail, list or account. The opposite is 'Public'."
+  },
   "profile": "Profile",
+  "@profile": {
+    "description": "Navigation tab that opens the user's own profile. Noun."
+  },
   "public": "Public",
+  "@public": {
+    "description": "Visible to everyone. State of a trail, list or account. The opposite is 'Private'. Adjective."
+  },
   "reached_end_of_trail": "You've reached the end of the trail.",
+  "@reached_end_of_trail": {
+    "description": "Text below 'You've arrived' at the end of navigation, on the screen and in a notification."
+  },
   "register": "Register",
+  "@register": {
+    "description": "Button that creates a new account, also on the welcome screen. Verb."
+  },
   "reorder_photos_hint": "Long-press and drag to reorder photos.",
+  "@reorder_photos_hint": {
+    "description": "Hint above the photos in a form, for when there are several."
+  },
   "reset": "Reset",
   "@reset": {
     "description": "Verb. Button that clears every active filter back to its default. Not 'restart' and not 'reset password'."
   },
   "resume": "Resume",
+  "@resume": {
+    "description": "Button that continues a paused or interrupted navigation or recording. Verb, not the noun for a CV. The opposite is 'Pause'."
+  },
   "resume_navigation_prompt": "Resume navigation on {trail}?",
   "@resume_navigation_prompt": {
+    "description": "Question when the app starts and navigation was interrupted. {trail} is the name of the trail.",
     "placeholders": {
       "trail": {
         "type": "String"
@@ -360,8 +775,12 @@
     }
   },
   "resume_recording_prompt": "Resume recording?",
+  "@resume_recording_prompt": {
+    "description": "Question when the app starts and a recording was interrupted."
+  },
   "route": "{n, plural, =1 {Route} other {Routes}}",
   "@route": {
+    "description": "Heading above the map on the trail screen. Always called with n = 1 there and shown without a number.",
     "placeholders": {
       "n": {
         "type": "num",
@@ -370,37 +789,133 @@
     }
   },
   "follow_roads": "Follow roads",
+  "@follow_roads": {
+    "description": "Option for a track: moves it onto the nearest roads and paths. Not related to following people."
+  },
   "follow_roads_description": "Snap the recorded path to the nearest roads and trails.",
+  "@follow_roads_description": {
+    "description": "Text below the option 'Follow roads' for a new track, such as a recording. 'Snap' means to move the line onto the road."
+  },
   "follow_roads_saved_description": "Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.",
+  "@follow_roads_saved_description": {
+    "description": "Text below the option 'Follow roads' for a track that is already saved. 'Snap' means to move the line onto the road."
+  },
   "recalculate_heights": "Recalculate heights",
+  "@recalculate_heights": {
+    "description": "Option for a track: replaces the elevation measured by GPS with values from the map. 'Heights' means elevation above sea level."
+  },
   "recalculate_heights_description": "Replace recorded GPS elevation with more accurate values from the map.",
+  "@recalculate_heights_description": {
+    "description": "Text below the option 'Recalculate heights'."
+  },
   "recalculate_heights_on_upload": "The server replaces the elevation with values from the map when the trail is uploaded.",
+  "@recalculate_heights_on_upload": {
+    "description": "Text below the option 'Recalculate heights' when the server does it later, during the upload."
+  },
   "recalculate_heights_follow_roads": "Always on with Follow roads: snapped points have no elevation of their own.",
+  "@recalculate_heights_follow_roads": {
+    "description": "Text below the option 'Recalculate heights' while 'Follow roads' is on. Use the same wording as in 'follow_roads'."
+  },
   "trail_saved_elevation_failed": "Trail saved, but the elevation could not be updated.",
+  "@trail_saved_elevation_failed": {
+    "description": "Message after saving a trail when 'Recalculate heights' did not work."
+  },
   "track_transform_failed": "Couldn't adjust the track. Check your connection and try again.",
+  "@track_transform_failed": {
+    "description": "Error message when 'Follow roads' or 'Recalculate heights' could not be applied to a track."
+  },
   "save": "Save",
+  "@save": {
+    "description": "Button that saves changes or a file. Verb."
+  },
   "save_track": "Save track",
+  "@save_track": {
+    "description": "Button at the end of navigation or a recording: keeps the recorded track as a trail. Verb."
+  },
   "search": "Search",
+  "@search": {
+    "description": "Hint in search fields and on the search bar of the map. Verb."
+  },
   "search_for_trails_places": "Search for trails, lists, places",
+  "@search_for_trails_places": {
+    "description": "Hint in the field of the global search."
+  },
   "select_date": "Select date",
+  "@select_date": {
+    "description": "Hint in an empty date field."
+  },
   "settings": "Settings",
+  "@settings": {
+    "description": "Title of the app's settings screen."
+  },
   "settings_notification_comment_mention": "Someone mentioned you in a comment",
+  "@settings_notification_comment_mention": {
+    "description": "Notification settings: name of a kind of notification that can be switched on or off. Sent when somebody writes the user's name with @ in a comment."
+  },
   "settings_notification_list_share": "Someone shared a list with you",
+  "@settings_notification_list_share": {
+    "description": "Notification settings: name of a kind of notification that can be switched on or off. A list is a collection of trails."
+  },
   "settings_notification_new_follower": "You have a new follower",
+  "@settings_notification_new_follower": {
+    "description": "Notification settings: name of a kind of notification that can be switched on or off."
+  },
   "settings_notification_summit_log_create": "Someone created a summit log on your trail",
+  "@settings_notification_summit_log_create": {
+    "description": "Notification settings: name of a kind of notification that can be switched on or off. A summit log is an entry in a trail's summit book."
+  },
   "settings_notification_summit_log_mention": "Someone mentioned you in a summit log",
+  "@settings_notification_summit_log_mention": {
+    "description": "Notification settings: name of a kind of notification that can be switched on or off. Sent when somebody writes the user's name with @ in a summit book entry."
+  },
   "settings_notification_trail_comment": "Someone left a comment on your trail",
+  "@settings_notification_trail_comment": {
+    "description": "Notification settings: name of a kind of notification that can be switched on or off."
+  },
   "settings_notification_trail_like": "Someone liked your trail",
+  "@settings_notification_trail_like": {
+    "description": "Notification settings: name of a kind of notification that can be switched on or off."
+  },
   "settings_notification_trail_mention": "Someone mentioned you in a trail",
+  "@settings_notification_trail_mention": {
+    "description": "Notification settings: name of a kind of notification that can be switched on or off. Sent when somebody writes the user's name with @ in the description of a trail."
+  },
   "settings_notification_trail_share": "Someone shared a trail with you",
+  "@settings_notification_trail_share": {
+    "description": "Notification settings: name of a kind of notification that can be switched on or off."
+  },
   "settings_privacy_account_private": "Only you can see your profile. You will not appear in search results. Other users cannot follow you or share trails with you. You can still publish trails or lists.",
+  "@settings_privacy_account_private": {
+    "description": "Privacy settings: explains the option 'Private' for the account."
+  },
   "settings_privacy_account_public": "Everyone can see your profile. You appear in search results. Other users can follow you and share trails with you.",
+  "@settings_privacy_account_public": {
+    "description": "Privacy settings: explains the option 'Public' for the account."
+  },
   "settings_privacy_lists_private": "Your lists are private by default. No one except you will be able to see them. You can change this setting at any point for individual lists.",
+  "@settings_privacy_lists_private": {
+    "description": "Privacy settings: explains the option 'Only me' for new lists."
+  },
   "settings_privacy_lists_public": "Your lists are public by default. Everyone will be able to see them. You can change this setting at any point for individual lists.",
+  "@settings_privacy_lists_public": {
+    "description": "Privacy settings: explains the option 'Public' for new lists."
+  },
   "settings_privacy_trails_private": "Your trails are private by default. No one except you will be able to see them. You can change this setting at any point for individual trails.",
+  "@settings_privacy_trails_private": {
+    "description": "Privacy settings: explains the option 'Only me' for new trails."
+  },
   "settings_privacy_trails_public": "Your trails are public by default. Everyone will be able to see them. You can change this setting at any point for individual trails.",
+  "@settings_privacy_trails_public": {
+    "description": "Privacy settings: explains the option 'Public' for new trails."
+  },
   "share": "Share",
+  "@share": {
+    "description": "Button or menu entry for sharing a trail, a list, a profile or an exported file. Verb."
+  },
   "share_profile": "Share profile",
+  "@share_profile": {
+    "description": "Title of the screen with the link to the user's own profile, and button that opens it. Verb."
+  },
   "shared": "Shared",
   "@shared": {
     "description": "Adjective. Filter toggle that narrows the list to trails other users have shared with you."
@@ -410,8 +925,12 @@
     "description": "App shortcut shown when long-pressing the app icon on the home screen (Android) or Home Screen (iOS); opens the screen to plan, record or import a new trail. Keep it short: launchers truncate shortcut labels after about 10 to 25 characters."
   },
   "show_on_map": "Show on map",
+  "@show_on_map": {
+    "description": "Menu entry of a trail that shows it on the map. Verb."
+  },
   "signout_unsynced_warning": "{count, plural, =1 {You have 1 trail not uploaded yet. Signing out won't delete it — it'll be here when you sign back in — but it won't upload until then.} other {You have {count} trails not uploaded yet. Signing out won't delete them — they'll be here when you sign back in — but they won't upload until then.}}",
   "@signout_unsynced_warning": {
+    "description": "Text of the dialog before signing out while trails are waiting to be uploaded. {count} is the number of these trails.",
     "placeholders": {
       "count": {
         "type": "num",
@@ -420,6 +939,9 @@
     }
   },
   "slogan": "Your trails. Your data. Your server.",
+  "@slogan": {
+    "description": "The slogan of wanderer on the login and registration screens. Should sound natural: three short sentences."
+  },
   "sort": "Sort",
   "@sort": {
     "description": "Button label that opens the sort options for a trail or list collection. Verb or noun, whichever reads better as a short button."
@@ -437,28 +959,92 @@
     "description": "Label for the subcategories filter section"
   },
   "summit_book": "Summit Book",
+  "@summit_book": {
+    "description": "Tab on the trail screen where people record that they completed the trail, like the book on a mountain top. Also an option in the export and a name in the exported ZIP file."
+  },
   "sync_discard_draft_confirm": "Delete this recording? It hasn't been uploaded anywhere.",
+  "@sync_discard_draft_confirm": {
+    "description": "Question before deleting a recording that exists only on this device."
+  },
   "sync_draft": "Draft",
+  "@sync_draft": {
+    "description": "Label on a trail that is stored only on this device and has not been sent to the server. Noun, keep it short."
+  },
   "sync_failed": "Upload failed · Tap to retry",
+  "@sync_failed": {
+    "description": "Label on a trail that could not be sent to the server. Tapping it tries again. Keep it short."
+  },
   "sync_pending": "Waiting to upload",
+  "@sync_pending": {
+    "description": "Label on a trail that will be sent to the server later. Keep it short."
+  },
   "sync_section_failed_body": "The upload didn't go through. Try again.",
+  "@sync_section_failed_body": {
+    "description": "Trail screen: text below 'Upload failed'."
+  },
   "sync_section_pending_online_body": "Uploads automatically in a moment.",
+  "@sync_section_pending_online_body": {
+    "description": "Trail screen: text below 'Waiting to upload' while the device is online. The subject is the trail."
+  },
   "sync_section_uploading_body": "Sending this trail to your server.",
+  "@sync_section_uploading_body": {
+    "description": "Trail screen: text below 'Uploading…'."
+  },
   "sync_section_draft_body": "This recording is only on this device.",
+  "@sync_section_draft_body": {
+    "description": "Trail screen: text below 'Not uploaded yet'."
+  },
   "sync_section_draft_title": "Not uploaded yet",
+  "@sync_section_draft_title": {
+    "description": "Trail screen: heading for a trail that is stored only on this device."
+  },
   "sync_section_failed_title": "Upload failed",
+  "@sync_section_failed_title": {
+    "description": "Trail screen: heading when the trail could not be sent to the server."
+  },
   "sync_section_pending_offline_body": "Uploads when you're back online",
+  "@sync_section_pending_offline_body": {
+    "description": "Trail screen: text below 'Waiting to upload' while the device is offline. The subject is the trail."
+  },
   "sync_section_retry": "Retry",
+  "@sync_section_retry": {
+    "description": "Trail screen: button that tries a failed upload again. Verb."
+  },
   "sync_section_upload": "Upload",
+  "@sync_section_upload": {
+    "description": "Trail screen: button that sends a trail stored only on this device to the server. Verb."
+  },
   "sync_section_upload_now": "Upload now",
+  "@sync_section_upload_now": {
+    "description": "Trail screen: button that starts a waiting upload at once. Verb."
+  },
   "sync_uploading": "Uploading…",
+  "@sync_uploading": {
+    "description": "Label and heading on a trail that is being sent to the server right now."
+  },
   "tags": "Tags",
+  "@tags": {
+    "description": "Keywords attached to a trail. Label in the trail form and heading in the trail filter."
+  },
   "theme_dark": "Dark",
+  "@theme_dark": {
+    "description": "Appearance settings: dark colours."
+  },
   "theme_light": "Light",
+  "@theme_light": {
+    "description": "Appearance settings: light colours. The opposite of dark, not of heavy."
+  },
   "theme_system": "Follow system",
+  "@theme_system": {
+    "description": "Appearance settings: use light or dark colours like the phone does."
+  },
   "time_in_motion": "Time in Motion",
+  "@time_in_motion": {
+    "description": "Label above the time spent moving, without breaks, during navigation or a recording. Little space: keep it short."
+  },
   "trail": "{n, plural, =1 {Trail} other {Trails}}",
   "@trail": {
+    "description": "Shown after a number added in code ('12 Trails'). Also a navigation tab, title and heading without a number, then with n = 2.",
     "placeholders": {
       "n": {
         "type": "num",
@@ -467,24 +1053,52 @@
     }
   },
   "trail_saved_successfully": "Trail saved successfully",
+  "@trail_saved_successfully": {
+    "description": "Short message after a trail was saved."
+  },
   "trail_not_on_this_device": "This trail is no longer on this device.",
+  "@trail_not_on_this_device": {
+    "description": "Shown instead of a trail whose copy on the device was deleted."
+  },
   "trail_uploaded_reopen_to_edit": "This trail finished uploading. Re-open it from your trails to keep editing.",
+  "@trail_uploaded_reopen_to_edit": {
+    "description": "Message when a trail was uploaded while the user was editing it, so this form can no longer save it."
+  },
   "some_waypoints_failed_to_save": "Trail saved, but some waypoints failed to save",
+  "@some_waypoints_failed_to_save": {
+    "description": "Message after saving a trail when some of its waypoints were not saved."
+  },
   "units": "Units",
+  "@units": {
+    "description": "Units of measurement. Inserted into 'language_and_units' as the second part of 'Language & Units'."
+  },
   "update_elevation_with_terrain_data": "Update elevation with terrain data",
   "@update_elevation_with_terrain_data": {
     "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards. Replaces the track's stored elevation gain and loss with values computed from terrain data."
   },
   "users": "Users",
+  "@users": {
+    "description": "Search: category of results for people, next to trails, lists and locations."
+  },
   "username": "Username",
+  "@username": {
+    "description": "Label of the field for the user name. On the login screen it is followed by a slash and 'Email': 'Username/Email'."
+  },
   "username_not_unique": "This username is already taken. Please try another.",
+  "@username_not_unique": {
+    "description": "Error message on the registration screen."
+  },
   "visibilty_status": "Visibility status",
+  "@visibilty_status": {
+    "description": "Trail filter: heading above the options 'Public' and 'Private'."
+  },
   "web": "App and web",
   "@web": {
     "description": "Noun naming a notification delivery channel: notifications listed in the app and on the web, as opposed to those sent by email. Appears as a toggle label under each notification type."
   },
   "waypoints": "{n, plural, =1 {Waypoint} other {Waypoints}}",
   "@waypoints": {
+    "description": "Marked points along a trail. Heading in the trail form (n = 2), and in the singular (n = 1) the name of a waypoint without one, sometimes followed by a number: 'Waypoint 3'.",
     "placeholders": {
       "n": {
         "type": "num",
@@ -497,10 +1111,20 @@
     "description": "Sentence fragment on the welcome screen, followed by the untranslated product name: 'Welcome to wanderer'. Keep it as a fragment; the brand name is appended in code and must not be included in the translation."
   },
   "wrong_username_or_password": "Wrong username or password",
+  "@wrong_username_or_password": {
+    "description": "Error message on the login screen."
+  },
   "oauth_provider_unavailable": "This server no longer offers this sign-in option.",
+  "@oauth_provider_unavailable": {
+    "description": "Error message when signing in with another service, such as Google or GitHub, that the server no longer offers."
+  },
   "oauth_login_rate_limited": "Too many sign-in attempts from your network. Try again in a minute.",
+  "@oauth_login_rate_limited": {
+    "description": "Error message when signing in with another service, such as Google or GitHub, after too many tries."
+  },
   "oauth_login_rate_limited_seconds": "Too many sign-in attempts from your network. Try again in {seconds, plural, =1{1 second} other{{seconds} seconds}}.",
   "@oauth_login_rate_limited_seconds": {
+    "description": "Error message when signing in with another service, such as Google or GitHub, after too many tries. {seconds} is the time to wait.",
     "placeholders": {
       "seconds": {
         "type": "int"
@@ -508,11 +1132,24 @@
     }
   },
   "oauth_login_server_unavailable": "The server is temporarily unavailable. Try signing in again later.",
+  "@oauth_login_server_unavailable": {
+    "description": "Error message when signing in with another service, such as Google or GitHub."
+  },
   "oauth_login_rejected": "The server could not start this sign-in. Try again, and update the app if it keeps failing.",
+  "@oauth_login_rejected": {
+    "description": "Error message when signing in with another service, such as Google or GitHub. 'Update the app' means installing a newer version of wanderer."
+  },
   "server_incompatible_title": "Server not supported",
+  "@server_incompatible_title": {
+    "description": "Heading of the notice that the app does not work with the chosen server."
+  },
   "server_incompatible": "This server runs a version of wanderer that the app does not support. Signing in becomes possible once it is updated.",
+  "@server_incompatible": {
+    "description": "Text of the notice that the app does not work with the version of the chosen server."
+  },
   "server_incompatible_version": "Server version: {version}",
   "@server_incompatible_version": {
+    "description": "Part of the notice that the app does not work with the chosen server. {version} is a version number.",
     "placeholders": {
       "version": {
         "type": "String"
@@ -520,11 +1157,24 @@
     }
   },
   "server_incompatible_docs": "How to update the server",
+  "@server_incompatible_docs": {
+    "description": "Button in the notice that the app does not work with the chosen server. Opens the instructions on the website."
+  },
   "you_have_arrived": "You've arrived",
+  "@you_have_arrived": {
+    "description": "Heading at the end of navigation, on the screen and in a notification."
+  },
   "settings_categories_confirm_disable_title": "Hide this category?",
+  "@settings_categories_confirm_disable_title": {
+    "description": "Category settings: title of the dialog before switching off a category that some of the user's trails use."
+  },
   "settings_categories_confirm_disable_subcategory_title": "Hide this subcategory?",
+  "@settings_categories_confirm_disable_subcategory_title": {
+    "description": "Category settings: title of the dialog before switching off a subcategory that some of the user's trails use."
+  },
   "settings_categories_confirm_disable_body": "{count} of your trails use this category. They will stay published but this filter will be hidden.",
   "@settings_categories_confirm_disable_body": {
+    "description": "Category settings: text of the dialog before switching off a category or subcategory. {count} is the number of the user's trails in it.",
     "placeholders": {
       "count": {
         "type": "int"
@@ -532,37 +1182,104 @@
     }
   },
   "settings_categories_confirm_view_trails": "View trails",
+  "@settings_categories_confirm_view_trails": {
+    "description": "Category settings: button in the dialog that shows the user's trails in this category. Verb."
+  },
   "settings_categories_confirm_disable_confirm": "Disable anyway",
+  "@settings_categories_confirm_disable_confirm": {
+    "description": "Category settings: button in the dialog that switches the category off all the same. Verb."
+  },
   "settings_categories_empty_title": "No subcategories",
+  "@settings_categories_empty_title": {
+    "description": "Category settings: heading when a category has no subcategories."
+  },
   "settings_categories_empty_body": "This category has no subcategories to configure.",
+  "@settings_categories_empty_body": {
+    "description": "Category settings: text below 'No subcategories'."
+  },
   "settings_categories_reorder_hint": "Categories control which trail types you see and in what order. Turn one off to hide it as a filter — your trails stay published, they just won't appear under that category. Tap a category to manage its subcategories individually.\n\nTo change the order, press and hold a row, then drag it to a new position. The order you set here is reflected everywhere categories are shown.",
+  "@settings_categories_reorder_hint": {
+    "description": "Category settings: explanation above the list of categories."
+  },
   "something_went_wrong": "Something went wrong",
+  "@something_went_wrong": {
+    "description": "Heading of the general error screen."
+  },
   "technical_details": "Technical Details",
+  "@technical_details": {
+    "description": "Error screen: section that can be opened to see the technical error message."
+  },
   "link": "Link",
+  "@link": {
+    "description": "Text editor: button that adds a web link to the text, and title of its dialog. Noun."
+  },
   "url": "URL",
+  "@url": {
+    "description": "Text editor: label of the field for the web address of a link."
+  },
   "open_in_new_tab": "Open in new tab",
+  "@open_in_new_tab": {
+    "description": "Text editor: option for a link. 'Tab' means a tab of a web browser. Verb."
+  },
   "remove": "Remove",
+  "@remove": {
+    "description": "Takes something away without deleting the original, such as a downloaded copy, a link in a text, a trail from a list or a person something is shared with. Verb. See 'delete'."
+  },
   "remove_download_confirm_body": "This removes the downloaded copy from this device. The trail itself is not deleted — you'll need to download it again to use it offline.",
+  "@remove_download_confirm_body": {
+    "description": "Text of the dialog before the downloaded copy of a trail is removed from the device."
+  },
   "apply": "Apply",
   "@apply": {
     "description": "Verb. Confirm button in the rich text editor's link dialog — applies the entered link to the selected text."
   },
   "add_at_least_2_anchors_hint": "Add at least 2 anchors to see the elevation profile.",
+  "@add_at_least_2_anchors_hint": {
+    "description": "Route planner: shown in place of the elevation profile. Anchors are the points the user sets on the map to shape the route."
+  },
   "reverse_direction": "Reverse direction",
+  "@reverse_direction": {
+    "description": "Route planner: button that swaps the start and the end of the route. Verb."
+  },
   "delete_all": "Delete all",
+  "@delete_all": {
+    "description": "Route planner: button that deletes all points of the route. Verb."
+  },
   "auto_routing": "Auto-routing",
+  "@auto_routing": {
+    "description": "Route planner: switch for calculating the way between the points along roads and paths. When off, the points are joined by straight lines."
+  },
   "auto_routing_hint": "Automatically follow roads and paths between anchors.",
+  "@auto_routing_hint": {
+    "description": "Route planner: text below 'Auto-routing'. Anchors are the points the user sets on the map to shape the route."
+  },
   "travel_profile": "Travel profile",
+  "@travel_profile": {
+    "description": "Route planner: heading above the ways to travel, such as hiking or cycling. Not a user profile."
+  },
   "no_elevation_data": "No elevation data",
   "@no_elevation_data": {
     "description": "Shown in place of the elevation chart when a trail has too few points with elevation. The track itself may still exist."
   },
   "available_offline": "Available offline",
+  "@available_offline": {
+    "description": "Marks a trail that is downloaded to the device, and filter for such trails."
+  },
   "no_lists_found": "No lists found",
+  "@no_lists_found": {
+    "description": "Shown when a search for lists has no results. A list is a collection of trails."
+  },
   "search_lists": "Search lists…",
+  "@search_lists": {
+    "description": "Hint in the search field for lists, which are collections of trails. Verb."
+  },
   "search_for_a_location": "Search for a location",
+  "@search_for_a_location": {
+    "description": "Hint in the search field for places such as towns and mountains. Verb."
+  },
   "no_results_for_query": "No results for \"{query}\"",
   "@no_results_for_query": {
+    "description": "Shown when a search has no results. {query} is the text the user typed.",
     "placeholders": {
       "query": {
         "type": "String",
@@ -575,6 +1292,9 @@
     "description": "Button label that opens the filter options for a trail collection. Verb or noun, whichever reads better as a short button."
   },
   "no_bio_yet": "No bio yet.",
+  "@no_bio_yet": {
+    "description": "Shown on a profile without a bio (a short text about oneself)."
+  },
   "show_more": "Show more",
   "@show_more": {
     "description": "Button label that expands a truncated profile bio to its full text"
@@ -643,9 +1363,16 @@
     }
   },
   "find_people": "Find people",
+  "@find_people": {
+    "description": "Button on the user's own empty list of followed people. Opens the search. Verb."
+  },
   "profile_trails_empty_other_title": "No public trails yet",
+  "@profile_trails_empty_other_title": {
+    "description": "Heading on another user's list of trails when it is empty."
+  },
   "profile_trails_empty_other_body": "Trails {username} makes public will appear here.",
   "@profile_trails_empty_other_body": {
+    "description": "Text below 'No public trails yet' on another user's profile. {username} is that user's name.",
     "placeholders": {
       "username": {
         "type": "String"
@@ -653,10 +1380,20 @@
     }
   },
   "profile_lists_empty_own_title": "No lists yet",
+  "@profile_lists_empty_own_title": {
+    "description": "Heading on the user's own overview of lists when it is empty. A list is a collection of trails."
+  },
   "profile_lists_empty_own_body": "Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.",
+  "@profile_lists_empty_own_body": {
+    "description": "Text below 'No lists yet' on the user's own profile."
+  },
   "profile_lists_empty_other_title": "No public lists yet",
+  "@profile_lists_empty_other_title": {
+    "description": "Heading on another user's overview of lists when it is empty. A list is a collection of trails."
+  },
   "profile_lists_empty_other_body": "Lists {username} makes public will appear here.",
   "@profile_lists_empty_other_body": {
+    "description": "Text below 'No public lists yet' on another user's profile. {username} is that user's name.",
     "placeholders": {
       "username": {
         "type": "String"
@@ -664,9 +1401,16 @@
     }
   },
   "profile_following_empty_title": "Not following anyone yet",
+  "@profile_following_empty_title": {
+    "description": "Heading when a user does not follow anyone. Used for the user's own profile and for those of others, so avoid 'you'."
+  },
   "profile_following_empty_own_body": "Follow people to stay up to date with their newest public trails, including people on other instances.",
+  "@profile_following_empty_own_body": {
+    "description": "Text below 'Not following anyone yet' on the user's own profile. 'Instances' are other wanderer servers."
+  },
   "profile_following_empty_other_body": "Accounts {username} follows will appear here.",
   "@profile_following_empty_other_body": {
+    "description": "Text below 'Not following anyone yet' on another user's profile. {username} is that user's name.",
     "placeholders": {
       "username": {
         "type": "String"
@@ -674,9 +1418,16 @@
     }
   },
   "profile_followers_empty_title": "No followers yet",
+  "@profile_followers_empty_title": {
+    "description": "Heading when nobody follows a user. Used for the user's own profile and for those of others, so avoid 'you'."
+  },
   "profile_followers_empty_own_body": "People who follow you will appear here and stay up to date with your newest public trails.",
+  "@profile_followers_empty_own_body": {
+    "description": "Text below 'No followers yet' on the user's own profile."
+  },
   "profile_followers_empty_other_body": "People who follow {username} will appear here.",
   "@profile_followers_empty_other_body": {
+    "description": "Text below 'No followers yet' on another user's profile. {username} is that user's name.",
     "placeholders": {
       "username": {
         "type": "String"
@@ -684,11 +1435,24 @@
     }
   },
   "library_empty_title": "No downloaded trails",
+  "@library_empty_title": {
+    "description": "Heading in the library, the place for downloaded trails, when it is empty."
+  },
   "library_empty_body": "Trails you download are kept here so you can open them offline.",
+  "@library_empty_body": {
+    "description": "Text below 'No downloaded trails'."
+  },
   "library_empty_search_body": "Try a different search term or clear your filters.",
+  "@library_empty_search_body": {
+    "description": "Text below 'No trails found' in the library, the place for downloaded trails."
+  },
   "search_location": "Search location",
+  "@search_location": {
+    "description": "Search bar on the map and in the route planner that opens the search for a place. Verb."
+  },
   "no_servers_match_query": "No servers match \"{query}\"",
   "@no_servers_match_query": {
+    "description": "Shown when a search for wanderer servers has no results. {query} is the text the user typed.",
     "placeholders": {
       "query": {
         "type": "String",
@@ -697,17 +1461,36 @@
     }
   },
   "use_custom_url_instead": "Use custom URL instead",
+  "@use_custom_url_instead": {
+    "description": "Button when no server was found: uses the text the user typed as the server's web address. Verb."
+  },
   "reset_elevation_data": "Reset elevation data",
   "@reset_elevation_data": {
     "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards, shown once the elevation was replaced with terrain data. Resets the elevation gain and loss to the values computed from the heights recorded in the track file."
   },
   "select_instance": "Select Instance",
+  "@select_instance": {
+    "description": "Title of the screen for choosing a wanderer server. 'Instance' means a server. Verb."
+  },
   "enter_server_url_hint": "Enter server URL (e.g. wanderer.to)",
+  "@enter_server_url_hint": {
+    "description": "Hint in the field for the web address of a wanderer server. Keep the example 'wanderer.to'."
+  },
   "last_used": "Last used",
+  "@last_used": {
+    "description": "Heading above the wanderer servers the user has used before."
+  },
   "community_instances": "Community instances",
+  "@community_instances": {
+    "description": "Heading above the wanderer servers run by members of the community. 'Instances' means servers."
+  },
   "search_library": "Search library…",
+  "@search_library": {
+    "description": "Hint in the search field of the library, the place for downloaded trails. Verb."
+  },
   "language_and_units": "{language} & {units}",
   "@language_and_units": {
+    "description": "Settings: entry and title. {language} and {units} are filled with the translations of 'language' and 'units'. Usually only the '&' may need a change.",
     "placeholders": {
       "language": {
         "type": "String",
@@ -720,27 +1503,82 @@
     }
   },
   "edit_route": "Edit route",
+  "@edit_route": {
+    "description": "Trail form: button that opens the route of the trail in the route planner. Verb."
+  },
   "undo": "Undo",
+  "@undo": {
+    "description": "Route planner: button that takes back the last change. Verb."
+  },
   "redo": "Redo",
+  "@redo": {
+    "description": "Route planner: button that repeats a change that was taken back. Verb."
+  },
   "bold": "Bold",
+  "@bold": {
+    "description": "Text editor: button for bold text."
+  },
   "italic": "Italic",
+  "@italic": {
+    "description": "Text editor: button for italic text."
+  },
   "underline": "Underline",
+  "@underline": {
+    "description": "Text editor: button for underlined text."
+  },
   "bullet_list": "Bullet list",
+  "@bullet_list": {
+    "description": "Text editor: button for a list with bullet points. Not a list of trails."
+  },
   "mention_someone": "Mention someone",
+  "@mention_someone": {
+    "description": "Text editor: button that inserts the name of another user with @. Verb."
+  },
   "ordered_list": "Ordered list",
+  "@ordered_list": {
+    "description": "Text editor: button for a numbered list. Not a list of trails."
+  },
   "blockquote": "Blockquote",
+  "@blockquote": {
+    "description": "Text editor: button for a quoted, indented paragraph."
+  },
   "library": "Library",
+  "@library": {
+    "description": "Navigation tab with the trails downloaded to the device. Also a shortcut when long-pressing the app icon."
+  },
   "settings_offline_regions_title": "Offline Maps/Regions",
+  "@settings_offline_regions_title": {
+    "description": "Settings: entry for downloading maps of whole regions for use without internet."
+  },
   "regions_search_hint": "Search regions",
+  "@regions_search_hint": {
+    "description": "Offline maps: hint in the search field for regions. Verb."
+  },
   "regions_dem_toggle_label": "Download elevation data (DEM)",
   "regions_dem_toggle_caption": "Adds hillshading; increases download size",
   "regions_update_available": "Update available",
+  "@regions_update_available": {
+    "description": "Offline maps: shown on a downloaded region when the server has newer map data."
+  },
   "regions_update_action": "Update",
+  "@regions_update_action": {
+    "description": "Button that replaces a downloaded region or trail with the newest version. Verb."
+  },
   "regions_retry": "Retry",
+  "@regions_retry": {
+    "description": "Offline maps: button that starts a failed download again. Verb."
+  },
   "regions_not_yet_available": "Not yet available",
+  "@regions_not_yet_available": {
+    "description": "Offline maps: shown on a region whose map the server is still preparing."
+  },
   "regions_build_failed": "Build failed",
+  "@regions_build_failed": {
+    "description": "Offline maps: shown on a region whose map the server could not create. Not about the download."
+  },
   "regions_delete_confirm_title": "Delete {name}?",
   "@regions_delete_confirm_title": {
+    "description": "Offline maps: title of the dialog before deleting a downloaded region. {name} is the name of the region.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -748,9 +1586,16 @@
     }
   },
   "regions_delete_confirm_body": "This removes the downloaded map and elevation data for this region. You'll need to download it again to use it offline.",
+  "@regions_delete_confirm_body": {
+    "description": "Offline maps: text of the dialog before deleting a downloaded region."
+  },
   "regions_delete_confirm_action": "Delete",
+  "@regions_delete_confirm_action": {
+    "description": "Offline maps: button that deletes the downloaded region. Verb."
+  },
   "regions_disk_usage_summary": "{size} used across {count} downloaded region(s)",
   "@regions_disk_usage_summary": {
+    "description": "Offline maps: storage used on the device. {size} already contains the unit, {count} is the number of downloaded regions.",
     "placeholders": {
       "size": {
         "type": "String"
@@ -761,19 +1606,56 @@
     }
   },
   "regions_empty_search_title": "No matching regions",
+  "@regions_empty_search_title": {
+    "description": "Offline maps: heading when a search for regions has no results."
+  },
   "regions_empty_search_body": "Try a different search term.",
+  "@regions_empty_search_body": {
+    "description": "Offline maps: text below 'No matching regions'."
+  },
   "regions_empty_catalog_title": "No offline regions available",
+  "@regions_empty_catalog_title": {
+    "description": "Offline maps: heading when the server offers no regions."
+  },
   "regions_empty_catalog_body": "Ask your Wanderer instance administrator to configure downloadable regions.",
+  "@regions_empty_catalog_body": {
+    "description": "Offline maps: text below 'No offline regions available'. 'Instance' means the wanderer server."
+  },
   "regions_vector_tile_title": "Vector",
+  "@regions_vector_tile_title": {
+    "description": "Offline maps: the map itself (a vector map), as opposed to 'Elevation data', which is downloaded separately."
+  },
   "regions_dem_tile_title": "Elevation data",
+  "@regions_dem_tile_title": {
+    "description": "Offline maps: the heights of the terrain, downloaded separately from the map."
+  },
   "regions_download_failed": "Download failed",
+  "@regions_download_failed": {
+    "description": "Offline maps: shown on a region that could not be downloaded."
+  },
   "regions_dem_locked_subtitle": "Download map data first",
+  "@regions_dem_locked_subtitle": {
+    "description": "Offline maps: shown at 'Elevation data', which can only be downloaded after the map of the same region."
+  },
   "regions_offline_unavailable_title": "Can't load regions",
+  "@regions_offline_unavailable_title": {
+    "description": "Offline maps: heading when the list of regions cannot be loaded without internet."
+  },
   "regions_offline_unavailable_body": "Connect to the internet to browse and manage downloadable regions.",
+  "@regions_offline_unavailable_body": {
+    "description": "Offline maps: text below 'Can't load regions'."
+  },
   "regions_map_geometry_failed": "Could not load region outline",
+  "@regions_map_geometry_failed": {
+    "description": "Offline maps: error message when the border of a region cannot be drawn on the map."
+  },
   "regions_map_back_label": "Back to regions",
+  "@regions_map_back_label": {
+    "description": "Offline maps: button that goes from the map back to the list of regions. Read out by screen readers."
+  },
   "regions_group_expand_label": "Expand {name}",
   "@regions_group_expand_label": {
+    "description": "Offline maps: read out by screen readers on a group of regions that can be opened. {name} is the name of the group, such as a country. Verb.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -782,6 +1664,7 @@
   },
   "regions_group_collapse_label": "Collapse {name}",
   "@regions_group_collapse_label": {
+    "description": "Offline maps: read out by screen readers on an open group of regions that can be closed. {name} is the name of the group, such as a country. Verb.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -809,7 +1692,13 @@
     "description": "Body copy for the profile screen's offline takeover of network-only sections."
   },
   "offline_settings_banner": "You're offline. Settings are read-only until you reconnect.",
+  "@offline_settings_banner": {
+    "description": "Notice at the top of the settings screens while the device is offline."
+  },
   "offline_action_unavailable": "You're offline — try again once you're back online.",
+  "@offline_action_unavailable": {
+    "description": "Message when the user tries something that needs the internet while offline."
+  },
   "offline_categories_body": "Connect to the internet to manage categories.",
   "@offline_categories_body": {
     "description": "Body copy for the categories and subcategories settings screens' offline state."
@@ -858,17 +1747,29 @@
     "description": "Label of the field on a trail's comments tab that opens the comment editor, and title of that editor."
   },
   "edit_comment": "Edit comment",
+  "@edit_comment": {
+    "description": "Heading above the field for changing a comment. Verb."
+  },
   "post_comment": "Post",
   "@post_comment": {
     "description": "Verb. Button that publishes a new comment."
   },
   "delete_comment_confirm": "Delete this comment? This can't be undone.",
+  "@delete_comment_confirm": {
+    "description": "Question before a comment is deleted."
+  },
   "discard_comment_confirm": "Discard your comment?",
   "@discard_comment_confirm": {
     "description": "Asked when leaving the comment editor with text that was not posted or saved. Answered with 'Discard' or 'Cancel'."
   },
   "error_saving_comment": "Your comment could not be saved. Try again.",
+  "@error_saving_comment": {
+    "description": "Error message below the field for writing a comment."
+  },
   "error_deleting_comment": "Error deleting comment",
+  "@error_deleting_comment": {
+    "description": "Error message after a comment could not be deleted."
+  },
   "comment_placeholder": "Write a comment…",
   "@comment_placeholder": {
     "description": "Hint shown inside the empty text editor for a trail comment."
@@ -878,18 +1779,57 @@
     "description": "Title of the screen behind the plus button, with a section each for a new trail and a new list."
   },
   "new_list": "New List",
+  "@new_list": {
+    "description": "Heading for creating a list, and title of the form. A list is a collection of trails."
+  },
   "edit_list": "Edit List",
+  "@edit_list": {
+    "description": "Title of the form for an existing list, a collection of trails. Verb."
+  },
   "create_list": "Create list",
+  "@create_list": {
+    "description": "Button that creates a list, a collection of trails. Verb."
+  },
   "create_list_description": "Group trails into a collection, like a multi-day trek or your local favorites.",
+  "@create_list_description": {
+    "description": "Explains what a list is, below 'Create list' and on the empty overview of lists."
+  },
   "list_image_add": "Add image",
+  "@list_image_add": {
+    "description": "List form: button for choosing a picture for the list. Verb."
+  },
   "list_image_change": "Change image",
+  "@list_image_change": {
+    "description": "List form: button for choosing another picture for the list. Verb."
+  },
   "list_image_remove": "Remove image",
+  "@list_image_remove": {
+    "description": "List form: button that takes the picture off the list. Verb."
+  },
   "list_image_too_large": "This image is too large. Choose one below 5 MB.",
+  "@list_image_too_large": {
+    "description": "List form: error message after choosing a picture."
+  },
   "list_add_trails": "Add trails",
+  "@list_add_trails": {
+    "description": "List form: button that opens the choice of trails, and title of that screen. Verb."
+  },
   "list_reorder_trails_hint": "Long-press and drag to reorder trails.",
+  "@list_reorder_trails_hint": {
+    "description": "List form: hint above the trails of the list."
+  },
   "manage_lists": "Manage lists",
+  "@manage_lists": {
+    "description": "Menu entry of a trail, and title of the screen for adding it to lists or taking it off them. Verb."
+  },
   "no_own_lists": "You have no lists yet",
+  "@no_own_lists": {
+    "description": "Shown when the user wants to add a trail to a list but has none. A list is a collection of trails."
+  },
   "list_no_trails": "This list has no trails yet.",
+  "@list_no_trails": {
+    "description": "List form: shown while the list is empty."
+  },
   "list_hidden_trails": "{count, plural, =1 {This list also holds 1 trail you can't see. It stays in the list.} other {This list also holds {count} trails you can't see. They stay in the list.}}",
   "@list_hidden_trails": {
     "description": "Below the trails in the list editor, when others added private trails that are not shared with the user.",
@@ -900,12 +1840,21 @@
     }
   },
   "search_trails": "Search trails…",
+  "@search_trails": {
+    "description": "Hint in the search field when adding trails to a list. Verb."
+  },
   "your_trails": "Your trails",
   "@your_trails": {
     "description": "Heading above the trails offered for a list before the user types a search."
   },
   "public_federation_hint": "Public content is also sent to your followers on other servers. Setting it back to private does not remove those copies. Only deleting it does.",
+  "@public_federation_hint": {
+    "description": "List form: shown after choosing 'Public'. wanderer servers are connected, so public content is copied to other servers."
+  },
   "private_federation_hint": "Copies already sent to other servers stay there. Only deleting removes them.",
+  "@private_federation_hint": {
+    "description": "List form: shown after changing a public list to 'Private'. wanderer servers are connected, so copies exist on other servers."
+  },
   "list_private_trails_confirm": "{count, plural, =1 {This list is public, but 1 of your trails in it is private. Others won't see that trail unless you make it public too.} other {This list is public, but {count} of your trails in it are private. Others won't see those trails unless you make them public too.}}",
   "@list_private_trails_confirm": {
     "description": "Asked when saving a public list. Answered with 'Cancel', 'Keep private' or 'Make public'.",
@@ -916,20 +1865,60 @@
     }
   },
   "keep_private": "Keep private",
+  "@keep_private": {
+    "description": "Button when making a list public that contains private trails: leaves these trails private. Verb."
+  },
   "make_public": "Make public",
+  "@make_public": {
+    "description": "Button when making a list public that contains private trails: makes these trails public too. Verb."
+  },
   "list_saved_successfully": "List saved successfully",
+  "@list_saved_successfully": {
+    "description": "Short message after a list was saved."
+  },
   "error_saving_list": "Error saving list",
+  "@error_saving_list": {
+    "description": "Error message when a list could not be saved."
+  },
   "error_loading_list": "The list could not be loaded.",
+  "@error_loading_list": {
+    "description": "Error message when a list could not be loaded for editing."
+  },
   "error_deleting_list": "Error deleting list",
+  "@error_deleting_list": {
+    "description": "Error message when a list could not be deleted."
+  },
   "delete_list_confirm": "Do you really want to delete this list? The trails in the list will still be available.",
+  "@delete_list_confirm": {
+    "description": "Question before a list is deleted."
+  },
   "discard_list_confirm": "Discard your changes to this list?",
+  "@discard_list_confirm": {
+    "description": "Question when leaving the list form with unsaved changes. Buttons: 'Cancel' and 'Discard'."
+  },
   "no_notifications": "No notifications",
+  "@no_notifications": {
+    "description": "Shown when the list of notifications is empty."
+  },
   "mark_all_as_read": "Mark all as read",
+  "@mark_all_as_read": {
+    "description": "Button above the list of notifications. Verb."
+  },
   "notification_unread": "Unread",
+  "@notification_unread": {
+    "description": "Read out by screen readers on a notification that is new. Adjective."
+  },
   "error_marking_notifications": "Not all notifications could be marked as read.",
+  "@error_marking_notifications": {
+    "description": "Error message after 'Mark all as read'."
+  },
   "offline_notifications_body": "Your notifications will show up here once you are back online.",
+  "@offline_notifications_body": {
+    "description": "Shown in place of the notifications while the device is offline."
+  },
   "notification_trail_share": "{user} shared a trail with you",
   "@notification_trail_share": {
+    "description": "Notification. {user} is the name of the person who shared the trail.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -938,6 +1927,7 @@
   },
   "notification_list_share": "{user} shared a list with you",
   "@notification_list_share": {
+    "description": "Notification. {user} is the name of the person who shared the list, a collection of trails.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -945,8 +1935,12 @@
     }
   },
   "notification_new_follower": "You have a new follower",
+  "@notification_new_follower": {
+    "description": "Notification. The name of the follower is not part of the text."
+  },
   "notification_trail_comment": "{user} left a comment on your trail \"{trail}\"",
   "@notification_trail_comment": {
+    "description": "Notification. {user} is the name of the person who commented, {trail} the name of the trail.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -958,6 +1952,7 @@
   },
   "notification_trail_like": "{user} liked your trail \"{trail}\"",
   "@notification_trail_like": {
+    "description": "Notification. {user} is the name of the person who liked the trail, {trail} the name of the trail.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -969,6 +1964,7 @@
   },
   "notification_summit_log_create": "{user} created a summit log on your trail \"{trail}\"",
   "@notification_summit_log_create": {
+    "description": "Notification. A summit log is an entry in a trail's summit book. {user} is the name of the person who wrote it, {trail} the name of the trail.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -980,6 +1976,7 @@
   },
   "notification_comment_mention": "{user} mentioned you in a comment",
   "@notification_comment_mention": {
+    "description": "Notification. {user} is the name of the person who wrote the user's name with @ in a comment.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -988,6 +1985,7 @@
   },
   "notification_trail_mention": "{user} mentioned you in a trail",
   "@notification_trail_mention": {
+    "description": "Notification. {user} is the name of the person who wrote the user's name with @ in the description of a trail.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -996,6 +1994,7 @@
   },
   "notification_summit_log_mention": "{user} mentioned you in a summit log",
   "@notification_summit_log_mention": {
+    "description": "Notification. {user} is the name of the person who wrote the user's name with @ in a summit book entry.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -1004,6 +2003,7 @@
   },
   "notification_unknown": "New notification from {user}",
   "@notification_unknown": {
+    "description": "Notification of a kind this version of the app does not know. {user} is the name of the person who caused it.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -1011,19 +2011,56 @@
     }
   },
   "share_trail": "Share trail",
+  "@share_trail": {
+    "description": "Title of the screen for sharing a trail. Verb."
+  },
   "share_list": "Share list",
+  "@share_list": {
+    "description": "Title of the screen for sharing a list, a collection of trails. Verb."
+  },
   "share_search_hint": "Name or @user@server",
+  "@share_search_hint": {
+    "description": "Share screen: hint in the search field for people. '@user@server' shows how to write the address of somebody on another server; 'user' and 'server' may be translated, the @ signs stay."
+  },
   "share_nobody_found": "Nobody else found",
+  "@share_nobody_found": {
+    "description": "Share screen: shown when the search for people has no results. 'Else' because people who already have access are left out."
+  },
   "shared_with": "Shared with",
+  "@shared_with": {
+    "description": "Share screen: heading above the people who have access. Also read out on the share symbol of a trail or list."
+  },
   "not_shared": "Not shared with anyone",
+  "@not_shared": {
+    "description": "Share screen: shown below 'Shared with' when nobody has access."
+  },
   "can_view": "Can view",
+  "@can_view": {
+    "description": "Share screen: permission of a person, chosen next to their name. The opposite is 'Can edit'."
+  },
   "can_edit": "Can edit",
+  "@can_edit": {
+    "description": "Share screen: permission of a person, chosen next to their name. Includes viewing."
+  },
   "share_remote_view_only": "People on other servers can only view.",
+  "@share_remote_view_only": {
+    "description": "Share screen: note below the people with access when one of them uses another wanderer server."
+  },
   "share_trail_must_be_public": "A trail must be public to be shared with people on other servers.",
+  "@share_trail_must_be_public": {
+    "description": "Share screen: message when choosing a person on another wanderer server for a private trail."
+  },
   "share_list_must_be_public": "A list must be public to be shared with people on other servers.",
+  "@share_list_must_be_public": {
+    "description": "Share screen: message when choosing a person on another wanderer server for a private list."
+  },
   "share_list_info": "Sharing a list also shares your private trails in it with people on your server. People on other servers only see public trails.",
+  "@share_list_info": {
+    "description": "Share screen: explains what sharing a list means for the trails in it."
+  },
   "stop_sharing_confirm": "Stop sharing with {user}?",
   "@stop_sharing_confirm": {
+    "description": "Share screen: question before taking away a person's access. {user} is the name of the person.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -1031,17 +2068,53 @@
     }
   },
   "stop_sharing_list_note": "Trails that were shared along with the list stay shared.",
+  "@stop_sharing_list_note": {
+    "description": "Share screen: note below the question 'Stop sharing with …?' for a list."
+  },
   "public_access": "Public access",
+  "@public_access": {
+    "description": "Share screen: heading above the settings for who can open the link."
+  },
   "link_access_limited": "Limited",
+  "@link_access_limited": {
+    "description": "Share screen: option for the link. Access is limited to certain people, as opposed to 'Everyone with the link'."
+  },
   "link_access_limited_description": "Only people with access can open the link",
+  "@link_access_limited_description": {
+    "description": "Share screen: explains the option 'Limited'."
+  },
   "link_access_everyone": "Everyone with the link",
+  "@link_access_everyone": {
+    "description": "Share screen: option for the link. Everyone who has the link gets access, as opposed to 'Limited'."
+  },
   "link_access_everyone_description": "Anyone on the internet who has the link can see this trail",
+  "@link_access_everyone_description": {
+    "description": "Share screen: explains the option 'Everyone with the link'."
+  },
   "share_public_hint": "This is public: everyone can open the link.",
+  "@share_public_hint": {
+    "description": "Share screen: shown below 'Public access' for a public trail or list. 'This' stands for either of them."
+  },
   "share_list_private_hint": "Only people with access can open the link.",
+  "@share_list_private_hint": {
+    "description": "Share screen: shown below 'Public access' for a private list."
+  },
   "link_copied": "Link copied",
+  "@link_copied": {
+    "description": "Short message after 'Copy Link'."
+  },
   "error_sharing": "The change could not be saved.",
+  "@error_sharing": {
+    "description": "Share screen: error message after changing who has access."
+  },
   "error_loading_shares": "Could not load who this is shared with.",
+  "@error_loading_shares": {
+    "description": "Share screen: shown in place of the people with access when they could not be loaded."
+  },
   "error_sharing_list_trails": "The list is shared, but not all of your private trails in it.",
+  "@error_sharing_list_trails": {
+    "description": "Share screen: error message after sharing a list that contains private trails."
+  },
   "share_new_trails_confirm": "{count, plural, =1 {{names} can open this list, but not the private trail you are adding. Share the trail as well?} other {{names} can open this list, but not the {count} private trails you are adding. Share the trails as well?}}",
   "@share_new_trails_confirm": {
     "description": "Asked when adding private trails to a shared list. {names} is one or more names. Answered with 'Don't share' or 'Share'.",
@@ -1055,9 +2128,16 @@
     }
   },
   "dont_share": "Don't share",
+  "@dont_share": {
+    "description": "Button when a private trail is added to a shared list: people with access to the list do not get access to the trail. Verb."
+  },
   "error_sharing_trails": "The list was saved, but the trails could not be shared.",
+  "@error_sharing_trails": {
+    "description": "Error message when a trail was added to a shared list but the people with access to the list did not get access to the trail."
+  },
   "shared_by_view": "Shared by {user}. You can view it.",
   "@shared_by_view": {
+    "description": "Shown when tapping the share symbol of a trail or list the user may only view. {user} is the name of the owner.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -1066,6 +2146,7 @@
   },
   "shared_by_edit": "Shared by {user}. You can edit it.",
   "@shared_by_edit": {
+    "description": "Shown when tapping the share symbol of a trail or list the user may change. {user} is the name of the owner.",
     "placeholders": {
       "user": {
         "type": "String"
@@ -1073,17 +2154,48 @@
     }
   },
   "export": "Export",
+  "@export": {
+    "description": "Menu entry of a trail that saves it as a file. Verb."
+  },
   "export_trail": "Export trail",
+  "@export_trail": {
+    "description": "Title of the panel for saving a trail as a file. Verb."
+  },
   "export_format": "File format",
+  "@export_format": {
+    "description": "Export: label of the choice of the file format, such as GPX."
+  },
   "export_include": "Include",
+  "@export_include": {
+    "description": "Export: heading above what else to put into the file, such as photos and the summit book. Verb."
+  },
   "export_zip_hint": "With photos or the summit book you get a ZIP file.",
+  "@export_zip_hint": {
+    "description": "Export: text below 'Include'."
+  },
   "needs_connection": "Needs a connection",
+  "@needs_connection": {
+    "description": "Export: shown at a part that is not available while the device is offline. 'Connection' means internet."
+  },
   "export_saved": "Trail exported",
+  "@export_saved": {
+    "description": "Short message after the exported file was saved."
+  },
   "error_exporting_trail": "The trail could not be exported.",
+  "@error_exporting_trail": {
+    "description": "Export: error message."
+  },
   "select_all": "Select all",
+  "@select_all": {
+    "description": "Export: button that selects all photos. Verb."
+  },
   "deselect_all": "Deselect all",
+  "@deselect_all": {
+    "description": "Export: button that takes all photos out of the selection. Verb."
+  },
   "selected_of_total": "{selected} of {total} selected",
   "@selected_of_total": {
+    "description": "Export: number of photos selected, such as '3 of 12 selected'. {selected} and {total} are numbers.",
     "placeholders": {
       "selected": {
         "type": "int"
@@ -1094,10 +2206,20 @@
     }
   },
   "take_photo": "Take a photo",
+  "@take_photo": {
+    "description": "Button during navigation or a recording that opens the camera. The photo becomes a waypoint. Verb."
+  },
   "photo_waypoint_failed": "The photo could not be added.",
+  "@photo_waypoint_failed": {
+    "description": "Error message after taking a photo during navigation or a recording."
+  },
   "camera_unavailable": "The camera could not be opened. Check the camera permission in the settings.",
+  "@camera_unavailable": {
+    "description": "Error message after 'Take a photo'. 'Settings' means the phone's system settings."
+  },
   "exit_deletes_photos": "{count, plural, =1 {Exiting without saving deletes the photo you took.} other {Exiting without saving deletes the {count} photos you took.}}",
   "@exit_deletes_photos": {
+    "description": "Warning in the dialog shown when leaving navigation or a recording. {count} is the number of photos taken on the way.",
     "placeholders": {
       "count": {
         "type": "int",
@@ -1106,9 +2228,16 @@
     }
   },
   "navigation": "Navigation",
+  "@navigation": {
+    "description": "Settings: entry and title of the screen for alerts while navigating."
+  },
   "off_route_title": "You've left the trail",
+  "@off_route_title": {
+    "description": "Title of the notification when the user is too far from the trail during navigation."
+  },
   "off_route_distance": "The trail is {distance} away",
   "@off_route_distance": {
+    "description": "Text of the notification 'You've left the trail'. {distance} already contains the unit.",
     "placeholders": {
       "distance": {
         "type": "String"
@@ -1116,9 +2245,21 @@
     }
   },
   "off_route_alert": "Off-route alert",
+  "@off_route_alert": {
+    "description": "Navigation settings: switch for a message when leaving the trail. Also the name of this kind of notification in the system settings."
+  },
   "off_route_alert_description": "Vibrates and shows a message when you leave the trail while navigating.",
+  "@off_route_alert_description": {
+    "description": "Navigation settings: text below 'Off-route alert'."
+  },
   "arrival_alert": "Arrival alert",
+  "@arrival_alert": {
+    "description": "Navigation settings: switch for a message at the end of the trail. Also the name of this kind of notification in the system settings."
+  },
   "arrival_alert_description": "Vibrates and shows a message when you reach the end of the trail while navigating.",
+  "@arrival_alert_description": {
+    "description": "Navigation settings: text below 'Arrival alert'."
+  },
   "distance_to_end": "To the end",
   "@distance_to_end": {
     "description": "Label above the distance left to the end of the trail, on the navigation screen. Keep it short: a third of the screen's width."
@@ -1128,27 +2269,93 @@
     "description": "This and the other maneuver_ texts are directions shown on the navigation screen and in notifications, on foot and by bike, for example 'Turn right'. Short, without a full stop. English users never see these texts: they get the server's English, which also names the street. Leave a text out rather than copying the English one."
   },
   "maneuver_straight": "Continue straight ahead",
+  "@maneuver_straight": {
+    "description": "Turn instruction during navigation."
+  },
   "maneuver_slight_right": "Turn slightly right",
+  "@maneuver_slight_right": {
+    "description": "Turn instruction during navigation: a gentle turn, less than 'Turn right'."
+  },
   "maneuver_right": "Turn right",
+  "@maneuver_right": {
+    "description": "Turn instruction during navigation."
+  },
   "maneuver_sharp_right": "Turn sharp right",
+  "@maneuver_sharp_right": {
+    "description": "Turn instruction during navigation: a tight turn, more than 'Turn right'."
+  },
   "maneuver_u_turn": "Turn around",
+  "@maneuver_u_turn": {
+    "description": "Turn instruction during navigation: go back the way you came."
+  },
   "maneuver_sharp_left": "Turn sharp left",
+  "@maneuver_sharp_left": {
+    "description": "Turn instruction during navigation: a tight turn, more than 'Turn left'."
+  },
   "maneuver_left": "Turn left",
+  "@maneuver_left": {
+    "description": "Turn instruction during navigation."
+  },
   "maneuver_slight_left": "Turn slightly left",
+  "@maneuver_slight_left": {
+    "description": "Turn instruction during navigation: a gentle turn, less than 'Turn left'."
+  },
   "maneuver_ramp_right": "Take the ramp on the right",
+  "@maneuver_ramp_right": {
+    "description": "Turn instruction during navigation. A ramp is a road that leads up or down to another road."
+  },
   "maneuver_ramp_left": "Take the ramp on the left",
+  "@maneuver_ramp_left": {
+    "description": "Turn instruction during navigation. A ramp is a road that leads up or down to another road."
+  },
   "maneuver_exit_right": "Take the exit on the right",
+  "@maneuver_exit_right": {
+    "description": "Turn instruction during navigation: leave the road by the exit. Not the exit of a building."
+  },
   "maneuver_exit_left": "Take the exit on the left",
+  "@maneuver_exit_left": {
+    "description": "Turn instruction during navigation: leave the road by the exit. Not the exit of a building."
+  },
   "maneuver_keep_right": "Keep right",
+  "@maneuver_keep_right": {
+    "description": "Turn instruction during navigation: stay on the right where the way forks."
+  },
   "maneuver_keep_left": "Keep left",
+  "@maneuver_keep_left": {
+    "description": "Turn instruction during navigation: stay on the left where the way forks."
+  },
   "maneuver_enter_roundabout": "Enter the roundabout",
+  "@maneuver_enter_roundabout": {
+    "description": "Turn instruction during navigation."
+  },
   "maneuver_exit_roundabout": "Leave the roundabout",
+  "@maneuver_exit_roundabout": {
+    "description": "Turn instruction during navigation."
+  },
   "maneuver_ferry": "Take the ferry",
+  "@maneuver_ferry": {
+    "description": "Turn instruction during navigation: board a ferry."
+  },
   "maneuver_leave_ferry": "Leave the ferry",
+  "@maneuver_leave_ferry": {
+    "description": "Turn instruction during navigation: get off the ferry."
+  },
   "maneuver_merge_right": "Merge right",
+  "@maneuver_merge_right": {
+    "description": "Turn instruction during navigation: join another road on the right."
+  },
   "maneuver_merge_left": "Merge left",
+  "@maneuver_merge_left": {
+    "description": "Turn instruction during navigation: join another road on the left."
+  },
   "turn_cues": "Turn cues",
+  "@turn_cues": {
+    "description": "Navigation settings: switch for messages before a turn. Also the name of this kind of notification in the system settings. A cue is a short hint on where to turn."
+  },
   "turn_cues_description": "Vibrates and shows a message shortly before a turn while navigating.",
+  "@turn_cues_description": {
+    "description": "Navigation settings: text below 'Turn cues'."
+  },
   "turn_cue_then": "Then, after {distance}: {instruction}",
   "@turn_cue_then": {
     "description": "Second line of a turn notification, for the turn that follows: 'Then, after 45 m: Turn left.'",

@@ -77,7 +77,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
+      'wanderer recopila datos de ubicación en segundo plano para que tu ruta se siga grabando cuando la pantalla está apagada o la aplicación está cerrada. El recorrido grabado permanece en tu dispositivo hasta que decidas guardar la ruta.\n\nAndroid solo ofrece esta opción en los ajustes del sistema: abre Permisos → Ubicación y elige «Permitir siempre».';
 
   @override
   String get background_location_confirm => 'Open settings';
@@ -733,7 +733,8 @@ class AppLocalizationsEs extends AppLocalizations {
       'Alguien ha dejado un comentario sobre tu ruta';
 
   @override
-  String get settings_notification_trail_like => 'Somone liked your trail';
+  String get settings_notification_trail_like =>
+      'A alguien le ha gustado tu ruta';
 
   @override
   String get settings_notification_trail_mention =>

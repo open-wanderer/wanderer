@@ -76,7 +76,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".';
+      'wanderer 会在后台收集位置数据，以便在屏幕关闭或应用关闭时继续记录您的路线。在您选择保存路线之前，记录的轨迹会一直保留在您的设备上。\n\nAndroid 仅在系统设置中提供此选项：打开“权限”→“位置信息”，然后选择“始终允许”。';
 
   @override
   String get background_location_confirm => 'Open settings';
@@ -725,7 +725,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settings_notification_trail_comment => '有人在你的轨迹上留下了一条评论';
 
   @override
-  String get settings_notification_trail_like => 'Somone liked your trail';
+  String get settings_notification_trail_like => '有人赞了你的轨迹';
 
   @override
   String get settings_notification_trail_mention => '有人在轨迹中提到你';
