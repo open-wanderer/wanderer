@@ -1311,7 +1311,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
   bool get _hasUnsavedChanges =>
       trail != _originalTrail || _formKey.currentState?.isDirty == true;
 
-  /// Whether leaving opens the library, so that a recording that was not saved
+  /// Whether leaving opens the library's drafts, so that a recording that was not saved
   /// is on screen right away. Once saved it is no longer a draft and leaving
   /// works as for any other trail.
   bool get _leavesToLibrary =>
@@ -1319,7 +1319,7 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
 
   void _leave() {
     if (_leavesToLibrary) {
-      context.go('/library');
+      context.go('/library?tab=drafts');
     } else {
       context.canPop() ? context.pop() : context.pushReplacement('/map');
     }

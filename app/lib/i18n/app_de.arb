@@ -737,6 +737,7 @@
   "blockquote": "Zitat",
   "library_drafts": "Entwürfe ({n})",
   "library_drafts_body": "Nur auf diesem Gerät. Öffne einen Entwurf, um ihn hochzuladen.",
+  "library_empty_drafts_search_body": "Versuche einen anderen Suchbegriff.",
   "library_downloads": "Heruntergeladen",
   "library": "Bibliothek",
   "settings_offline_regions_title": "Offline-Karten / Regionen",

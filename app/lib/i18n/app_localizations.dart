@@ -2260,19 +2260,25 @@ abstract class AppLocalizations {
   /// **'Blockquote'**
   String get blockquote;
 
-  /// Library: heading above finished recordings that were not saved or uploaded yet. Use the same word as 'sync_draft'. {n} is how many there are.
+  /// Library: tab with finished recordings that were not saved or uploaded yet. Keep it short. Use the same word as 'sync_draft'. {n} is how many there are.
   ///
   /// In en, this message translates to:
   /// **'Drafts ({n})'**
   String library_drafts(int n);
 
-  /// Library: text below the heading 'Drafts'. 'One' is a draft.
+  /// Library: text above the list in the tab 'Drafts'. 'One' is a draft.
   ///
   /// In en, this message translates to:
   /// **'Only on this device. Open one to upload it.'**
   String get library_drafts_body;
 
-  /// Library: heading above the downloaded trails, shown below the drafts. Adjective, the trails that were downloaded.
+  /// Library: text below 'No trails found' when the search matches no draft.
+  ///
+  /// In en, this message translates to:
+  /// **'Try a different search term.'**
+  String get library_empty_drafts_search_body;
+
+  /// Library: tab with the downloaded trails, next to the tab 'Drafts'. Adjective, the trails that were downloaded. Keep it short.
   ///
   /// In en, this message translates to:
   /// **'Downloaded'**

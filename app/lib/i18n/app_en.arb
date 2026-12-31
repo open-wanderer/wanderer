@@ -1552,7 +1552,7 @@
   },
   "library_drafts": "Drafts ({n})",
   "@library_drafts": {
-    "description": "Library: heading above finished recordings that were not saved or uploaded yet. Use the same word as 'sync_draft'. {n} is how many there are.",
+    "description": "Library: tab with finished recordings that were not saved or uploaded yet. Keep it short. Use the same word as 'sync_draft'. {n} is how many there are.",
     "placeholders": {
       "n": {
         "type": "int"
@@ -1561,11 +1561,15 @@
   },
   "library_drafts_body": "Only on this device. Open one to upload it.",
   "@library_drafts_body": {
-    "description": "Library: text below the heading 'Drafts'. 'One' is a draft."
+    "description": "Library: text above the list in the tab 'Drafts'. 'One' is a draft."
+  },
+  "library_empty_drafts_search_body": "Try a different search term.",
+  "@library_empty_drafts_search_body": {
+    "description": "Library: text below 'No trails found' when the search matches no draft."
   },
   "library_downloads": "Downloaded",
   "@library_downloads": {
-    "description": "Library: heading above the downloaded trails, shown below the drafts. Adjective, the trails that were downloaded."
+    "description": "Library: tab with the downloaded trails, next to the tab 'Drafts'. Adjective, the trails that were downloaded. Keep it short."
   },
   "library": "Library",
   "@library": {

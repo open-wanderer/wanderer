@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:wanderer/components/trail/trail_quick_filter_bar.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
@@ -76,6 +77,7 @@ void main() {
     required List<Trail> drafts,
     required List<Trail> downloads,
     bool hideAll = false,
+    String location = '/library',
   }) async {
     tester.view.physicalSize = const Size(1080, 4000);
     tester.view.devicePixelRatio = 1.0;
@@ -83,11 +85,15 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final router = GoRouter(
-      initialLocation: '/library',
+      initialLocation: location,
       routes: [
         GoRoute(
           path: '/library',
-          builder: (context, state) => const Scaffold(body: LibraryScreen()),
+          builder: (context, state) => Scaffold(
+            body: LibraryScreen(
+              showDrafts: state.uri.queryParameters['tab'] == 'drafts',
+            ),
+          ),
         ),
         GoRoute(
           path: '/trail/local/:localId',
@@ -125,7 +131,7 @@ void main() {
     return router;
   }
 
-  testWidgets('drafts are listed above the downloads and open locally', (
+  testWidgets('opens on the downloads, with the drafts one tap away', (
     tester,
   ) async {
     final router = await pumpScreen(
@@ -134,16 +140,42 @@ void main() {
       downloads: [download],
     );
 
-    expect(find.text('Drafts (1)'), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.text('Morning recording')).dy,
-      lessThan(tester.getTopLeft(find.text('Downloaded')).dy),
-    );
     expect(find.text('Lake loop'), findsOneWidget);
+    expect(find.text('Morning recording'), findsNothing);
+    expect(find.byType(TrailQuickFilterBar), findsOneWidget);
+
+    await tester.tap(find.text('Drafts (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Morning recording'), findsOneWidget);
+    expect(find.text('Lake loop'), findsNothing);
+    expect(find.byType(TrailQuickFilterBar), findsNothing);
 
     await tester.tap(find.text('Morning recording'));
     await tester.pumpAndSettle();
     expect(router.state.uri.toString(), '/trail/local/local-1-0');
+  });
+
+  testWidgets('?tab=drafts opens the drafts', (tester) async {
+    await pumpScreen(
+      tester,
+      drafts: [draft],
+      downloads: [download],
+      location: '/library?tab=drafts',
+    );
+    expect(find.text('Morning recording'), findsOneWidget);
+  });
+
+  testWidgets('?tab=drafts switches a library that is already open', (
+    tester,
+  ) async {
+    final router = await pumpScreen(
+      tester,
+      drafts: [draft],
+      downloads: [download],
+    );
+    router.go('/library?tab=drafts');
+    await tester.pumpAndSettle();
+    expect(find.text('Morning recording'), findsOneWidget);
   });
 
   testWidgets('a filter hides downloads but never drafts', (tester) async {
@@ -153,36 +185,41 @@ void main() {
       downloads: [download],
       hideAll: true,
     );
-
-    expect(find.text('Morning recording'), findsOneWidget);
     expect(find.text('Lake loop'), findsNothing);
     expect(find.text('No trails found'), findsOneWidget);
+
+    await tester.tap(find.text('Drafts (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Morning recording'), findsOneWidget);
   });
 
-  testWidgets('the search narrows drafts too', (tester) async {
-    await pumpScreen(tester, drafts: [draft], downloads: [download]);
+  testWidgets('the search narrows drafts and keeps the tabs', (tester) async {
+    await pumpScreen(
+      tester,
+      drafts: [draft],
+      downloads: [download],
+      location: '/library?tab=drafts',
+    );
 
     await tester.enterText(find.byType(TextField).first, 'lake');
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
     expect(find.text('Morning recording'), findsNothing);
-    expect(find.text('Drafts (1)'), findsNothing);
-    expect(find.text('Lake loop'), findsOneWidget);
+    expect(find.text('No trails found'), findsOneWidget);
+    expect(find.text('Drafts (1)'), findsOneWidget);
   });
 
-  testWidgets('no headings without drafts', (tester) async {
-    await pumpScreen(tester, drafts: [], downloads: [download]);
-    expect(find.text('Downloaded'), findsNothing);
-    expect(find.textContaining('Drafts'), findsNothing);
-  });
-
-  testWidgets('only drafts: no downloads heading and no empty state', (
+  testWidgets('no tabs without drafts, even when asked for them', (
     tester,
   ) async {
-    await pumpScreen(tester, drafts: [draft], downloads: []);
-    expect(find.text('Morning recording'), findsOneWidget);
-    expect(find.text('Downloaded'), findsNothing);
-    expect(find.text('No downloaded trails'), findsNothing);
+    await pumpScreen(
+      tester,
+      drafts: [],
+      downloads: [download],
+      location: '/library?tab=drafts',
+    );
+    expect(find.byType(TabBar), findsNothing);
+    expect(find.text('Lake loop'), findsOneWidget);
   });
 }

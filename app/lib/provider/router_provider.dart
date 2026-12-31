@@ -303,7 +303,11 @@ class Router extends _$Router {
             // re-applied to it.
             GoRoute(
               path: '/library',
-              pageBuilder: _tabPageBuilder((context, state) => LibraryScreen()),
+              pageBuilder: _tabPageBuilder(
+                (context, state) => LibraryScreen(
+                  showDrafts: state.uri.queryParameters['tab'] == 'drafts',
+                ),
+              ),
             ),
             GoRoute(
               path: '/trail/create',
