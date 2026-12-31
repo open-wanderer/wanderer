@@ -172,6 +172,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
           else ...[
             TabBar(
               controller: _tabController,
+              dividerHeight: 0,
               tabs: [
                 Tab(text: l10n.library_downloads),
                 Tab(text: l10n.library_drafts(drafts.length)),
@@ -233,7 +234,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   /// hide a recording that exists nowhere else.
   Widget _buildDrafts(List<Trail> drafts, GoRouter router) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
 
     if (drafts.isEmpty) {
       return _LibraryEmptyState.artwork(
@@ -242,21 +242,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         body: l10n.library_empty_drafts_search_body,
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Text(
-            l10n.library_drafts_body,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        Expanded(child: _buildTrailList(drafts, router)),
-      ],
-    );
+    return _buildTrailList(drafts, router);
   }
 
   Widget _buildTrailList(List<Trail> trails, GoRouter router) {

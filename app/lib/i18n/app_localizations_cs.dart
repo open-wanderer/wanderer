@@ -1284,10 +1284,6 @@ class AppLocalizationsCs extends AppLocalizations {
   }
 
   @override
-  String get library_drafts_body =>
-      'Only on this device. Open one to upload it.';
-
-  @override
   String get library_empty_drafts_search_body => 'Try a different search term.';
 
   @override

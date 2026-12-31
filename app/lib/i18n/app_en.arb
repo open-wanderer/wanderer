@@ -1559,10 +1559,6 @@
       }
     }
   },
-  "library_drafts_body": "Only on this device. Open one to upload it.",
-  "@library_drafts_body": {
-    "description": "Library: text above the list in the tab 'Drafts'. 'One' is a draft."
-  },
   "library_empty_drafts_search_body": "Try a different search term.",
   "@library_empty_drafts_search_body": {
     "description": "Library: text below 'No trails found' when the search matches no draft."

@@ -1285,10 +1285,6 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get library_drafts_body =>
-      'Nur auf diesem Gerät. Öffne einen Entwurf, um ihn hochzuladen.';
-
-  @override
   String get library_empty_drafts_search_body =>
       'Versuche einen anderen Suchbegriff.';
 

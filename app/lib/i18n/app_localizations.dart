@@ -2266,12 +2266,6 @@ abstract class AppLocalizations {
   /// **'Drafts ({n})'**
   String library_drafts(int n);
 
-  /// Library: text above the list in the tab 'Drafts'. 'One' is a draft.
-  ///
-  /// In en, this message translates to:
-  /// **'Only on this device. Open one to upload it.'**
-  String get library_drafts_body;
-
   /// Library: text below 'No trails found' when the search matches no draft.
   ///
   /// In en, this message translates to:
