@@ -26,15 +26,18 @@ const int _proxyDemMaxZoom = 12;
 ///    [_proxyVectorMaxZoom];
 ///  * `raster-dem` sources → `/dem/{z}/{x}/{y}.png`, capped at
 ///    [_proxyDemMaxZoom], plus `encoding: terrarium` and `tileSize: 512`
-///    (online those come from Mapterhorn's tilejson, so the style lacks them);
+///    (a source given by a TileJSON `url` does not say them itself);
 ///  * `glyphs` → `/glyphs/{fontstack}/{range}.pbf`, tokens preserved for
 ///    native substitution;
 ///  * `sprite` → `/sprite/<light|dark>`, whichever of the two [style] itself
 ///    ends in; a list of named sprites keeps its names. No suffix — MapLibre appends `.json`/`.png`/`@2x.*` itself.
 ///
+/// A source whose tiles are on [proxyBaseUrl] already, like the contour lines,
+/// is left as it is.
+///
 /// Coverage is resolved per tile inside the proxy, not here: an uncovered
-/// tile is redirected upstream, and glyphs/sprites are served local-first
-/// with write-through caching.
+/// tile is redirected upstream (elevation of zoom 12 is loaded by the proxy),
+/// and glyphs/sprites are served local-first with write-through caching.
 ///
 /// [proxyBaseUrl] must be loopback — defense in depth against a style ever
 /// pointing at a remote host. [style] is deep-copied before mutation.
@@ -73,6 +76,11 @@ Map<String, dynamic> rewriteStyleForProxy(
       if (source is! Map) continue;
       final isTiled = source.containsKey('tiles') || source.containsKey('url');
       if (!isTiled) continue;
+      final tiles = source['tiles'];
+      if (tiles is List &&
+          tiles.every((t) => t is String && t.startsWith('$proxyBaseUrl/'))) {
+        continue;
+      }
 
       final sourceMap = source as Map<String, dynamic>;
       sourceMap.remove('url');

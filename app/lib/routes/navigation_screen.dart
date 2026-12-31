@@ -1985,6 +1985,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                           _pendingStyle = null;
                           _onStyleLoaded(pending);
                         }
+                        // The style may have changed while the map was being
+                        // created.
+                        _lastStyleJson = _mapOptions!.initStyle;
+                        _swapStyle();
                       },
                       onStyleLoaded: (style) {
                         if (_controller == null) {

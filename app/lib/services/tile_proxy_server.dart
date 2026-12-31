@@ -8,31 +8,67 @@ import 'package:flutter/foundation.dart'
 import 'package:maplibre/maplibre.dart' show LngLatBounds;
 import 'package:pmtiles/pmtiles.dart';
 import 'package:wanderer/entities/region_entity.dart';
+import 'package:wanderer/models/map_style_sources.dart';
 import 'package:wanderer/objectbox.g.dart';
 import 'package:wanderer/provider/glyph_sprite_cache_provider.dart';
+import 'package:wanderer/services/contour_tiles.dart';
+import 'package:wanderer/services/contour_worker.dart';
+import 'package:wanderer/services/elevation_loader.dart';
 import 'package:wanderer/services/map_source_persistence.dart';
 import 'package:wanderer/services/tile_proxy_identity.dart';
 import 'package:wanderer/services/tile_repository_manager.dart';
 import 'package:wanderer/util/geo/xyz_tile_bounds.dart';
+import 'package:wanderer/util/map/contour_tile.dart';
 import 'package:wanderer/util/region/map_cache_path.dart';
 
-/// TileJSON document for the operator's hillshade DEM source. Must stay
-/// byte-identical to `hillshadeSource.url` in `assets/map/wanderer_*.json`.
+/// TileJSON document of the elevation source. The styles point at the proxy,
+/// so this is what says where elevation comes from; the attribution they carry
+/// is the one it gives.
 ///
-/// It is a TileJSON URL, not an XYZ template, so the DEM redirect target must
-/// be resolved from its `tiles[0]` — unlike the vector source, whose
-/// `/map/style-sources` `tileUrl` is already a template.
+/// It is not an XYZ template, so the upstream template must be resolved from
+/// its `tiles[0]` — unlike the vector source, whose `/map/style-sources`
+/// `tileUrl` is already a template.
 const String kDemTileJsonUrl = 'https://tiles.mapterhorn.com/tilejson.json';
 
-/// Loopback-only `HttpServer` serving four route families: vector/DEM tiles
-/// from a downloaded region's `.pmtiles` archive, and glyphs/sprites from the
-/// shared `map_cache`.
+/// What the proxy reads from the store, apart so that tests can run the real
+/// server without a database.
+abstract interface class TileProxyData {
+  List<RegionEntity> regions();
+  MapStyleSources? styleSources();
+  String? demTemplate();
+  void saveDemTemplate(String template);
+}
+
+class _StoreTileProxyData implements TileProxyData {
+  _StoreTileProxyData(this._store);
+
+  final Store _store;
+
+  @override
+  List<RegionEntity> regions() => _store.box<RegionEntity>().getAll();
+
+  @override
+  MapStyleSources? styleSources() => readPersistedMapStyleSources(_store);
+
+  @override
+  String? demTemplate() => readPersistedDemTileTemplate(_store);
+
+  @override
+  void saveDemTemplate(String template) =>
+      writePersistedDemTileTemplate(_store, template);
+}
+
+/// Loopback-only `HttpServer` serving five route families: vector/DEM tiles
+/// from a downloaded region's `.pmtiles` archive, contour tiles made from the
+/// DEM ([ContourTiles]), and glyphs/sprites from the shared `map_cache`.
 ///
-/// Tiles are never reverse-proxied — their per-pan volume must stay off the
-/// root isolate, so a coverage miss answers 302/503 and lets MapLibre fetch
-/// from the CDN itself. Glyphs and sprites are, since a style load issues only
-/// a handful and write-through caching is what lets a first-run-offline map
-/// render labels at all.
+/// Elevation tiles of zoom 12 outside every region pass through the proxy
+/// ([ElevationLoader]): contours need their bytes and would otherwise load each
+/// one a second time. All other tiles are redirected, to keep that traffic off
+/// the root isolate: a coverage miss answers 302/503 and lets MapLibre fetch
+/// from the CDN itself. Glyphs and sprites are proxied too, since a style load
+/// issues only a handful and write-through caching is what lets a
+/// first-run-offline map render labels at all.
 ///
 /// Every composed style bakes in one static XYZ source per kind rather than
 /// adding and removing per-region `pmtiles://` sources as the camera moves.
@@ -48,7 +84,7 @@ const String kDemTileJsonUrl = 'https://tiles.mapterhorn.com/tilejson.json';
 /// path segment.
 class TileProxyServer {
   final HttpServer _server;
-  final Store _store;
+  final TileProxyData _data;
   final String _secret;
 
   /// Shared glyph/sprite cache root, `<app-docs>/map_cache` — resolved once in
@@ -59,6 +95,8 @@ class TileProxyServer {
   /// style load requesting the same range from several layers fetches once.
   final Map<String, Future<List<int>?>> _inFlightAssetFetches = {};
   final _ArchiveCache _archiveCache = _ArchiveCache();
+  final ElevationLoader _elevationLoader = ElevationLoader();
+  late final ContourTiles _contours;
 
   /// Short-TTL memo of the region table — a full `getAll()` per tile is a
   /// table scan per tile during a pan. Regions change on user actions, so a
@@ -84,8 +122,8 @@ class TileProxyServer {
     final now = DateTime.now();
     final at = _templatesAt;
     if (at != null && now.difference(at) < _templateCacheTtl) return;
-    _vectorTemplate = readPersistedMapStyleSources(_store)?.tileUrl;
-    _demTemplate = readPersistedDemTileTemplate(_store);
+    _vectorTemplate = _data.styleSources()?.tileUrl;
+    _demTemplate = _data.demTemplate();
     _templatesAt = now;
   }
 
@@ -98,7 +136,7 @@ class TileProxyServer {
         now.difference(cachedAt) < _regionCacheTtl) {
       return cached;
     }
-    final fresh = _store.box<RegionEntity>().getAll();
+    final fresh = _data.regions();
     _regionCache = fresh;
     _regionCacheAt = now;
     return fresh;
@@ -106,10 +144,19 @@ class TileProxyServer {
 
   TileProxyServer._(
     this._server,
-    this._store,
+    this._data,
     this._secret,
-    this._cacheRoot,
-  );
+    this._cacheRoot, {
+    ContourWorker? worker,
+    Duration? neighbourTimeout,
+  }) {
+    _contours = ContourTiles(
+      elevation: _elevationTile,
+      worker: worker,
+      neighbourTimeout: neighbourTimeout ?? const Duration(seconds: 4),
+      onUndecodable: _elevationLoader.forget,
+    );
+  }
 
   /// Resolved loopback base URL, e.g.
   /// `http://127.0.0.1:54321/<32-hex-secret>`. Carries the per-install secret
@@ -158,9 +205,34 @@ class TileProxyServer {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     }
 
-    final proxy = TileProxyServer._(server, store, secret, cachePaths.root);
+    final proxy = TileProxyServer._(
+      server,
+      _StoreTileProxyData(store),
+      secret,
+      cachePaths.root,
+    );
     proxy._serve();
     return proxy;
+  }
+
+  /// [start] without a store, on any free port.
+  @visibleForTesting
+  static Future<TileProxyServer> startForTest({
+    required TileProxyData data,
+    required String secret,
+    required String cacheRoot,
+    ContourWorker? worker,
+    Duration? neighbourTimeout,
+  }) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    return TileProxyServer._(
+      server,
+      data,
+      secret,
+      cacheRoot,
+      worker: worker,
+      neighbourTimeout: neighbourTimeout,
+    ).._serve();
   }
 
   /// Subscribes to the request stream.
@@ -185,25 +257,30 @@ class TileProxyServer {
     );
   }
 
-  /// Closes the server and every cached archive handle. Tests and defensive
-  /// shutdown only — production keeps it alive for the process lifetime, since
-  /// a loopback bind costs nothing while idle.
+  /// Closes the server, the contour worker, the elevation loader and every
+  /// cached archive handle. Tests and defensive shutdown only — production
+  /// keeps it alive for the process lifetime, since a loopback bind costs
+  /// nothing while idle.
   Future<void> stop() async {
+    _contours.close();
+    _elevationLoader.close();
     await _archiveCache.closeAll();
     await _server.close(force: true);
   }
 
-  /// Routes four families under `/<secret>/…`: `vector/{z}/{x}/{y}.pbf` and
-  /// `dem/{z}/{x}/{y}.png` (redirect-or-503 only), plus
-  /// `glyphs/{fontstack}/{range}.pbf` and `sprite/<fileName>` (local-first,
-  /// reverse-proxied with write-through on a miss).
+  /// Routes five families under `/<secret>/…`: `vector/{z}/{x}/{y}.pbf` and
+  /// `dem/{z}/{x}/{y}.png` (from a region, else redirect-or-503, except the
+  /// zoom 12 elevation that is loaded here), `contour/{version}/{unit}/{z}/{x}/
+  /// {y}.pbf`, plus `glyphs/{fontstack}/{range}.pbf` and `sprite/<fileName>`
+  /// (local-first, reverse-proxied with write-through on a miss).
   ///
   /// 404/400 is reserved for requests that can never succeed: empty path,
   /// wrong secret, unknown route shape, out-of-range z/x/y, or a
   /// non-whitelisted fontstack or filename. Every retryable miss — uncovered
   /// tile, region with no package path, vanished archive, tile absent from a
   /// covering archive, uncached asset with no known upstream — goes to
-  /// [_redirectOrUnavailable] instead.
+  /// [_redirectOrUnavailable] instead. The one other 404 passes on the
+  /// elevation source's: it has nothing for that place.
   Future<void> _handle(HttpRequest request) async {
     final segments = request.uri.pathSegments;
     if (segments.isEmpty) {
@@ -242,63 +319,21 @@ class TileProxyServer {
         return request.response.close();
       }
 
-      // Computed once and reused by every retryable-miss branch below.
+      // Computed before the region lookup, so that the DEM template is being
+      // resolved already when a tile outside every region comes along.
       final target = _upstreamRedirectTargetFor(kind, z: z, x: x, y: y);
 
-      final tileBounds = tileToBounds(z, x, y);
-      // resolveRegionForTile is @visibleForTesting so its pure shape stays
-      // testable without a live Store; this handler is its one production
-      // caller.
-      // ignore: invalid_use_of_visible_for_testing_member
-      final region = resolveRegionForTile(
-        _regions(),
-        LngLatBounds(
-          longitudeWest: tileBounds.west,
-          longitudeEast: tileBounds.east,
-          latitudeSouth: tileBounds.south,
-          latitudeNorth: tileBounds.north,
-        ),
-        dem: kind == 'dem',
-      );
-
-      if (region == null) {
-        // No downloaded region covers this tile — redirect upstream rather
-        // than 404: it could still succeed via the CDN.
+      final tile = await _regionTile(z, x, y, dem: kind == 'dem');
+      if (tile == null) {
+        if (kind == 'dem' && z == elevationZoom && target != null) {
+          return _serveElevation(request, x, y, target);
+        }
+        // No downloaded region has the tile — redirect upstream rather than
+        // 404: it could still succeed via the CDN.
         return _redirectOrUnavailable(request, target);
       }
 
-      // Archive path comes ONLY from the winning region's own localFilePath,
-      // validated at write time — never assembled from the request path. That
-      // is what eliminates traversal structurally.
-      final localFilePath = kind == 'dem'
-          ? region.demPackage.target?.localFilePath
-          : region.vectorPackage.target?.localFilePath;
-      if (localFilePath == null) {
-        return _redirectOrUnavailable(request, target);
-      }
-
-      final archive = await _archiveCache.forPath(localFilePath);
-      if (archive == null) {
-        // File gone mid-session (region deleted) — same retryable outcome as
-        // no coverage.
-        return _redirectOrUnavailable(request, target);
-      }
-
-      final tile = await archive.tile(ZXY(z, x, y).toTileId());
-      List<int> bytes;
-      try {
-        bytes = tile.bytes();
-      } on TileNotFoundException {
-        // In the archive's index but absent from its data — still retryable
-        // via the operator's upstream copy.
-        return _redirectOrUnavailable(request, target);
-      }
-
-      // Decompressed bytes with no Content-Encoding header — safer than
-      // serving compressed bytes plus the header.
-      request.response.headers.contentType = ContentType.parse(
-        tile.type.mimeType(),
-      );
+      request.response.headers.contentType = ContentType.parse(tile.mimeType);
       // Without Cache-Control MapLibre treats every tile as immediately
       // expired and re-runs the whole resolve + pmtiles read per pan revisit.
       // One day balances that against a re-downloaded region's updated tiles
@@ -307,10 +342,13 @@ class TileProxyServer {
         HttpHeaders.cacheControlHeader,
         'public, max-age=86400',
       );
-      request.response.add(bytes);
+      request.response.add(tile.bytes);
       return request.response.close();
     }
 
+    if (kind == 'contour') {
+      return _handleContourRequest(request, segments);
+    }
     if (kind == 'glyphs') {
       return _handleGlyphRequest(request, segments);
     }
@@ -319,6 +357,152 @@ class TileProxyServer {
     }
 
     request.response.statusCode = HttpStatus.notFound;
+    return request.response.close();
+  }
+
+  /// The tile from the archive of the downloaded region that covers it, or
+  /// `null` when no region has it. [z], [x] and [y] must be in range.
+  Future<({List<int> bytes, String mimeType})?> _regionTile(
+    int z,
+    int x,
+    int y, {
+    required bool dem,
+  }) async {
+    final tileBounds = tileToBounds(z, x, y);
+    // resolveRegionForTile is @visibleForTesting so its pure shape stays
+    // testable without a live Store; this is its one production caller.
+    // ignore: invalid_use_of_visible_for_testing_member
+    final region = resolveRegionForTile(
+      _regions(),
+      LngLatBounds(
+        longitudeWest: tileBounds.west,
+        longitudeEast: tileBounds.east,
+        latitudeSouth: tileBounds.south,
+        latitudeNorth: tileBounds.north,
+      ),
+      dem: dem,
+    );
+    if (region == null) return null;
+
+    // Archive path comes ONLY from the winning region's own localFilePath,
+    // validated at write time — never assembled from the request path. That is
+    // what eliminates traversal structurally.
+    final localFilePath = dem
+        ? region.demPackage.target?.localFilePath
+        : region.vectorPackage.target?.localFilePath;
+    if (localFilePath == null) return null;
+
+    // `null` when the file is gone mid-session (region deleted).
+    final archive = await _archiveCache.forPath(localFilePath);
+    if (archive == null) return null;
+
+    final tile = await archive.tile(ZXY(z, x, y).toTileId());
+    List<int> bytes;
+    try {
+      bytes = tile.bytes();
+    } on TileNotFoundException {
+      // In the archive's index but absent from its data.
+      return null;
+    }
+    // Decompressed bytes with no Content-Encoding header — safer than serving
+    // compressed bytes plus the header.
+    return (bytes: bytes, mimeType: tile.type.mimeType());
+  }
+
+  /// Answers a `dem` request with the tile the contours are traced from too.
+  Future<void> _serveElevation(
+    HttpRequest request,
+    int x,
+    int y,
+    String url,
+  ) async {
+    switch (await _elevationLoader.load(x, y, url)) {
+      case ElevationFound(
+        :final bytes,
+        :final cacheControl,
+        :final contentType,
+      ):
+        request.response.headers.contentType = ContentType.parse(contentType);
+        request.response.headers.set(
+          HttpHeaders.cacheControlHeader,
+          cacheControl,
+        );
+        request.response.add(bytes);
+      case ElevationAbsent():
+        // As the source itself would answer after a redirect.
+        request.response.statusCode = HttpStatus.notFound;
+      case ElevationUnavailable():
+        // Not a 503: the map tries a redirect that cannot connect again as soon
+        // as the network is back, but waits ever longer after a 503.
+        return _redirectOrUnavailable(request, url);
+    }
+    return request.response.close();
+  }
+
+  /// The zoom 12 elevation tile that contours are traced from: the region's,
+  /// else the one upstream.
+  Future<ElevationTile> _elevationTile(int x, int y) async {
+    final local = await _regionTile(elevationZoom, x, y, dem: true);
+    if (local != null) {
+      return ElevationFound(
+        Uint8List.fromList(local.bytes),
+        cacheControl: 'public, max-age=86400',
+        contentType: local.mimeType,
+      );
+    }
+    final url = _upstreamRedirectTargetFor('dem', z: elevationZoom, x: x, y: y);
+    if (url == null) return const ElevationUnavailable();
+    return _elevationLoader.load(x, y, url);
+  }
+
+  /// Handles `/<secret>/contour/{version}/{unit}/{z}/{x}/{y}.pbf`.
+  ///
+  /// A tile made without a neighbour that may turn up later is only cached for
+  /// five minutes, one that cannot be made at all right now answers 503.
+  Future<void> _handleContourRequest(
+    HttpRequest request,
+    List<String> segments,
+  ) async {
+    if (segments.length != 7 ||
+        segments[2] != '$contourVersion' ||
+        (segments[3] != 'metric' && segments[3] != 'imperial')) {
+      request.response.statusCode = HttpStatus.notFound;
+      return request.response.close();
+    }
+
+    final z = int.tryParse(segments[4]);
+    final x = int.tryParse(segments[5]);
+    final y = int.tryParse(segments[6].split('.').first);
+    if (z == null ||
+        x == null ||
+        y == null ||
+        z < contourMinZoom ||
+        z > contourMaxZoom ||
+        x < 0 ||
+        x >= (1 << z) ||
+        y < 0 ||
+        y >= (1 << z)) {
+      request.response.statusCode = HttpStatus.badRequest;
+      return request.response.close();
+    }
+
+    final tile = await _contours.tile(
+      z,
+      x,
+      y,
+      imperial: segments[3] == 'imperial',
+    );
+    if (tile == null) return _redirectOrUnavailable(request, null);
+
+    request.response.headers.contentType = ContentType(
+      'application',
+      'x-protobuf',
+    );
+    request.response.headers.set(
+      HttpHeaders.cacheControlHeader,
+      'public, max-age=${tile.complete ? 604800 : 300}',
+    );
+    request.response.add(tile.bytes);
     return request.response.close();
   }
 
@@ -348,7 +532,7 @@ class TileProxyServer {
 
     // {fontstack} carries spaces — encode only for the remote URL; the
     // on-disk directory keeps the literal name.
-    final sources = readPersistedMapStyleSources(_store);
+    final sources = _data.styleSources();
     final upstreamUrl = sources?.glyphUrl
         .replaceAll('{fontstack}', Uri.encodeComponent(fontstack))
         .replaceAll('{range}', range);
@@ -384,7 +568,7 @@ class TileProxyServer {
       return request.response.close();
     }
 
-    final sources = readPersistedMapStyleSources(_store);
+    final sources = _data.styleSources();
     final upstreamUrl = sources == null
         ? null
         : '${sources.spriteUrl}/$fileName';
@@ -402,7 +586,7 @@ class TileProxyServer {
   }
 
   /// Serves a glyph/sprite local-first, falling back to a write-through-cached
-  /// upstream fetch — the one place this proxy fetches bytes itself.
+  /// upstream fetch.
   ///
   /// 1. Serve [localPath] if it exists.
   /// 2. If [upstreamUrl] is null or unsafe, answer 503, never 404: the
@@ -554,7 +738,7 @@ class TileProxyServer {
       if (candidate is! String || candidate.isEmpty) return;
       if (buildUpstreamRedirect(candidate, z: 0, x: 0, y: 0) == null) return;
       _demTemplate = candidate;
-      writePersistedDemTileTemplate(_store, candidate);
+      _data.saveDemTemplate(candidate);
     } catch (e) {
       debugPrint('TileProxyServer: DEM TileJSON resolve failed: $e');
     } finally {

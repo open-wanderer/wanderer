@@ -86,6 +86,9 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
   /// set (mirrors `TrailMap`'s pattern).
   ml.StyleController? _pendingStyle;
 
+  /// The style the map was created with.
+  String? _initStyle;
+
   /// The last resolved style, cached so [ref.listen] can push segment
   /// updates without waiting for another `onStyleLoaded` call.
   ml.StyleController? _resolvedStyle;
@@ -402,7 +405,7 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
 
     return ml.MapLibreMap(
       options: ml.MapOptions(
-        initStyle: styleJson,
+        initStyle: _initStyle ??= styleJson,
         initCenter: widget.initialCenter,
         initZoom: widget.initialCenter.lat == 0 && widget.initialCenter.lon == 0
             ? 2
@@ -420,6 +423,11 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
         if (pending != null) {
           _pendingStyle = null;
           _onStyleLoaded(pending);
+        }
+        // The style may have changed while the map was being created.
+        final current = ref.read(mapStyleJsonProvider).value;
+        if (current != null && current != _initStyle) {
+          controller.setStyle(current);
         }
       },
       onStyleLoaded: (style) {
