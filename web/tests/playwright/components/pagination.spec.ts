@@ -14,10 +14,12 @@ async function expectTrails(page: Page, first: number, count: number) {
 for (const dev of [true, false]) {
     test.describe(dev ? 'development' : 'production', () => {
         let bundle: string;
+        let allViewsBundle: string;
         const runtimeErrors: string[] = [];
 
         test.beforeAll(async () => {
             bundle = await buildPaginationFixture(dev);
+            allViewsBundle = await buildPaginationFixture(dev, true);
         });
 
         test.beforeEach(async ({ page }) => {
@@ -93,8 +95,14 @@ for (const dev of [true, false]) {
             });
         }
 
+        test('does not offer or restore table view on profile trails', async ({ page }) => {
+            await mountPaginationFixture(page, bundle, 'table', 25);
+            await expect(displaySelect(page).locator('option[value="table"]')).toHaveCount(0);
+            await expect(displaySelect(page)).toHaveValue('cards');
+        });
+
         test('keeps the current page when switching list and table with the same size', async ({ page }) => {
-            const { requests } = await mountPaginationFixture(page, bundle, 'list', 25);
+            const { requests } = await mountPaginationFixture(page, allViewsBundle, 'list', 25);
             await page.getByRole('button', { name: '2', exact: true }).first().click();
             await expectTrails(page, 26, 25);
             const beforeSwitch = requests.length;

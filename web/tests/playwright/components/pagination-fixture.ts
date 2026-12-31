@@ -7,10 +7,11 @@ import { expect, type Page } from '@playwright/test';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const profile = resolve(root, 'src/routes/profile/[handle]/trails/+page.svelte');
+const trailList = resolve(root, 'src/lib/components/trail/trail_list.svelte');
 
 // Exercise the original page and pagination controls without requiring a backend.
 // The trail presentations are replaced so their unrelated dependencies stay out.
-export async function buildPaginationFixture(dev: boolean) {
+export async function buildPaginationFixture(dev: boolean, showAllViews = false) {
     const result = await build({
         root,
         configFile: false,
@@ -31,8 +32,8 @@ export async function buildPaginationFixture(dev: boolean) {
             async load(id) {
                 if (id === '\0fixture:entry') return `
                     import { mount } from 'svelte';
-                    import Profile from ${JSON.stringify(profile)};
-                    mount(Profile, { target: document.body, props: { data: {
+                    import Target from ${showAllViews ? "'fixture:all_views.svelte'" : JSON.stringify(profile)};
+                    mount(Target, { target: document.body, props: { data: {
                         trails: { page: 1, totalPages: 10, items: [] },
                         filter: { q: '', sort: 'name', sortOrder: '+' }
                     } } });
@@ -53,7 +54,47 @@ export async function buildPaginationFixture(dev: boolean) {
                 if (id.endsWith('.svelte.ts')) return compileModule((await transformWithOxc(await readFile(id, 'utf8'), id, { lang: 'ts', target: 'esnext' })).code, { filename: id, generate: 'client', dev }).js.code;
                 if (!id.endsWith('.svelte')) return;
                 let source: string;
-                switch (basename(id)) {
+                if (id === '\0fixture:all_views.svelte') {
+                    source = `
+                        <script>
+                            import { untrack } from "svelte";
+                            import TrailList from ${JSON.stringify(trailList)};
+                            import { profile_trails_index } from "#lib/stores/profile_store.ts";
+
+                            let { data } = $props();
+                            let loading = $state(true);
+                            let pagination = $state({
+                                page: untrack(() => data.trails.page),
+                                totalPages: untrack(() => data.trails.totalPages),
+                                items: 12,
+                            });
+                            let trails = $state(untrack(() => data.trails));
+                            let filter = $state(untrack(() => data.filter));
+
+                            async function paginate(newPage, items = pagination.items) {
+                                loading = true;
+                                try {
+                                    const response = await profile_trails_index("tester", filter, newPage, items);
+                                    trails = response;
+                                    pagination.page = response.page;
+                                    pagination.totalPages = response.totalPages;
+                                    pagination.items = items;
+                                } finally {
+                                    loading = false;
+                                }
+                            }
+                        </script>
+                        <TrailList
+                            bind:pagination
+                            {loading}
+                            fullWidthCards={true}
+                            bind:trails={trails.items}
+                            {filter}
+                            onupdate={() => paginate(pagination.page)}
+                            onpagination={paginate}
+                        />
+                    `;
+                } else switch (basename(id)) {
                     case 'trail_card.svelte':
                     case 'trail_list_item.svelte':
                         source = '<script>let { trail } = $props();</script><span data-testid="trail-id">{trail.id}</span>';
