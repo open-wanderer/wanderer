@@ -2460,5 +2460,67 @@
   },
   "@unmute_voice": {
     "description": "Button on the navigation screen that turns the silenced spoken instructions back on. Read by screen readers."
+  },
+  "statistics": "Statistics",
+  "@statistics": {
+    "description": "Button on the user's own profile, and title of the screen it opens: a look back at the user's own activities, with totals and a list."
+  },
+  "statistics_activities": "Activities",
+  "@statistics_activities": {
+    "description": "Statistics: label below the number of activities. An activity is a hike, bike ride and so on, not only a hike."
+  },
+  "statistics_activity_count": "{n, plural, =1 {1 activity} other {{n} activities}}",
+  "@statistics_activity_count": {
+    "description": "Statistics: number of activities in a month, next to the month's name.",
+    "placeholders": {
+      "n": {
+        "type": "num",
+        "description": "The number of activities"
+      }
+    }
+  },
+  "statistics_all_categories": "All categories",
+  "@statistics_all_categories": {
+    "description": "Statistics: choice in the category filter that shows the activities of every category."
+  },
+  "statistics_all_time": "All time",
+  "@statistics_all_time": {
+    "description": "Statistics: choice in the year filter that shows the activities of every year."
+  },
+  "statistics_period": "Period",
+  "@statistics_period": {
+    "description": "Statistics: title of the sheet with the years to choose from."
+  },
+  "statistics_empty_title": "Nothing counted yet",
+  "@statistics_empty_title": {
+    "description": "Statistics: title when the user has no activities at all."
+  },
+  "statistics_empty_body": "An activity counts once you mark its trail as completed or add a summit log. Recorded trails count on the day of the recording.",
+  "@statistics_empty_body": {
+    "description": "Statistics: explanation when the user has no activities. 'Completed' is the setting in the trail editor. A summit log is a dated entry about having done a trail."
+  },
+  "statistics_empty_action": "Trails not completed",
+  "@statistics_empty_action": {
+    "description": "Statistics: button that opens the user's own trails, filtered to those not marked as completed."
+  },
+  "statistics_no_match_title": "No activities here",
+  "@statistics_no_match_title": {
+    "description": "Statistics: title when the chosen year and category have no activities, but others do."
+  },
+  "statistics_no_match_body": "Try another year or category.",
+  "@statistics_no_match_body": {
+    "description": "Statistics: text below 'No activities here'."
+  },
+  "statistics_show_all_categories": "Show all categories",
+  "@statistics_show_all_categories": {
+    "description": "Statistics: button that removes the category filter when it leaves no activities."
+  },
+  "statistics_trail_unavailable": "Trail not available",
+  "@statistics_trail_unavailable": {
+    "description": "Statistics: shown instead of the trail's name when the user can no longer see the trail of an activity."
+  },
+  "offline_statistics_body": "Connect to the internet to see your statistics.",
+  "@offline_statistics_body": {
+    "description": "Statistics: text of the offline state, below 'You're offline'."
   }
 }

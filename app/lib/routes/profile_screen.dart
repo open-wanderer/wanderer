@@ -210,9 +210,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ],
                 const SizedBox(height: 16),
                 _BioSection(actor: actor, isOwn: isOwn),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Divider(height: 1),
+                if (isOwn) ...[
+                  const SizedBox(height: 4),
+                  const _StatisticsButton(),
+                ],
+                Padding(
+                  padding: EdgeInsets.only(top: isOwn ? 4 : 20, bottom: 20),
+                  child: const Divider(height: 1),
                 ),
                 const _TimelineHeading(),
               ],
@@ -931,6 +935,22 @@ class _Counts extends ConsumerWidget {
           onTap: () => context.push('/profile/$handle/lists'),
         ),
       ],
+    );
+  }
+}
+
+class _StatisticsButton extends StatelessWidget {
+  const _StatisticsButton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      // In line with the rest of the profile, which has its own padding.
+      contentPadding: EdgeInsets.zero,
+      leading: const FaIcon(FontAwesomeIcons.chartSimple, size: 18),
+      title: Text(AppLocalizations.of(context)!.statistics),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push('/profile/statistics'),
     );
   }
 }
