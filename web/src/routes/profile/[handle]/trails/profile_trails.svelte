@@ -60,6 +60,7 @@
     {loading}
     fullWidthCards={true}
     bind:trails={trails.items}
+    views={["cards", "list"]}
     {filter}
     onupdate={handleFilterUpdate}
     onpagination={paginate}
