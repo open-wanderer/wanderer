@@ -2528,5 +2528,19 @@
   "offline_statistics_body": "Connect to the internet to see your statistics.",
   "@offline_statistics_body": {
     "description": "Statistics: text of the offline state, below 'You're offline'."
+  },
+  "statistics_show_all_routes": "Show all routes",
+  "@statistics_show_all_routes": {
+    "description": "Statistics: button on the map that zooms out until every route is in view. Read by screen readers."
+  },
+  "statistics_without_route": "{n, plural, =1 {1 activity without a route} other {{n} activities without a route}}",
+  "@statistics_without_route": {
+    "description": "Statistics: number of activities that are counted but not on the map, because their trail has no route.",
+    "placeholders": {
+      "n": {
+        "type": "num",
+        "description": "The number of activities"
+      }
+    }
   }
 }
