@@ -2542,5 +2542,21 @@
         "description": "The number of activities"
       }
     }
+  },
+  "statistics_by_month": "By month",
+  "@statistics_by_month": {
+    "description": "Statistics: heading of a chart with one bar per month."
+  },
+  "statistics_by_year": "By year",
+  "@statistics_by_year": {
+    "description": "Statistics: heading of a chart with one bar per year."
+  },
+  "statistics_by_category": "By category",
+  "@statistics_by_category": {
+    "description": "Statistics: heading of a chart with one bar per category, such as hiking or biking."
+  },
+  "statistics_no_category": "No category",
+  "@statistics_no_category": {
+    "description": "Statistics: name for activities whose trail has no category, or is not available."
   }
 }
