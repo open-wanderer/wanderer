@@ -3310,31 +3310,31 @@ abstract class AppLocalizations {
   /// **'Then, after {count} feet: {instruction}'**
   String spoken_then_feet(int count, String instruction);
 
-  /// No description provided for @spoken_instructions.
+  /// Navigation settings: switch for reading the turn instructions aloud.
   ///
   /// In en, this message translates to:
   /// **'Spoken instructions'**
   String get spoken_instructions;
 
-  /// No description provided for @spoken_instructions_description.
+  /// Navigation settings: explanation below the 'Spoken instructions' switch. 'Other audio' is music or a podcast from another app.
   ///
   /// In en, this message translates to:
   /// **'Says each turn aloud while navigating, and tells you when you leave the trail. Other audio gets quieter meanwhile.'**
   String get spoken_instructions_description;
 
-  /// No description provided for @spoken_instructions_no_voice.
+  /// Short message after switching on spoken instructions when the phone has no text-to-speech voice for the language that works offline.
   ///
   /// In en, this message translates to:
   /// **'Your phone has no offline voice for the instructions. It vibrates or shows a message instead.'**
   String get spoken_instructions_no_voice;
 
-  /// No description provided for @mute_voice.
+  /// Button on the navigation screen that silences the spoken instructions for this navigation only. Read by screen readers.
   ///
   /// In en, this message translates to:
   /// **'Mute the voice'**
   String get mute_voice;
 
-  /// No description provided for @unmute_voice.
+  /// Button on the navigation screen that turns the silenced spoken instructions back on. Read by screen readers.
   ///
   /// In en, this message translates to:
   /// **'Unmute the voice'**
