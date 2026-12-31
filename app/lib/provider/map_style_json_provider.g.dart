@@ -16,19 +16,25 @@ part of 'map_style_json_provider.dart';
 ///
 /// Watches [themeModeProvider] and, while that follows the system,
 /// [platformBrightnessProvider], so the provider re-runs on theme change,
-/// enabling a live theme swap.
+/// enabling a live theme swap. It watches [unitProvider] too: contour lines are
+/// in the user's unit.
 ///
-/// The assets embed three unique sentinel tokens (`__TILE_URL__`,
-/// `__GLYPH_URL__`, `__SPRITE_URL__`); a plain [String.replaceAll] on each is
-/// lossless because the tokens never collide with legitimate style content.
+/// The assets embed five unique sentinel tokens (`__TILE_URL__`,
+/// `__GLYPH_URL__`, `__SPRITE_URL__`, `__DEM_URL__`, `__CONTOUR_URL__`); a
+/// plain [String.replaceAll] on each is lossless because the tokens never
+/// collide with legitimate style content.
 /// The dark style loads its icons as a named sprite (`dark:arrow`): MapLibre
 /// keeps icons by name, so with equal names a swapped map would go on showing
 /// some of the other theme's.
 ///
-/// The three sentinels are always filled with the real operator values, even
+/// The first three are always filled with the real operator values, even
 /// though the composed style is subsequently rewritten to loopback URLs by
 /// `rewriteStyleForProxy` — the operator values are exactly what the proxy
 /// redirects a cache miss to.
+///
+/// Elevation and contours point at the tile proxy on every map, also on those
+/// that are not rewritten: the proxy loads each elevation tile once for the
+/// shading and the lines.
 
 @ProviderFor(mapStyleJson)
 final mapStyleJsonProvider = MapStyleJsonProvider._();
@@ -41,19 +47,25 @@ final mapStyleJsonProvider = MapStyleJsonProvider._();
 ///
 /// Watches [themeModeProvider] and, while that follows the system,
 /// [platformBrightnessProvider], so the provider re-runs on theme change,
-/// enabling a live theme swap.
+/// enabling a live theme swap. It watches [unitProvider] too: contour lines are
+/// in the user's unit.
 ///
-/// The assets embed three unique sentinel tokens (`__TILE_URL__`,
-/// `__GLYPH_URL__`, `__SPRITE_URL__`); a plain [String.replaceAll] on each is
-/// lossless because the tokens never collide with legitimate style content.
+/// The assets embed five unique sentinel tokens (`__TILE_URL__`,
+/// `__GLYPH_URL__`, `__SPRITE_URL__`, `__DEM_URL__`, `__CONTOUR_URL__`); a
+/// plain [String.replaceAll] on each is lossless because the tokens never
+/// collide with legitimate style content.
 /// The dark style loads its icons as a named sprite (`dark:arrow`): MapLibre
 /// keeps icons by name, so with equal names a swapped map would go on showing
 /// some of the other theme's.
 ///
-/// The three sentinels are always filled with the real operator values, even
+/// The first three are always filled with the real operator values, even
 /// though the composed style is subsequently rewritten to loopback URLs by
 /// `rewriteStyleForProxy` — the operator values are exactly what the proxy
 /// redirects a cache miss to.
+///
+/// Elevation and contours point at the tile proxy on every map, also on those
+/// that are not rewritten: the proxy loads each elevation tile once for the
+/// shading and the lines.
 
 final class MapStyleJsonProvider
     extends $FunctionalProvider<AsyncValue<String>, String, FutureOr<String>>
@@ -66,19 +78,25 @@ final class MapStyleJsonProvider
   ///
   /// Watches [themeModeProvider] and, while that follows the system,
   /// [platformBrightnessProvider], so the provider re-runs on theme change,
-  /// enabling a live theme swap.
+  /// enabling a live theme swap. It watches [unitProvider] too: contour lines are
+  /// in the user's unit.
   ///
-  /// The assets embed three unique sentinel tokens (`__TILE_URL__`,
-  /// `__GLYPH_URL__`, `__SPRITE_URL__`); a plain [String.replaceAll] on each is
-  /// lossless because the tokens never collide with legitimate style content.
+  /// The assets embed five unique sentinel tokens (`__TILE_URL__`,
+  /// `__GLYPH_URL__`, `__SPRITE_URL__`, `__DEM_URL__`, `__CONTOUR_URL__`); a
+  /// plain [String.replaceAll] on each is lossless because the tokens never
+  /// collide with legitimate style content.
   /// The dark style loads its icons as a named sprite (`dark:arrow`): MapLibre
   /// keeps icons by name, so with equal names a swapped map would go on showing
   /// some of the other theme's.
   ///
-  /// The three sentinels are always filled with the real operator values, even
+  /// The first three are always filled with the real operator values, even
   /// though the composed style is subsequently rewritten to loopback URLs by
   /// `rewriteStyleForProxy` — the operator values are exactly what the proxy
   /// redirects a cache miss to.
+  ///
+  /// Elevation and contours point at the tile proxy on every map, also on those
+  /// that are not rewritten: the proxy loads each elevation tile once for the
+  /// shading and the lines.
   MapStyleJsonProvider._()
     : super(
         from: null,
@@ -104,4 +122,4 @@ final class MapStyleJsonProvider
   }
 }
 
-String _$mapStyleJsonHash() => r'8b0f0499ec1e78bffb45722e262f5cd22015c515';
+String _$mapStyleJsonHash() => r'd90dccedc2c973af7b313fe6fa64159f122fff11';
