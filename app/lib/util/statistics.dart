@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:wanderer/models/statistics_activity.dart';
 
 /// The years to choose from, newest first: every year with an activity, and
@@ -28,20 +29,30 @@ List<StatisticsActivity> filterStatistics(
       a,
 ];
 
-typedef StatisticsTotals = ({int count, double distance, double elevationGain});
+typedef StatisticsTotals = ({
+  int count,
+  double distance,
+  double elevationGain,
+
+  /// In seconds.
+  double duration,
+});
 
 /// Adds up the same values as the web's statistics page; a missing one is 0.
 StatisticsTotals statisticsTotals(List<StatisticsActivity> activities) {
   var distance = 0.0;
   var elevationGain = 0.0;
+  var duration = 0.0;
   for (final a in activities) {
     distance += a.distance ?? 0;
     elevationGain += a.elevationGain ?? 0;
+    duration += a.duration ?? 0;
   }
   return (
     count: activities.length,
     distance: distance,
     elevationGain: elevationGain,
+    duration: duration,
   );
 }
 
@@ -62,3 +73,60 @@ List<StatisticsMonth> groupByMonth(List<StatisticsActivity> activities) {
   }
   return months;
 }
+
+/// What a chart of the statistics shows.
+enum StatisticsMeasure {
+  activities,
+  distance,
+  elevationGain,
+  duration;
+
+  double of(StatisticsTotals totals) => switch (this) {
+    activities => totals.count.toDouble(),
+    distance => totals.distance,
+    elevationGain => totals.elevationGain,
+    duration => totals.duration,
+  };
+}
+
+/// The totals of a month, or of a year.
+typedef StatisticsPeriod = ({DateTime start, StatisticsTotals totals});
+
+/// The twelve months of [year], to which all [activities] belong. With all
+/// years, null, one entry per year from the first to the last with activities.
+List<StatisticsPeriod> statisticsPeriods(
+  List<StatisticsActivity> activities, {
+  required int? year,
+}) {
+  if (year != null) {
+    final months = groupBy(activities, (a) => a.day.month);
+    return [
+      for (var month = 1; month <= 12; month++)
+        (
+          start: DateTime.utc(year, month),
+          totals: statisticsTotals(months[month] ?? const []),
+        ),
+    ];
+  }
+  if (activities.isEmpty) return const [];
+  final years = groupBy(activities, (a) => a.day.year);
+  return [
+    for (var y = years.keys.min; y <= years.keys.max; y++)
+      (start: DateTime.utc(y), totals: statisticsTotals(years[y] ?? const [])),
+  ];
+}
+
+typedef StatisticsCategory = ({String? categoryId, StatisticsTotals totals});
+
+/// The totals of every category, the largest by [measure] first. Activities
+/// whose category is unknown are under null.
+List<StatisticsCategory> statisticsCategories(
+  List<StatisticsActivity> activities,
+  StatisticsMeasure measure,
+) => [
+  for (final MapEntry(:key, :value) in groupBy(
+    activities,
+    (a) => a.categoryId?.isEmpty ?? true ? null : a.categoryId,
+  ).entries)
+    (categoryId: key, totals: statisticsTotals(value)),
+]..sort((a, b) => measure.of(b.totals).compareTo(measure.of(a.totals)));

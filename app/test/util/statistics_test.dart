@@ -7,12 +7,14 @@ Map<String, dynamic> _summitLog(
   String date, {
   Object? distance = 1000,
   Object? elevationGain = 100,
+  Object? duration = 3600,
   String category = 'hiking',
 }) => {
   'id': id,
   'date': date,
   'distance': distance,
   'elevation_gain': elevationGain,
+  'duration': duration,
   'source': 'summit_log',
   'created': '2025-01-01 10:00:00.000Z',
   'updated': '2025-01-01 10:00:00.000Z',
@@ -135,6 +137,60 @@ void main() {
 
     test('offers the years with activities and this one', () {
       expect(statisticsYears(activities, DateTime(2027)), [2027, 2025, 2024]);
+    });
+  });
+
+  group('charts', () {
+    final activities = parseStatisticsActivities([
+      _summitLog('new-year', '2022-01-01 00:00:00.000Z'),
+      _summitLog('may-1', '2024-05-01 10:00:00.000Z', duration: 1800),
+      _summitLog('may-2', '2024-05-31 23:59:00.000Z', category: 'biking'),
+      _summitLog('silvester', '2024-12-31 23:59:00.000Z', category: ''),
+      _summitLog('empty', '2024-12-30 10:00:00.000Z', duration: null),
+    ]);
+
+    void expectSum(Iterable<StatisticsTotals> parts, StatisticsTotals total) {
+      for (final measure in StatisticsMeasure.values) {
+        expect(
+          parts.fold(0.0, (sum, part) => sum + measure.of(part)),
+          measure.of(total),
+          reason: measure.name,
+        );
+      }
+    }
+
+    test('a year has twelve months that add up to its totals', () {
+      final year = filterStatistics(activities, year: 2024);
+      final months = statisticsPeriods(year, year: 2024);
+
+      expect(months, hasLength(12));
+      expect(months.map((m) => m.totals.count), [
+        0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, //
+      ]);
+      expect(months[4].totals.duration, 5400);
+      expectSum(months.map((m) => m.totals), statisticsTotals(year));
+    });
+
+    test('all years include those without activities', () {
+      final years = statisticsPeriods(activities, year: null);
+
+      expect(years.map((y) => y.start.year), [2022, 2023, 2024]);
+      expect(years.map((y) => y.totals.count), [1, 0, 4]);
+      expectSum(years.map((y) => y.totals), statisticsTotals(activities));
+      expect(statisticsPeriods(const [], year: null), isEmpty);
+    });
+
+    test('categories add up too, the largest first', () {
+      final byCount = statisticsCategories(
+        activities,
+        StatisticsMeasure.activities,
+      );
+      expect(byCount.first.categoryId, 'hiking');
+      expect(
+        byCount.map((c) => c.categoryId),
+        unorderedEquals(['hiking', 'biking', null]),
+      );
+      expectSum(byCount.map((c) => c.totals), statisticsTotals(activities));
     });
   });
 }

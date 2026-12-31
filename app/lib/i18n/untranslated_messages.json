@@ -29,7 +29,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "cs": [
@@ -62,7 +66,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "de": [
@@ -81,7 +89,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "es": [
@@ -114,7 +126,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "eu": [
@@ -147,7 +163,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "fr": [
@@ -180,7 +200,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "hu": [
@@ -213,7 +237,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "it": [
@@ -246,7 +274,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "nl": [
@@ -279,7 +311,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "no": [
@@ -312,7 +348,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "pl": [
@@ -345,7 +385,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "pt": [
@@ -378,7 +422,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "ru": [
@@ -411,7 +459,11 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ],
 
   "zh": [
@@ -444,6 +496,10 @@
     "statistics_trail_unavailable",
     "offline_statistics_body",
     "statistics_show_all_routes",
-    "statistics_without_route"
+    "statistics_without_route",
+    "statistics_by_month",
+    "statistics_by_year",
+    "statistics_by_category",
+    "statistics_no_category"
   ]
 }
