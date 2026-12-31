@@ -91,6 +91,7 @@ StatisticsActivity _activity(
   polyline: polyline,
   distance: 10000,
   elevationGain: 500,
+  duration: 90000,
 );
 
 final _activities = [
@@ -201,10 +202,21 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> showTrails(WidgetTester tester) async {
+    await tester.tap(find.widgetWithText(Tab, 'Trails'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+  }
+
   testWidgets('shows the totals and activities of this year', (tester) async {
     await pumpScreen(tester, () async => _activities);
 
     expect(find.text('20.00 km'), findsOneWidget);
+    expect(find.text('50h'), findsOneWidget, reason: 'hours, not days');
+    expect(find.text('Lake'), findsNothing);
+
+    await showTrails(tester);
+    expect(find.text('20.00 km'), findsNothing);
     expect(find.text('January'), findsOneWidget);
     expect(find.text('2 activities'), findsOneWidget);
     expect(find.text('Lake'), findsOneWidget);
@@ -219,6 +231,7 @@ void main() {
     await choose(tester, 'Period', 'All time');
 
     expect(find.text('30.00 km'), findsOneWidget);
+    await showTrails(tester);
     expect(find.text('January $_thisYear'), findsOneWidget);
     expect(find.text('December ${_thisYear - 1}'), findsOneWidget);
     expect(find.text('1 activity'), findsOneWidget);
@@ -226,6 +239,7 @@ void main() {
 
   testWidgets('a filter without a match offers all categories', (tester) async {
     await pumpScreen(tester, () async => _activities);
+    await showTrails(tester);
 
     await tester.tap(find.byTooltip('Category'));
     await tester.pumpAndSettle();
@@ -245,6 +259,7 @@ void main() {
     tester,
   ) async {
     final (router, _) = await pumpScreen(tester, () async => _activities);
+    await showTrails(tester);
 
     await tester.tap(find.text('Trail not available'));
     await tester.pumpAndSettle();
@@ -270,6 +285,7 @@ void main() {
       ],
     );
 
+    await showTrails(tester);
     expect(
       tester.widget<WandererPhoto>(find.byType(WandererPhoto)).url,
       'https://example.com/api/v1/files/trails/t1/cover.svg?thumb=600x0',
@@ -352,8 +368,11 @@ void main() {
     await tester.fling(find.text('20.00 km'), const Offset(0, -500), 2000);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Map'), findsOneWidget);
     expect(find.byType(TrailCollectionMap), findsNothing, reason: 'offstage');
+    expect(find.text('Map'), findsNothing, reason: 'only for the list');
+
+    await showTrails(tester);
+    expect(find.text('Map'), findsOneWidget);
 
     await tester.tap(find.text('Map'));
     await tester.pump();
@@ -372,6 +391,95 @@ void main() {
       settle: false,
     );
 
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the charts show the chosen value', (tester) async {
+    await pumpScreen(
+      tester,
+      () async => _activities,
+      size: const Size(400, 1400),
+    );
+    expect(find.text('By month'), findsOneWidget);
+    expect(find.text('By category'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilterChip, 'Duration'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 activities · 50h'), findsOneWidget);
+
+    final semantics = tester.ensureSemantics();
+    final january = find.bySemanticsLabel('January $_thisYear');
+    expect(tester.getSemantics(january).value, '50h');
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('February $_thisYear')).value,
+      '0min',
+    );
+    semantics.dispose();
+
+    await tester.tap(january);
+    await tester.pumpAndSettle();
+    expect(find.text('January $_thisYear'), findsOneWidget);
+
+    await showTrails(tester);
+    await tester.tap(find.widgetWithText(Tab, 'Statistics'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('2 activities · 50h'),
+      findsOneWidget,
+      reason: 'the choice is kept',
+    );
+  });
+
+  testWidgets('all time shows years, one category hides the categories', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      () async => _activities,
+      size: const Size(400, 1400),
+    );
+    await choose(tester, 'Period', 'All time');
+    expect(find.text('By year'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Category'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Biking').last);
+    await tester.pumpAndSettle();
+    expect(find.text('By year'), findsOneWidget);
+    expect(find.text('By category'), findsNothing);
+  });
+
+  testWidgets('filters and tabs stay in reach, another tab starts at the top', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      () async => [
+        for (var i = 1; i < 28; i++)
+          _activity('$i', DateTime.utc(_thisYear, 1, 28 - i)),
+      ],
+    );
+    await showTrails(tester);
+    await tester.drag(find.text('January'), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(find.text('January'), findsNothing);
+    expect(find.byTooltip('Period').hitTestable(), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(Tab, 'Statistics'));
+    await tester.pumpAndSettle();
+    expect(find.text('270.00 km').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('both tabs fit a small screen with large text', (tester) async {
+    await pumpScreen(
+      tester,
+      () async => _activities,
+      textScale: 2,
+      size: const Size(320, 2400),
+    );
+    expect(find.text('By category'), findsOneWidget);
+    await showTrails(tester);
+    expect(find.text('January'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

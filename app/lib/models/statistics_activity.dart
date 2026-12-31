@@ -22,6 +22,9 @@ class StatisticsActivity {
   final double? distance;
   final double? elevationGain;
 
+  /// In seconds, with breaks, as in the web's statistics.
+  final double? duration;
+
   const StatisticsActivity({
     required this.id,
     required this.day,
@@ -30,6 +33,7 @@ class StatisticsActivity {
     this.polyline,
     this.distance,
     this.elevationGain,
+    this.duration,
   });
 
   /// Null for an entry without a usable date: it belongs to no year or month.
@@ -50,6 +54,7 @@ class StatisticsActivity {
       polyline: trail is Map ? trail['polyline'] as String? : null,
       distance: (json['distance'] as num?)?.toDouble(),
       elevationGain: (json['elevation_gain'] as num?)?.toDouble(),
+      duration: (json['duration'] as num?)?.toDouble(),
     );
   }
 }

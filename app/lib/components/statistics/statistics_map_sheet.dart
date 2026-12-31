@@ -34,10 +34,14 @@ class StatisticsMapSheet extends ConsumerStatefulWidget {
   final StatisticsMapData data;
   final List<Widget> slivers;
 
+  /// Whether a button brings the map back once the sheet covers it.
+  final bool showMapButton;
+
   const StatisticsMapSheet({
     super.key,
     required this.data,
     required this.slivers,
+    required this.showMapButton,
   });
 
   @override
@@ -293,7 +297,7 @@ class _StatisticsMapSheetState extends ConsumerState<StatisticsMapSheet> {
               child: _buildShowAllButton(context),
             ),
             _buildSheet(context, minSize),
-            _buildMapButton(context, minSize),
+            if (widget.showMapButton) _buildMapButton(context, minSize),
           ],
         );
       },

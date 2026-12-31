@@ -16,6 +16,7 @@ import 'package:wanderer/components/base/wanderer_offline_state.dart';
 import 'package:wanderer/components/category/category_icon.dart';
 import 'package:wanderer/components/profile/timeline_spine.dart'
     show timelineMutedColor;
+import 'package:wanderer/components/statistics/statistics_charts.dart';
 import 'package:wanderer/components/statistics/statistics_map_sheet.dart';
 import 'package:wanderer/components/trail/trail_thumbnail.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
@@ -45,11 +46,21 @@ class StatisticsScreen extends ConsumerStatefulWidget {
 /// A chosen year, or all of them when [year] is null.
 typedef _Period = ({int? year});
 
-class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
+class _StatisticsScreenState extends ConsumerState<StatisticsScreen>
+    with SingleTickerProviderStateMixin {
+  late final _tabs = TabController(length: 2, vsync: this);
+
   /// Null until the user picks one: the default depends on the activities.
   _Period? _period;
   String? _categoryId;
+  StatisticsMeasure _measure = StatisticsMeasure.activities;
   StatisticsMapData? _mapData;
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
 
   Future<void> _refresh() async {
     ref.invalidate(statisticsActivitiesProvider);
@@ -191,7 +202,16 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
     final map = _mapDataOf(shown, routes);
 
     final slivers = [
-      SliverToBoxAdapter(child: filters),
+      // Stays at the top, so that the tabs are in reach in a long list.
+      PinnedHeaderSliver(
+        child: Material(
+          color: Theme.of(context).canvasColor,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [filters, _buildTabs(l10n)],
+          ),
+        ),
+      ),
       if (shown.isEmpty)
         SliverFillRemaining(
           child: WandererEmptyState(
@@ -206,13 +226,24 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                 : () => setState(() => _categoryId = null),
           ),
         )
-      else ...[
-        SliverToBoxAdapter(
-          child: _Totals(
-            statisticsTotals(shown),
-            withoutRoute: map.withoutRoute,
+      else if (_tabs.index == 0)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          sliver: SliverList.list(
+            children: [
+              _Totals(statisticsTotals(shown), withoutRoute: map.withoutRoute),
+              const SizedBox(height: 24),
+              StatisticsCharts(
+                activities: shown,
+                year: year,
+                showCategories: _categoryId == null,
+                measure: _measure,
+                onMeasureChanged: (m) => setState(() => _measure = m),
+              ),
+            ],
           ),
-        ),
+        )
+      else
         for (final month in groupByMonth(shown)) ...[
           SliverToBoxAdapter(
             child: _MonthHeading(month, showYear: year == null),
@@ -223,10 +254,9 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                 _ActivityRow(month.activities[index]),
           ),
         ],
-        SliverToBoxAdapter(
-          child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
-        ),
-      ],
+      SliverToBoxAdapter(
+        child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
+      ),
     ];
 
     if (routes.isEmpty) {
@@ -235,7 +265,33 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
         slivers: slivers,
       );
     }
-    return StatisticsMapSheet(data: map, slivers: slivers);
+    return StatisticsMapSheet(
+      data: map,
+      slivers: slivers,
+      // Only the list is long enough to need a way back.
+      showMapButton: _tabs.index == 1,
+    );
+  }
+
+  Widget _buildTabs(AppLocalizations l10n) {
+    final style = Theme.of(context).textTheme.labelLarge;
+    return Builder(
+      builder: (context) => TabBar(
+        controller: _tabs,
+        labelStyle: style?.copyWith(fontWeight: FontWeight.w600),
+        unselectedLabelStyle: style,
+        dividerHeight: 0,
+        onTap: (_) {
+          // Both tabs share one scroll position.
+          Scrollable.of(context).position.jumpTo(0);
+          setState(() {});
+        },
+        tabs: [
+          Tab(text: l10n.statistics),
+          Tab(text: l10n.trail(2)),
+        ],
+      ),
+    );
   }
 
   /// Kept while the same activities are shown: the map compares its lines by
@@ -326,6 +382,7 @@ class _ChoiceFilter<T> extends StatelessWidget {
   }
 }
 
+/// The four totals, two in a row.
 class _Totals extends ConsumerWidget {
   final StatisticsTotals totals;
 
@@ -338,46 +395,30 @@ class _Totals extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final unit = ref.watch(unitProvider);
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: Theme.of(context).colorScheme.outline),
-        ),
-      ),
-      // Wraps where large numbers or text do not fit side by side.
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 20,
-            runSpacing: 12,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        for (final pair in StatisticsMeasure.values.slices(2))
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 16,
             children: [
-              _Total(l10n.statistics_activities, '${totals.count}'),
-              _Total(
-                l10n.distance,
-                formatDistance(totals.distance, unit: unit),
-              ),
-              _Total(
-                l10n.elevation_gain,
-                formatElevation(totals.elevationGain, unit: unit),
-              ),
+              for (final measure in pair)
+                Expanded(
+                  child: _Total(
+                    statisticsLabel(measure, l10n),
+                    formatStatistic(measure, measure.of(totals), unit),
+                  ),
+                ),
             ],
           ),
-          if (withoutRoute > 0) ...[
-            const SizedBox(height: 12),
-            Text(
-              l10n.statistics_without_route(withoutRoute),
-              style: TextStyle(
-                fontSize: 14,
-                color: timelineMutedColor(context),
-              ),
-            ),
-          ],
-        ],
-      ),
+        if (withoutRoute > 0)
+          Text(
+            l10n.statistics_without_route(withoutRoute),
+            style: TextStyle(fontSize: 14, color: timelineMutedColor(context)),
+          ),
+      ],
     );
   }
 }
@@ -394,9 +435,13 @@ class _Total extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            value,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+          // Large numbers get smaller instead of breaking in the middle.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            ),
           ),
           Text(
             label,

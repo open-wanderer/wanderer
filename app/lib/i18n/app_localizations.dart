@@ -3465,6 +3465,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{n, plural, =1 {1 activity without a route} other {{n} activities without a route}}'**
   String statistics_without_route(num n);
+
+  /// Statistics: heading of a chart with one bar per month.
+  ///
+  /// In en, this message translates to:
+  /// **'By month'**
+  String get statistics_by_month;
+
+  /// Statistics: heading of a chart with one bar per year.
+  ///
+  /// In en, this message translates to:
+  /// **'By year'**
+  String get statistics_by_year;
+
+  /// Statistics: heading of a chart with one bar per category, such as hiking or biking.
+  ///
+  /// In en, this message translates to:
+  /// **'By category'**
+  String get statistics_by_category;
+
+  /// Statistics: name for activities whose trail has no category, or is not available.
+  ///
+  /// In en, this message translates to:
+  /// **'No category'**
+  String get statistics_no_category;
 }
 
 class _AppLocalizationsDelegate
