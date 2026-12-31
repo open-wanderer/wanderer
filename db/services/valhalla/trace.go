@@ -78,6 +78,27 @@ func TraceRouteTrips(data any) [][]any {
 	return trips
 }
 
+// TraceRouteLanguage returns the language Valhalla wrote the instructions of a
+// trace_route answer in, which is its default when it does not know the requested
+// one. It returns an empty string when the pieces that TraceRouteTrips collects do
+// not all name the same language.
+func TraceRouteLanguage(data any) string {
+	root, _ := data.(map[string]any)
+	trip, _ := root["trip"].(map[string]any)
+	language, _ := trip["language"].(string)
+	alternates, _ := root["alternates"].([]any)
+	for _, a := range alternates {
+		alt, _ := a.(map[string]any)
+		if _, ok := tripLegs(alt["trip"]); !ok {
+			continue
+		}
+		if other, _ := alt["trip"].(map[string]any)["language"].(string); other != language {
+			return ""
+		}
+	}
+	return language
+}
+
 // NavigateManeuver is one turn instruction with its position in the stitched
 // shape.
 type NavigateManeuver struct {
@@ -89,10 +110,12 @@ type NavigateManeuver struct {
 }
 
 // NavigateResponse is the navigation answer: maneuvers and the shape as
-// [lat, lon] pairs. Both lists are never null.
+// [lat, lon] pairs. Both lists are never null. Language is the language of the
+// instructions, left out when Valhalla does not name it.
 type NavigateResponse struct {
 	Maneuvers []NavigateManeuver `json:"maneuvers"`
 	Shape     [][2]float64       `json:"shape"`
+	Language  string             `json:"language,omitempty"`
 }
 
 // number reads a JSON number.

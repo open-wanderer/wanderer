@@ -38,6 +38,10 @@ import type { RequestEvent } from "@sveltejs/kit";
  *                 type: string
  *                 enum: [pedestrian, bicycle]
  *                 default: pedestrian
+ *               language:
+ *                 type: string
+ *                 example: de-DE
+ *                 description: Language tag of the instructions, one that Valhalla supports. Without it, or with a value that is not a supported tag, the instructions are in English.
  *     responses:
  *       200:
  *         description: Maneuver list and decoded shape points
@@ -65,6 +69,10 @@ import type { RequestEvent } from "@sveltejs/kit";
  *                     type: array
  *                     items:
  *                       type: number
+ *                 language:
+ *                   type: string
+ *                   example: de-DE
+ *                   description: Language tag the instructions are really in, which differs from the requested one when Valhalla does not support it. Missing when Valhalla does not report it.
  *       400:
  *         description: Invalid request body or routing not configured on the backend
  *       401:
