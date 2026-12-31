@@ -1,21 +1,27 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:wanderer/components/base/trail_collection_map.dart';
 import 'package:wanderer/components/base/wanderer_offline_state.dart';
 import 'package:wanderer/components/base/wanderer_photo.dart';
 import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/category.dart';
 import 'package:wanderer/models/feed_item.dart';
+import 'package:wanderer/models/settings.dart';
 import 'package:wanderer/models/statistics_activity.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/local_settings_provider.dart';
+import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/profile/statistics_provider.dart';
+import 'package:wanderer/provider/settings_provider.dart';
 import 'package:wanderer/provider/trail/category_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 import 'package:wanderer/routes/statistics_screen.dart';
@@ -37,6 +43,11 @@ class _StubAuth extends Auth {
     updated: DateTime(2024),
     avatar: null,
   );
+}
+
+class _NoSettings extends SettingsNotifier {
+  @override
+  Settings? build() => null;
 }
 
 class _StubFilter extends TrailFilterNotifier {
@@ -64,6 +75,7 @@ StatisticsActivity _activity(
   String? name,
   List<String> photos = const [],
   int thumbnail = 0,
+  String? polyline,
 }) => StatisticsActivity(
   id: id,
   day: day,
@@ -76,6 +88,7 @@ StatisticsActivity _activity(
           thumbnail: thumbnail,
         ),
   categoryId: categoryId,
+  polyline: polyline,
   distance: 10000,
   elevationGain: 500,
 );
@@ -92,12 +105,24 @@ final _activities = [
   ),
 ];
 
+final _mapped = [
+  _activity(
+    '1',
+    DateTime.utc(_thisYear, 1, 2),
+    trailId: 't1',
+    name: 'Lake',
+    polyline: '_p~iF~ps|U_ulLnnqC',
+  ),
+  _activity('2', DateTime.utc(_thisYear, 1, 1)),
+];
+
 void main() {
   Future<(GoRouter, ProviderContainer)> pumpScreen(
     WidgetTester tester,
     Future<List<StatisticsActivity>> Function() load, {
     double textScale = 1,
     Size size = const Size(400, 900),
+    bool settle = true,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -108,6 +133,9 @@ void main() {
         statisticsActivitiesProvider.overrideWith((ref) => load()),
         authProvider.overrideWith(_StubAuth.new),
         unitProvider.overrideWithValue('metric'),
+        // Keeps the map loading: there is no native map in a test.
+        mapStyleJsonProvider.overrideWith((ref) => Completer<String>().future),
+        settingsProvider.overrideWith(_NoSettings.new),
         onlineStatusProvider.overrideWithValue(true),
         categoryProvider.overrideWith(_StubCategories.new),
         trailFilterProvider('profile_trail_@tester')
@@ -156,7 +184,13 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      // The placeholder of the map never stops moving.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
     return (router, container);
   }
 
@@ -288,6 +322,54 @@ void main() {
       () async => _activities,
       textScale: 2,
       size: const Size(320, 640),
+    );
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('without any route there is no map', (tester) async {
+    await pumpScreen(tester, () async => _activities);
+
+    expect(find.byType(TrailCollectionMap), findsNothing);
+    expect(find.text('2 activities without a route'), findsOneWidget);
+  });
+
+  testWidgets('shows the map, and what is not on it', (tester) async {
+    await pumpScreen(tester, () async => _mapped, settle: false);
+
+    expect(find.byType(TrailCollectionMap), findsOneWidget);
+    expect(find.byTooltip('Show all routes'), findsOneWidget);
+    expect(find.text('20.00 km'), findsOneWidget, reason: 'both are counted');
+    expect(find.text('1 activity without a route'), findsOneWidget);
+  });
+
+  testWidgets('the sheet covers the map, the button brings it back', (
+    tester,
+  ) async {
+    await pumpScreen(tester, () async => _mapped, settle: false);
+    expect(find.text('Map'), findsNothing);
+
+    await tester.fling(find.text('20.00 km'), const Offset(0, -500), 2000);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Map'), findsOneWidget);
+    expect(find.byType(TrailCollectionMap), findsNothing, reason: 'offstage');
+
+    await tester.tap(find.text('Map'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Map'), findsNothing);
+    expect(find.byType(TrailCollectionMap), findsOneWidget);
+    expect(find.byTooltip('Category').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('the map fits a small screen with large text', (tester) async {
+    await pumpScreen(
+      tester,
+      () async => _mapped,
+      textScale: 2,
+      size: const Size(320, 640),
+      settle: false,
     );
 
     expect(tester.takeException(), isNull);

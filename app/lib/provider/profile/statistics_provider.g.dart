@@ -63,3 +63,57 @@ final class StatisticsActivitiesProvider
 
 String _$statisticsActivitiesHash() =>
     r'd9008a13577f87eb5db65cf51eb39a3d504fb00a';
+
+/// The routes of all activities by trail id, without the trails that have none.
+
+@ProviderFor(statisticsRoutes)
+final statisticsRoutesProvider = StatisticsRoutesProvider._();
+
+/// The routes of all activities by trail id, without the trails that have none.
+
+final class StatisticsRoutesProvider
+    extends
+        $FunctionalProvider<
+          Map<String, List<Geographic>>,
+          Map<String, List<Geographic>>,
+          Map<String, List<Geographic>>
+        >
+    with $Provider<Map<String, List<Geographic>>> {
+  /// The routes of all activities by trail id, without the trails that have none.
+  StatisticsRoutesProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'statisticsRoutesProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$statisticsRoutesHash();
+
+  @$internal
+  @override
+  $ProviderElement<Map<String, List<Geographic>>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  Map<String, List<Geographic>> create(Ref ref) {
+    return statisticsRoutes(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Map<String, List<Geographic>> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Map<String, List<Geographic>>>(
+        value,
+      ),
+    );
+  }
+}
+
+String _$statisticsRoutesHash() => r'ebb8602c4642b8bd0f8bf7a2b6d8005515825e09';

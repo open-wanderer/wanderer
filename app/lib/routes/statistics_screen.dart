@@ -1,10 +1,12 @@
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/base/wanderer_empty_state.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/components/base/wanderer_filter_button.dart';
@@ -14,6 +16,7 @@ import 'package:wanderer/components/base/wanderer_offline_state.dart';
 import 'package:wanderer/components/category/category_icon.dart';
 import 'package:wanderer/components/profile/timeline_spine.dart'
     show timelineMutedColor;
+import 'package:wanderer/components/statistics/statistics_map_sheet.dart';
 import 'package:wanderer/components/trail/trail_thumbnail.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/category.dart';
@@ -28,7 +31,7 @@ import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/timeline.dart';
 import 'package:wanderer/util/statistics.dart';
-
+import 'package:wanderer/util/statistics_map.dart';
 import 'package:wanderer/util/trail/route_location.dart';
 
 /// Looks back at the user's own activities.
@@ -46,6 +49,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
   /// Null until the user picks one: the default depends on the activities.
   _Period? _period;
   String? _categoryId;
+  StatisticsMapData? _mapData;
 
   Future<void> _refresh() async {
     ref.invalidate(statisticsActivitiesProvider);
@@ -106,12 +110,17 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
       );
     }
 
+    final routes = ref.watch(statisticsRoutesProvider);
+    if (activities.isNotEmpty && routes.isNotEmpty) {
+      return _buildActivities(l10n, activities, routes);
+    }
+    // Without any route there is no map, only the list.
     return RefreshIndicator(
       color: Theme.of(context).colorScheme.onSurface,
       onRefresh: _refresh,
       child: activities.isEmpty
           ? _buildNothingCounted(l10n)
-          : _buildActivities(l10n, activities),
+          : _buildActivities(l10n, activities, routes),
     );
   }
 
@@ -129,6 +138,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
   Widget _buildActivities(
     AppLocalizations l10n,
     List<StatisticsActivity> activities,
+    Map<String, List<ml.Geographic>> routes,
   ) {
     final now = DateTime.now();
     final defaultYear = defaultStatisticsYear(activities, now);
@@ -178,33 +188,31 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
       ),
     );
 
-    if (shown.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          filters,
-          Expanded(
-            child: WandererEmptyState(
-              icon: FontAwesomeIcons.chartSimple,
-              title: l10n.statistics_no_match_title,
-              body: l10n.statistics_no_match_body,
-              actionLabel: _categoryId == null
-                  ? null
-                  : l10n.statistics_show_all_categories,
-              onAction: _categoryId == null
-                  ? null
-                  : () => setState(() => _categoryId = null),
-            ),
-          ),
-        ],
-      );
-    }
+    final map = _mapDataOf(shown, routes);
 
-    return CustomScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: [
-        SliverToBoxAdapter(child: filters),
-        SliverToBoxAdapter(child: _Totals(statisticsTotals(shown))),
+    final slivers = [
+      SliverToBoxAdapter(child: filters),
+      if (shown.isEmpty)
+        SliverFillRemaining(
+          child: WandererEmptyState(
+            icon: FontAwesomeIcons.chartSimple,
+            title: l10n.statistics_no_match_title,
+            body: l10n.statistics_no_match_body,
+            actionLabel: _categoryId == null
+                ? null
+                : l10n.statistics_show_all_categories,
+            onAction: _categoryId == null
+                ? null
+                : () => setState(() => _categoryId = null),
+          ),
+        )
+      else ...[
+        SliverToBoxAdapter(
+          child: _Totals(
+            statisticsTotals(shown),
+            withoutRoute: map.withoutRoute,
+          ),
+        ),
         for (final month in groupByMonth(shown)) ...[
           SliverToBoxAdapter(
             child: _MonthHeading(month, showYear: year == null),
@@ -219,7 +227,30 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
           child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
         ),
       ],
-    );
+    ];
+
+    if (routes.isEmpty) {
+      return CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: slivers,
+      );
+    }
+    return StatisticsMapSheet(data: map, slivers: slivers);
+  }
+
+  /// Kept while the same activities are shown: the map compares its lines by
+  /// identity, and indexing is not free.
+  StatisticsMapData _mapDataOf(
+    List<StatisticsActivity> shown,
+    Map<String, List<ml.Geographic>> routes,
+  ) {
+    final current = _mapData;
+    if (current != null &&
+        identical(current.routes, routes) &&
+        listEquals(current.activities, shown)) {
+      return current;
+    }
+    return _mapData = StatisticsMapData(shown, routes);
   }
 }
 
@@ -298,7 +329,10 @@ class _ChoiceFilter<T> extends StatelessWidget {
 class _Totals extends ConsumerWidget {
   final StatisticsTotals totals;
 
-  const _Totals(this.totals);
+  /// Activities that count but are not on the map.
+  final int withoutRoute;
+
+  const _Totals(this.totals, {required this.withoutRoute});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -313,17 +347,35 @@ class _Totals extends ConsumerWidget {
         ),
       ),
       // Wraps where large numbers or text do not fit side by side.
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        spacing: 20,
-        runSpacing: 12,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Total(l10n.statistics_activities, '${totals.count}'),
-          _Total(l10n.distance, formatDistance(totals.distance, unit: unit)),
-          _Total(
-            l10n.elevation_gain,
-            formatElevation(totals.elevationGain, unit: unit),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 20,
+            runSpacing: 12,
+            children: [
+              _Total(l10n.statistics_activities, '${totals.count}'),
+              _Total(
+                l10n.distance,
+                formatDistance(totals.distance, unit: unit),
+              ),
+              _Total(
+                l10n.elevation_gain,
+                formatElevation(totals.elevationGain, unit: unit),
+              ),
+            ],
           ),
+          if (withoutRoute > 0) ...[
+            const SizedBox(height: 12),
+            Text(
+              l10n.statistics_without_route(withoutRoute),
+              style: TextStyle(
+                fontSize: 14,
+                color: timelineMutedColor(context),
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -1,8 +1,10 @@
 import 'package:collection/collection.dart';
+import 'package:maplibre/maplibre.dart' show Geographic;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/statistics_activity.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/auth_provider.dart';
+import 'package:wanderer/util/statistics_map.dart';
 
 part 'statistics_provider.g.dart';
 
@@ -32,6 +34,11 @@ Future<List<StatisticsActivity>> statisticsActivities(Ref ref) async {
   }
   return parseStatisticsActivities(data);
 }
+
+/// The routes of all activities by trail id, without the trails that have none.
+@riverpod
+Map<String, List<Geographic>> statisticsRoutes(Ref ref) =>
+    decodeRoutes(ref.watch(statisticsActivitiesProvider).value ?? const []);
 
 /// The activities of a response, newest first.
 List<StatisticsActivity> parseStatisticsActivities(List<dynamic> json) {
