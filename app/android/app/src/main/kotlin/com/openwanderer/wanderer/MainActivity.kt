@@ -9,6 +9,8 @@ import java.security.KeyStore
 import org.maplibre.android.MapLibre
 
 class MainActivity : FlutterActivity() {
+    private var speech: SpeechChannel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -47,6 +49,14 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+
+        speech = SpeechChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        speech?.dispose()
+        speech = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun readUserCaCertificates(): List<ByteArray> {
