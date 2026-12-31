@@ -5,6 +5,31 @@ import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/util/language_tag.dart';
 
 void main() {
+  group('appLanguage', () {
+    testWidgets('is the chosen one, else the phone\'s', (tester) async {
+      tester.platformDispatcher.localesTestValue = const [
+        Locale('da', 'DK'),
+        Locale('de', 'CH'),
+      ];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+
+      expect(appLanguage(null), 'de');
+      expect(appLanguage(const Locale('fr')), 'fr');
+    });
+
+    testWidgets('is what the app shows for a language it does not have', (
+      tester,
+    ) async {
+      tester.platformDispatcher.localesTestValue = const [Locale('da', 'DK')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+
+      expect(
+        appLanguage(null),
+        AppLocalizations.supportedLocales.first.languageCode,
+      );
+    });
+  });
+
   group('valhallaLanguage', () {
     test('has a tag for every language of the app but Basque', () {
       final tags = {

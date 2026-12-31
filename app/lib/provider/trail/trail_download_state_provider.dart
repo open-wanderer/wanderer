@@ -7,6 +7,7 @@ import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/download_notification_provider.dart';
 import 'package:wanderer/provider/glyph_sprite_cache_provider.dart';
+import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/region/region_provider.dart';
 import 'package:wanderer/provider/region/tile_repository_provider.dart';
@@ -17,6 +18,7 @@ import 'package:wanderer/provider/trail/trail_download_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/store/current_account.dart';
+import 'package:wanderer/util/language_tag.dart';
 import 'package:wanderer/util/region/coverage.dart';
 
 part 'trail_download_state_provider.g.dart';
@@ -234,6 +236,7 @@ class DownloadingTrailIds extends _$DownloadingTrailIds {
         await trailDownloadService.downloadTrail(
           withGpx,
           subcategories: ref.read(subcategoryProvider),
+          appLanguage: appLanguage(ref.read(localeProvider)),
           // Claims this trail for the downloading account -- what scopes the
           // offline library without deleting anything on logout.
           savedByUserId: currentAccountId(ref.read(objectBoxProvider)),

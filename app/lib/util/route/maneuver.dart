@@ -3,6 +3,7 @@ import 'package:maplibre/maplibre.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/i18n/app_localizations_en.dart';
 import 'package:wanderer/models/navigate_response.dart';
+import 'package:wanderer/util/language_tag.dart';
 
 /// How much of the route before a turn decides the direction it is approached
 /// from. Averaging over some metres keeps closely spaced shape points from
@@ -42,17 +43,43 @@ IconData iconForManeuverType(int type) => switch (type) {
   _ => Icons.navigation,
 };
 
-/// What to do at [maneuver], in the language of [localizations].
+/// The text of [maneuver] in [language], or null if there is none.
 ///
-/// The server words its instructions in English only. They also name the
-/// street, which the app cannot, so they are kept in English, for a type the
-/// app has no words for, and in a language without a translation yet: nobody
-/// should lose the street without getting their own language in return.
-String maneuverText(NavigateManeuver maneuver, AppLocalizations localizations) {
+/// That is the server's sentence if the response is in [language], which also
+/// names the street, and else the app's own words. [localizations] can only
+/// supply those in the app's language and in English.
+String? maneuverTextIn(
+  String language,
+  NavigateManeuver maneuver, {
+  required String responseLanguage,
+  required AppLocalizations localizations,
+}) {
+  if (sameLanguage(language, responseLanguage)) return maneuver.instruction;
+  final english = _textForManeuverType(maneuver.type, _english);
+  if (sameLanguage(language, 'en')) return english;
+  if (!sameLanguage(language, localizations.localeName)) return null;
   final text = _textForManeuverType(maneuver.type, localizations);
   // An untranslated text comes back in English.
-  final english = _textForManeuverType(maneuver.type, _english);
-  return text == null || text == english ? maneuver.instruction : text;
+  return text == english ? null : text;
+}
+
+/// What to do at [maneuver], as the banner and the notification word it: in the
+/// language of [localizations], else in English. The server's sentence in a
+/// third language is kept only for a maneuver the app has no words for.
+String maneuverText(
+  NavigateManeuver maneuver,
+  AppLocalizations localizations, {
+  required String responseLanguage,
+}) {
+  String? textIn(String language) => maneuverTextIn(
+    language,
+    maneuver,
+    responseLanguage: responseLanguage,
+    localizations: localizations,
+  );
+  return textIn(localizations.localeName) ??
+      textIn('en') ??
+      maneuver.instruction;
 }
 
 final _english = AppLocalizationsEn();

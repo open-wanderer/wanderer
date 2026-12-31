@@ -26,6 +26,11 @@ abstract class NavigateResponse with _$NavigateResponse {
   const factory NavigateResponse({
     required List<NavigateManeuver> maneuvers,
     required List<List<double>> shape,
+
+    /// The language the instructions are in, not the one that was asked for:
+    /// the server answers in English when it does not know a language, and
+    /// servers that do not name it always do.
+    @Default('en') String language,
   }) = _NavigateResponse;
 
   factory NavigateResponse.fromJson(Map<String, dynamic> json) =>

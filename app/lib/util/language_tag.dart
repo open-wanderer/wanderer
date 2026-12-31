@@ -1,4 +1,5 @@
-import 'dart:ui' show Locale;
+import 'package:flutter/widgets.dart';
+import 'package:wanderer/i18n/app_localizations.dart';
 
 /// The language part of a tag, such as `de` of `de-DE`. Norwegian is `no` in
 /// the app and `nb` for Valhalla and most voices.
@@ -9,6 +10,15 @@ String _language(String tag) {
 
 /// Whether two tags name the same language, wherever it is spoken.
 bool sameLanguage(String a, String b) => _language(a) == _language(b);
+
+/// The language the app is shown in with [setting] chosen, or null for the
+/// phone's languages. Resolved the way `MaterialApp` does it.
+String appLanguage(Locale? setting) => basicLocaleListResolution(
+  setting == null
+      ? WidgetsBinding.instance.platformDispatcher.locales
+      : [setting],
+  AppLocalizations.supportedLocales,
+).languageCode;
 
 /// What Valhalla calls the app's languages. It has nothing for Basque.
 const _valhallaTags = {
