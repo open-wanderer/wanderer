@@ -10,6 +10,8 @@ import 'package:wanderer/util/route/maneuver.dart';
 /// A turn too close behind another to be announced on its own is announced
 /// together with it. In a row of such turns, passing one announces the next two.
 ///
+/// A turn announced well ahead is called out once more right before it.
+///
 /// The end of the route is left to `ArrivalAlert`.
 class TurnCues {
   TurnCues({
@@ -17,6 +19,7 @@ class TurnCues {
     required int? lastCued,
     required this.isEnabled,
     required this.onCue,
+    required this.onImminent,
     required this.onPassed,
   }) : _maneuvers = route.maneuvers,
        _lastCued = lastCued ?? -1,
@@ -50,6 +53,15 @@ class TurnCues {
   static const _passedMeters = 10.0;
   static const _minAloneMeters = 30.0;
 
+  /// How long before a turn it is called out once more: 8 seconds, of which up
+  /// to 5 go by until the next position.
+  static const _imminentSeconds = 8.0;
+  static const _minImminentMeters = 15.0;
+
+  /// Not if the cue came only just before, or is still being said.
+  static const _sinceCueSeconds = 8.0;
+  static const _minSinceCueMeters = 15.0;
+
   /// How much further away than along the route a turn may seem before the
   /// distance along the route is taken for wrong. Allows for GPS noise.
   static const _toleranceMeters = 30.0;
@@ -70,6 +82,15 @@ class TurnCues {
   )
   onCue;
 
+  /// Called when an announced turn is right ahead. [then] is the turn behind it
+  /// if that leaves no time to call it out as well.
+  final void Function(
+    NavigateManeuver maneuver,
+    NavigateManeuver? then,
+    double thenMeters,
+  )
+  onImminent;
+
   /// Called when the announced turns are behind the user, or no longer apply.
   final void Function() onPassed;
 
@@ -79,6 +100,13 @@ class TurnCues {
 
   /// The last maneuver that came first in a cue.
   int _lastLeading;
+
+  /// Where along the route the last cue came. Null before the first, also after
+  /// a restart.
+  double? _cuedAt;
+
+  /// The last maneuver called out right before it.
+  int _lastImminent = -1;
 
   int _previousNext = -1;
 
@@ -101,7 +129,7 @@ class TurnCues {
       _showing = false;
       onPassed();
     }
-    if (wentBack) _lastCued = _lastLeading = next - 1;
+    if (wentBack) _lastCued = _lastLeading = _lastImminent = next - 1;
 
     if (paused || !onTrail || meters == null) return;
     if (meters <= 0 && next < _turns.length - 1) {
@@ -110,7 +138,7 @@ class TurnCues {
       meters = _turns[after].along - _turns[next].along;
       next = after;
     }
-    if (next <= _lastLeading || next >= _turns.length - 1) return;
+    if (next >= _turns.length - 1) return;
     if (!isManeuverAction(_maneuvers, next)) return;
     if (meters > _leadMeters(speed)) return;
 
@@ -123,12 +151,51 @@ class TurnCues {
     final gap = _turns[after].along - _turns[next].along;
     final combined = after < _turns.length - 1 && gap < _aloneMeters(speed);
     final last = combined ? after : next;
-    if (last <= _lastCued || !isEnabled()) return;
+    // Said again right before it, a turn does not lead another cue as well if the
+    // one behind can wait until it is passed.
+    final calledOut =
+        next <= _lastImminent &&
+        gap >= _passedMeters + _usable(speed) * _imminentSeconds;
+    if (next <= _lastLeading || last <= _lastCued || calledOut) {
+      _callOut(next, meters, after, gap, speed);
+      return;
+    }
+    if (!isEnabled()) return;
 
     _lastCued = last;
     _lastLeading = next;
     _showing = true;
+    _cuedAt = _turns[next].along - meters;
     onCue(_maneuvers[next], meters, combined ? _maneuvers[after] : null, gap);
+  }
+
+  void _callOut(int next, double meters, int after, double gap, double? speed) {
+    final cuedAt = _cuedAt;
+    if (cuedAt == null || next <= _lastImminent) return;
+    final imminent = math.max(
+      _minImminentMeters,
+      _usable(speed) * _imminentSeconds,
+    );
+    if (meters > imminent) return;
+    final sinceCue = _turns[next].along - meters - cuedAt;
+    if (sinceCue <
+        math.max(_minSinceCueMeters, _usable(speed) * _sinceCueSeconds)) {
+      return;
+    }
+    if (!isEnabled()) return;
+
+    // One that leads the next cue is said again there.
+    final both =
+        after < _turns.length - 1 && gap <= imminent && !_leads(after, speed);
+    _lastImminent = both ? after : next;
+    onImminent(_maneuvers[next], both ? _maneuvers[after] : null, gap);
+  }
+
+  /// Whether the turn is announced together with the one behind it.
+  bool _leads(int turn, double? speed) {
+    final after = nextActionIndexFrom(_maneuvers, turn + 1);
+    return after < _turns.length - 1 &&
+        _turns[after].along - _turns[turn].along < _aloneMeters(speed);
   }
 
   static double _leadMeters(double? speed) =>

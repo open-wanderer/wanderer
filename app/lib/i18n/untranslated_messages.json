@@ -33,7 +33,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "cs": [
@@ -70,7 +72,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "de": [
@@ -130,7 +134,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "eu": [
@@ -167,7 +173,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "fr": [
@@ -204,7 +212,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "hu": [
@@ -241,7 +251,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "it": [
@@ -278,7 +290,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "nl": [
@@ -315,7 +329,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "no": [
@@ -352,7 +368,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "pl": [
@@ -389,7 +407,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "pt": [
@@ -426,7 +446,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "ru": [
@@ -463,7 +485,9 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ],
 
   "zh": [
@@ -500,6 +524,8 @@
     "statistics_by_month",
     "statistics_by_year",
     "statistics_by_category",
-    "statistics_no_category"
+    "statistics_no_category",
+    "spoken_start",
+    "spoken_arrival"
   ]
 }

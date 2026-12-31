@@ -19,8 +19,12 @@ class _Engine implements SpeechEngine {
   Future<bool> prepare(String language) async => true;
 
   @override
-  Future<bool> speak(String text, {required String language}) {
-    log.add('speak $text');
+  Future<bool> speak(
+    String text, {
+    required String language,
+    bool ifQuiet = false,
+  }) {
+    log.add('speak $text${ifQuiet ? ' if quiet' : ''}');
     return Future.value(answer());
   }
 
@@ -201,6 +205,49 @@ void main() {
 
     expect(engine.log, ['stop', 'release']);
     expect(fallbacks, 0);
+  });
+
+  testWidgets('if quiet, a waiting sentence goes first', (tester) async {
+    final v = voice();
+    v.say(SpeechKind.turn, _first, delay: _delay);
+    v.sayIfQuiet(SpeechKind.turn, _second);
+    await tester.pump(_delay);
+    expect(engine.log, ['stop', 'speak first']);
+
+    v.sayIfQuiet(SpeechKind.turn, _second);
+    expect(engine.log.last, 'speak second if quiet');
+  });
+
+  testWidgets('if quiet, only a sentence that was said can be cancelled', (
+    tester,
+  ) async {
+    final v = voice();
+    v.say(SpeechKind.offRoute, _first);
+    engine.answer = () => false;
+    v.sayIfQuiet(SpeechKind.turn, _second);
+    await tester.pump();
+    v.cancel(SpeechKind.turn);
+    expect(engine.log, isNot(contains('stop')));
+
+    engine.answer = () => true;
+    v.sayIfQuiet(SpeechKind.turn, _second);
+    await tester.pump();
+    v.cancel(SpeechKind.turn);
+    expect(engine.log.last, 'stop');
+  });
+
+  testWidgets('if quiet, says nothing when muted or disposed', (tester) async {
+    voice(muted: true).sayIfQuiet(SpeechKind.turn, _first);
+    final v = voice()..dispose();
+    v.sayIfQuiet(SpeechKind.turn, _first);
+    expect(engine.log, ['release']);
+  });
+
+  testWidgets('is unused until something is said or silenced', (tester) async {
+    expect(voice().isUnused, isTrue);
+    expect((voice()..say(SpeechKind.turn, _first)).isUnused, isFalse);
+    // A pause before the first sentence.
+    expect((voice()..stop()).isUnused, isFalse);
   });
 
   testWidgets('a failing fallback does not reach the caller', (tester) async {

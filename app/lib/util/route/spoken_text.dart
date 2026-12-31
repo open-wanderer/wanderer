@@ -96,20 +96,18 @@ SpokenText? spokenTurn(
   return (text: text, language: language);
 }
 
-/// What to say when the user leaves the trail, or null without a text in the
-/// voice's language.
-SpokenText? spokenOffRoute({
+/// A sentence of the app's own, such as `(l) => l.off_route_title`, or null
+/// without a text in the voice's language.
+SpokenText? spokenPhrase(
+  String Function(AppLocalizations l) phrase, {
   required String responseLanguage,
   required AppLocalizations localizations,
 }) {
   final language = spokenLanguage(responseLanguage, localizations);
-  if (sameLanguage(language, 'en')) {
-    return (text: _english.off_route_title, language: language);
-  }
-  final text = localizations.off_route_title;
-  return text == _english.off_route_title
-      ? null
-      : (text: text, language: language);
+  final english = phrase(_english);
+  if (sameLanguage(language, 'en')) return (text: english, language: language);
+  final text = phrase(localizations);
+  return text == english ? null : (text: text, language: language);
 }
 
 /// Whether the app has words of its own for every turn that can be announced.

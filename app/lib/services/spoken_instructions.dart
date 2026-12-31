@@ -4,7 +4,7 @@ import 'package:wanderer/services/speech_engine.dart';
 import 'package:wanderer/util/route/spoken_text.dart';
 
 /// What a sentence is about, so that one can be silenced without the other.
-enum SpeechKind { turn, offRoute }
+enum SpeechKind { start, turn, offRoute, arrival }
 
 /// What is being said while navigating: the latest sentence wins, and one that
 /// cannot be said is made up for by the caller.
@@ -31,6 +31,9 @@ class SpokenInstructions {
   Timer? _timer;
 
   bool get isOn => isEnabled() && !_muted;
+
+  /// Whether nothing has been said, or silenced, so far.
+  bool get isUnused => _sentence == 0;
 
   bool get muted => _muted;
   set muted(bool value) {
@@ -63,6 +66,29 @@ class SpokenInstructions {
       _timer = Timer(delay, () => unawaited(_speak(sentence, text, onFailed)));
     } else {
       unawaited(_speak(sentence, text, onFailed));
+    }
+  }
+
+  /// Says [text] unless another sentence is being said or waits for its delay.
+  void sayIfQuiet(SpeechKind kind, SpokenText text) {
+    if (_disposed || !isOn || (_timer?.isActive ?? false)) return;
+    unawaited(_speakIfQuiet(_sentence, kind, text));
+  }
+
+  Future<void> _speakIfQuiet(
+    int sentence,
+    SpeechKind kind,
+    SpokenText text,
+  ) async {
+    try {
+      final started = await _engine.speak(
+        text.text,
+        language: text.language,
+        ifQuiet: true,
+      );
+      if (started && sentence == _sentence) _kind = kind;
+    } catch (_) {
+      // Left unsaid.
     }
   }
 

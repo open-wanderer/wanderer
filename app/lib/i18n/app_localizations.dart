@@ -3489,6 +3489,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No category'**
   String get statistics_no_category;
+
+  /// Read aloud when navigation starts, so that the user knows the voice works. Short and encouraging. Leave it out rather than copying the English one.
+  ///
+  /// In en, this message translates to:
+  /// **'Let\'s go'**
+  String get spoken_start;
+
+  /// Read aloud when the user reaches the end of the trail while navigating. Short. Leave it out rather than copying the English one.
+  ///
+  /// In en, this message translates to:
+  /// **'Trail completed'**
+  String get spoken_arrival;
 }
 
 class _AppLocalizationsDelegate

@@ -22,16 +22,17 @@ const _turns = [
 
 void main() {
   late List<String> calls;
+  late List<String> imminent;
   late bool enabled;
   late TurnCues cues;
 
-  TurnCues create({int? lastCued}) => TurnCues(
+  TurnCues create({int? lastCued, List<(int, int)> turns = _turns}) => TurnCues(
     route: NavigateResponse(
       shape: [
         for (var m = 0; m <= 1000; m += 10) [m / 111195, 0.0],
       ],
       maneuvers: [
-        for (final (at, type) in _turns)
+        for (final (at, type) in turns)
           NavigateManeuver(
             instruction: '$at',
             length: 0,
@@ -47,11 +48,16 @@ void main() {
       '${then == null ? '' : '+${then.instruction} after ${thenMeters.round()}'}'
       ' in ${meters.round()}',
     ),
+    onImminent: (maneuver, then, thenMeters) => imminent.add(
+      '${maneuver.instruction}'
+      '${then == null ? '' : '+${then.instruction} after ${thenMeters.round()}'}',
+    ),
     onPassed: () => calls.add('passed'),
   );
 
   setUp(() {
     calls = [];
+    imminent = [];
     enabled = true;
     cues = create();
   });
@@ -64,15 +70,16 @@ void main() {
     double? speed = 1.3,
     bool paused = false,
     bool onTrail = true,
+    List<(int, int)> turns = _turns,
   }) {
     for (var m = from; m <= to; m += 5) {
-      final next = _turns.indexWhere(
+      final next = turns.indexWhere(
         (t) => (t.$2 != 1 && t.$2 != 8) && m < t.$1 + 10,
       );
       cues.onPosition(
         _at(m.toDouble()),
-        next: next < 0 ? _turns.length - 1 : next,
-        meters: (_turns[next < 0 ? _turns.length - 1 : next].$1 - m)
+        next: next < 0 ? turns.length - 1 : next,
+        meters: (turns[next < 0 ? turns.length - 1 : next].$1 - m)
             .clamp(0, 1000)
             .toDouble(),
         speed: speed,
@@ -192,6 +199,7 @@ void main() {
     required int gap,
     required double speed,
     required double offset,
+    Map<String, double>? calledOut,
   }) {
     const count = 6;
     final turns = [for (var i = 0; i < count; i++) 200 + i * gap];
@@ -239,6 +247,10 @@ void main() {
           first.putIfAbsent(announced.instruction, () => (at - along) / speed);
         }
       },
+      onImminent: (maneuver, _, _) => calledOut?.putIfAbsent(
+        maneuver.instruction,
+        () => (double.parse(maneuver.instruction) - along) / speed,
+      ),
       onPassed: () {},
     );
     for (; along < end; along += 5 * speed) {
@@ -256,6 +268,105 @@ void main() {
       );
     }
     return [for (final at in turns) first['$at'] ?? double.negativeInfinity];
+  }
+
+  test('calls each announced turn out once more right before it', () {
+    walk(0, 1000);
+    expect(imminent, ['200', '400', '420', '800']);
+  });
+
+  test('calls two turns out together that leave no time in between', () {
+    walk(0, 1000, speed: 5);
+    expect(imminent, ['200', '400+420 after 20', '800']);
+  });
+
+  test('calls two turns out together that are almost one on foot', () {
+    const turns = [(0, 1), (200, 10), (210, 15), (1000, 4)];
+    cues = create(turns: turns);
+    walk(0, 300, turns: turns, speed: 1);
+    expect(calls, ['200+210 after 10 in 40', 'passed']);
+    expect(imminent, ['200+210 after 10']);
+  });
+
+  test('says a turn in a row of close ones no more than twice', () {
+    const turns = [(0, 1), (200, 10), (210, 15), (240, 10), (1000, 4)];
+    for (final speed in [1.3, 1.5, 4.0]) {
+      calls = [];
+      imminent = [];
+      cues = create(turns: turns);
+      walk(0, 400, turns: turns, speed: speed);
+      final said = [...calls, ...imminent].join(' ');
+      for (final turn in ['200', '210', '240']) {
+        expect(
+          turn.allMatches(said).length,
+          inInclusiveRange(1, 2),
+          reason: '$turn at $speed: $calls $imminent',
+        );
+      }
+    }
+  });
+
+  test('a turn called out leads no other cue when the speed changes', () {
+    const turns = [(0, 1), (200, 10), (220, 15), (260, 10), (1000, 4)];
+    cues = create(turns: turns);
+    walk(0, 210, turns: turns);
+    expect(imminent, ['200', '220']);
+    walk(215, 300, turns: turns, speed: 3);
+    expect(calls, ['200+220 after 20 in 40', '260 in 40', 'passed']);
+  });
+
+  test('does not call out a turn whose cue came only just before', () {
+    walk(190, 215);
+    expect(calls, ['200 in 10', 'passed']);
+    expect(imminent, isEmpty);
+  });
+
+  test('does not call out while paused, off the trail or switched off', () {
+    walk(0, 170);
+    walk(175, 200, paused: true);
+    expect(imminent, isEmpty);
+
+    cues = create();
+    walk(0, 170);
+    walk(175, 200, onTrail: false);
+    expect(imminent, isEmpty);
+
+    cues = create();
+    walk(0, 170);
+    enabled = false;
+    walk(175, 200);
+    expect(imminent, isEmpty);
+  });
+
+  test('a restart between cue and turn calls nothing out', () {
+    cues = create(lastCued: 1);
+    walk(170, 200);
+    expect(calls, isEmpty);
+    expect(imminent, isEmpty);
+  });
+
+  test('calls out again when the user turns out to be further back', () {
+    walk(0, 215);
+    walk(100, 200);
+    expect(imminent, ['200', '200']);
+  });
+
+  for (final (name, speed) in [
+    ('on foot', 1.3),
+    ('running', 3.0),
+    ('by bike', 5.0),
+    ('by fast bike', 8.0),
+  ]) {
+    test('a turn is called out in the last seconds before it $name', () {
+      for (var offset = 0.0; offset < 5 * speed; offset += speed / 2) {
+        final calledOut = <String, double>{};
+        warnings(gap: 300, speed: speed, offset: offset, calledOut: calledOut);
+        expect(calledOut, hasLength(6), reason: 'offset $offset');
+        for (final seconds in calledOut.values) {
+          expect(seconds, inInclusiveRange(0, 12), reason: 'offset $offset');
+        }
+      }
+    });
   }
 
   for (final (name, speed) in [('on foot', 1.3), ('by bike', 5.0)]) {
@@ -337,6 +448,7 @@ void main() {
               final ahead = double.parse(maneuver.instruction) - along;
               expect(ahead, closeTo(meters, 20), reason: reason);
             },
+            onImminent: (_, _, _) {},
             onPassed: () {},
           );
           var now = DateTime(2026);
@@ -385,6 +497,7 @@ void main() {
       lastCued: null,
       isEnabled: () => true,
       onCue: (_, _, _, _) => calls.add('cue'),
+      onImminent: (_, _, _) => calls.add('imminent'),
       onPassed: () {},
     ).onPosition(
       _at(0),

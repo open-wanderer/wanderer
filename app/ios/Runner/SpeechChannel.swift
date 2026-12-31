@@ -36,6 +36,10 @@ final class SpeechChannel: NSObject, AVSpeechSynthesizerDelegate {
     case "prepare":
       send(result, voice(for: tags) != nil)
     case "speak":
+      if arguments?["ifQuiet"] as? Bool == true, synthesizer != nil {
+        send(result, false)
+        return
+      }
       speak(arguments?["text"] as? String ?? "", tags: tags, result: result)
     case "stop":
       silence()
