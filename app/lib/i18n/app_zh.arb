@@ -1,5 +1,4 @@
 {
-  "@@locale": "zh",
   "about": "关于",
   "@about": {
     "description": "Standalone heading used in three places: the 'About' tab on the trail detail panel (about the trail), prefixed to a username as 'About <username>' on the account screen, and the settings entry and title of the screen about the app itself. Needs to read as a section heading in all of them."
@@ -62,7 +61,7 @@
     "description": "Noun. Heading and input placeholder for the filter that narrows trails to a specific author's username."
   },
   "average_speed": "平均速度",
-  "background_location_body": "wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".",
+  "background_location_body": "wanderer 会在后台收集位置数据，以便在屏幕关闭或应用关闭时继续记录您的路线。在您选择保存路线之前，记录的轨迹会一直保留在您的设备上。\n\nAndroid 仅在系统设置中提供此选项：打开“权限”→“位置信息”，然后选择“始终允许”。",
   "background_location_confirm": "Open settings",
   "background_location_title": "Keep recording in the background",
   "basic_info": "基本信息",
@@ -395,7 +394,7 @@
   "settings_notification_summit_log_create": "有人在您的轨迹上创建了一个summit日志",
   "settings_notification_summit_log_mention": "有人在summit日志中提到了你",
   "settings_notification_trail_comment": "有人在你的轨迹上留下了一条评论",
-  "settings_notification_trail_like": "Somone liked your trail",
+  "settings_notification_trail_like": "有人赞了你的轨迹",
   "settings_notification_trail_mention": "有人在轨迹中提到你",
   "settings_notification_trail_share": "有人与您分享了一条轨迹",
   "settings_privacy_account_private": "只有您可以看到您的个人资料。您将不会出现在搜索结果中。 其他用户不能关注您或与您分享轨迹。您仍然可以发布轨迹或列表。",
