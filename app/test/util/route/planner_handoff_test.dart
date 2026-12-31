@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpx/gpx.dart';
 import 'package:maplibre/maplibre.dart' as ml;
+import 'package:wanderer/actions/import_trail_file.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
 import 'package:wanderer/provider/api_provider.dart';
@@ -622,6 +623,44 @@ void main() {
         expect(result.duration, 0);
       },
     );
+
+    testWidgets('a recording starts as completed, however short', (
+      tester,
+    ) async {
+      final ref = await _pumpRef(tester);
+
+      final result = await _buildDraftTrail(
+        tester,
+        ref,
+        buildSampleGpx(),
+        movingDuration: Duration.zero,
+      );
+
+      expect(result.completed, isTrue);
+    });
+
+    testWidgets('a planned route starts as not completed', (tester) async {
+      final ref = await _pumpRef(tester);
+
+      final result = await _buildDraftTrail(
+        tester,
+        ref,
+        buildSampleGpx(),
+        plannedRoute: true,
+      );
+
+      expect(result.completed, isFalse);
+    });
+
+    testWidgets('an imported file starts as not completed', (tester) async {
+      final ref = await _pumpRef(tester);
+
+      final result = (await tester.runAsync(
+        () => buildLocalTrail(ref, buildSampleGpx()),
+      ))!;
+
+      expect(result.completed, isFalse);
+    });
 
     testWidgets(
       'movingDuration is null when the parameter is omitted (import/planner '
@@ -1916,27 +1955,24 @@ void main() {
           for (final p in s.trkpts) {'lat': p.lat!, 'lon': p.lon!},
     ];
 
-    test(
-      'The merged document does not alias the source collections',
-      () {
-        final source = sourceWithSegments([3]);
-        final merged = mergeHeightsIntoGpx(
-          shapeOf(source),
-          const [],
-          source: source,
-        );
+    test('The merged document does not alias the source collections', () {
+      final source = sourceWithSegments([3]);
+      final merged = mergeHeightsIntoGpx(
+        shapeOf(source),
+        const [],
+        source: source,
+      );
 
-        expect(identical(merged.wpts, source.wpts), isFalse);
-        expect(identical(merged.rtes, source.rtes), isFalse);
+      expect(identical(merged.wpts, source.wpts), isFalse);
+      expect(identical(merged.rtes, source.rtes), isFalse);
 
-        merged.wpts.add(Wpt(lat: 48.0, lon: 12.0, name: 'added later'));
-        expect(
-          source.wpts,
-          hasLength(1),
-          reason: 'mutating the merged document must not reach the source',
-        );
-      },
-    );
+      merged.wpts.add(Wpt(lat: 48.0, lon: 12.0, name: 'added later'));
+      expect(
+        source.wpts,
+        hasLength(1),
+        reason: 'mutating the merged document must not reach the source',
+      );
+    });
 
     test('Segment boundaries survive a point-for-point transform', () {
       // 3 planner legs. anchorsFromTrack recovers anchors from these
@@ -1952,20 +1988,17 @@ void main() {
       expect(merged.trks.single.trksegs.map((s) => s.trkpts.length), [4, 4, 4]);
     });
 
-    test(
-      'A count-changing transform honestly collapses to one segment',
-      () {
-        // A road-snap returns its own map-matched geometry; there is no honest
-        // mapping back onto the original legs, so one segment is correct.
-        final source = sourceWithSegments([4, 4, 4]);
-        final snapped = shapeOf(source).take(7).toList();
+    test('A count-changing transform honestly collapses to one segment', () {
+      // A road-snap returns its own map-matched geometry; there is no honest
+      // mapping back onto the original legs, so one segment is correct.
+      final source = sourceWithSegments([4, 4, 4]);
+      final snapped = shapeOf(source).take(7).toList();
 
-        final merged = mergeHeightsIntoGpx(snapped, const [], source: source);
+      final merged = mergeHeightsIntoGpx(snapped, const [], source: source);
 
-        expect(merged.trks.single.trksegs, hasLength(1));
-        expect(merged.trks.single.trksegs.single.trkpts, hasLength(7));
-      },
-    );
+      expect(merged.trks.single.trksegs, hasLength(1));
+      expect(merged.trks.single.trksegs.single.trkpts, hasLength(7));
+    });
 
     test('a single-segment source stays single-segment', () {
       final source = sourceWithSegments([5]);

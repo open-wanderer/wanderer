@@ -149,6 +149,7 @@ class TrailSave extends _$TrailSave {
         newPhotos: newPhotos,
         removedPhotoFilenames: removedPhotoFilenames,
         isCreate: false,
+        newlyCompleted: !oldTrail.completed,
       ),
       send: (formData) => api.post(
         '/trail/form/${newTrail.id}',
