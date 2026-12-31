@@ -61,7 +61,7 @@
     "description": "Noun. Heading and input placeholder for the filter that narrows trails to a specific author's username."
   },
   "average_speed": "Ср. скорость",
-  "background_location_body": "wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".",
+  "background_location_body": "wanderer собирает данные о местоположении в фоновом режиме, чтобы запись трека продолжалась, когда экран выключен или приложение закрыто. Записанный трек остаётся на вашем устройстве, пока вы не решите его сохранить.\n\nAndroid предлагает это только в настройках системы: откройте «Разрешения» → «Местоположение» и выберите «Разрешить в любом режиме».",
   "background_location_confirm": "Открыть настройки",
   "background_location_title": "Продолжать запись в фоновом режиме",
   "basic_info": "Основная информация",
@@ -303,7 +303,7 @@
   "@no_difficulty": {
     "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
   },
-  "no_gps_data_in_image": "No GPS data in image",
+  "no_gps_data_in_image": "В этом фото нет данных GPS.",
   "no_preference": "Любые",
   "no_trails_found": "No trails found",
   "not_completed": "Не завершено",
@@ -344,7 +344,7 @@
     }
   },
   "privacy": "Приватность",
-  "private": "Зкрытый",
+  "private": "Закрытый",
   "profile": "Профиль",
   "public": "Открытый",
   "reached_end_of_trail": "You've reached the end of the trail.",
