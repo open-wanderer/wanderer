@@ -61,6 +61,7 @@ import 'package:wanderer/routes/trail_filter_screen.dart';
 import 'package:wanderer/routes/share_screen.dart';
 import 'package:wanderer/routes/trail_lists_screen.dart';
 import 'package:wanderer/routes/create_screen.dart';
+import 'package:wanderer/routes/statistics_screen.dart';
 import 'package:wanderer/routes/trail_sort_screen.dart';
 import 'package:wanderer/routes/waypoint_create_screen.dart';
 import 'package:wanderer/routes/welcome_screen.dart';
@@ -324,6 +325,10 @@ class Router extends _$Router {
         GoRoute(
           path: '/profile/share',
           builder: (context, state) => const ProfileShareScreen(),
+        ),
+        GoRoute(
+          path: '/profile/statistics',
+          builder: (context, state) => const StatisticsScreen(),
         ),
         GoRoute(
           path: '/settings',

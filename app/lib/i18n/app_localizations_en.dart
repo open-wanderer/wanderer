@@ -1943,4 +1943,56 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unmute_voice => 'Unmute the voice';
+
+  @override
+  String get statistics => 'Statistics';
+
+  @override
+  String get statistics_activities => 'Activities';
+
+  @override
+  String statistics_activity_count(num n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n activities',
+      one: '1 activity',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get statistics_all_categories => 'All categories';
+
+  @override
+  String get statistics_all_time => 'All time';
+
+  @override
+  String get statistics_period => 'Period';
+
+  @override
+  String get statistics_empty_title => 'Nothing counted yet';
+
+  @override
+  String get statistics_empty_body =>
+      'An activity counts once you mark its trail as completed or add a summit log. Recorded trails count on the day of the recording.';
+
+  @override
+  String get statistics_empty_action => 'Trails not completed';
+
+  @override
+  String get statistics_no_match_title => 'No activities here';
+
+  @override
+  String get statistics_no_match_body => 'Try another year or category.';
+
+  @override
+  String get statistics_show_all_categories => 'Show all categories';
+
+  @override
+  String get statistics_trail_unavailable => 'Trail not available';
+
+  @override
+  String get offline_statistics_body =>
+      'Connect to the internet to see your statistics.';
 }

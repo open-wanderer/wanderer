@@ -2,9 +2,10 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_form_builder/flutter_form_builder.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:wanderer/components/base/wanderer_date_picker.dart';
 import 'package:wanderer/components/base/wanderer_filter_chip.dart';
+import 'package:wanderer/components/base/wanderer_filter_button.dart';
+import 'package:wanderer/components/base/wanderer_filter_sheet.dart';
 import 'package:wanderer/components/base/wanderer_radio_group.dart';
 import 'package:wanderer/components/base/wanderer_range_slider.dart';
 import 'package:wanderer/components/base/wanderer_sort_chip_group.dart';
@@ -83,99 +84,57 @@ class TrailQuickFilterBar extends ConsumerWidget {
   }
 
   void _showSortSheet(BuildContext context, WidgetRef ref, TrailFilter filter) {
-    showModalBottomSheet(
+    showWandererFilterSheet(
       context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.5,
-          minChildSize: 0.3,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (ctx, scrollController) {
-            return Consumer(
-              builder: (context, ref, _) {
-                final filterAsync = ref.watch(trailFilterProvider(filterId));
-                final currentFilter = filterAsync.value ?? filter;
-                final l10n = AppLocalizations.of(context)!;
+      builder: (ctx, scrollController) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final filterAsync = ref.watch(trailFilterProvider(filterId));
+            final currentFilter = filterAsync.value ?? filter;
+            final l10n = AppLocalizations.of(context)!;
 
-                final List<SortOption<TrailFilterSort>> sortOptions = [
-                  SortOption(text: l10n.name, value: TrailFilterSort.name),
-                  SortOption(
-                    text: l10n.creation_date,
-                    value: TrailFilterSort.created,
-                  ),
-                  SortOption(text: l10n.date, value: TrailFilterSort.date),
-                  SortOption(
-                    text: l10n.difficulty,
-                    value: TrailFilterSort.difficulty,
-                  ),
-                  SortOption(
-                    text: l10n.distance,
-                    value: TrailFilterSort.distance,
-                  ),
-                  SortOption(
-                    text: l10n.duration,
-                    value: TrailFilterSort.duration,
-                  ),
-                  SortOption(
-                    text: l10n.elevation_gain,
-                    value: TrailFilterSort.elevation_gain,
-                  ),
-                  SortOption(
-                    text: l10n.elevation_loss,
-                    value: TrailFilterSort.elevation_loss,
-                  ),
-                  SortOption(
-                    text: l10n.likes,
-                    value: TrailFilterSort.like_count,
-                  ),
-                ];
+            final List<SortOption<TrailFilterSort>> sortOptions = [
+              SortOption(text: l10n.name, value: TrailFilterSort.name),
+              SortOption(
+                text: l10n.creation_date,
+                value: TrailFilterSort.created,
+              ),
+              SortOption(text: l10n.date, value: TrailFilterSort.date),
+              SortOption(
+                text: l10n.difficulty,
+                value: TrailFilterSort.difficulty,
+              ),
+              SortOption(text: l10n.distance, value: TrailFilterSort.distance),
+              SortOption(text: l10n.duration, value: TrailFilterSort.duration),
+              SortOption(
+                text: l10n.elevation_gain,
+                value: TrailFilterSort.elevation_gain,
+              ),
+              SortOption(
+                text: l10n.elevation_loss,
+                value: TrailFilterSort.elevation_loss,
+              ),
+              SortOption(text: l10n.likes, value: TrailFilterSort.like_count),
+            ];
 
-                return SingleChildScrollView(
-                  controller: scrollController,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              l10n.sort,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              icon: FaIcon(FontAwesomeIcons.xmark, size: 18),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        WandererSortChipGroup(
-                          options: sortOptions,
-                          currentSort: currentFilter.sort,
-                          sortOrder: currentFilter.sortOrder,
-                          onSortChanged: (newSort, newOrder) {
-                            ref
-                                .read(trailFilterProvider(filterId).notifier)
-                                .updateFilter(
-                                  (f) => f.copyWith(
-                                    sort: newSort,
-                                    sortOrder: newOrder,
-                                  ),
-                                );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+            return WandererFilterSheet(
+              title: l10n.sort,
+              controller: scrollController,
+              children: [
+                const SizedBox(height: 12),
+                WandererSortChipGroup(
+                  options: sortOptions,
+                  currentSort: currentFilter.sort,
+                  sortOrder: currentFilter.sortOrder,
+                  onSortChanged: (newSort, newOrder) {
+                    ref
+                        .read(trailFilterProvider(filterId).notifier)
+                        .updateFilter(
+                          (f) => f.copyWith(sort: newSort, sortOrder: newOrder),
+                        );
+                  },
+                ),
+              ],
             );
           },
         );
@@ -189,233 +148,168 @@ class TrailQuickFilterBar extends ConsumerWidget {
     TrailFilter filter,
   ) {
     final focusedCategoryId = ValueNotifier<String?>(null);
-    showModalBottomSheet(
+    showWandererFilterSheet(
       context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.5,
-          minChildSize: 0.3,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (ctx, scrollController) {
-            return Consumer(
-              builder: (context, ref, _) {
-                final filterAsync = ref.watch(trailFilterProvider(filterId));
-                final currentFilter = filterAsync.value ?? filter;
-                final categories = ref.watch(categoryProvider);
-                final l10n = AppLocalizations.of(context)!;
-                final locale = Localizations.localeOf(context);
+      builder: (ctx, scrollController) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final filterAsync = ref.watch(trailFilterProvider(filterId));
+            final currentFilter = filterAsync.value ?? filter;
+            final categories = ref.watch(categoryProvider);
+            final l10n = AppLocalizations.of(context)!;
+            final locale = Localizations.localeOf(context);
 
-                final catPrefs =
-                    ref.watch(categoryPreferenceProvider).value ?? [];
-                final visibleCategories = (categories.value ?? [])
+            final catPrefs = ref.watch(categoryPreferenceProvider).value ?? [];
+            final visibleCategories = (categories.value ?? [])
+                .where(
+                  (c) =>
+                      catPrefs
+                          .firstWhereOrNull((p) => p.category == c.id)
+                          ?.visible !=
+                      false,
+                )
+                .toList();
+
+            final subcategories = ref.watch(subcategoryProvider);
+            final subPrefs =
+                ref.watch(subcategoryPreferenceProvider).value ?? [];
+
+            return ValueListenableBuilder<String?>(
+              valueListenable: focusedCategoryId,
+              builder: (context, focusedId, _) {
+                final visibleSubs = subcategories
+                    .where((s) => s.category == focusedId)
                     .where(
-                      (c) =>
-                          catPrefs
-                              .firstWhereOrNull((p) => p.category == c.id)
+                      (s) =>
+                          subPrefs
+                              .firstWhereOrNull((p) => p.subcategory == s.id)
                               ?.visible !=
                           false,
                     )
                     .toList();
 
-                final subcategories = ref.watch(subcategoryProvider);
-                final subPrefs =
-                    ref.watch(subcategoryPreferenceProvider).value ?? [];
+                return WandererFilterSheet(
+                  title: l10n.categories,
+                  controller: scrollController,
+                  children: [
+                    Text(
+                      l10n.filter_category_deselect_hint,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.5),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    WandererFilterChip<Category>(
+                      options: visibleCategories,
+                      selectedValues: currentFilter.category,
+                      multiple: true,
+                      keepSelectedOnTap: true,
+                      labelBuilder: (c) => c.displayName(locale),
+                      avatarBuilder: (c, selected) => categoryFilterAvatar(
+                        c,
+                        color: Theme.of(context).brightness == Brightness.light
+                            ? (selected
+                                  ? Theme.of(context).colorScheme.surface
+                                  : Theme.of(context).primaryColor)
+                            : Theme.of(context).colorScheme.onSurface,
+                      ),
+                      badgeCountBuilder: (c) => currentFilter.subcategory
+                          .where((s) => s.category == c.id)
+                          .length,
+                      onItemTap: (c) => focusedCategoryId.value = c.id,
+                      onChanged: (selected) {
+                        final removedIds = currentFilter.category
+                            .map((c) => c.id)
+                            .toSet()
+                            .difference(selected.map((c) => c.id).toSet());
+                        final newSubs = currentFilter.subcategory
+                            .where((s) => !removedIds.contains(s.category))
+                            .toList();
+                        ref
+                            .read(trailFilterProvider(filterId).notifier)
+                            .updateFilter(
+                              (f) => f.copyWith(
+                                category: selected,
+                                subcategory: newSubs,
+                              ),
+                            );
+                      },
+                      onLongPress: (c) {
+                        if (focusedCategoryId.value == c.id) {
+                          focusedCategoryId.value = null;
+                        }
+                        final newCats = currentFilter.category
+                            .where((cat) => cat.id != c.id)
+                            .toList();
+                        final newSubs = currentFilter.subcategory
+                            .where((s) => s.category != c.id)
+                            .toList();
+                        ref
+                            .read(trailFilterProvider(filterId).notifier)
+                            .updateFilter(
+                              (f) => f.copyWith(
+                                category: newCats,
+                                subcategory: newSubs,
+                              ),
+                            );
+                      },
+                    ),
 
-                return ValueListenableBuilder<String?>(
-                  valueListenable: focusedCategoryId,
-                  builder: (context, focusedId, _) {
-                    final visibleSubs = subcategories
-                        .where((s) => s.category == focusedId)
-                        .where(
-                          (s) =>
-                              subPrefs
-                                  .firstWhereOrNull(
-                                    (p) => p.subcategory == s.id,
-                                  )
-                                  ?.visible !=
-                              false,
-                        )
-                        .toList();
-
-                    return SingleChildScrollView(
-                      controller: scrollController,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 200),
+                      alignment: Alignment.topCenter,
+                      child: visibleSubs.isEmpty
+                          ? const SizedBox.shrink()
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                const SizedBox(height: 12),
                                 Text(
-                                  l10n.categories,
+                                  l10n.subcategories,
                                   style: Theme.of(context)
                                       .textTheme
                                       .titleMedium,
                                 ),
-                                IconButton(
-                                  onPressed: () => Navigator.of(context).pop(),
-                                  icon: FaIcon(
-                                    FontAwesomeIcons.xmark,
-                                    size: 18,
-                                  ),
+                                const SizedBox(height: 8),
+                                WandererFilterChip<Subcategory>(
+                                  options: visibleSubs,
+                                  selectedValues: currentFilter.subcategory,
+                                  multiple: true,
+                                  labelBuilder: (s) => s.displayName(locale),
+                                  avatarBuilder: (s, selected) =>
+                                      subcategoryFilterAvatar(
+                                        s,
+                                        currentFilter.category.firstWhereOrNull(
+                                          (c) => c.id == s.category,
+                                        ),
+                                        locale,
+
+                                        color:
+                                            Theme.of(context).brightness ==
+                                                Brightness.light
+                                            ? (selected
+                                                  ? Theme.of(context)
+                                                        .colorScheme
+                                                        .surface
+                                                  : Theme.of(context)
+                                                        .primaryColor)
+                                            : Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurface,
+                                      ),
+                                  onChanged: (sel) => ref
+                                      .read(
+                                        trailFilterProvider(filterId).notifier,
+                                      )
+                                      .updateFilter(
+                                        (f) => f.copyWith(subcategory: sel),
+                                      ),
                                 ),
                               ],
                             ),
-                            Text(
-                              l10n.filter_category_deselect_hint,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurface
-                                        .withValues(alpha: 0.5),
-                                  ),
-                            ),
-                            const SizedBox(height: 12),
-                            WandererFilterChip<Category>(
-                              options: visibleCategories,
-                              selectedValues: currentFilter.category,
-                              multiple: true,
-                              keepSelectedOnTap: true,
-                              labelBuilder: (c) => c.displayName(locale),
-                              avatarBuilder: (c, selected) =>
-                                  categoryFilterAvatar(
-                                    c,
-                                    color:
-                                        Theme.of(context).brightness ==
-                                            Brightness.light
-                                        ? (selected
-                                              ? Theme.of(context)
-                                                    .colorScheme
-                                                    .surface
-                                              : Theme.of(context).primaryColor)
-                                        : Theme.of(context)
-                                              .colorScheme
-                                              .onSurface,
-                                  ),
-                              badgeCountBuilder: (c) => currentFilter
-                                  .subcategory
-                                  .where((s) => s.category == c.id)
-                                  .length,
-                              onItemTap: (c) => focusedCategoryId.value = c.id,
-                              onChanged: (selected) {
-                                final removedIds = currentFilter.category
-                                    .map((c) => c.id)
-                                    .toSet()
-                                    .difference(
-                                      selected.map((c) => c.id).toSet(),
-                                    );
-                                final newSubs = currentFilter.subcategory
-                                    .where(
-                                      (s) => !removedIds.contains(s.category),
-                                    )
-                                    .toList();
-                                ref
-                                    .read(
-                                      trailFilterProvider(filterId).notifier,
-                                    )
-                                    .updateFilter(
-                                      (f) => f.copyWith(
-                                        category: selected,
-                                        subcategory: newSubs,
-                                      ),
-                                    );
-                              },
-                              onLongPress: (c) {
-                                if (focusedCategoryId.value == c.id) {
-                                  focusedCategoryId.value = null;
-                                }
-                                final newCats = currentFilter.category
-                                    .where((cat) => cat.id != c.id)
-                                    .toList();
-                                final newSubs = currentFilter.subcategory
-                                    .where((s) => s.category != c.id)
-                                    .toList();
-                                ref
-                                    .read(
-                                      trailFilterProvider(filterId).notifier,
-                                    )
-                                    .updateFilter(
-                                      (f) => f.copyWith(
-                                        category: newCats,
-                                        subcategory: newSubs,
-                                      ),
-                                    );
-                              },
-                            ),
-
-                            AnimatedSize(
-                              duration: const Duration(milliseconds: 200),
-                              alignment: Alignment.topCenter,
-                              child: visibleSubs.isEmpty
-                                  ? const SizedBox.shrink()
-                                  : Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        const SizedBox(height: 12),
-                                        Text(
-                                          l10n.subcategories,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleMedium,
-                                        ),
-                                        const SizedBox(height: 8),
-                                        WandererFilterChip<Subcategory>(
-                                          options: visibleSubs,
-                                          selectedValues:
-                                              currentFilter.subcategory,
-                                          multiple: true,
-                                          labelBuilder: (s) =>
-                                              s.displayName(locale),
-                                          avatarBuilder: (s, selected) =>
-                                              subcategoryFilterAvatar(
-                                                s,
-                                                currentFilter.category
-                                                    .firstWhereOrNull(
-                                                      (c) => c.id == s.category,
-                                                    ),
-                                                locale,
-
-                                                color:
-                                                    Theme.of(context)
-                                                            .brightness ==
-                                                        Brightness.light
-                                                    ? (selected
-                                                          ? Theme.of(context)
-                                                                .colorScheme
-                                                                .surface
-                                                          : Theme.of(context)
-                                                                .primaryColor)
-                                                    : Theme.of(context)
-                                                          .colorScheme
-                                                          .onSurface,
-                                              ),
-                                          onChanged: (sel) => ref
-                                              .read(
-                                                trailFilterProvider(filterId)
-                                                    .notifier,
-                                              )
-                                              .updateFilter(
-                                                (f) => f.copyWith(
-                                                  subcategory: sel,
-                                                ),
-                                              ),
-                                        ),
-                                      ],
-                                    ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                    ),
+                  ],
                 );
               },
             );
@@ -426,61 +320,30 @@ class TrailQuickFilterBar extends ConsumerWidget {
   }
 
   void _showDifficultySheet(BuildContext context, TrailFilter filter) {
-    showModalBottomSheet(
+    showWandererFilterSheet(
       context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.4,
-          minChildSize: 0.3,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (ctx, scrollController) {
-            return Consumer(
-              builder: (context, ref, _) {
-                final filterAsync = ref.watch(trailFilterProvider(filterId));
-                final currentFilter = filterAsync.value ?? filter;
-                final l10n = AppLocalizations.of(context)!;
+      initialSize: 0.4,
+      builder: (ctx, scrollController) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final filterAsync = ref.watch(trailFilterProvider(filterId));
+            final currentFilter = filterAsync.value ?? filter;
+            final l10n = AppLocalizations.of(context)!;
 
-                return SingleChildScrollView(
-                  controller: scrollController,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              l10n.difficulty,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              icon: FaIcon(FontAwesomeIcons.xmark, size: 18),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        TrailDifficultyFilterChips(
-                          selectedValues: currentFilter.difficulty,
-                          onChanged: (selected) {
-                            ref
-                                .read(trailFilterProvider(filterId).notifier)
-                                .updateFilter(
-                                  (f) => f.copyWith(difficulty: selected),
-                                );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+            return WandererFilterSheet(
+              title: l10n.difficulty,
+              controller: scrollController,
+              children: [
+                const SizedBox(height: 12),
+                TrailDifficultyFilterChips(
+                  selectedValues: currentFilter.difficulty,
+                  onChanged: (selected) {
+                    ref
+                        .read(trailFilterProvider(filterId).notifier)
+                        .updateFilter((f) => f.copyWith(difficulty: selected));
+                  },
+                ),
+              ],
             );
           },
         );
@@ -493,109 +356,79 @@ class TrailQuickFilterBar extends ConsumerWidget {
     WidgetRef ref,
     TrailFilter filter,
   ) {
-    showModalBottomSheet(
+    showWandererFilterSheet(
       context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.5,
-          minChildSize: 0.3,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (ctx, scrollController) {
-            return Consumer(
-              builder: (context, ref, _) {
-                final filterAsync = ref.watch(trailFilterProvider(filterId));
-                final currentFilter = filterAsync.value ?? filter;
-                final unit = ref.watch(unitProvider);
-                final l10n = AppLocalizations.of(context)!;
+      builder: (ctx, scrollController) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final filterAsync = ref.watch(trailFilterProvider(filterId));
+            final currentFilter = filterAsync.value ?? filter;
+            final unit = ref.watch(unitProvider);
+            final l10n = AppLocalizations.of(context)!;
 
-                return SingleChildScrollView(
-                  controller: scrollController,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              l10n.distance,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              icon: FaIcon(FontAwesomeIcons.xmark, size: 18),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          l10n.elevation_gain,
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        WandererRangeSlider(
-                          values: RangeValues(
-                            currentFilter.elevationGainMin,
-                            currentFilter.elevationGainMax,
-                          ),
-                          min: 0,
-                          max: currentFilter.elevationGainLimit > 0
-                              ? currentFilter.elevationGainLimit
-                              : 1,
-                          labelsBuilder: (values) => RangeLabels(
-                            formatElevation(values.start, unit: unit),
-                            '${formatElevation(values.end, unit: unit)}${values.end >= currentFilter.elevationGainLimit ? "+" : ""}',
-                          ),
-                          onChangeEnd: (values) {
-                            ref
-                                .read(trailFilterProvider(filterId).notifier)
-                                .updateFilter(
-                                  (f) => f.copyWith(
-                                    elevationGainMin: values.start,
-                                    elevationGainMax: values.end,
-                                  ),
-                                );
-                          },
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          l10n.elevation_loss,
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        WandererRangeSlider(
-                          values: RangeValues(
-                            currentFilter.elevationLossMin,
-                            currentFilter.elevationLossMax,
-                          ),
-                          min: 0,
-                          max: currentFilter.elevationLossLimit > 0
-                              ? currentFilter.elevationLossLimit
-                              : 1,
-                          labelsBuilder: (values) => RangeLabels(
-                            formatElevation(values.start, unit: unit),
-                            '${formatElevation(values.end, unit: unit)}${values.end >= currentFilter.elevationLossLimit ? "+" : ""}',
-                          ),
-                          onChangeEnd: (values) {
-                            ref
-                                .read(trailFilterProvider(filterId).notifier)
-                                .updateFilter(
-                                  (f) => f.copyWith(
-                                    elevationLossMin: values.start,
-                                    elevationLossMax: values.end,
-                                  ),
-                                );
-                          },
-                        ),
-                      ],
-                    ),
+            return WandererFilterSheet(
+              title: l10n.elevation_gain,
+              controller: scrollController,
+              children: [
+                const SizedBox(height: 12),
+                Text(
+                  l10n.elevation_gain,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                WandererRangeSlider(
+                  values: RangeValues(
+                    currentFilter.elevationGainMin,
+                    currentFilter.elevationGainMax,
                   ),
-                );
-              },
+                  min: 0,
+                  max: currentFilter.elevationGainLimit > 0
+                      ? currentFilter.elevationGainLimit
+                      : 1,
+                  labelsBuilder: (values) => RangeLabels(
+                    formatElevation(values.start, unit: unit),
+                    '${formatElevation(values.end, unit: unit)}${values.end >= currentFilter.elevationGainLimit ? "+" : ""}',
+                  ),
+                  onChangeEnd: (values) {
+                    ref
+                        .read(trailFilterProvider(filterId).notifier)
+                        .updateFilter(
+                          (f) => f.copyWith(
+                            elevationGainMin: values.start,
+                            elevationGainMax: values.end,
+                          ),
+                        );
+                  },
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  l10n.elevation_loss,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                WandererRangeSlider(
+                  values: RangeValues(
+                    currentFilter.elevationLossMin,
+                    currentFilter.elevationLossMax,
+                  ),
+                  min: 0,
+                  max: currentFilter.elevationLossLimit > 0
+                      ? currentFilter.elevationLossLimit
+                      : 1,
+                  labelsBuilder: (values) => RangeLabels(
+                    formatElevation(values.start, unit: unit),
+                    '${formatElevation(values.end, unit: unit)}${values.end >= currentFilter.elevationLossLimit ? "+" : ""}',
+                  ),
+                  onChangeEnd: (values) {
+                    ref
+                        .read(trailFilterProvider(filterId).notifier)
+                        .updateFilter(
+                          (f) => f.copyWith(
+                            elevationLossMin: values.start,
+                            elevationLossMax: values.end,
+                          ),
+                        );
+                  },
+                ),
+              ],
             );
           },
         );
@@ -608,80 +441,52 @@ class TrailQuickFilterBar extends ConsumerWidget {
     WidgetRef ref,
     TrailFilter filter,
   ) {
-    showModalBottomSheet(
+    showWandererFilterSheet(
       context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.3,
-          minChildSize: 0.3,
-          maxChildSize: 0.5,
-          expand: false,
-          builder: (ctx, scrollController) {
-            return Consumer(
-              builder: (context, ref, _) {
-                final filterAsync = ref.watch(trailFilterProvider(filterId));
-                final currentFilter = filterAsync.value ?? filter;
-                final unit = ref.watch(unitProvider);
-                final l10n = AppLocalizations.of(context)!;
+      initialSize: 0.3,
+      maxSize: 0.5,
+      builder: (ctx, scrollController) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final filterAsync = ref.watch(trailFilterProvider(filterId));
+            final currentFilter = filterAsync.value ?? filter;
+            final unit = ref.watch(unitProvider);
+            final l10n = AppLocalizations.of(context)!;
 
-                return SingleChildScrollView(
-                  controller: scrollController,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              l10n.distance,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              icon: FaIcon(FontAwesomeIcons.xmark, size: 18),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          l10n.distance,
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        WandererRangeSlider(
-                          values: RangeValues(
-                            currentFilter.distanceMin,
-                            currentFilter.distanceMax,
-                          ),
-                          min: 0,
-                          max: currentFilter.distanceLimit > 0
-                              ? currentFilter.distanceLimit
-                              : 1,
-                          labelsBuilder: (values) => RangeLabels(
-                            formatDistance(values.start, unit: unit),
-                            '${formatDistance(values.end, unit: unit)}${values.end >= currentFilter.distanceLimit ? "+" : ""}',
-                          ),
-                          onChangeEnd: (values) {
-                            ref
-                                .read(trailFilterProvider(filterId).notifier)
-                                .updateFilter(
-                                  (f) => f.copyWith(
-                                    distanceMin: values.start,
-                                    distanceMax: values.end,
-                                  ),
-                                );
-                          },
-                        ),
-                      ],
-                    ),
+            return WandererFilterSheet(
+              title: l10n.distance,
+              controller: scrollController,
+              children: [
+                const SizedBox(height: 12),
+                Text(
+                  l10n.distance,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                WandererRangeSlider(
+                  values: RangeValues(
+                    currentFilter.distanceMin,
+                    currentFilter.distanceMax,
                   ),
-                );
-              },
+                  min: 0,
+                  max: currentFilter.distanceLimit > 0
+                      ? currentFilter.distanceLimit
+                      : 1,
+                  labelsBuilder: (values) => RangeLabels(
+                    formatDistance(values.start, unit: unit),
+                    '${formatDistance(values.end, unit: unit)}${values.end >= currentFilter.distanceLimit ? "+" : ""}',
+                  ),
+                  onChangeEnd: (values) {
+                    ref
+                        .read(trailFilterProvider(filterId).notifier)
+                        .updateFilter(
+                          (f) => f.copyWith(
+                            distanceMin: values.start,
+                            distanceMax: values.end,
+                          ),
+                        );
+                  },
+                ),
+              ],
             );
           },
         );
@@ -690,88 +495,51 @@ class TrailQuickFilterBar extends ConsumerWidget {
   }
 
   void _showDateSheet(BuildContext context, WidgetRef ref, TrailFilter filter) {
-    showModalBottomSheet(
+    showWandererFilterSheet(
       context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.5,
-          minChildSize: 0.3,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (ctx, scrollController) {
-            return Consumer(
-              builder: (context, ref, _) {
-                final filterAsync = ref.watch(trailFilterProvider(filterId));
-                final currentFilter = filterAsync.value ?? filter;
-                final l10n = AppLocalizations.of(context)!;
+      builder: (ctx, scrollController) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final filterAsync = ref.watch(trailFilterProvider(filterId));
+            final currentFilter = filterAsync.value ?? filter;
+            final l10n = AppLocalizations.of(context)!;
 
-                return SingleChildScrollView(
-                  controller: scrollController,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              l10n.date,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              icon: FaIcon(FontAwesomeIcons.xmark, size: 18),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          l10n.before,
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        const SizedBox(height: 8),
-                        FormBuilder(
-                          child: WandererDatePicker(
-                            name: 'startDate_$filterId',
-                            initialValue: currentFilter.startDate,
-                            onChanged: (value) {
-                              ref
-                                  .read(trailFilterProvider(filterId).notifier)
-                                  .updateFilter(
-                                    (f) => f.copyWith(startDate: value),
-                                  );
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          l10n.after,
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        const SizedBox(height: 8),
-                        FormBuilder(
-                          child: WandererDatePicker(
-                            name: 'endDate_$filterId',
-                            initialValue: currentFilter.endDate,
-                            onChanged: (value) {
-                              ref
-                                  .read(trailFilterProvider(filterId).notifier)
-                                  .updateFilter(
-                                    (f) => f.copyWith(endDate: value),
-                                  );
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
+            return WandererFilterSheet(
+              title: l10n.date,
+              controller: scrollController,
+              children: [
+                const SizedBox(height: 12),
+                Text(l10n.after, style: Theme.of(context).textTheme.labelLarge),
+                const SizedBox(height: 8),
+                FormBuilder(
+                  child: WandererDatePicker(
+                    name: 'startDate_$filterId',
+                    initialValue: currentFilter.startDate,
+                    onChanged: (value) {
+                      ref
+                          .read(trailFilterProvider(filterId).notifier)
+                          .updateFilter((f) => f.copyWith(startDate: value));
+                    },
                   ),
-                );
-              },
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  l10n.before,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
+                FormBuilder(
+                  child: WandererDatePicker(
+                    name: 'endDate_$filterId',
+                    initialValue: currentFilter.endDate,
+                    onChanged: (value) {
+                      ref
+                          .read(trailFilterProvider(filterId).notifier)
+                          .updateFilter((f) => f.copyWith(endDate: value));
+                    },
+                  ),
+                ),
+              ],
             );
           },
         );
@@ -784,81 +552,51 @@ class TrailQuickFilterBar extends ConsumerWidget {
     WidgetRef ref,
     TrailFilter filter,
   ) {
-    showModalBottomSheet(
+    showWandererFilterSheet(
       context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.4,
-          minChildSize: 0.3,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (ctx, scrollController) {
-            return Consumer(
-              builder: (context, ref, _) {
-                final filterAsync = ref.watch(trailFilterProvider(filterId));
-                final currentFilter = filterAsync.value ?? filter;
-                final l10n = AppLocalizations.of(context)!;
+      initialSize: 0.4,
+      builder: (ctx, scrollController) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final filterAsync = ref.watch(trailFilterProvider(filterId));
+            final currentFilter = filterAsync.value ?? filter;
+            final l10n = AppLocalizations.of(context)!;
 
-                return SingleChildScrollView(
-                  controller: scrollController,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              l10n.completion_status,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              icon: FaIcon(FontAwesomeIcons.xmark, size: 18),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        FormBuilder(
-                          child: WandererRadioGroup<CompletionStatus>(
-                            name: 'completion_$filterId',
-                            initialValue: CompletionStatus.fromBool(
-                              currentFilter.completed,
-                            ),
-                            options: [
-                              WandererRadioOption(
-                                label: l10n.completed,
-                                value: CompletionStatus.completed,
-                              ),
-                              WandererRadioOption(
-                                label: l10n.not_completed,
-                                value: CompletionStatus.notCompleted,
-                              ),
-                              WandererRadioOption(
-                                label: l10n.no_preference,
-                                value: CompletionStatus.noPreference,
-                              ),
-                            ],
-                            onValueChanged: (status) {
-                              ref
-                                  .read(trailFilterProvider(filterId).notifier)
-                                  .updateFilter(
-                                    (f) =>
-                                        f.copyWith(completed: status?.toBool()),
-                                  );
-                            },
-                          ),
-                        ),
-                      ],
+            return WandererFilterSheet(
+              title: l10n.completion_status,
+              controller: scrollController,
+              children: [
+                const SizedBox(height: 12),
+                FormBuilder(
+                  child: WandererRadioGroup<CompletionStatus>(
+                    name: 'completion_$filterId',
+                    initialValue: CompletionStatus.fromBool(
+                      currentFilter.completed,
                     ),
+                    options: [
+                      WandererRadioOption(
+                        label: l10n.completed,
+                        value: CompletionStatus.completed,
+                      ),
+                      WandererRadioOption(
+                        label: l10n.not_completed,
+                        value: CompletionStatus.notCompleted,
+                      ),
+                      WandererRadioOption(
+                        label: l10n.no_preference,
+                        value: CompletionStatus.noPreference,
+                      ),
+                    ],
+                    onValueChanged: (status) {
+                      ref
+                          .read(trailFilterProvider(filterId).notifier)
+                          .updateFilter(
+                            (f) => f.copyWith(completed: status?.toBool()),
+                          );
+                    },
                   ),
-                );
-              },
+                ),
+              ],
             );
           },
         );
@@ -870,30 +608,6 @@ class TrailQuickFilterBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final filterAsync = ref.watch(trailFilterProvider(filterId));
     final filter = filterAsync.value;
-
-    final colorScheme = Theme.of(context).colorScheme;
-
-    Color chipBg(bool active) =>
-        active ? colorScheme.primaryContainer : colorScheme.secondaryContainer;
-
-    Color chipLabelColor(bool active) =>
-        active ? colorScheme.onPrimaryContainer : colorScheme.onSurface;
-
-    Widget buildChip({
-      required String label,
-      required IconData icon,
-      required bool active,
-      required VoidCallback onPressed,
-    }) {
-      return ActionChip(
-        backgroundColor: chipBg(active),
-        labelStyle: TextStyle(color: chipLabelColor(active)),
-        avatar: Icon(icon, size: 16, color: chipLabelColor(active)),
-        label: Text(label),
-        onPressed: onPressed,
-        shape: StadiumBorder(side: BorderSide(color: Colors.transparent)),
-      );
-    }
 
     final sortActive = filter != null && _isSortActive(filter);
     final offlineActive = filter != null && _isOfflineActive(filter);
@@ -916,7 +630,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              buildChip(
+              WandererFilterButton(
                 label: l10n.sort,
                 icon: Icons.swap_vert,
                 active: sortActive,
@@ -926,7 +640,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
               ),
               if (showOfflineChip) ...[
                 const SizedBox(width: 8),
-                buildChip(
+                WandererFilterButton(
                   label: l10n.available_offline,
                   icon: Icons.cloud_done_outlined,
                   active: offlineActive,
@@ -942,7 +656,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
                 ),
               ],
               const SizedBox(width: 8),
-              buildChip(
+              WandererFilterButton(
                 label: l10n.categories,
                 icon: Icons.category_outlined,
                 active: categoryActive,
@@ -951,7 +665,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
                     : () {},
               ),
               const SizedBox(width: 8),
-              buildChip(
+              WandererFilterButton(
                 label: l10n.difficulty,
                 icon: Icons.signal_cellular_alt_outlined,
                 active: difficultyActive,
@@ -960,7 +674,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
                     : () {},
               ),
               const SizedBox(width: 8),
-              buildChip(
+              WandererFilterButton(
                 label: l10n.distance,
                 icon: Icons.straighten,
                 active: distanceActive,
@@ -969,7 +683,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
                     : () {},
               ),
               const SizedBox(width: 8),
-              buildChip(
+              WandererFilterButton(
                 label: l10n.elevation_gain,
                 icon: Icons.landscape_outlined,
                 active: elevationActive,
@@ -978,7 +692,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
                     : () {},
               ),
               const SizedBox(width: 8),
-              buildChip(
+              WandererFilterButton(
                 label: l10n.date,
                 icon: Icons.calendar_today_outlined,
                 active: dateActive,
@@ -987,7 +701,7 @@ class TrailQuickFilterBar extends ConsumerWidget {
                     : () {},
               ),
               const SizedBox(width: 8),
-              buildChip(
+              WandererFilterButton(
                 label: l10n.completion_status,
                 icon: Icons.check_circle_outline,
                 active: completionActive,

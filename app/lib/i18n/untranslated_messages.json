@@ -13,7 +13,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "cs": [
@@ -30,7 +44,38 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
+  ],
+
+  "de": [
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "es": [
@@ -47,7 +92,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "eu": [
@@ -64,7 +123,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "fr": [
@@ -81,7 +154,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "hu": [
@@ -98,7 +185,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "it": [
@@ -115,7 +216,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "nl": [
@@ -132,7 +247,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "no": [
@@ -149,7 +278,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "pl": [
@@ -166,7 +309,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "pt": [
@@ -183,7 +340,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "ru": [
@@ -200,7 +371,21 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ],
 
   "zh": [
@@ -217,6 +402,20 @@
     "spoken_instructions_description",
     "spoken_instructions_no_voice",
     "mute_voice",
-    "unmute_voice"
+    "unmute_voice",
+    "statistics",
+    "statistics_activities",
+    "statistics_activity_count",
+    "statistics_all_categories",
+    "statistics_all_time",
+    "statistics_period",
+    "statistics_empty_title",
+    "statistics_empty_body",
+    "statistics_empty_action",
+    "statistics_no_match_title",
+    "statistics_no_match_body",
+    "statistics_show_all_categories",
+    "statistics_trail_unavailable",
+    "offline_statistics_body"
   ]
 }

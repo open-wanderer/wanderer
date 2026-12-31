@@ -3369,6 +3369,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unmute the voice'**
   String get unmute_voice;
+
+  /// Button on the user's own profile, and title of the screen it opens: a look back at the user's own activities, with totals and a list.
+  ///
+  /// In en, this message translates to:
+  /// **'Statistics'**
+  String get statistics;
+
+  /// Statistics: label below the number of activities. An activity is a hike, bike ride and so on, not only a hike.
+  ///
+  /// In en, this message translates to:
+  /// **'Activities'**
+  String get statistics_activities;
+
+  /// Statistics: number of activities in a month, next to the month's name.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1 {1 activity} other {{n} activities}}'**
+  String statistics_activity_count(num n);
+
+  /// Statistics: choice in the category filter that shows the activities of every category.
+  ///
+  /// In en, this message translates to:
+  /// **'All categories'**
+  String get statistics_all_categories;
+
+  /// Statistics: choice in the year filter that shows the activities of every year.
+  ///
+  /// In en, this message translates to:
+  /// **'All time'**
+  String get statistics_all_time;
+
+  /// Statistics: title of the sheet with the years to choose from.
+  ///
+  /// In en, this message translates to:
+  /// **'Period'**
+  String get statistics_period;
+
+  /// Statistics: title when the user has no activities at all.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing counted yet'**
+  String get statistics_empty_title;
+
+  /// Statistics: explanation when the user has no activities. 'Completed' is the setting in the trail editor. A summit log is a dated entry about having done a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'An activity counts once you mark its trail as completed or add a summit log. Recorded trails count on the day of the recording.'**
+  String get statistics_empty_body;
+
+  /// Statistics: button that opens the user's own trails, filtered to those not marked as completed.
+  ///
+  /// In en, this message translates to:
+  /// **'Trails not completed'**
+  String get statistics_empty_action;
+
+  /// Statistics: title when the chosen year and category have no activities, but others do.
+  ///
+  /// In en, this message translates to:
+  /// **'No activities here'**
+  String get statistics_no_match_title;
+
+  /// Statistics: text below 'No activities here'.
+  ///
+  /// In en, this message translates to:
+  /// **'Try another year or category.'**
+  String get statistics_no_match_body;
+
+  /// Statistics: button that removes the category filter when it leaves no activities.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all categories'**
+  String get statistics_show_all_categories;
+
+  /// Statistics: shown instead of the trail's name when the user can no longer see the trail of an activity.
+  ///
+  /// In en, this message translates to:
+  /// **'Trail not available'**
+  String get statistics_trail_unavailable;
+
+  /// Statistics: text of the offline state, below 'You're offline'.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to the internet to see your statistics.'**
+  String get offline_statistics_body;
 }
 
 class _AppLocalizationsDelegate
