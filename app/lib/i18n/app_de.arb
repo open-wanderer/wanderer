@@ -1166,5 +1166,58 @@
         "type": "String"
       }
     }
-  }
+  },
+  "spoken_turn_meters": "In {count} Metern: {instruction}",
+  "@spoken_turn_meters": {
+    "description": "Read aloud while navigating, for example 'In 90 metres: Turn right'. The number is a multiple of 10. Write units out, they are spoken. Leave a text out rather than copying the English one.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "instruction": {
+        "type": "String"
+      }
+    }
+  },
+  "spoken_turn_feet": "In {count} Fuß: {instruction}",
+  "@spoken_turn_feet": {
+    "description": "As spoken_turn_meters, with imperial units.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "instruction": {
+        "type": "String"
+      }
+    }
+  },
+  "spoken_then_meters": "Dann nach {count} Metern: {instruction}",
+  "@spoken_then_meters": {
+    "description": "Read aloud after spoken_turn_meters when a second turn follows closely: 'Then, after 20 metres: Turn left'. Write units out. Leave a text out rather than copying the English one.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "instruction": {
+        "type": "String"
+      }
+    }
+  },
+  "spoken_then_feet": "Dann nach {count} Fuß: {instruction}",
+  "@spoken_then_feet": {
+    "description": "As spoken_then_meters, with imperial units.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "instruction": {
+        "type": "String"
+      }
+    }
+  },
+  "spoken_instructions": "Sprachansagen",
+  "spoken_instructions_description": "Sagt während der Navigation jede Abbiegung an und meldet, wenn du die Route verlässt. Andere Töne werden dabei leiser.",
+  "spoken_instructions_no_voice": "Auf deinem Gerät fehlt eine Offline-Stimme für die Ansagen. Stattdessen vibriert es oder zeigt eine Meldung.",
+  "mute_voice": "Stimme stummschalten",
+  "unmute_voice": "Stimme einschalten"
 }

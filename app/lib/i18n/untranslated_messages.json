@@ -1,1 +1,157 @@
-{}
+{
+  "ca": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "cs": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "es": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "eu": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "fr": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "hu": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "it": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "nl": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "no": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "pl": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "pt": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "ru": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ],
+
+  "zh": [
+    "spoken_turn_meters",
+    "spoken_turn_feet",
+    "spoken_then_meters",
+    "spoken_then_feet",
+    "spoken_instructions",
+    "spoken_instructions_description",
+    "spoken_instructions_no_voice",
+    "mute_voice",
+    "unmute_voice"
+  ]
+}
