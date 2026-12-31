@@ -61,7 +61,7 @@
     "description": "Noun. Heading and input placeholder for the filter that narrows trails to a specific author's username."
   },
   "average_speed": "Velocidad media",
-  "background_location_body": "wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Location and choose \"Allow all the time\".",
+  "background_location_body": "wanderer recopila datos de ubicación en segundo plano para que tu ruta se siga grabando cuando la pantalla está apagada o la aplicación está cerrada. El recorrido grabado permanece en tu dispositivo hasta que decidas guardar la ruta.\n\nAndroid solo ofrece esta opción en los ajustes del sistema: abre Permisos → Ubicación y elige «Permitir siempre».",
   "background_location_confirm": "Open settings",
   "background_location_title": "Keep recording in the background",
   "basic_info": "Información básica",
@@ -394,7 +394,7 @@
   "settings_notification_summit_log_create": "Alguien ha creado un registro de cumbre en tu ruta",
   "settings_notification_summit_log_mention": "Alguien te ha mencionado en un registro de cumbre",
   "settings_notification_trail_comment": "Alguien ha dejado un comentario sobre tu ruta",
-  "settings_notification_trail_like": "Somone liked your trail",
+  "settings_notification_trail_like": "A alguien le ha gustado tu ruta",
   "settings_notification_trail_mention": "Alguien te mencionó en una ruta",
   "settings_notification_trail_share": "Alguien ha compartido una ruta contigo",
   "settings_privacy_account_private": "Solo tu puedes ver tu perfil. No aparecerás en los resultados de búsquedas. Otros usuarios no pueden seguirte o compartir rutas contigo. Todavía sí puedes publicar tus rutas o listas.",
