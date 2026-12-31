@@ -45,12 +45,11 @@ void main() {
   test('trail_dropdown._deleteTrail falls straight through to '
       '_deleteOnServer after the unsynced branch -- no un-download branch '
       'remains in between', () {
-    final source = File(
-      'lib/components/trail/trail_dropdown.dart',
-    ).readAsStringSync();
+    final source = File('lib/components/trail/trail_dropdown.dart')
+        .readAsStringSync();
 
     final methodStart = source.indexOf(
-      'Future<void> _deleteTrail(BuildContext context, Trail trail) async {',
+      'Future<bool> _deleteTrail(BuildContext context, Trail trail) async {',
     );
     expect(
       methodStart,
@@ -119,7 +118,7 @@ void main() {
     );
 
     final onServerStart = source.indexOf(
-      'Future<void> _deleteOnServer(BuildContext context, Trail trail) async {',
+      'Future<bool> _deleteOnServer(BuildContext context, Trail trail) async {',
     );
     expect(
       onServerStart,
@@ -146,12 +145,11 @@ void main() {
 
   test('trail_dropdown._deleteTrail checks the unsynced branch first and '
       'returns from it', () {
-    final source = File(
-      'lib/components/trail/trail_dropdown.dart',
-    ).readAsStringSync();
+    final source = File('lib/components/trail/trail_dropdown.dart')
+        .readAsStringSync();
 
     final methodStart = source.indexOf(
-      'Future<void> _deleteTrail(BuildContext context, Trail trail) async {',
+      'Future<bool> _deleteTrail(BuildContext context, Trail trail) async {',
     );
     expect(methodStart, isNot(-1));
 
@@ -174,7 +172,7 @@ void main() {
     expect(unsyncedBranchEnd, isNot(-1));
     final unsyncedBranch = source.substring(unsyncedIdx, unsyncedBranchEnd);
     expect(
-      unsyncedBranch.contains('return;'),
+      unsyncedBranch.contains('return false;'),
       isTrue,
       reason:
           'MISSING `return` in the unsynced branch. Without it, an '
@@ -183,74 +181,78 @@ void main() {
     );
   });
 
-  test('trail_dropdown hides the download family behind showDownloadFamily, '
-      'never a bare syncState read (if (showDownloadFamily) collection-if)', () {
-    final source = File(
-      'lib/components/trail/trail_dropdown.dart',
-    ).readAsStringSync();
+  test(
+    'trail_dropdown hides the download family behind showDownloadFamily, '
+    'never a bare syncState read (if (showDownloadFamily) collection-if)',
+    () {
+      final source = File('lib/components/trail/trail_dropdown.dart')
+          .readAsStringSync();
 
-    final guardIdx = source.indexOf('if (showDownloadFamily) ...[');
-    expect(
-      guardIdx,
-      isNot(-1),
-      reason:
-          'The download family is no longer gated behind '
-          'if (showDownloadFamily) -- a destructive/safe-action gate in '
-          'this file must never be decided by syncState read off the '
-          'shared cache row. Offering Download for an unsynced '
-          'trail also issues a server fetch with an empty trail id.',
-    );
+      final guardIdx = source.indexOf('if (showDownloadFamily) ...[');
+      expect(
+        guardIdx,
+        isNot(-1),
+        reason:
+            'The download family is no longer gated behind '
+            'if (showDownloadFamily) -- a destructive/safe-action gate in '
+            'this file must never be decided by syncState read off the '
+            'shared cache row. Offering Download for an unsynced '
+            'trail also issues a server fetch with an empty trail id.',
+      );
 
-    final downloadIdx = source.indexOf('value: TrailAction.download', guardIdx);
-    expect(
-      downloadIdx,
-      isNot(-1),
-      reason: 'Could not find the download PopupMenuItem after the guard.',
-    );
+      final downloadIdx = source.indexOf(
+        'value: TrailAction.download',
+        guardIdx,
+      );
+      expect(
+        downloadIdx,
+        isNot(-1),
+        reason: 'Could not find the download PopupMenuItem after the guard.',
+      );
 
-    expect(
-      source.contains('ref.watch(ownLiveCaptureProvider('),
-      isTrue,
-      reason:
-          'showDownloadFamily and the delete gate must both derive from '
-          'ownLiveCaptureProvider (exactly one predicate serving '
-          'both surfaces), not a re-derived local.',
-    );
+      expect(
+        source.contains('ref.watch(ownLiveCaptureProvider('),
+        isTrue,
+        reason:
+            'showDownloadFamily and the delete gate must both derive from '
+            'ownLiveCaptureProvider (exactly one predicate serving '
+            'both surfaces), not a re-derived local.',
+      );
 
-    final allowDeleteStart = source.indexOf(
-      'bool _allowDelete(WidgetRef ref, {required bool isOwnLiveCapture})',
-    );
-    expect(
-      allowDeleteStart,
-      isNot(-1),
-      reason:
-          '_allowDelete must take isOwnLiveCapture -- the owner-scoped '
-          'escape hatch is now resolved by the caller via '
-          'ownLiveCaptureProvider, not by a bare syncState read inside '
-          '_allowDelete itself.',
-    );
-    final allowDeleteBodyEnd = source.indexOf('\n  }', allowDeleteStart);
-    expect(allowDeleteBodyEnd, isNot(-1));
-    final allowDeleteBody = source.substring(
-      allowDeleteStart,
-      allowDeleteBodyEnd,
-    );
-    expect(
-      allowDeleteBody.contains('isUnsyncedState('),
-      isFalse,
-      reason:
-          '_allowDelete must never re-derive its escape hatch from '
-          'isUnsyncedState(trail.syncState) -- that is exactly the '
-          'bug (a destructive gate decided by a field read off the shared '
-          'cache row, with no ownership check at all).',
-    );
-  });
+      final allowDeleteStart = source.indexOf(
+        'bool _allowDelete(WidgetRef ref, {required bool isOwnLiveCapture})',
+      );
+      expect(
+        allowDeleteStart,
+        isNot(-1),
+        reason:
+            '_allowDelete must take isOwnLiveCapture -- the owner-scoped '
+            'escape hatch is now resolved by the caller via '
+            'ownLiveCaptureProvider, not by a bare syncState read inside '
+            '_allowDelete itself.',
+      );
+      final allowDeleteBodyEnd = source.indexOf('\n  }', allowDeleteStart);
+      expect(allowDeleteBodyEnd, isNot(-1));
+      final allowDeleteBody = source.substring(
+        allowDeleteStart,
+        allowDeleteBodyEnd,
+      );
+      expect(
+        allowDeleteBody.contains('isUnsyncedState('),
+        isFalse,
+        reason:
+            '_allowDelete must never re-derive its escape hatch from '
+            'isUnsyncedState(trail.syncState) -- that is exactly the '
+            'bug (a destructive gate decided by a field read off the shared '
+            'cache row, with no ownership check at all).',
+      );
+    },
+  );
 
   test('_confirmDelete references delete_unsynced_trail_confirm for the '
       'unrecoverable unsynced-delete copy', () {
-    final source = File(
-      'lib/components/trail/trail_dropdown.dart',
-    ).readAsStringSync();
+    final source = File('lib/components/trail/trail_dropdown.dart')
+        .readAsStringSync();
 
     expect(
       source.contains('delete_unsynced_trail_confirm'),
@@ -263,42 +265,38 @@ void main() {
     );
   });
 
-  test(
-    'The unsynced branch consults serverIdForRetired before '
-    'toasting error_deleting_trail',
-    () {
-      final source = File(
-        'lib/components/trail/trail_dropdown.dart',
-      ).readAsStringSync();
+  test('The unsynced branch consults serverIdForRetired before '
+      'toasting error_deleting_trail', () {
+    final source = File('lib/components/trail/trail_dropdown.dart')
+        .readAsStringSync();
 
-      final failedIdx = source.indexOf('case UnsyncedDeleteResult.failed:');
-      expect(
-        failedIdx,
-        isNot(-1),
-        reason:
-            'Could not find the failed case. Re-point this gate rather '
-            'than deleting it -- the invariant still matters.',
-      );
+    final failedIdx = source.indexOf('case UnsyncedDeleteResult.failed:');
+    expect(
+      failedIdx,
+      isNot(-1),
+      reason:
+          'Could not find the failed case. Re-point this gate rather '
+          'than deleting it -- the invariant still matters.',
+    );
 
-      final retiredIdx = source.indexOf('serverIdForRetired(', failedIdx);
-      final toastIdx = source.indexOf('error_deleting_trail', failedIdx);
-      expect(
-        retiredIdx,
-        isNot(-1),
-        reason:
-            'The failed branch must consult serverIdForRetired. Without it, '
-            'a drain that retires the row between this screen\'s last read '
-            'and the confirm tap leaves the hiker unable to delete the '
-            'trail at all, under a toast blaming a failure that never '
-            'happened.',
-      );
-      expect(
-        retiredIdx,
-        lessThan(toastIdx),
-        reason:
-            'serverIdForRetired must be consulted BEFORE the error toast -- '
-            'toasting first means the recovery route is unreachable.',
-      );
-    },
-  );
+    final retiredIdx = source.indexOf('serverIdForRetired(', failedIdx);
+    final toastIdx = source.indexOf('error_deleting_trail', failedIdx);
+    expect(
+      retiredIdx,
+      isNot(-1),
+      reason:
+          'The failed branch must consult serverIdForRetired. Without it, '
+          'a drain that retires the row between this screen\'s last read '
+          'and the confirm tap leaves the hiker unable to delete the '
+          'trail at all, under a toast blaming a failure that never '
+          'happened.',
+    );
+    expect(
+      retiredIdx,
+      lessThan(toastIdx),
+      reason:
+          'serverIdForRetired must be consulted BEFORE the error toast -- '
+          'toasting first means the recovery route is unreachable.',
+    );
+  });
 }
