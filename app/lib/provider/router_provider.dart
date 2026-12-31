@@ -477,15 +477,25 @@ class Router extends _$Router {
           path: '/trail/create/edit',
           pageBuilder: mapPageBuilder((context, state) {
             final extra = state.extra;
+            final afterRecording =
+                state.uri.queryParameters['from'] == 'recording';
             if (extra is Trail) {
               pendingImportedTrail = null;
-              return TrailCreateScreen(trail: extra);
+              return TrailCreateScreen(
+                trail: extra,
+                afterRecording: afterRecording,
+              );
             }
             // extra is lost across process restart / deep-link, or a same-process
             // router refresh mid-navigation — recover a pending imported trail if
             // any, else fall back to the source selector.
             final pending = pendingImportedTrail;
-            if (pending != null) return TrailCreateScreen(trail: pending);
+            if (pending != null) {
+              return TrailCreateScreen(
+                trail: pending,
+                afterRecording: afterRecording,
+              );
+            }
             return const CreateScreen();
           }),
         ),

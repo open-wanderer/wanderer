@@ -119,7 +119,15 @@
   },
   "discard_trail_confirm": "Discard this trail and its changes?",
   "@discard_trail_confirm": {
-    "description": "Question when leaving the trail form or the route planner with unsaved changes. Buttons: 'Cancel' and 'Discard'."
+    "description": "Question when leaving the trail form or the route planner with a new trail that was never saved. Buttons: 'Cancel' and 'Discard'."
+  },
+  "discard_trail_changes_confirm": "Discard your changes to this trail?",
+  "@discard_trail_changes_confirm": {
+    "description": "Question when leaving the trail form or the route planner with unsaved changes to a trail that already exists. Only the changes are lost. Buttons: 'Cancel' and 'Discard'."
+  },
+  "discard_draft_changes_confirm": "Discard your changes? The recording stays in your library as a draft.",
+  "@discard_draft_changes_confirm": {
+    "description": "Question when leaving the trail form after a recording without saving. The recording itself is kept on the device. Use the same words as 'library' and 'sync_draft'. Buttons: 'Cancel' and 'Discard'."
   },
   "card": "{n, plural, =1 {Card} other {Cards}}",
   "@card": {
@@ -1541,6 +1549,23 @@
   "blockquote": "Blockquote",
   "@blockquote": {
     "description": "Text editor: button for a quoted, indented paragraph."
+  },
+  "library_drafts": "Drafts ({n})",
+  "@library_drafts": {
+    "description": "Library: heading above finished recordings that were not saved or uploaded yet. Use the same word as 'sync_draft'. {n} is how many there are.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "library_drafts_body": "Only on this device. Open one to upload it.",
+  "@library_drafts_body": {
+    "description": "Library: text below the heading 'Drafts'. 'One' is a draft."
+  },
+  "library_downloads": "Downloaded",
+  "@library_downloads": {
+    "description": "Library: heading above the downloaded trails, shown below the drafts. Adjective, the trails that were downloaded."
   },
   "library": "Library",
   "@library": {

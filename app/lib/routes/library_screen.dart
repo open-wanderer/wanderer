@@ -10,11 +10,13 @@ import 'package:wanderer/components/trail/trail_quick_filter_bar.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/router_provider.dart';
+import 'package:wanderer/provider/trail/draft_trails_provider.dart';
 import 'package:wanderer/provider/trail/local_trail_provider.dart';
 import 'package:wanderer/provider/trail/trail_filter_provider.dart';
 import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/util/trail/filter.dart';
 import 'package:wanderer/util/trail/route_location.dart';
+
 import 'dart:math' as math;
 
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -49,18 +51,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     super.dispose();
   }
 
+  List<Trail> _matchingQuery(List<Trail> trails) {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return trails;
+    return trails.where((t) {
+      return t.name.toLowerCase().contains(q) ||
+          t.description.toLowerCase().contains(q);
+    }).toList();
+  }
+
   List<Trail> _filtered(
     List<Trail> trails,
     TrailFilter? filter,
     Set<String> downloadedIds,
   ) {
-    final q = _query.trim().toLowerCase();
-    List<Trail> result = q.isEmpty
-        ? trails
-        : trails.where((t) {
-            return t.name.toLowerCase().contains(q) ||
-                t.description.toLowerCase().contains(q);
-          }).toList();
+    List<Trail> result = _matchingQuery(trails);
 
     if (filter != null) {
       // downloadedIds is tautological here -- every row on this screen
@@ -80,6 +85,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final filterAsync = ref.watch(trailFilterProvider('library'));
     final downloadedIds = ref.watch(downloadedTrailIdsProvider);
     final visible = _filtered(trailLibrary, filterAsync.value, downloadedIds);
+    // Narrowed by the search only. The filters are for the downloads: one left
+    // on must not hide a recording that exists nowhere else.
+    final drafts = _matchingQuery(ref.watch(draftTrailsProvider));
     final l10n = AppLocalizations.of(context)!;
 
     return SafeArea(
@@ -135,11 +143,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             showOfflineChip: false,
           ),
           Expanded(
-            child: visible.isEmpty
+            child: visible.isEmpty && drafts.isEmpty
                 // An empty library and an over-narrow search/filter are
                 // different problems, so they get different artwork and a
                 // body line that names the actual way out.
-                ? trailLibrary.isEmpty
+                ? trailLibrary.isEmpty && _query.trim().isEmpty
                       ? _LibraryEmptyState.icon(
                           icon: FontAwesomeIcons.cloudArrowDown,
                           title: l10n.library_empty_title,
@@ -150,29 +158,63 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                           title: l10n.no_trails_found,
                           body: l10n.library_empty_search_body,
                         )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                    itemCount: visible.length,
-                    itemBuilder: (context, i) {
-                      final trail = visible[i];
-                      final location = trailDetailLocation(trail);
-                      return TrailCard(
-                        // Key so a filter/sort reorder MOVES elements
-                        // instead of rebuilding every card's subtree from
-                        // scratch. localId disambiguates unsynced rows,
-                        // whose server id is blanked.
-                        key: ValueKey(trail.localId ?? trail.id),
-                        trail: trail,
-                        onTrailSelect: location == null
-                            ? null
-                            : () => router.push(location),
-                        onLongPress: () =>
-                            _showContextMenu(context, trail, router),
-                      );
-                    },
+                : CustomScrollView(
+                    slivers: [
+                      if (drafts.isNotEmpty) ...[
+                        SliverToBoxAdapter(
+                          child: _SectionHeader(
+                            title: l10n.library_drafts(drafts.length),
+                            body: l10n.library_drafts_body,
+                          ),
+                        ),
+                        _trailSliver(drafts, router),
+                        // Without downloads there is nothing to tell apart.
+                        if (trailLibrary.isNotEmpty)
+                          SliverToBoxAdapter(
+                            child: _SectionHeader(
+                              title: l10n.library_downloads,
+                              body: visible.isEmpty
+                                  ? l10n.no_trails_found
+                                  : null,
+                            ),
+                          ),
+                      ],
+                      _trailSliver(visible, router),
+                      // The shell draws the page behind the bottom bar.
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                          height: MediaQuery.paddingOf(context).bottom,
+                        ),
+                      ),
+                    ],
                   ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _trailSliver(List<Trail> trails, GoRouter router) {
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+      sliver: SliverList.builder(
+        itemCount: trails.length,
+        itemBuilder: (context, i) {
+          final trail = trails[i];
+          final location = trailDetailLocation(trail);
+          return TrailCard(
+            // Key so a filter/sort reorder MOVES elements
+            // instead of rebuilding every card's subtree from
+            // scratch. localId disambiguates unsynced rows,
+            // whose server id is blanked.
+            key: ValueKey(trail.localId ?? trail.id),
+            trail: trail,
+            onTrailSelect: location == null
+                ? null
+                : () => router.push(location),
+            onLongPress: () => _showContextMenu(context, trail, router),
+          );
+        },
       ),
     );
   }
@@ -277,6 +319,41 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     // the zone as an unhandled async error instead of surfacing it, and
     // skipped `deleteTrail`'s own `state` update.
     await ref.read(trailLibraryProvider.notifier).deleteTrail(trail.id);
+  }
+}
+
+/// Heading above a section of the library list.
+class _SectionHeader extends StatelessWidget {
+  final String title;
+  final String? body;
+
+  const _SectionHeader({required this.title, this.body});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(title, style: theme.textTheme.titleMedium),
+          ),
+          if (body != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              body!,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

@@ -298,11 +298,23 @@ abstract class AppLocalizations {
   /// **'Discard'**
   String get discard;
 
-  /// Question when leaving the trail form or the route planner with unsaved changes. Buttons: 'Cancel' and 'Discard'.
+  /// Question when leaving the trail form or the route planner with a new trail that was never saved. Buttons: 'Cancel' and 'Discard'.
   ///
   /// In en, this message translates to:
   /// **'Discard this trail and its changes?'**
   String get discard_trail_confirm;
+
+  /// Question when leaving the trail form or the route planner with unsaved changes to a trail that already exists. Only the changes are lost. Buttons: 'Cancel' and 'Discard'.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your changes to this trail?'**
+  String get discard_trail_changes_confirm;
+
+  /// Question when leaving the trail form after a recording without saving. The recording itself is kept on the device. Use the same words as 'library' and 'sync_draft'. Buttons: 'Cancel' and 'Discard'.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your changes? The recording stays in your library as a draft.'**
+  String get discard_draft_changes_confirm;
 
   /// No description provided for @card.
   ///
@@ -2247,6 +2259,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Blockquote'**
   String get blockquote;
+
+  /// Library: heading above finished recordings that were not saved or uploaded yet. Use the same word as 'sync_draft'. {n} is how many there are.
+  ///
+  /// In en, this message translates to:
+  /// **'Drafts ({n})'**
+  String library_drafts(int n);
+
+  /// Library: text below the heading 'Drafts'. 'One' is a draft.
+  ///
+  /// In en, this message translates to:
+  /// **'Only on this device. Open one to upload it.'**
+  String get library_drafts_body;
+
+  /// Library: heading above the downloaded trails, shown below the drafts. Adjective, the trails that were downloaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded'**
+  String get library_downloads;
 
   /// Navigation tab with the trails downloaded to the device. Also a shortcut when long-pressing the app icon.
   ///
