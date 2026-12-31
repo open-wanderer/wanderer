@@ -106,6 +106,14 @@ class AppLocalizationsDe extends AppLocalizations {
       'Diese Route und ihre Änderungen verwerfen?';
 
   @override
+  String get discard_trail_changes_confirm =>
+      'Deine Änderungen an dieser Route verwerfen?';
+
+  @override
+  String get discard_draft_changes_confirm =>
+      'Deine Änderungen verwerfen? Die Aufnahme bleibt als Entwurf in deiner Bibliothek.';
+
+  @override
   String card(num n) {
     String _temp0 = intl.Intl.pluralLogic(
       n,
@@ -1270,6 +1278,18 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get blockquote => 'Zitat';
+
+  @override
+  String library_drafts(int n) {
+    return 'Entwürfe ($n)';
+  }
+
+  @override
+  String get library_empty_drafts_search_body =>
+      'Versuche einen anderen Suchbegriff.';
+
+  @override
+  String get library_downloads => 'Heruntergeladen';
 
   @override
   String get library => 'Bibliothek';

@@ -1593,7 +1593,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
       pendingImportedTrail = draftTrail;
       if (context.mounted) {
-        context.pushReplacement('/trail/create/edit', extra: draftTrail);
+        context.pushReplacement(
+          '/trail/create/edit?from=recording',
+          extra: draftTrail,
+        );
       }
     } catch (_) {
       if (!context.mounted) return;

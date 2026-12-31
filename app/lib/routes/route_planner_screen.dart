@@ -129,6 +129,15 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
     return seed != null && !_sameGeometry(state, seed);
   }
 
+  /// In edit mode the trail stays open in the editor below, so only the route
+  /// changes are lost.
+  Future<void> _confirmDiscard() => confirmDiscardTrail(
+    context,
+    message: _editMode
+        ? AppLocalizations.of(context)!.discard_trail_changes_confirm
+        : null,
+  );
+
   /// Compares anchor positions and segment lines. Not `==`: a reverse-geocoded
   /// label filling in later is not an edit.
   static bool _sameGeometry(RouteAnchorsState a, RouteAnchorsState b) {
@@ -251,7 +260,7 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
     return PopScope(
       canPop: !hasUnsavedRoute,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) confirmDiscardTrail(context);
+        if (!didPop) _confirmDiscard();
       },
       child: Scaffold(
         extendBodyBehindAppBar: true,
@@ -259,7 +268,7 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
           leading: IconButton(
             icon: const BackButtonIcon(),
             onPressed: () => hasUnsavedRoute
-                ? confirmDiscardTrail(context)
+                ? _confirmDiscard()
                 : (context.canPop()
                       ? context.pop()
                       : context.pushReplacement('/map')),

@@ -105,6 +105,14 @@ class AppLocalizationsCa extends AppLocalizations {
       'Voleu descartar aquest sender i els seus canvis?';
 
   @override
+  String get discard_trail_changes_confirm =>
+      'Discard your changes to this trail?';
+
+  @override
+  String get discard_draft_changes_confirm =>
+      'Discard your changes? The recording stays in your library as a draft.';
+
+  @override
   String card(num n) {
     String _temp0 = intl.Intl.pluralLogic(
       n,
@@ -1270,6 +1278,17 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get blockquote => 'Citació';
+
+  @override
+  String library_drafts(int n) {
+    return 'Drafts ($n)';
+  }
+
+  @override
+  String get library_empty_drafts_search_body => 'Try a different search term.';
+
+  @override
+  String get library_downloads => 'Downloaded';
 
   @override
   String get library => 'Biblioteca';

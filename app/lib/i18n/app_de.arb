@@ -76,6 +76,8 @@
   "cancel": "Abbrechen",
   "discard": "Verwerfen",
   "discard_trail_confirm": "Diese Route und ihre Änderungen verwerfen?",
+  "discard_trail_changes_confirm": "Deine Änderungen an dieser Route verwerfen?",
+  "discard_draft_changes_confirm": "Deine Änderungen verwerfen? Die Aufnahme bleibt als Entwurf in deiner Bibliothek.",
   "card": "{n, plural, =1 {Karte} other {Karten}}",
   "@card": {
     "placeholders": {
@@ -733,6 +735,9 @@
   "mention_someone": "Jemanden erwähnen",
   "ordered_list": "Geordnete Liste",
   "blockquote": "Zitat",
+  "library_drafts": "Entwürfe ({n})",
+  "library_empty_drafts_search_body": "Versuche einen anderen Suchbegriff.",
+  "library_downloads": "Heruntergeladen",
   "library": "Bibliothek",
   "settings_offline_regions_title": "Offline-Karten / Regionen",
   "regions_search_hint": "Nach Region suchen",

@@ -1,5 +1,10 @@
 {
   "ca": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -12,6 +17,11 @@
   ],
 
   "cs": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -24,6 +34,11 @@
   ],
 
   "es": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -36,6 +51,11 @@
   ],
 
   "eu": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -48,6 +68,11 @@
   ],
 
   "fr": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -60,6 +85,11 @@
   ],
 
   "hu": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -72,6 +102,11 @@
   ],
 
   "it": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -84,6 +119,11 @@
   ],
 
   "nl": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -96,6 +136,11 @@
   ],
 
   "no": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -108,6 +153,11 @@
   ],
 
   "pl": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -120,6 +170,11 @@
   ],
 
   "pt": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -132,6 +187,11 @@
   ],
 
   "ru": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
@@ -144,6 +204,11 @@
   ],
 
   "zh": [
+    "discard_trail_changes_confirm",
+    "discard_draft_changes_confirm",
+    "library_drafts",
+    "library_empty_drafts_search_body",
+    "library_downloads",
     "spoken_turn_meters",
     "spoken_turn_feet",
     "spoken_then_meters",
