@@ -131,7 +131,7 @@ final class TileRepositoryStatusProvider
 }
 
 String _$tileRepositoryStatusHash() =>
-    r'cd2960ab5024729bb82ed1ef823290e270abc8bc';
+    r'1a799ce8dad60bbc09d93c5be38206942dbc5f27';
 
 /// Per-region download state, keyed by region PATH (never the server record
 /// id, which the backend re-mints) -- the Settings/Regions screen subscribes

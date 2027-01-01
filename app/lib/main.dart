@@ -23,6 +23,7 @@ import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/notification/unread_notifications_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
+import 'package:wanderer/provider/region/tile_repository_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/services/tile_proxy_server.dart';
 import 'package:wanderer/services/user_ca_trust.dart';
@@ -206,6 +207,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     ) {
       if (prev == false && next == true) {
         unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
+        _warmMapAssets();
       }
     });
 
@@ -238,6 +240,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
         if (!_syncDrainColdStartKicked) {
           _syncDrainColdStartKicked = true;
           unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
+          _warmMapAssets();
         }
       }
 
@@ -265,6 +268,12 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     // App shortcuts: while running, and the one that launched the app.
     unawaited(_quickActions.initialize(_handleShortcut).catchError((_) {}));
   }
+
+  void _warmMapAssets() => unawaited(
+    ref
+        .read(tileRepositoryStatusProvider.notifier)
+        .warmMapAssetsForDownloadedRegions(),
+  );
 
   // The foreground trigger.
   @override
