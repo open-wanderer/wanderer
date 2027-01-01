@@ -19,6 +19,15 @@ description: What changed in the last patch?
 - App versions up to beta 25 work only partly with this release. Signing in through a third-party provider fails, while signing in with a password still works. Trail search can fail as soon as the results include a trail without a difficulty. Both need a newer app version.
 - For API clients: the server now measures every GPX file it stores. Distance always comes from the file, and duration and elevation do when the file contains them; values sent along are ignored in that case. Unreadable files are refused with HTTP 400 and a `validation_gpx_*` code. `/api/v1/trail/upload` creates trails without a difficulty unless you send one, refuses files without a track or route, and answers files over the size limit with HTTP 413. In the search index, `difficulty` is `null` for trails without one.
 
+### Security
+
+- Photos and GPX files of trails, waypoints and summit logs, and cover images of lists, are only served to people who can view them. Direct links to files of private trails no longer work without a login or the share link. (GHSA-wxjr-qq48-f74p, thanks @akash111-hue)
+- Updated handling of requests to other instances. (GHSA-j83x-gj9h-wm94, thanks @manus-use)
+- Updated the redirect after login. (GHSA-gcm7-9r4v-9c4w, thanks @p-w and @the-arma-of-owl)
+- Updated the visibility of ActivityPub activity records. (GHSA-9pmf-2473-h224, thanks @furkan-arslan-sec)
+- Updated access rules for notifications, plugin settings, and comments, summit logs and likes from other instances. (GHSA-r24g-pc38-fhc8, thanks @akash111-hue)
+- Plugin connectors only use network settings made by an administrator. (GHSA-54m4-8w7x-mhp7, thanks @akash111-hue)
+
 ### Upgrade Notes
 
 - The first start takes longer than usual, especially on instances with many trails or cached remote accounts. Migrations run first, and the search indexes for trails and accounts are rebuilt. Trail lines are then redrawn in the background, so some can be missing from the map until the `db` log shows `backfill polyline completed`.
