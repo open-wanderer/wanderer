@@ -1,4 +1,5 @@
 import 'package:wanderer/components/map/map_ui_controls.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -7,13 +8,15 @@ import 'package:maplibre/maplibre.dart' as ml;
 import 'package:wanderer/components/base/platform_view_pop_guard.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
+import 'package:wanderer/components/map/map_skeleton.dart';
+import 'package:wanderer/components/map/map_tap_area.dart';
 import 'package:wanderer/components/map/trail_layer.dart';
 import 'package:wanderer/components/map/trail_outline.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/waypoint.dart';
-import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/map_style_json_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
+import 'package:wanderer/util/map/deliver_map_event.dart';
 import 'package:wanderer/util/map/reliable_fit_bounds.dart';
 import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 
@@ -46,6 +49,10 @@ class TrailMap extends ConsumerStatefulWidget {
   final Waypoint? selectedWaypoint;
 
   final void Function(ml.Geographic point)? onTap;
+
+  /// Tap anywhere on a [disabled] map, pins included. Unlike [onTap] it does
+  /// not wait for a possible double tap — see [MapTapArea].
+  final VoidCallback? onPreviewTap;
   final void Function(ml.MapEvent event)? onMapEvent;
   final void Function(Waypoint wp)? onWaypointTap;
   final void Function(Waypoint wp, ml.Geographic point)? onWaypointDragEnd;
@@ -55,6 +62,7 @@ class TrailMap extends ConsumerStatefulWidget {
     required this.trail,
     this.onMapCreated,
     this.onTap,
+    this.onPreviewTap,
     this.onWaypointTap,
     this.onWaypointDragEnd,
     this.onMapEvent,
@@ -72,11 +80,20 @@ class TrailMap extends ConsumerStatefulWidget {
   ConsumerState<TrailMap> createState() => _TrailMapState();
 }
 
+/// The last style [_TrailMapState._composeStyle] produced and what it was made
+/// from. The style is a quarter of a megabyte of JSON and takes around 30 ms to
+/// rewrite, too long to repeat for every map and every rebuild of one.
+({String base, String proxy, String composed})? _composedStyle;
+
 class _TrailMapState extends ConsumerState<TrailMap>
     with PlatformViewPopGuard<TrailMap> {
   final _trailOutline = TrailOutline();
 
   ml.MapController? _controller;
+
+  /// Whether the map has its style and shows the trail. Until then a
+  /// full-screen map is covered by a [MapSkeleton].
+  bool _ready = false;
 
   /// Buffers a style-loaded event that arrives before [_controller] is set —
   /// the native channel doesn't always fire `onMapCreated` first despite docs.
@@ -114,14 +131,22 @@ class _TrailMapState extends ConsumerState<TrailMap>
     if (composed != null) _lastStyleJson = composed;
     final styleJson = _lastStyleJson;
 
-    if (styleJson == null) {
-      if (error != null) {
-        return Center(child: Text(error.toString()));
-      }
-      return ColoredBox(color: Theme.of(context).colorScheme.surface);
+    if (styleJson == null && error != null) {
+      return Center(child: Text(error.toString()));
     }
 
-    return _buildMap(context, styleJson);
+    final map = styleJson == null
+        ? ColoredBox(color: Theme.of(context).colorScheme.surface)
+        : _buildMap(context, styleJson);
+    if (widget.embedded) return map;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        map,
+        MapSkeleton(visible: !_ready),
+      ],
+    );
   }
 
   /// Composes the style JSON, always via [rewriteStyleForProxy]. Returns null
@@ -133,15 +158,26 @@ class _TrailMapState extends ConsumerState<TrailMap>
   /// tiles once the radio returns, with no widget-level mode to flip.
   String? _composeStyle(String? baseJson) {
     if (baseJson == null) return null;
+    final proxyBaseUrl = ref.read(tileProxyBaseUrlProvider);
+    final last = _composedStyle;
+    if (last != null &&
+        identical(last.base, baseJson) &&
+        last.proxy == proxyBaseUrl) {
+      return last.composed;
+    }
     try {
       final decoded = jsonDecode(baseJson) as Map<String, dynamic>;
       final offlineStyle = rewriteStyleForProxy(
         decoded,
-        proxyBaseUrl: ref.read(tileProxyBaseUrlProvider),
-        dark:
-            effectiveBrightness(ref.read(themeModeProvider)) == Brightness.dark,
+        proxyBaseUrl: proxyBaseUrl,
       );
-      return jsonEncode(offlineStyle);
+      final composed = jsonEncode(offlineStyle);
+      _composedStyle = (
+        base: baseJson,
+        proxy: proxyBaseUrl,
+        composed: composed,
+      );
+      return composed;
     } catch (e) {
       debugPrint('TrailMap: offline style rewrite failed — $e');
       return null;
@@ -163,8 +199,9 @@ class _TrailMapState extends ConsumerState<TrailMap>
     // Drop the native surface as the pop begins so it cannot outlive the
     // transition — see [PlatformViewPopGuard]. Same colour as the map's
     // androidForegroundLoadColor, so the swap reads as the map simply being
-    // covered rather than as a flash.
-    if (platformViewPopping) {
+    // covered rather than as a flash. A full-screen map also waits for its
+    // page to finish sliding in.
+    if (platformViewPopping || (!widget.embedded && platformViewEntering)) {
       return ColoredBox(color: Theme.of(context).colorScheme.surface);
     }
 
@@ -235,6 +272,9 @@ class _TrailMapState extends ConsumerState<TrailMap>
           _pendingStyle = null;
           _onStyleLoaded(pending);
         }
+        // The style may have changed while the map was being created.
+        _lastStyleJson = _mapOptions!.initStyle;
+        _swapStyle();
       },
       onStyleLoaded: (style) {
         if (_controller == null) {
@@ -243,12 +283,12 @@ class _TrailMapState extends ConsumerState<TrailMap>
         }
         _onStyleLoaded(style);
       },
-      onEvent: (event) {
+      onEvent: (event) => deliverMapEvent(this, event, (event) {
         widget.onMapEvent?.call(event);
         if (event is ml.MapEventClick) {
           widget.onTap?.call(event.point);
         }
-      },
+      }),
       layers: const [],
       children: [
         // Tappable waypoint + start/finish markers, with a 36px proximity nudge.
@@ -265,6 +305,8 @@ class _TrailMapState extends ConsumerState<TrailMap>
         if (widget.showLocation) const LocationMarkerLayer(),
 
         const WandererMapScalebar(alignment: Alignment.topLeft),
+        if (widget.onPreviewTap case final onPreviewTap? when widget.disabled)
+          MapTapArea(onTap: onPreviewTap),
         const WandererAttribution(
           alignment: Alignment.topLeft,
           padding: EdgeInsets.symmetric(horizontal: 10, vertical: 44),
@@ -284,7 +326,12 @@ class _TrailMapState extends ConsumerState<TrailMap>
   /// Runs the initial camera fit and binds the trail track, buffered via
   /// [_pendingStyle] if `onStyleLoaded` fires before `onMapCreated`.
   void _onStyleLoaded(ml.StyleController style) {
-    _fitInitialCamera().ignore();
+    // Not again after a theme change, which would undo the user's panning.
+    if (!_ready) {
+      _fitInitialCamera().whenComplete(() {
+        if (mounted && !_ready) setState(() => _ready = true);
+      }).ignore();
+    }
     _trailOutline.attach(style);
   }
 

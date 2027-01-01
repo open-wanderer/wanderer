@@ -60,6 +60,10 @@ class TrailDropdown extends ConsumerStatefulWidget {
 }
 
 class _TrailDropdownState extends ConsumerState<TrailDropdown> {
+  /// Keeps Delete from being tapped again while a delete whose dialog was
+  /// dismissed is still running.
+  bool _isDeleting = false;
+
   @override
   Widget build(BuildContext context) {
     final trail = widget.trail;
@@ -437,17 +441,27 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
           const PopupMenuDivider(),
           PopupMenuItem<TrailAction>(
             value: TrailAction.delete,
-            onTap: isDraining ? null : () => _confirmDelete(context, trail),
-            enabled: !isDraining,
+            onTap: isDraining || _isDeleting
+                ? null
+                : () => _confirmDelete(context, trail),
+            enabled: !isDraining && !_isDeleting,
             child: ListTile(
-              leading: FaIcon(
-                FontAwesomeIcons.trash,
-                color: isDraining ? Colors.grey : Colors.red,
-                size: 18,
-              ),
+              leading: _isDeleting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : FaIcon(
+                      FontAwesomeIcons.trash,
+                      color: isDraining ? Colors.grey : Colors.red,
+                      size: 18,
+                    ),
               title: Text(
                 l18n.delete,
-                style: TextStyle(color: isDraining ? Colors.grey : Colors.red),
+                style: TextStyle(
+                  color: isDraining || _isDeleting ? Colors.grey : Colors.red,
+                ),
               ),
               contentPadding: EdgeInsets.zero,
             ),
@@ -633,23 +647,27 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
         ? l18n.delete_trail_confirm
         : l18n.delete_unsynced_trail_confirm;
 
-    showDialog(
+    final screen = ModalRoute.of(context);
+
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        content: Text(confirmCopy),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l18n.cancel),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _deleteTrail(context, trail);
-            },
-            child: Text(l18n.delete, style: const TextStyle(color: Colors.red)),
-          ),
-        ],
+      builder: (_) => _DeleteTrailDialog(
+        message: confirmCopy,
+        onDelete: () async {
+          setState(() => _isDeleting = true);
+          try {
+            return await _deleteTrail(context, trail);
+          } finally {
+            if (mounted) setState(() => _isDeleting = false);
+          }
+        },
+        // The user may have dismissed the dialog and moved on during a slow
+        // delete, so only the trail's own screen is ever popped.
+        onDeleted: () {
+          if (screen != null && screen.isCurrent && !screen.isFirst) {
+            screen.navigator?.pop();
+          }
+        },
       ),
     );
   }
@@ -671,7 +689,10 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
   // (`TrailAction.removeDownload`) with its own confirm
   // (`_confirmRemoveDownload`), which calls only the library-membership
   // provider and never reaches the server.
-  Future<void> _deleteTrail(BuildContext context, Trail trail) async {
+  //
+  // Returns whether the trail was deleted. Leaving the screen is up to the
+  // caller, which has to close its dialog first.
+  Future<bool> _deleteTrail(BuildContext context, Trail trail) async {
     // Unsynced: this trail has never reached the server (or, for a null
     // localId below, has no local handle at all), so the ONLY question is
     // where its copy actually lives.
@@ -689,7 +710,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
         if (trailHasServerId(trail.id)) {
           return _deleteOnServer(context, trail);
         }
-        if (!mounted) return;
+        if (!mounted) return false;
         final l18n = AppLocalizations.of(context)!;
         ref
             .read(toastProvider.notifier)
@@ -700,7 +721,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
                 text: l18n.error_deleting_trail,
               ),
             );
-        return;
+        return false;
       }
 
       // The refusal is only "not silently ignored" if someone reads it. Popping
@@ -724,7 +745,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
       final result = await ref
           .read(trailSyncProvider.notifier)
           .deleteUnsynced(localId);
-      if (!mounted) return;
+      if (!mounted) return false;
 
       switch (result) {
         case UnsyncedDeleteResult.deleted:
@@ -733,10 +754,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
           // row already carries a server id — and such a row can be
           // indexed, so it can be sitting in the map's results.
           ref.read(trailDeletionsProvider.notifier).announce(trail.id);
-          if (context.mounted && Navigator.of(context).canPop()) {
-            Navigator.of(context).pop();
-          }
-          return;
+          return true;
         case UnsyncedDeleteResult.blockedInFlight:
           ref
               .read(toastProvider.notifier)
@@ -747,7 +765,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
                   text: l18n.delete_blocked_while_uploading,
                 ),
               );
-          return;
+          return false;
         case UnsyncedDeleteResult.needsConnection:
           ref
               .read(toastProvider.notifier)
@@ -758,7 +776,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
                   text: l18n.delete_needs_connection,
                 ),
               );
-          return;
+          return false;
         case UnsyncedDeleteResult.failed:
           {
             // The drain can retire this row between the
@@ -783,8 +801,10 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
                 .read(trailSyncProvider.notifier)
                 .serverIdForRetired(localId);
             if (retiredId != null && context.mounted) {
-              await _deleteOnServer(context, trail.copyWith(id: retiredId));
-              return;
+              return await _deleteOnServer(
+                context,
+                trail.copyWith(id: retiredId),
+              );
             }
             ref
                 .read(toastProvider.notifier)
@@ -795,43 +815,44 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
                     text: l18n.error_deleting_trail,
                   ),
                 );
-            return;
+            return false;
           }
       }
     }
 
-    if (!context.mounted) return;
-    await _deleteOnServer(context, trail);
+    if (!context.mounted) return false;
+    return await _deleteOnServer(context, trail);
   }
 
   /// The real `DELETE /trail/{id}` path, extracted so the unsynced branch's
   /// null-`localId` fall-through can route here directly instead of
   /// falling through the rest of `_deleteTrail`.
-  Future<void> _deleteOnServer(BuildContext context, Trail trail) async {
+  Future<bool> _deleteOnServer(BuildContext context, Trail trail) async {
     // Resolved before any await, matching the unsynced branch's own
     // discipline -- `context` is a parameter here, not `State.context`, so a
     // post-await `mounted` check does not license reading from it.
     final l18n = AppLocalizations.of(context)!;
-    final router = GoRouter.of(context);
+    // Not `ref`: the caches must also be refreshed, and a failure reported,
+    // when the user left the screen while the server was still deleting.
+    final container = ProviderScope.containerOf(context, listen: false);
 
     try {
-      await ref.read(trailSaveProvider.notifier).deleteTrail(trail);
-      ref.invalidate(trailLibraryProvider);
-      ref.invalidate(trailSearchProvider);
+      await container.read(trailSaveProvider.notifier).deleteTrail(trail);
+      container.invalidate(trailLibraryProvider);
+      container.invalidate(trailSearchProvider);
       // The map providers are announced to rather than invalidated — they
       // hold their last bounds in instance fields, so invalidating them
       // empties the map instead of refreshing it. See trail_deletion_provider.
-      ref.read(trailDeletionsProvider.notifier).announce(trail.id);
-      final handle = ref.read(authProvider).value?.preferredUsername;
+      container.read(trailDeletionsProvider.notifier).announce(trail.id);
+      final handle = container.read(authProvider).value?.preferredUsername;
       if (handle != null) {
-        ref.invalidate(profileTrailsProvider('@$handle'));
-        ref.invalidate(profileFeedProvider('@$handle'));
+        container.invalidate(profileTrailsProvider('@$handle'));
+        container.invalidate(profileFeedProvider('@$handle'));
       }
-      if (router.canPop()) router.pop();
+      return true;
     } catch (e) {
       debugPrint('trail_dropdown: _deleteOnServer("${trail.id}") failed: $e');
-      if (!mounted) return;
-      ref
+      container
           .read(toastProvider.notifier)
           .add(
             ToastMessage(
@@ -840,6 +861,7 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
               text: l18n.error_deleting_trail,
             ),
           );
+      return false;
     }
   }
 
@@ -868,6 +890,75 @@ class _TrailDropdownState extends ConsumerState<TrailDropdown> {
     await launchUrl(
       Uri.parse('https://www.openstreetmap.org/directions?to=$lat,$lon'),
       mode: LaunchMode.externalApplication,
+    );
+  }
+}
+
+/// Confirms a delete and stays open with a spinner until it has finished.
+///
+/// It can still be dismissed while the delete runs: the API client has no
+/// receive timeout, so a stalled request would otherwise lock the user in.
+class _DeleteTrailDialog extends StatefulWidget {
+  final String message;
+
+  /// Runs the delete and returns whether the trail is gone.
+  final Future<bool> Function() onDelete;
+
+  /// Called after a successful delete, once this dialog is closed.
+  final VoidCallback onDeleted;
+
+  const _DeleteTrailDialog({
+    required this.message,
+    required this.onDelete,
+    required this.onDeleted,
+  });
+
+  @override
+  State<_DeleteTrailDialog> createState() => _DeleteTrailDialogState();
+}
+
+class _DeleteTrailDialogState extends State<_DeleteTrailDialog> {
+  bool _isDeleting = false;
+
+  Future<void> _delete() async {
+    final route = ModalRoute.of(context);
+    final onDeleted = widget.onDeleted;
+    setState(() => _isDeleting = true);
+
+    var deleted = false;
+    try {
+      deleted = await widget.onDelete();
+    } finally {
+      if (route != null && route.isCurrent) route.navigator?.pop();
+    }
+    if (deleted) onDeleted();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l18n = AppLocalizations.of(context)!;
+
+    return AlertDialog(
+      content: Text(widget.message),
+      actions: [
+        TextButton(
+          onPressed: _isDeleting ? null : () => Navigator.of(context).pop(),
+          child: Text(l18n.cancel),
+        ),
+        TextButton(
+          onPressed: _isDeleting ? null : _delete,
+          child: _isDeleting
+              ? SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: l18n.delete,
+                  ),
+                )
+              : Text(l18n.delete, style: const TextStyle(color: Colors.red)),
+        ),
+      ],
     );
   }
 }

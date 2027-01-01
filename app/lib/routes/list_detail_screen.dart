@@ -1,4 +1,5 @@
 import 'package:wanderer/components/list/list_dropdown.dart';
+import 'package:wanderer/components/map/map_tap_area.dart';
 import 'package:wanderer/components/map/map_ui_controls.dart';
 import 'package:duration/duration.dart';
 import 'package:flutter/material.dart';
@@ -333,24 +334,28 @@ class _ListHeader extends ConsumerWidget {
                       child: Material(
                         child: Stack(
                           children: [
-                            _ListMap(list: list, trails: trails),
+                            // The native map repaints whatever shares its layer
+                            // on every scrolled frame, so it and the cards
+                            // below each get their own.
+                            RepaintBoundary(
+                              child: _ListMap(list: list, trails: trails),
+                            ),
                             Align(
                               alignment: Alignment.topRight,
                               child: Padding(
                                 padding: const EdgeInsets.all(8.0),
                                 child: IconButton(
                                   style: IconButton.styleFrom(
-                                    backgroundColor: Theme.of(
-                                      context,
-                                    ).canvasColor,
+                                    backgroundColor: Theme.of(context)
+                                        .canvasColor,
                                   ),
                                   icon: FaIcon(
                                     FontAwesomeIcons
                                         .upRightAndDownLeftFromCenter,
                                     size: 18,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurface,
                                   ),
                                   onPressed: () =>
                                       context.push('/list/${list.id}/map'),
@@ -371,9 +376,11 @@ class _ListHeader extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 ...(trails.map(
-                  (t) => TrailListItem(
-                    trail: t,
-                    onTrailSelect: () => context.push('/trail/${t.id}'),
+                  (t) => RepaintBoundary(
+                    child: TrailListItem(
+                      trail: t,
+                      onTrailSelect: () => context.push('/trail/${t.id}'),
+                    ),
                   ),
                 )),
               ],
@@ -480,15 +487,11 @@ class _ListMapState extends ConsumerState<_ListMap> {
         }
         _trailLayer.addArrows(style, lines).ignore();
       },
-      onMapEvent: (event) {
-        if (event is ml.MapEventClick) {
-          context.push('/list/${widget.list.id}/map');
-        }
-      },
       layers: polylines.isNotEmpty ? trailPolylineLayers(polylines) : null,
       children: [
         if (markers.isNotEmpty) ml.WidgetLayer(markers: markers),
         const WandererMapScalebar(alignment: Alignment.topLeft),
+        MapTapArea(onTap: () => context.push('/list/${widget.list.id}/map')),
         const WandererAttribution(
           alignment: Alignment.topLeft,
           padding: EdgeInsets.symmetric(horizontal: 10, vertical: 44),

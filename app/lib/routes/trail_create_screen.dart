@@ -28,7 +28,7 @@ import 'package:wanderer/components/trail/category_picker.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/components/trail/trail_difficulty_picker.dart';
 import 'package:wanderer/components/trail/track_transform_switches.dart';
-import 'package:wanderer/components/trail/waypoint_card.dart';
+import 'package:wanderer/components/trail/waypoint_list_item.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/tag.dart';
 import 'package:wanderer/models/trail.dart';
@@ -72,7 +72,16 @@ import 'package:wanderer/util/route/valhalla.dart';
 
 class TrailCreateScreen extends ConsumerStatefulWidget {
   final Trail trail;
-  const TrailCreateScreen({super.key, required this.trail});
+
+  /// True when the editor opened right after a recording, whose draft is
+  /// already stored.
+  final bool afterRecording;
+
+  const TrailCreateScreen({
+    super.key,
+    required this.trail,
+    this.afterRecording = false,
+  });
 
   @override
   ConsumerState<TrailCreateScreen> createState() => _TrailCreateScreenState();
@@ -1302,6 +1311,32 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
   bool get _hasUnsavedChanges =>
       trail != _originalTrail || _formKey.currentState?.isDirty == true;
 
+  /// Whether leaving opens the library's drafts, so that a recording that was not saved
+  /// is on screen right away. Once saved it is no longer a draft and leaving
+  /// works as for any other trail.
+  bool get _leavesToLibrary =>
+      widget.afterRecording && trail.syncState == TrailSyncState.draft;
+
+  void _leave() {
+    if (_leavesToLibrary) {
+      context.go('/library?tab=drafts');
+    } else {
+      context.canPop() ? context.pop() : context.pushReplacement('/map');
+    }
+  }
+
+  void _onBack() => _hasUnsavedChanges ? _confirmDiscard() : _leave();
+
+  Future<void> _confirmDiscard() => confirmDiscardTrail(
+    context,
+    onDiscard: _leave,
+    message: discardTrailMessage(
+      AppLocalizations.of(context)!,
+      syncState: trail.syncState,
+      saved: _localId != null || trailHasServerId(trail.id),
+    ),
+  );
+
   double _getDynamicPadding(double currentSize) {
     const double minPadding = 0.0;
     const double maxPadding = 96.0;
@@ -1351,20 +1386,16 @@ class _TrailCreateScreenState extends ConsumerState<TrailCreateScreen> {
     final isOffline = !ref.watch(onlineStatusProvider);
 
     return PopScope(
-      canPop: !_hasUnsavedChanges,
+      canPop: !_hasUnsavedChanges && !_leavesToLibrary,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) confirmDiscardTrail(context);
+        if (!didPop) _onBack();
       },
       child: Scaffold(
         extendBodyBehindAppBar: true,
         appBar: AppBar(
           leading: IconButton(
             icon: const BackButtonIcon(),
-            onPressed: () => _hasUnsavedChanges
-                ? confirmDiscardTrail(context)
-                : (context.canPop()
-                      ? context.pop()
-                      : context.pushReplacement('/map')),
+            onPressed: _onBack,
             style: IconButton.styleFrom(
               backgroundColor: Theme.of(context).colorScheme.surface,
             ),
@@ -1741,13 +1772,14 @@ class TrailForm extends ConsumerWidget {
             SizedBox(height: 12),
             for (final wp in trail.expand?.waypointsViaTrail ?? const [])
               Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: WaypointCard(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: WaypointListItem(
                   waypoint: wp,
                   onEdit: () => onEditWaypoint(context, wp),
                   onDelete: () => onDeleteWaypoint(wp),
                 ),
               ),
+            const SizedBox(height: 8),
             WandererButton(
               secondary: true,
               onPressed: () => onCreateWaypoint(context),

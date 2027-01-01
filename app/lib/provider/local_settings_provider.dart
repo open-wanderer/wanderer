@@ -33,6 +33,34 @@ class LocalSettingsNotifier extends _$LocalSettingsNotifier {
     ref.invalidateSelf();
   }
 
+  Future<void> setOffRouteAlertEnabled(bool enabled) async {
+    final entity = _box.getAll().firstOrNull ?? LocalSettingsEntity();
+    entity.offRouteAlertDisabled = !enabled;
+    _box.put(entity);
+    ref.invalidateSelf();
+  }
+
+  Future<void> setArrivalAlertEnabled(bool enabled) async {
+    final entity = _box.getAll().firstOrNull ?? LocalSettingsEntity();
+    entity.arrivalAlertDisabled = !enabled;
+    _box.put(entity);
+    ref.invalidateSelf();
+  }
+
+  Future<void> setTurnCuesEnabled(bool enabled) async {
+    final entity = _box.getAll().firstOrNull ?? LocalSettingsEntity();
+    entity.turnCuesEnabled = enabled;
+    _box.put(entity);
+    ref.invalidateSelf();
+  }
+
+  Future<void> setSpokenInstructionsEnabled(bool enabled) async {
+    final entity = _box.getAll().firstOrNull ?? LocalSettingsEntity();
+    entity.spokenInstructionsEnabled = enabled;
+    _box.put(entity);
+    ref.invalidateSelf();
+  }
+
   String _modeToString(ThemeMode mode) => switch (mode) {
     ThemeMode.light => 'light',
     ThemeMode.dark => 'dark',

@@ -44,6 +44,17 @@ class ActiveNavigationEntity {
   /// Nullable, trail-specific (no maneuvers exist for a future `rec` session).
   int? currentManeuverIndex;
 
+  /// Whether the user closed the message that they have arrived.
+  bool arrivalDismissed;
+
+  /// The last maneuver announced by a turn cue, so that a restart does not
+  /// announce it again. Null before the first.
+  int? lastCuedManeuverIndex;
+
+  /// Whether the user muted the voice for this session. The setting stays as it
+  /// is, so the next session speaks again.
+  bool voiceMuted;
+
   /// The traveled points (`NavigationState.breadcrumb`), encoded via
   /// `PolylineUtil.encode`/`.decode`. Shared/session-agnostic field — for a
   /// future `rec` session this would be the primary payload.
@@ -51,6 +62,12 @@ class ActiveNavigationEntity {
 
   List<double>? elevations;
   List<int>? timestampsUtc;
+
+  /// Indexes of the traveled points that follow an interruption, ascending,
+  /// see `isRecordingGap`. The saved track gets a new segment at each.
+  ///
+  /// Null for a row persisted before this field existed.
+  List<int>? segmentStarts;
 
   /// The session's own copy of its route, as `NavigateResponse` JSON.
   ///
@@ -64,6 +81,23 @@ class ActiveNavigationEntity {
   /// Null for `rec` sessions (no route) and for a `nav` row persisted before
   /// this field existed, which still falls back to the trail cache.
   String? navResponseJson;
+
+  /// The localId the draft of this session will be saved under, minted at
+  /// session start. Photos taken on the way are stored under it right away, so
+  /// saving the draft does not have to move them.
+  ///
+  /// Null for a row persisted before this field existed.
+  String? draftLocalId;
+
+  /// The waypoints added during the session, see `encodeSessionWaypoints`.
+  String? waypointsJson;
+
+  /// Where the user stood when the camera was opened; null while it is closed.
+  ///
+  /// Android can kill the app while the camera is in front. The photo is then
+  /// fetched after the restart and placed here.
+  double? pendingPhotoLat;
+  double? pendingPhotoLon;
 
   double distanceMeters;
   double elevationGainMeters;
@@ -81,10 +115,18 @@ class ActiveNavigationEntity {
     this.trailId,
     this.recordingCosting,
     this.currentManeuverIndex,
+    this.arrivalDismissed = false,
+    this.lastCuedManeuverIndex,
+    this.voiceMuted = false,
     this.breadcrumbPolyline,
     this.elevations,
     this.timestampsUtc,
+    this.segmentStarts,
     this.navResponseJson,
+    this.draftLocalId,
+    this.waypointsJson,
+    this.pendingPhotoLat,
+    this.pendingPhotoLon,
     this.distanceMeters = 0,
     this.elevationGainMeters = 0,
     this.elevationLossMeters = 0,

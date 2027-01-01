@@ -24,9 +24,8 @@ mixin _$NavigationStats {
  double get currentSpeedKmh;/// Average speed in km/h (distance / elapsed).
  double get averageSpeedKmh;/// Whether stat accumulation is currently frozen by the user via the
 /// manual pause button.
- bool get isPaused;/// Whether stat accumulation is currently frozen because tracelet's
-/// native speed-motion engine reports the user as stationary. Distinct
-/// from [isPaused] (manual) — the two compose (frozen = either true) via
+ bool get isPaused;/// Whether stat accumulation is currently frozen because the
+/// user is resting. Distinct from [isPaused] (manual) — the two compose (frozen = either true) via
 /// [NavigationStatsNotifier._applyFrozen].
  bool get isStationary;
 /// Create a copy of NavigationStats
@@ -251,9 +250,8 @@ class _NavigationStats implements NavigationStats {
 /// Whether stat accumulation is currently frozen by the user via the
 /// manual pause button.
 @override@JsonKey() final  bool isPaused;
-/// Whether stat accumulation is currently frozen because tracelet's
-/// native speed-motion engine reports the user as stationary. Distinct
-/// from [isPaused] (manual) — the two compose (frozen = either true) via
+/// Whether stat accumulation is currently frozen because the
+/// user is resting. Distinct from [isPaused] (manual) — the two compose (frozen = either true) via
 /// [NavigationStatsNotifier._applyFrozen].
 @override@JsonKey() final  bool isStationary;
 

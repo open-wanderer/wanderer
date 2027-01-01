@@ -1,16 +1,24 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:intl/intl.dart';
 import 'package:wanderer/models/trail.dart';
 
 /// Builds the multipart body for `PUT /trail/form` (create) or
 /// `POST /trail/form/{id}` (update).
 extension TrailFormData on Trail {
+  /// [newlyCompleted] is only read on update: the stored trail is not marked
+  /// as completed yet, so the server holds no completion date for it.
   Future<FormData> toFormData({
     List<File> newPhotos = const [],
     List<String> removedPhotoFilenames = const [],
     bool isCreate = true,
+    bool newlyCompleted = false,
   }) async {
+    final completedOn = _completedOn(
+      isCreate: isCreate,
+      newlyCompleted: newlyCompleted,
+    );
     final fields = <MapEntry<String, String>>[
       // uploadUpdate ignores the URL path id and reads it from the form body
       // instead — required on update.
@@ -21,6 +29,7 @@ extension TrailFormData on Trail {
       MapEntry('description', description),
       MapEntry('public', public.toString()),
       MapEntry('completed', completed.toString()),
+      if (completedOn != null) MapEntry('completed_at', completedOn),
       MapEntry('difficulty', difficulty?.name ?? ''),
       MapEntry('distance', distance.toString()),
       MapEntry('elevation_gain', elevationGain.toString()),
@@ -74,6 +83,29 @@ extension TrailFormData on Trail {
       ..fields.addAll(fields)
       ..files.addAll(files);
   }
+
+  /// The day to send as `completed_at`, or null to leave it to the server,
+  /// which keeps a stored date and otherwise takes the time of the request.
+  ///
+  /// A trail uploaded days after the hike has to count on the day of the hike.
+  /// On update only a recording is known to have been walked on its own date;
+  /// a planned route marked as completed later was walked later.
+  String? _completedOn({required bool isCreate, required bool newlyCompleted}) {
+    final day = date;
+    if (!completed || day == null) return null;
+    final isRecording = (movingDuration ?? 0) > 0;
+    if (!isCreate && !(newlyCompleted && isRecording)) return null;
+    return DateFormat('yyyy-MM-dd', 'en_US').format(_calendarDay(day));
+  }
+}
+
+/// The user's calendar day for [date]. ObjectBox returns every date in UTC, so
+/// one with a time has to go back to local time first. Midnight UTC is a date
+/// without a time, from a file or the server, and keeps its day.
+DateTime _calendarDay(DateTime date) {
+  final isDateOnly =
+      date.isUtc && date == DateTime.utc(date.year, date.month, date.day);
+  return isDateOnly ? date : date.toLocal();
 }
 
 String _basename(String path) => path.split(RegExp(r'[\\/]')).last;

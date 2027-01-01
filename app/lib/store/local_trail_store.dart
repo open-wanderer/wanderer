@@ -1262,6 +1262,9 @@ bool isOwnDraftRow(
 /// -- that is what keeps a pre-existing downloaded row (owner unset) from
 /// leaking into another account's own-trails list.
 ///
+/// Drafts are left out: they belong to the library's drafts section, see
+/// [readOwnDraftTrails].
+///
 /// Converted with the same per-entity `try/catch` guard
 /// [TrailLibraryNotifier.build] uses, sorted by `created` descending, and
 /// returned as a flat list -- no sectioning and no special sort.
@@ -1280,6 +1283,7 @@ List<Trail> readOwnLocalTrails(
 
   final trails = <Trail>[];
   for (final entity in query.find()) {
+    if (entity.syncState == TrailSyncState.draft) continue;
     final isOwn = entity.owner == accountId;
     // Scalar first, relation only as the fallback for rows written before
     // `authorRecordId` existed -- the ToOne is orphaned whenever a sign-in or
@@ -1298,6 +1302,36 @@ List<Trail> readOwnLocalTrails(
     } catch (e, st) {
       debugPrint(
         'local_trail_store: readOwnLocalTrails skipping "${entity.id}" -- '
+        'toModel() failed: $e\n$st',
+      );
+    }
+  }
+  query.close();
+
+  trails.sort((a, b) => b.created.compareTo(a.created));
+  return trails;
+}
+
+/// Every draft [accountId] owns, newest first.
+///
+/// Converted with the same per-entity guard as [readOwnLocalTrails], and
+/// without the GPX for the same reason: a list shows scalar columns only.
+List<Trail> readOwnDraftTrails(Store store, {required String accountId}) {
+  final query = store
+      .box<TrailEntity>()
+      .query(
+        TrailEntity_.owner.equals(accountId) &
+            TrailEntity_.dbSyncState.equals(TrailSyncState.draft.index),
+      )
+      .build();
+
+  final trails = <Trail>[];
+  for (final entity in query.find()) {
+    try {
+      trails.add(entity.toModel(includeGpx: false));
+    } catch (e, st) {
+      debugPrint(
+        'local_trail_store: readOwnDraftTrails skipping "${entity.id}" -- '
         'toModel() failed: $e\n$st',
       );
     }

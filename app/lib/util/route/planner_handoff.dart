@@ -341,7 +341,8 @@ Future<List<num>> fetchHeightsForShape(
 /// session — distance, elevation gain/loss and `duration` all come from the
 /// ported computation (`trailFromGpx`, reached via the local trail builder
 /// below) over the recorded GPX, so every persisted stat besides moving time
-/// stays reproducible by a later recompute over the same GPX.
+/// stays reproducible by a later recompute over the same GPX. Passing it also
+/// marks the trail as completed.
 ///
 /// [plannedRoute] is true when [finalGpx] is the planner's per-leg layout,
 /// which is stored as one marked segment through [serializePlannedRoute]. A
@@ -379,6 +380,8 @@ Future<Trail> buildDraftTrail(
     // `''` clears the relation — matches trail_create_screen's own
     // subcategory-on-clear convention.
     date: DateTime.now(),
+    // A recording was walked; a planned route was not yet.
+    completed: movingDuration != null,
     subcategory: subcategory ?? '',
     expand: (trail.expand ?? const TrailExpand()).copyWith(gpx: finalGpx),
   );

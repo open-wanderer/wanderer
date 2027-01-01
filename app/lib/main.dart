@@ -23,6 +23,7 @@ import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/notification/unread_notifications_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/tile_proxy_provider.dart';
+import 'package:wanderer/provider/region/tile_repository_provider.dart';
 import 'package:wanderer/provider/trail/trail_sync_provider.dart';
 import 'package:wanderer/services/tile_proxy_server.dart';
 import 'package:wanderer/services/user_ca_trust.dart';
@@ -34,6 +35,7 @@ import 'package:wanderer/store/local_trail_store.dart';
 import 'package:wanderer/actions/launch_navigation.dart';
 import 'package:wanderer/services/app_shortcuts.dart';
 import 'package:wanderer/services/session_gap_backfill.dart';
+import 'package:wanderer/services/navigation_alert_service.dart';
 import 'package:wanderer/services/tracelet_position_source.dart';
 
 import 'i18n/app_localizations.dart';
@@ -71,6 +73,9 @@ void main() async {
     ignoreExpires: false,
   );
   WandererImageCacheManager.cookieJar = jar;
+
+  // Avatars used to be saved here; they are in the image cache now.
+  Directory(p.join(appDocDir.path, 'avatars')).delete(recursive: true).ignore();
 
   // Fire-and-forget: the setting persists in MapLibre's own database, and a
   // map surfacing before it lands only misses caching for the first tiles.
@@ -183,7 +188,13 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     // work; independent of the drain kicks below.
     final store = ref.read(objectBoxProvider);
     unawaited(
-      sweepOrphanedUnsyncedPhotos(keepLocalIds: unsyncedLocalIds(store)),
+      sweepOrphanedUnsyncedPhotos(
+        keepLocalIds: {
+          ...unsyncedLocalIds(store),
+          // Photos of a session that can still be resumed have no trail row.
+          ?active_nav.read(store)?.draftLocalId,
+        },
+      ),
     );
 
     // The connectivity-regained trigger: fires only on a false-to-true
@@ -196,6 +207,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     ) {
       if (prev == false && next == true) {
         unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
+        _warmMapAssets();
       }
     });
 
@@ -228,6 +240,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
         if (!_syncDrainColdStartKicked) {
           _syncDrainColdStartKicked = true;
           unawaited(ref.read(trailSyncProvider.notifier).drainIfOnline());
+          _warmMapAssets();
         }
       }
 
@@ -255,6 +268,12 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     // App shortcuts: while running, and the one that launched the app.
     unawaited(_quickActions.initialize(_handleShortcut).catchError((_) {}));
   }
+
+  void _warmMapAssets() => unawaited(
+    ref
+        .read(tileRepositoryStatusProvider.notifier)
+        .warmMapAssetsForDownloadedRegions(),
+  );
 
   // The foreground trigger.
   @override
@@ -370,6 +389,9 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
       unawaited(TraceletPositionSource.stopOrphanedTracking());
       return;
     }
+
+    // The app may have been killed while one of them was showing.
+    unawaited(NavigationAlertService().clearAll());
 
     if (row.sessionType == ActiveSessionType.rec) {
       _resumeWhenRouterSettled(() => _maybeResumeRecording(store, row));

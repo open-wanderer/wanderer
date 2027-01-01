@@ -435,7 +435,7 @@ class _TrailFilterScreenState extends ConsumerState<TrailFilterScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                Text(l10n.before, style: TextTheme.of(context).labelLarge),
+                Text(l10n.after, style: TextTheme.of(context).labelLarge),
                 const SizedBox(height: 8),
 
                 WandererDatePicker(
@@ -451,7 +451,7 @@ class _TrailFilterScreenState extends ConsumerState<TrailFilterScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                Text(l10n.after, style: TextTheme.of(context).labelLarge),
+                Text(l10n.before, style: TextTheme.of(context).labelLarge),
                 const SizedBox(height: 8),
 
                 WandererDatePicker(

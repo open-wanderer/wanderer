@@ -917,6 +917,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.14"
+  kdbush:
+    dependency: transitive
+    description:
+      name: kdbush
+      sha256: "7dcc5376b1e579804f48428c309d0c9dd0c4c98a9f68db18e17ca1a04561e652"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   latlong2:
     dependency: "direct main"
     description:
@@ -1413,6 +1421,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.2.2"
+  rbush:
+    dependency: transitive
+    description:
+      name: rbush
+      sha256: "48b683421b4afb43a642f82c6aa31911e54f3069143d31c7d33cbe329df13403"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.1.1"
   receive_sharing_intent:
     dependency: "direct main"
     description:
@@ -1626,6 +1642,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.4.1"
+  supercluster:
+    dependency: "direct main"
+    description:
+      name: supercluster
+      sha256: c8cc88d27b43c045b5673e4ffc65b183615c6364bac3dcc42c2d75e1deed9a52
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.0"
   synchronized:
     dependency: transitive
     description:
@@ -1685,42 +1709,42 @@ packages:
     dependency: "direct main"
     description:
       name: tracelet
-      sha256: "061a97ca7e1c33e88c99bb203884bf98844d0224441033f3e95cdac9d850b80a"
+      sha256: ea9496fd4112bef2f6a99fd6a605b2fc1139b09d81e3bf0cbc4d3d566260a533
       url: "https://pub.dev"
     source: hosted
-    version: "3.8.8"
+    version: "3.8.10"
   tracelet_android:
     dependency: transitive
     description:
       name: tracelet_android
-      sha256: "4ef1183c48aad095f9ad2bb7f68dd41c9fdc900a052df2c665f1b9e7dcdb68be"
+      sha256: "7154567866c5f9a34b527d7bb3aee652d370e14b81ef32ac4bb24f2ba07ddb80"
       url: "https://pub.dev"
     source: hosted
-    version: "3.8.8"
+    version: "3.8.10"
   tracelet_ios:
     dependency: transitive
     description:
       name: tracelet_ios
-      sha256: "660cb9301602693f8fedce3ccfeafbd3892e07d174c2af0a2a6cf178a5f59b9c"
+      sha256: "548db9069690ae1a74c84cf451864ff514b12d64aa2448b6f6df5e91475d0b41"
       url: "https://pub.dev"
     source: hosted
-    version: "3.8.8"
+    version: "3.8.10"
   tracelet_platform_interface:
     dependency: transitive
     description:
       name: tracelet_platform_interface
-      sha256: "2e2d064de55ace961f28ef32300d46ec688ac948c3753fc7509665c6b0083e55"
+      sha256: "69aeb0611985c5721e46240d62287542debc42b066f6b64769987610a6c64267"
       url: "https://pub.dev"
     source: hosted
-    version: "3.8.8"
+    version: "3.8.10"
   tracelet_web:
     dependency: transitive
     description:
       name: tracelet_web
-      sha256: "41a7210be768de406a9bc70aa01923e2e8b7c52ec9499a6cde7dfaa4a09a9847"
+      sha256: c6ada9be0be5fc7c2360c16841508be27b00ec4b9096bf659ac9963f2bdeddb6
       url: "https://pub.dev"
     source: hosted
-    version: "3.8.8"
+    version: "3.8.10"
   typed_data:
     dependency: transitive
     description:

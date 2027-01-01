@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart' as geo;
+import 'package:tracelet/tracelet.dart' as tl;
 import 'package:wanderer/provider/foreground_position_stream_provider.dart'
     show LocationMarkerPosition;
 import 'package:wanderer/services/tracelet_position_source.dart';
@@ -23,6 +24,28 @@ geo.Position _pos({
 }
 
 void main() {
+  group('tracking profiles', () {
+    final profiles = TraceletPositionSource.profiles;
+    for (final (name, config) in [
+      ('foreground', profiles.foreground),
+      ('background', profiles.background),
+    ]) {
+      // Anything else lets tracelet or iOS stop the positions during a rest,
+      // and the walk after it goes missing.
+      test('the $name profile never lets tracelet stop GPS', () {
+        final motion = config.motion;
+        expect(motion.motionDetectionMode, tl.MotionDetectionMode.speed);
+        expect(
+          motion.speedStationaryDelay,
+          greaterThan(const Duration(days: 30).inSeconds),
+        );
+        expect(motion.isMoving, isTrue);
+        expect(motion.disableMotionActivityUpdates, isTrue);
+        expect(motion.stopOnStationary, isFalse);
+      });
+    }
+  });
+
   group('hasUsableAltitude', () {
     test('rejects the both-zero "no reading" sentinel', () {
       expect(

@@ -370,6 +370,43 @@ void main() {
     },
   );
 
+  group('RouteAnchors - no route after dragging an anchor', () {
+    const moved = Geographic(lat: 47.010, lon: 9.010);
+
+    test('the blocked line leads to the new position', () async {
+      final container = _buildStaleProfileContainer(
+        (options, index) async => const _CannedResponse.failure(),
+      );
+      container
+          .read(routeAnchorsProvider.notifier)
+          .dragAnchor(_anchorIdB, moved);
+      await _flushAsyncWork();
+
+      final segment = container.read(routeAnchorsProvider).segments.single;
+      expect(segment.state, SegmentState.blocked);
+      expect(segment.polyline, [_anchorA, moved]);
+      expect(segment.elevationProfile, isNull);
+    });
+
+    test(
+      'undo brings the old line back, and a failed retry keeps it',
+      () async {
+        final container = _buildStaleProfileContainer(
+          (options, index) async => const _CannedResponse.failure(),
+        );
+        final before = container.read(routeAnchorsProvider).segments.single;
+        final notifier = container.read(routeAnchorsProvider.notifier)
+          ..dragAnchor(_anchorIdB, moved)
+          ..undo();
+        await _flushAsyncWork();
+        await notifier.retrySegment(_anchorIdA, _anchorIdB);
+
+        final segment = container.read(routeAnchorsProvider).segments.single;
+        expect(segment.polyline, before.polyline);
+      },
+    );
+  });
+
   group('RouteAnchors - segment resolution engine', () {
     test('_resolveSegment success path decodes the shape at precision 6 and '
         'marks the segment routed', () async {

@@ -19,13 +19,13 @@ class AppLocalizationsRu extends AppLocalizations {
   String get about_discord_subtitle => 'Чат с сообществом';
 
   @override
-  String get about_github_subtitle => 'Source code, issues and contributions';
+  String get about_github_subtitle => 'Исходный код, запросы и пулл-реквесты';
 
   @override
   String get about_license => 'Лицензия';
 
   @override
-  String get about_licenses => 'Open source licenses';
+  String get about_licenses => 'Лицензии открытого ПО';
 
   @override
   String get about_privacy_policy => 'Политика конфиденциальности';
@@ -42,7 +42,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get appearance => 'Внешний вид';
 
   @override
-  String get account => 'Account';
+  String get account => 'Учётная запись';
 
   @override
   String get account_delete_confirm =>
@@ -64,7 +64,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get after => 'После';
 
   @override
-  String get all => 'All';
+  String get all => 'Все';
 
   @override
   String get altitude => 'Высота';
@@ -77,13 +77,13 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get background_location_body =>
-      'wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Permissions → Location and choose \"Allow all the time\".';
+      'wanderer собирает данные о местоположении в фоновом режиме, чтобы запись трека продолжалась, когда экран выключен или приложение закрыто. Записанный трек остаётся на вашем устройстве, пока вы не решите его сохранить.\n\nAndroid предлагает это только в настройках системы: откройте «Разрешения» → «Местоположение» и выберите «Разрешить в любом режиме».';
 
   @override
   String get background_location_confirm => 'Открыть настройки';
 
   @override
-  String get background_location_title => 'Keep recording in the background';
+  String get background_location_title => 'Продолжать запись в фоновом режиме';
 
   @override
   String get basic_info => 'Основная информация';
@@ -98,10 +98,18 @@ class AppLocalizationsRu extends AppLocalizations {
   String get cancel => 'Отмена';
 
   @override
-  String get discard => 'Discard';
+  String get discard => 'Сбросить';
 
   @override
-  String get discard_trail_confirm => 'Discard this trail and its changes?';
+  String get discard_trail_confirm => 'Удалить этот маршрут и его изменения?';
+
+  @override
+  String get discard_trail_changes_confirm =>
+      'Discard your changes to this trail?';
+
+  @override
+  String get discard_draft_changes_confirm =>
+      'Discard your changes? The recording stays in your library as a draft.';
 
   @override
   String card(num n) {
@@ -154,23 +162,23 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get couldnt_start_navigation =>
-      'Couldn\'t start navigation. Check your connection and try again.';
+      'Не удалось запустить навигацию. Проверьте подключение к интернету и повторите попытку.';
 
   @override
   String get location_services_disabled =>
-      'Location services are disabled. Please enable GPS to use navigation.';
+      'Службы геолокации отключены. Пожалуйста, включите GPS для использования навигации.';
 
   @override
   String get location_permission_denied =>
-      'Location permission is required for navigation.';
+      'Для работы навигации требуется разрешение геолокации.';
 
   @override
   String get location_permission_permanently_denied =>
-      'Location permission is permanently denied. Please enable it in Settings.';
+      'Доступ к геолокации заблокирован. Пожалуйста, включите его в настройках.';
 
   @override
   String get location_unavailable =>
-      'Unable to determine your location. Please try again.';
+      'Не удалось определить ваше местоположение. Пожалуйста, попробуйте снова.';
 
   @override
   String get copy_link => 'Копировать ссылку';
@@ -207,15 +215,15 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get delete_blocked_while_uploading =>
-      'This trail is uploading right now. Wait for the upload to finish, then try again.';
+      'Этот маршрут загружается. Дождитесь завершения загрузки, а затем попробуйте снова.';
 
   @override
   String get delete_unsynced_trail_confirm =>
-      'Delete this trail? It hasn\'t been uploaded yet, so this can\'t be undone.';
+      'Удалить этот маршрут? Он еще не был загружен, поэтому это действие нельзя отменить.';
 
   @override
   String get delete_needs_connection =>
-      'This trail is already on the server. Connect to the internet to delete it.';
+      'Этот маршрут уже находится на сервере. Подключитесь к интернету, чтобы удалить его.';
 
   @override
   String get description => 'Описание';
@@ -539,7 +547,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get no_difficulty => 'Not specified';
 
   @override
-  String get no_gps_data_in_image => 'No GPS data in image';
+  String get no_gps_data_in_image => 'В этом фото нет данных GPS.';
 
   @override
   String get no_preference => 'Любые';
@@ -614,7 +622,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get privacy => 'Приватность';
 
   @override
-  String get private => 'Зкрытый';
+  String get private => 'Закрытый';
 
   @override
   String get profile => 'Профиль';
@@ -924,7 +932,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get visibilty_status => 'Статус видимости';
 
   @override
-  String get web => 'Web';
+  String get web => 'App and web';
 
   @override
   String waypoints(num n) {
@@ -1313,6 +1321,17 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get blockquote => 'Blockquote';
+
+  @override
+  String library_drafts(int n) {
+    return 'Drafts ($n)';
+  }
+
+  @override
+  String get library_empty_drafts_search_body => 'Try a different search term.';
+
+  @override
+  String get library_downloads => 'Downloaded';
 
   @override
   String get library => 'Library';
@@ -1818,4 +1837,249 @@ class AppLocalizationsRu extends AppLocalizations {
   String selected_of_total(int selected, int total) {
     return '$selected of $total selected';
   }
+
+  @override
+  String get take_photo => 'Take a photo';
+
+  @override
+  String get photo_waypoint_failed => 'The photo could not be added.';
+
+  @override
+  String get camera_unavailable =>
+      'The camera could not be opened. Check the camera permission in the settings.';
+
+  @override
+  String exit_deletes_photos(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Exiting without saving deletes the $count photos you took.',
+      one: 'Exiting without saving deletes the photo you took.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get navigation => 'Navigation';
+
+  @override
+  String get off_route_title => 'You\'ve left the trail';
+
+  @override
+  String off_route_distance(String distance) {
+    return 'The trail is $distance away';
+  }
+
+  @override
+  String get off_route_alert => 'Off-route alert';
+
+  @override
+  String get off_route_alert_description =>
+      'Vibrates and shows a message when you leave the trail while navigating.';
+
+  @override
+  String get arrival_alert => 'Arrival alert';
+
+  @override
+  String get arrival_alert_description =>
+      'Vibrates and shows a message when you reach the end of the trail while navigating.';
+
+  @override
+  String get distance_to_end => 'To the end';
+
+  @override
+  String get maneuver_start => 'Follow the trail';
+
+  @override
+  String get maneuver_straight => 'Continue straight ahead';
+
+  @override
+  String get maneuver_slight_right => 'Turn slightly right';
+
+  @override
+  String get maneuver_right => 'Turn right';
+
+  @override
+  String get maneuver_sharp_right => 'Turn sharp right';
+
+  @override
+  String get maneuver_u_turn => 'Turn around';
+
+  @override
+  String get maneuver_sharp_left => 'Turn sharp left';
+
+  @override
+  String get maneuver_left => 'Turn left';
+
+  @override
+  String get maneuver_slight_left => 'Turn slightly left';
+
+  @override
+  String get maneuver_ramp_right => 'Take the ramp on the right';
+
+  @override
+  String get maneuver_ramp_left => 'Take the ramp on the left';
+
+  @override
+  String get maneuver_exit_right => 'Take the exit on the right';
+
+  @override
+  String get maneuver_exit_left => 'Take the exit on the left';
+
+  @override
+  String get maneuver_keep_right => 'Keep right';
+
+  @override
+  String get maneuver_keep_left => 'Keep left';
+
+  @override
+  String get maneuver_enter_roundabout => 'Enter the roundabout';
+
+  @override
+  String get maneuver_exit_roundabout => 'Leave the roundabout';
+
+  @override
+  String get maneuver_ferry => 'Take the ferry';
+
+  @override
+  String get maneuver_leave_ferry => 'Leave the ferry';
+
+  @override
+  String get maneuver_merge_right => 'Merge right';
+
+  @override
+  String get maneuver_merge_left => 'Merge left';
+
+  @override
+  String get turn_cues => 'Turn cues';
+
+  @override
+  String get turn_cues_description =>
+      'Vibrates and shows a message shortly before a turn while navigating.';
+
+  @override
+  String turn_cue_then(String distance, String instruction) {
+    return 'Then, after $distance: $instruction';
+  }
+
+  @override
+  String spoken_turn_meters(int count, String instruction) {
+    return 'In $count metres: $instruction';
+  }
+
+  @override
+  String spoken_turn_feet(int count, String instruction) {
+    return 'In $count feet: $instruction';
+  }
+
+  @override
+  String spoken_then_meters(int count, String instruction) {
+    return 'Then, after $count metres: $instruction';
+  }
+
+  @override
+  String spoken_then_feet(int count, String instruction) {
+    return 'Then, after $count feet: $instruction';
+  }
+
+  @override
+  String get spoken_instructions => 'Spoken instructions';
+
+  @override
+  String get spoken_instructions_description =>
+      'Says each turn aloud while navigating, and tells you when you leave the trail. Other audio gets quieter meanwhile.';
+
+  @override
+  String get spoken_instructions_no_voice =>
+      'Your phone has no offline voice for the instructions. It vibrates or shows a message instead.';
+
+  @override
+  String get mute_voice => 'Mute the voice';
+
+  @override
+  String get unmute_voice => 'Unmute the voice';
+
+  @override
+  String get statistics => 'Statistics';
+
+  @override
+  String get statistics_activities => 'Activities';
+
+  @override
+  String statistics_activity_count(num n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n activities',
+      one: '1 activity',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get statistics_all_categories => 'All categories';
+
+  @override
+  String get statistics_all_time => 'All time';
+
+  @override
+  String get statistics_period => 'Period';
+
+  @override
+  String get statistics_empty_title => 'Nothing counted yet';
+
+  @override
+  String get statistics_empty_body =>
+      'An activity counts once you mark its trail as completed or add a summit log. Recorded trails count on the day of the recording.';
+
+  @override
+  String get statistics_empty_action => 'Trails not completed';
+
+  @override
+  String get statistics_no_match_title => 'No activities here';
+
+  @override
+  String get statistics_no_match_body => 'Try another year or category.';
+
+  @override
+  String get statistics_show_all_categories => 'Show all categories';
+
+  @override
+  String get statistics_trail_unavailable => 'Trail not available';
+
+  @override
+  String get offline_statistics_body =>
+      'Connect to the internet to see your statistics.';
+
+  @override
+  String get statistics_show_all_routes => 'Show all routes';
+
+  @override
+  String statistics_without_route(num n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n activities without a route',
+      one: '1 activity without a route',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get statistics_by_month => 'By month';
+
+  @override
+  String get statistics_by_year => 'By year';
+
+  @override
+  String get statistics_by_category => 'By category';
+
+  @override
+  String get statistics_no_category => 'No category';
+
+  @override
+  String get spoken_start => 'Let\'s go';
+
+  @override
+  String get spoken_arrival => 'Trail completed';
 }

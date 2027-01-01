@@ -106,6 +106,14 @@ class AppLocalizationsDe extends AppLocalizations {
       'Diese Route und ihre Änderungen verwerfen?';
 
   @override
+  String get discard_trail_changes_confirm =>
+      'Deine Änderungen an dieser Route verwerfen?';
+
+  @override
+  String get discard_draft_changes_confirm =>
+      'Deine Änderungen verwerfen? Die Aufnahme bleibt als Entwurf in deiner Bibliothek.';
+
+  @override
   String card(num n) {
     String _temp0 = intl.Intl.pluralLogic(
       n,
@@ -281,10 +289,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get email => 'E-Mail';
 
   @override
-  String get email_not_unique => 'Diese Email_Adresse wird bereits verwendet';
+  String get email_not_unique => 'Diese E-Mail-Adresse wird bereits verwendet.';
 
   @override
-  String get email_updated => 'E_Mail aktualisiert';
+  String get email_updated => 'E-Mail aktualisiert';
 
   @override
   String get error_deleting_trail => 'Fehler beim Löschen der Route';
@@ -1327,6 +1335,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get blockquote => 'Zitat';
 
   @override
+  String library_drafts(int n) {
+    return 'Entwürfe ($n)';
+  }
+
+  @override
+  String get library_empty_drafts_search_body =>
+      'Versuche einen anderen Suchbegriff.';
+
+  @override
+  String get library_downloads => 'Heruntergeladen';
+
+  @override
   String get library => 'Bibliothek';
 
   @override
@@ -1392,7 +1412,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get regions_vector_tile_title => 'Vektor';
 
   @override
-  String get regions_dem_tile_title => 'Höhenandaten';
+  String get regions_dem_tile_title => 'Höhendaten';
 
   @override
   String get regions_download_failed => 'Download fehlgeschlagen';
@@ -1481,7 +1501,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Alle letzten Suchanfragen entfernen?';
 
   @override
-  String get destination => 'Destination';
+  String get destination => 'Ziel';
 
   @override
   String get show_track => 'Show track';
@@ -1839,4 +1859,251 @@ class AppLocalizationsDe extends AppLocalizations {
   String selected_of_total(int selected, int total) {
     return '$selected von $total ausgewählt';
   }
+
+  @override
+  String get take_photo => 'Foto aufnehmen';
+
+  @override
+  String get photo_waypoint_failed =>
+      'Das Foto konnte nicht hinzugefügt werden.';
+
+  @override
+  String get camera_unavailable =>
+      'Die Kamera konnte nicht geöffnet werden. Prüfe die Kameraberechtigung in den Einstellungen.';
+
+  @override
+  String exit_deletes_photos(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Beim Beenden ohne Speichern werden deine $count aufgenommenen Fotos gelöscht.',
+      one: 'Beim Beenden ohne Speichern wird dein aufgenommenes Foto gelöscht.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get navigation => 'Navigation';
+
+  @override
+  String get off_route_title => 'Du hast die Route verlassen';
+
+  @override
+  String off_route_distance(String distance) {
+    return 'Die Route ist $distance entfernt';
+  }
+
+  @override
+  String get off_route_alert => 'Warnung abseits der Route';
+
+  @override
+  String get off_route_alert_description =>
+      'Vibriert und zeigt eine Meldung, wenn du während der Navigation die Route verlässt.';
+
+  @override
+  String get arrival_alert => 'Hinweis bei Ankunft';
+
+  @override
+  String get arrival_alert_description =>
+      'Vibriert und zeigt eine Meldung, wenn du während der Navigation das Ende der Route erreichst.';
+
+  @override
+  String get distance_to_end => 'Bis zum Ziel';
+
+  @override
+  String get maneuver_start => 'Der Route folgen';
+
+  @override
+  String get maneuver_straight => 'Geradeaus weiter';
+
+  @override
+  String get maneuver_slight_right => 'Leicht rechts abbiegen';
+
+  @override
+  String get maneuver_right => 'Rechts abbiegen';
+
+  @override
+  String get maneuver_sharp_right => 'Scharf rechts abbiegen';
+
+  @override
+  String get maneuver_u_turn => 'Umkehren';
+
+  @override
+  String get maneuver_sharp_left => 'Scharf links abbiegen';
+
+  @override
+  String get maneuver_left => 'Links abbiegen';
+
+  @override
+  String get maneuver_slight_left => 'Leicht links abbiegen';
+
+  @override
+  String get maneuver_ramp_right => 'Rechts auf die Auffahrt';
+
+  @override
+  String get maneuver_ramp_left => 'Links auf die Auffahrt';
+
+  @override
+  String get maneuver_exit_right => 'Ausfahrt rechts nehmen';
+
+  @override
+  String get maneuver_exit_left => 'Ausfahrt links nehmen';
+
+  @override
+  String get maneuver_keep_right => 'Rechts halten';
+
+  @override
+  String get maneuver_keep_left => 'Links halten';
+
+  @override
+  String get maneuver_enter_roundabout => 'In den Kreisverkehr einfahren';
+
+  @override
+  String get maneuver_exit_roundabout => 'Kreisverkehr verlassen';
+
+  @override
+  String get maneuver_ferry => 'Fähre nehmen';
+
+  @override
+  String get maneuver_leave_ferry => 'Fähre verlassen';
+
+  @override
+  String get maneuver_merge_right => 'Rechts einordnen';
+
+  @override
+  String get maneuver_merge_left => 'Links einordnen';
+
+  @override
+  String get turn_cues => 'Abbiegehinweise';
+
+  @override
+  String get turn_cues_description =>
+      'Vibriert und zeigt eine Meldung kurz vor dem Abbiegen während der Navigation.';
+
+  @override
+  String turn_cue_then(String distance, String instruction) {
+    return 'Nach weiteren $distance: $instruction';
+  }
+
+  @override
+  String spoken_turn_meters(int count, String instruction) {
+    return 'In $count Metern: $instruction';
+  }
+
+  @override
+  String spoken_turn_feet(int count, String instruction) {
+    return 'In $count Fuß: $instruction';
+  }
+
+  @override
+  String spoken_then_meters(int count, String instruction) {
+    return 'Dann nach $count Metern: $instruction';
+  }
+
+  @override
+  String spoken_then_feet(int count, String instruction) {
+    return 'Dann nach $count Fuß: $instruction';
+  }
+
+  @override
+  String get spoken_instructions => 'Sprachansagen';
+
+  @override
+  String get spoken_instructions_description =>
+      'Sagt während der Navigation jede Abbiegung an und meldet, wenn du die Route verlässt. Andere Töne werden dabei leiser.';
+
+  @override
+  String get spoken_instructions_no_voice =>
+      'Auf deinem Gerät fehlt eine Offline-Stimme für die Ansagen. Stattdessen vibriert es oder zeigt eine Meldung.';
+
+  @override
+  String get mute_voice => 'Stimme stummschalten';
+
+  @override
+  String get unmute_voice => 'Stimme einschalten';
+
+  @override
+  String get statistics => 'Statistics';
+
+  @override
+  String get statistics_activities => 'Activities';
+
+  @override
+  String statistics_activity_count(num n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n activities',
+      one: '1 activity',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get statistics_all_categories => 'All categories';
+
+  @override
+  String get statistics_all_time => 'All time';
+
+  @override
+  String get statistics_period => 'Period';
+
+  @override
+  String get statistics_empty_title => 'Nothing counted yet';
+
+  @override
+  String get statistics_empty_body =>
+      'An activity counts once you mark its trail as completed or add a summit log. Recorded trails count on the day of the recording.';
+
+  @override
+  String get statistics_empty_action => 'Trails not completed';
+
+  @override
+  String get statistics_no_match_title => 'No activities here';
+
+  @override
+  String get statistics_no_match_body => 'Try another year or category.';
+
+  @override
+  String get statistics_show_all_categories => 'Show all categories';
+
+  @override
+  String get statistics_trail_unavailable => 'Trail not available';
+
+  @override
+  String get offline_statistics_body =>
+      'Connect to the internet to see your statistics.';
+
+  @override
+  String get statistics_show_all_routes => 'Show all routes';
+
+  @override
+  String statistics_without_route(num n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n activities without a route',
+      one: '1 activity without a route',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get statistics_by_month => 'By month';
+
+  @override
+  String get statistics_by_year => 'By year';
+
+  @override
+  String get statistics_by_category => 'By category';
+
+  @override
+  String get statistics_no_category => 'No category';
+
+  @override
+  String get spoken_start => 'Los geht\'s';
+
+  @override
+  String get spoken_arrival => 'Route geschafft';
 }

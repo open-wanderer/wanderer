@@ -648,7 +648,7 @@
     },
     {
       "id": "8:5734302023385580278",
-      "lastPropertyId": "9:682150364037804139",
+      "lastPropertyId": "13:9137186211726295646",
       "name": "LocalSettingsEntity",
       "properties": [
         {
@@ -691,6 +691,26 @@
           "id": "9:682150364037804139",
           "name": "recentServersJson",
           "type": 9
+        },
+        {
+          "id": "10:8425962685774700407",
+          "name": "offRouteAlertDisabled",
+          "type": 1
+        },
+        {
+          "id": "11:5921152306843345119",
+          "name": "arrivalAlertDisabled",
+          "type": 1
+        },
+        {
+          "id": "12:2260643603070890688",
+          "name": "turnCuesEnabled",
+          "type": 1
+        },
+        {
+          "id": "13:9137186211726295646",
+          "name": "spokenInstructionsEnabled",
+          "type": 1
         }
       ],
       "relations": []
@@ -755,7 +775,7 @@
     },
     {
       "id": "10:8580051984298238879",
-      "lastPropertyId": "19:8065206108951194476",
+      "lastPropertyId": "27:257809950415396752",
       "name": "ActiveNavigationEntity",
       "properties": [
         {
@@ -840,6 +860,46 @@
           "id": "19:8065206108951194476",
           "name": "navResponseJson",
           "type": 9
+        },
+        {
+          "id": "20:137538877696623365",
+          "name": "draftLocalId",
+          "type": 9
+        },
+        {
+          "id": "21:1572602320965940570",
+          "name": "waypointsJson",
+          "type": 9
+        },
+        {
+          "id": "22:4967808468184309934",
+          "name": "pendingPhotoLat",
+          "type": 8
+        },
+        {
+          "id": "23:6566834313877088163",
+          "name": "pendingPhotoLon",
+          "type": 8
+        },
+        {
+          "id": "24:3923688968662636770",
+          "name": "segmentStarts",
+          "type": 27
+        },
+        {
+          "id": "25:2120537616779762842",
+          "name": "arrivalDismissed",
+          "type": 1
+        },
+        {
+          "id": "26:4778543491733033449",
+          "name": "lastCuedManeuverIndex",
+          "type": 6
+        },
+        {
+          "id": "27:257809950415396752",
+          "name": "voiceMuted",
+          "type": 1
         }
       ],
       "relations": []

@@ -16,11 +16,13 @@ import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/foreground_position_stream_provider.dart';
+import 'package:wanderer/provider/local_settings_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
 import 'package:wanderer/provider/toast_provider.dart';
 import 'package:wanderer/provider/trail/subcategory_provider.dart';
 import 'package:wanderer/store/current_account.dart';
 import 'package:wanderer/util/gpx/gpx.dart';
+import 'package:wanderer/util/language_tag.dart';
 import 'package:wanderer/services/tracelet_position_source.dart';
 import 'package:wanderer/util/route/valhalla.dart';
 
@@ -213,7 +215,11 @@ Future<void> launchNavigation({
     final api = ref.read(apiProvider);
     final res = await api.post(
       '/valhalla/navigate',
-      data: {'shape': shape, 'costing': costing},
+      data: navigateRequest(
+        shape: shape,
+        costing: costing,
+        appLanguage: appLanguage(ref.read(localeProvider)),
+      ),
     );
 
     final response = NavigateResponse.fromJson(

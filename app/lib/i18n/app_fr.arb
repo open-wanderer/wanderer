@@ -1,34 +1,33 @@
 {
-  "@@locale": "fr",
   "about": "Informations",
   "@about": {
     "description": "Standalone heading used in three places: the 'About' tab on the trail detail panel (about the trail), prefixed to a username as 'About <username>' on the account screen, and the settings entry and title of the screen about the app itself. Needs to read as a section heading in all of them."
   },
-  "about_changelog": "What's new",
+  "about_changelog": "Nouveautés",
   "@about_changelog": {
     "description": "About screen: link to the wanderer changelog website."
   },
-  "about_discord_subtitle": "Chat with the community",
+  "about_discord_subtitle": "Discuter avec la communauté",
   "@about_discord_subtitle": {
     "description": "About screen: subtitle under the 'Discord' link."
   },
-  "about_github_subtitle": "Source code, issues and contributions",
+  "about_github_subtitle": "Code source, tickets et contributions",
   "@about_github_subtitle": {
     "description": "About screen: subtitle under the 'GitHub' link."
   },
-  "about_license": "License",
+  "about_license": "Licence",
   "@about_license": {
     "description": "About screen: link to wanderer's own license on GitHub. Singular, as opposed to 'about_licenses' (the libraries' licenses)."
   },
-  "about_licenses": "Open source licenses",
+  "about_licenses": "Licences open source",
   "@about_licenses": {
     "description": "About screen: opens the list of licenses of the libraries the app uses."
   },
-  "about_privacy_policy": "Privacy policy",
+  "about_privacy_policy": "Politique de confidentialité",
   "@about_privacy_policy": {
     "description": "About screen: link to the privacy policy website."
   },
-  "about_report_bug": "Report a bug",
+  "about_report_bug": "Signaler un bug",
   "@about_report_bug": {
     "description": "About screen: opens the app bug report form on GitHub."
   },
@@ -41,17 +40,18 @@
       }
     }
   },
-  "appearance": "Appearance",
-  "account": "Account",
+  "appearance": "Apparence",
+  "account": "Compte",
   "account_delete_confirm": "Vous êtes sur le point de supprimer votre compte. Tous vos itinéraires seront également supprimés. Voulez-vous continuer ?",
   "account_privacy": "Protection de la vie privée",
   "add_bio": "Ajouter une description",
+  "bio_saved_successfully": "Bio saved successfully",
   "add_waypoint": "Ajouter un point de passage",
   "after": "Après",
   "@after": {
     "description": "Used two ways. (1) Label above the date picker that filters for trails dated after the chosen day. (2) Prefixed to a distance on the waypoint sheet as 'After 2.4 km', meaning how far along the trail the waypoint sits. Pick wording that works for both a date and a distance."
   },
-  "all": "All",
+  "all": "Tout",
   "@all": {
     "description": "Filter chip in global search meaning 'all result categories' (trails, lists, places and users together), as opposed to one specific category."
   },
@@ -61,9 +61,9 @@
     "description": "Noun. Heading and input placeholder for the filter that narrows trails to a specific author's username."
   },
   "average_speed": "Vitesse Moy.",
-  "background_location_body": "wanderer collects location data in the background so your trail keeps recording when the screen is off or the app is closed. Your recorded track stays on your device until you choose to save the trail.\n\nAndroid only offers this in system settings: open Permissions → Location and choose \"Allow all the time\".",
-  "background_location_confirm": "Open settings",
-  "background_location_title": "Keep recording in the background",
+  "background_location_body": "wanderer collecte des données de localisation en arrière-plan afin de poursuivre l'enregistrement de votre itinéraire lorsque l'écran est éteint ou que l'application est fermée. La trace enregistrée reste sur votre appareil jusqu'à ce que vous choisissiez d'enregistrer l'itinéraire.\n\nAndroid ne propose cette option que dans les paramètres système : ouvrez Autorisations → Position et choisissez « Toujours autoriser ».",
+  "background_location_confirm": "Ouvrir les paramètres",
+  "background_location_title": "Poursuivre l'enregistrement en arrière-plan",
   "basic_info": "Informations de base",
   "before": "Avant le",
   "@before": {
@@ -74,8 +74,8 @@
     "description": "Byline preposition, rendered lowercase and immediately followed by a username: 'by alice'. Appears on trail cards, list cards and summit log entries. Not the standalone word 'by' in any other sense."
   },
   "cancel": "Annuler",
-  "discard": "Discard",
-  "discard_trail_confirm": "Discard this trail and its changes?",
+  "discard": "Abandonner",
+  "discard_trail_confirm": "Abandonner cet itinéraire et ses modifications ?",
   "card": "{n, plural, =1 {Tuile} other {Tuiles}}",
   "@card": {
     "placeholders": {
@@ -89,7 +89,7 @@
   "category": "Catégorie",
   "change_email": "Changer d'email",
   "change_password": "Changer de mot de passe",
-  "clear_all": "Cacher tous",
+  "clear_all": "Tout effacer",
   "close": "Fermer",
   "comment": "{n, plural, =1 {Commentaire} other {Commentaires}}",
   "@comment": {
@@ -103,11 +103,11 @@
   "completed": "Terminé",
   "completion_status": "Statut",
   "confirm_deletion": "Confirmer la suppression",
-  "couldnt_start_navigation": "Couldn't start navigation. Check your connection and try again.",
-  "location_services_disabled": "Location services are disabled. Please enable GPS to use navigation.",
-  "location_permission_denied": "Location permission is required for navigation.",
-  "location_permission_permanently_denied": "Location permission is permanently denied. Please enable it in Settings.",
-  "location_unavailable": "Unable to determine your location. Please try again.",
+  "couldnt_start_navigation": "Impossible de lancer la navigation. Vérifiez votre connexion et réessayez.",
+  "location_services_disabled": "Les services de localisation sont désactivés. Activez le GPS pour utiliser la navigation.",
+  "location_permission_denied": "L'autorisation de localisation est requise pour la navigation.",
+  "location_permission_permanently_denied": "L'autorisation de localisation est refusée définitivement. Activez-la dans les paramètres.",
+  "location_unavailable": "Impossible de déterminer votre position. Veuillez réessayer.",
   "copy_link": "Copier le lien",
   "create_waypoint": "Créer un point de passage",
   "creation_date": "Date de création",
@@ -118,26 +118,26 @@
     "description": "Noun. Used as a sort option ('sort trails by date'), as the heading of the date-range filter sheet, and as the label of the date field in the trail form. A single neutral noun is needed for all three."
   },
   "delete": "Supprimer",
-  "not_now": "Not now",
-  "open": "Open",
+  "not_now": "Pas maintenant",
+  "open": "Ouvrir",
   "@open": {
     "description": "Verb. Menu action that opens a downloaded trail from the library. Not the adjective 'open' and not the opposite of 'closed'."
   },
   "delete_account": "Supprimer le compte",
   "delete_trail_confirm": "Voulez-vous vraiment supprimer cet itinéraire ? Cette action ne peut être annulée.",
-  "delete_blocked_while_uploading": "This trail is uploading right now. Wait for the upload to finish, then try again.",
-  "delete_unsynced_trail_confirm": "Delete this trail? It hasn't been uploaded yet, so this can't be undone.",
-  "delete_needs_connection": "This trail is already on the server. Connect to the internet to delete it.",
+  "delete_blocked_while_uploading": "Cet itinéraire est en cours d'envoi. Attendez la fin de l'envoi, puis réessayez.",
+  "delete_unsynced_trail_confirm": "Supprimer cet itinéraire ? Il n'a pas encore été envoyé, cette action est donc irréversible.",
+  "delete_needs_connection": "Cet itinéraire est déjà sur le serveur. Connectez-vous à Internet pour le supprimer.",
   "description": "Description",
   "difficult": "Difficile",
   "difficulty": "Difficulté",
-  "directions": "Directions",
+  "directions": "S'y rendre",
   "distance": "Distance",
   "download": "Télécharger",
   "duration": "Durée",
   "easy": "Facile",
-  "edit": "Editer",
-  "edit_needs_connection": "Editing works on the server copy of this trail. Connect to the internet to edit it.",
+  "edit": "Modifier",
+  "edit_needs_connection": "La modification porte sur la copie de cet itinéraire présente sur le serveur. Connectez-vous à Internet pour le modifier.",
   "edit_waypoint": "Éditer le point de passage",
   "edited": "modifié",
   "@edited": {
@@ -145,32 +145,64 @@
   },
   "elevation_gain": "Dénivelé positif",
   "elevation_loss": "Dénivelé négatif",
-  "elevation_profile": "Elevation Profile",
-  "email": "Email",
-  "email_not_unique": "This email address is already in use.",
+  "elevation_no_terrain_data": "Aucune donnée de terrain exploitable pour cette trace. Rien n'a été modifié.",
+  "@elevation_no_terrain_data": {
+    "description": "Toast after choosing 'Update elevation with terrain data' from the trail or summit log menu when the server has no terrain data for the track. The correction was refused and nothing was changed."
+  },
+  "elevation_profile": "Profil altimétrique",
+  "elevation_update_failed": "L'altitude n'a pas pu être mise à jour. Rien n'a été modifié.",
+  "@elevation_update_failed": {
+    "description": "Toast when changing the elevation of a trail or summit log from its menu failed for any reason other than missing terrain data. Nothing was changed."
+  },
+  "elevation_updated": "Altitude mise à jour",
+  "@elevation_updated": {
+    "description": "Success toast after the trail or summit log menu switched the stored elevation gain and loss to terrain data or back to the file's heights."
+  },
+  "email": "E-mail",
+  "email_not_unique": "Cette adresse e-mail est déjà utilisée.",
   "email_updated": "Adresse mail mise à jour",
-  "error_deleting_trail": "Error deleting trail",
+  "error_deleting_trail": "Erreur lors de la suppression de l'itinéraire",
   "error_reading_file": "Erreur de lecture du fichier",
-  "error_saving_settings": "Error saving settings",
+  "error_saving_settings": "Erreur lors de l'enregistrement des paramètres",
   "error_saving_trail": "Erreur lors de l'enregistrement de l'itinéraire",
   "error_updating_password": "Erreur lors de la mise à jour du mot de passe",
   "explore": "Explorer",
-  "exit_navigation": "Exit",
-  "stop_navigation_confirm": "Stop navigation and return to the trail?",
+  "exit_navigation": "Quitter",
+  "stop_navigation_confirm": "Arrêter la navigation et revenir à l'itinéraire ?",
   "stop_recording": "Arrêter l'enregistrement",
   "stop_recording_confirm": "Arrêter l'enregistrement ?",
-  "search_this_area": "Search this area",
+  "search_this_area": "Rechercher dans cette zone",
+  "filter_category_deselect_hint": "Appuyez et maintenez pour désélectionner une catégorie",
+  "@filter_category_deselect_hint": {
+    "description": "Hint above the category chips on the trail filter screen. A long press removes a category from the selection."
+  },
   "filter_tags": "Filtrer par étiquettes",
-  "filter_trails": "Filter trails",
+  "filter_trails": "Filtrer les itinéraires",
   "finish": "Arrivée",
   "@finish": {
     "description": "Used two ways. (1) Noun: label of the last row in the trail's waypoint timeline, marking the end of the trail. (2) Tooltip on the route planner's confirm action, meaning 'finish planning this route'. Prefer wording that carries both, or the noun sense if it must be one."
   },
-  "finish_disabled_hint": "Add at least 2 anchors to finish your route.",
+  "finish_disabled_hint": "Ajoutez au moins 2 points d'ancrage pour terminer votre itinéraire.",
   "follow": "Suivre",
   "followers": "Abonné(e)s",
   "following": "Abonnements",
   "from_photos": "Depuis les photos",
+  "gpx_error_malformed": "Le fichier GPX n'a pas pu être lu.",
+  "@gpx_error_malformed": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_malformed code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_too_complex": "La trace GPX est trop complexe pour être traitée.",
+  "@gpx_error_too_complex": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_too_complex code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_too_large": "Le fichier GPX est trop volumineux.",
+  "@gpx_error_too_large": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_too_large code, for example while importing a file or saving a trail."
+  },
+  "gpx_error_truncated": "Le fichier GPX est incomplet. Exportez-le à nouveau, puis réessayez.",
+  "@gpx_error_truncated": {
+    "description": "Shown when the server rejects a GPX file with the validation_gpx_truncated code, for example while importing a file or saving a trail."
+  },
   "help": "Aide",
   "hiking": "Randonnée",
   "home": "Accueil",
@@ -198,11 +230,11 @@
     }
   },
   "location": "Localisation",
-  "locations": "Locations",
-  "center_on_my_location": "Center on my location",
+  "locations": "Lieux",
+  "center_on_my_location": "Centrer sur ma position",
   "location_tracking_notification_title": "wanderer",
-  "location_tracking_notification_text": "Recording your trail",
-  "location_tracking_notification_text_navigating": "Navigating {trail}",
+  "location_tracking_notification_text": "Enregistrement de votre itinéraire",
+  "location_tracking_notification_text_navigating": "Navigation sur {trail}",
   "@location_tracking_notification_text_navigating": {
     "placeholders": {
       "trail": {
@@ -210,6 +242,26 @@
       }
     }
   },
+  "forgot_password": "Forgot your password?",
+  "forgot_password_text": "We will send a link to your email address that lets you set a new password.",
+  "forgot_password_send": "Send link",
+  "forgot_password_error": "The email could not be requested. Check your connection and try again.",
+  "forgot_password_sent_title": "Check your inbox",
+  "forgot_password_sent_text": "If there is an account for {email} on {server}, you will get an email shortly. Open the link in it to set a new password, then log in here.",
+  "@forgot_password_sent_text": {
+    "description": "Shown after requesting a password reset. The server does not reveal whether the account exists, so this must not claim that an email was sent.",
+    "placeholders": {
+      "email": {
+        "type": "String"
+      },
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "forgot_password_sent_hint": "Nothing arrived? Check your spam folder. If it is not there either, ask the administrator of your server.",
+  "forgot_password_other_address": "Use another address",
+  "back_to_login": "Back to login",
   "login": "Connexion",
   "logout": "Déconnexion",
   "longitude": "Longitude",
@@ -217,7 +269,7 @@
   "metric": "Métrique",
   "moderate": "Moyenne",
   "my_account": "Mon profil",
-  "in_distance": "in {distance}",
+  "in_distance": "dans {distance}",
   "@in_distance": {
     "placeholders": {
       "distance": {
@@ -229,27 +281,31 @@
   "@name": {
     "description": "Noun. Used as a sort option ('sort by name') and as the label of the trail name field in the trail form."
   },
-  "navigate": "Navigate",
+  "navigate": "Naviguer",
   "new_password": "Nouveau mot de passe",
   "new_password_success": "Le nouveau mot de passe a été enregistré",
   "new_trail": "Nouvel itinéraire",
-  "trail_source_planner": "Open trail planner",
-  "trail_source_planner_description": "Draw a new route on the map, waypoint by waypoint.",
-  "trail_source_record": "Record trail",
-  "trail_source_record_description": "Track your live coordinates and log your journey in real-time.",
-  "trail_source_import": "Import file",
-  "trail_source_import_description": "Upload GPX, KML, KMZ, TCX or FIT files directly from your device storage.",
-  "trail_source_import_error": "Could not import file",
-  "trail_source_offline_import_error": "Only GPX files can be imported offline",
+  "trail_source_planner": "Ouvrir le planificateur d'itinéraires",
+  "trail_source_planner_description": "Tracez un nouvel itinéraire sur la carte, point par point.",
+  "trail_source_record": "Enregistrer un itinéraire",
+  "trail_source_record_description": "Suivez votre position en direct et enregistrez votre parcours en temps réel.",
+  "trail_source_import": "Importer un fichier",
+  "trail_source_import_description": "Importez des fichiers GPX, KML, KMZ, TCX ou FIT directement depuis le stockage de votre appareil.",
+  "trail_source_import_error": "Impossible d'importer le fichier",
+  "trail_source_offline_import_error": "Seuls les fichiers GPX peuvent être importés hors ligne",
   "@trail_source_offline_import_error": {
     "description": "Shown when the user picks a non-GPX file for import while offline. Names the formats that need a connection and points at GPX as the offline-capable alternative."
   },
   "no_comments_so_far": "Aucun commentaire pour l'instant",
   "no_data": "Pas de données",
   "no_description_for_now": "Pas de description pour le moment",
+  "no_difficulty": "Non précisée",
+  "@no_difficulty": {
+    "description": "Option in the trail editor to leave a trail ungraded and in difficulty filters to include ungraded trails."
+  },
   "no_gps_data_in_image": "Aucune donnée GPS dans l'image",
   "no_preference": "Tout afficher",
-  "no_trails_found": "No trails found",
+  "no_trails_found": "Aucun itinéraire trouvé",
   "not_completed": "Non terminés",
   "notifications": "Notifications",
   "only_me": "Seulement moi",
@@ -257,18 +313,18 @@
   "@or": {
     "description": "Divider word between the email login form and the OAuth provider buttons on the login screen."
   },
-  "own_trails_empty_body": "Trails you record or save offline appear here, and upload automatically once you're back online.",
-  "own_trails_empty_title": "Nothing saved yet",
-  "own_trails_offline_banner": "Offline — showing only trails on this device.",
-  "trails_on_device": "Trails (on device)",
+  "own_trails_empty_body": "Les itinéraires que vous enregistrez ou sauvegardez hors ligne apparaissent ici et sont envoyés automatiquement dès que vous êtes de nouveau en ligne.",
+  "own_trails_empty_title": "Rien d'enregistré pour l'instant",
+  "own_trails_offline_banner": "Hors ligne : seuls les itinéraires présents sur cet appareil sont affichés.",
+  "trails_on_device": "Itinéraires (sur l'appareil)",
   "@trails_on_device": {
     "description": "Label of the profile trail count card when the count comes from local storage (unsynced captures plus downloaded trails) because the device is offline."
   },
   "pause": "Pause",
   "password": "Mot de passe",
   "password_confirm": "Confirmer le mot de passe",
-  "passwords_must_match": "Les mots de passes doivent être identiques",
-  "photo_copy_failed_toast": "{count, plural, =1 {Trail saved, but 1 photo couldn't be saved.} other {Trail saved, but {count} photos couldn't be saved.}}",
+  "passwords_must_match": "Les mots de passe doivent être identiques",
+  "photo_copy_failed_toast": "{count, plural, =1 {Itinéraire enregistré, mais 1 photo n'a pas pu l'être.} other {Itinéraire enregistré, mais {count} photos n'ont pas pu l'être.}}",
   "@photo_copy_failed_toast": {
     "placeholders": {
       "count": {
@@ -277,8 +333,8 @@
       }
     }
   },
-  "photos": "Photos",
-  "photos_skipped_no_gps": "{count, plural, =1 {1 photo skipped — no GPS data} other {{count} photos skipped — no GPS data}}",
+  "photos": "Photos et vidéos",
+  "photos_skipped_no_gps": "{count, plural, =1 {1 photo ignorée : aucune donnée GPS} other {{count} photos ignorées : aucune donnée GPS}}",
   "@photos_skipped_no_gps": {
     "placeholders": {
       "count": {
@@ -289,17 +345,17 @@
   },
   "privacy": "Confidentialité",
   "private": "Privé",
-  "profile": "Profile",
-  "public": "Publique",
-  "reached_end_of_trail": "You've reached the end of the trail.",
+  "profile": "Profil",
+  "public": "Public",
+  "reached_end_of_trail": "Vous avez atteint la fin de l'itinéraire.",
   "register": "Créer un compte",
-  "reorder_photos_hint": "Long-press and drag to reorder photos.",
+  "reorder_photos_hint": "Appuyez longuement et faites glisser pour réorganiser les photos.",
   "reset": "Réinitialiser",
   "@reset": {
     "description": "Verb. Button that clears every active filter back to its default. Not 'restart' and not 'reset password'."
   },
-  "resume": "Resume",
-  "resume_navigation_prompt": "Resume navigation on {trail}?",
+  "resume": "Reprendre",
+  "resume_navigation_prompt": "Reprendre la navigation sur {trail} ?",
   "@resume_navigation_prompt": {
     "placeholders": {
       "trail": {
@@ -317,24 +373,29 @@
       }
     }
   },
-  "follow_roads": "Follow roads",
-  "follow_roads_description": "Snap the recorded path to the nearest roads and trails.",
-  "recalculate_heights": "Recalculate heights",
-  "recalculate_heights_description": "Replace recorded GPS elevation with more accurate values from the map.",
+  "follow_roads": "Suivre les routes",
+  "follow_roads_description": "Aligner la trace enregistrée sur les routes et sentiers les plus proches.",
+  "follow_roads_saved_description": "Snap the saved track to the nearest roads and trails. Its elevation is replaced with values from the map.",
+  "recalculate_heights": "Recalculer les altitudes",
+  "recalculate_heights_description": "Remplacer les altitudes GPS enregistrées par des valeurs plus précises issues de la carte.",
+  "recalculate_heights_on_upload": "The server replaces the elevation with values from the map when the trail is uploaded.",
+  "recalculate_heights_follow_roads": "Always on with Follow roads: snapped points have no elevation of their own.",
+  "trail_saved_elevation_failed": "Trail saved, but the elevation could not be updated.",
+  "track_transform_failed": "Impossible d'ajuster la trace. Vérifiez votre connexion et réessayez.",
   "save": "Sauvegarder",
-  "save_track": "Save track",
-  "search": "Search",
-  "search_for_trails_places": "Chercher un itinéraire ou un lieu",
-  "select_date": "Select date",
+  "save_track": "Enregistrer la trace",
+  "search": "Rechercher",
+  "search_for_trails_places": "Rechercher un itinéraire, une liste ou un lieu",
+  "select_date": "Sélectionner une date",
   "settings": "Paramètres",
   "settings_notification_comment_mention": "Quelqu’un vous a mentionné dans un commentaire",
-  "settings_notification_list_share": "Quelqu'un à partagé une liste avec vous",
+  "settings_notification_list_share": "Quelqu'un a partagé une liste avec vous",
   "settings_notification_new_follower": "Vous avez un nouvel abonné",
-  "settings_notification_summit_log_create": "Quelqu'un a créé un journal de sommet sur votre chemin",
-  "settings_notification_summit_log_mention": "Quelqu’un vous a mentionné dans un journal de sommet",
+  "settings_notification_summit_log_create": "Quelqu'un a créé un compte rendu de sortie sur votre itinéraire",
+  "settings_notification_summit_log_mention": "Quelqu’un vous a mentionné dans un compte rendu de sortie",
   "settings_notification_trail_comment": "Quelqu'un a commenté votre itinéraire",
-  "settings_notification_trail_like": "Somone liked your trail",
-  "settings_notification_trail_mention": "Quelqu’un vous a mentionné dans un chemin",
+  "settings_notification_trail_like": "Quelqu'un a aimé votre itinéraire",
+  "settings_notification_trail_mention": "Quelqu’un vous a mentionné dans un itinéraire",
   "settings_notification_trail_share": "Quelqu'un a partagé un itinéraire avec vous",
   "settings_privacy_account_private": "Vous seul pouvez voir votre profil. Vous n'apparaîtrez pas dans les résultats de recherche. Les autres utilisateurs ne pourront pas vous suivre ni partager d'itinéraire avec vous. Vous pourrez tout de même publier des itinéraires ou des listes.",
   "settings_privacy_account_public": "Tout le monde peut voir votre profil. Vous apparaîtrez dans les résultats de recherche. Les autres utilisateurs pourront vous suivre et partager des itinéraires avec vous.",
@@ -348,8 +409,12 @@
   "@shared": {
     "description": "Adjective. Filter toggle that narrows the list to trails other users have shared with you."
   },
+  "shortcut_new_trail": "Nouvel itinéraire",
+  "@shortcut_new_trail": {
+    "description": "App shortcut shown when long-pressing the app icon on the home screen (Android) or Home Screen (iOS); opens the screen to plan, record or import a new trail. Keep it short: launchers truncate shortcut labels after about 10 to 25 characters."
+  },
   "show_on_map": "Voir sur la carte",
-  "signout_unsynced_warning": "{count, plural, =1 {You have 1 trail not uploaded yet. Signing out won't delete it — it'll be here when you sign back in — but it won't upload until then.} other {You have {count} trails not uploaded yet. Signing out won't delete them — they'll be here when you sign back in — but they won't upload until then.}}",
+  "signout_unsynced_warning": "{count, plural, =1 {Vous avez 1 itinéraire pas encore envoyé. La déconnexion ne le supprimera pas : vous le retrouverez à votre prochaine connexion, mais il ne sera pas envoyé d'ici là.} other {Vous avez {count} itinéraires pas encore envoyés. La déconnexion ne les supprimera pas : vous les retrouverez à votre prochaine connexion, mais ils ne seront pas envoyés d'ici là.}}",
   "@signout_unsynced_warning": {
     "placeholders": {
       "count": {
@@ -375,27 +440,27 @@
   "@subcategories": {
     "description": "Label for the subcategories filter section"
   },
-  "summit_book": "Liste des ascensions",
-  "sync_discard_draft_confirm": "Delete this recording? It hasn't been uploaded anywhere.",
-  "sync_draft": "Draft",
-  "sync_failed": "Upload failed · Tap to retry",
-  "sync_pending": "Waiting to upload",
-  "sync_section_failed_body": "The upload didn't go through. Try again.",
-  "sync_section_pending_online_body": "Uploads automatically in a moment.",
-  "sync_section_uploading_body": "Sending this trail to your server.",
-  "sync_section_draft_body": "This recording is only on this device.",
-  "sync_section_draft_title": "Not uploaded yet",
-  "sync_section_failed_title": "Upload failed",
-  "sync_section_pending_offline_body": "Uploads when you're back online",
-  "sync_section_retry": "Retry",
-  "sync_section_upload": "Upload",
-  "sync_section_upload_now": "Upload now",
-  "sync_uploading": "Uploading…",
+  "summit_book": "Carnet de sorties",
+  "sync_discard_draft_confirm": "Souhaitez-vous supprimer cet enregistrement ? Il n'a été envoyé nulle part.",
+  "sync_draft": "Brouillon",
+  "sync_failed": "Échec de l'envoi · Appuyez pour réessayer",
+  "sync_pending": "En attente d'envoi",
+  "sync_section_failed_body": "L'envoi n'a pas abouti. Réessayez.",
+  "sync_section_pending_online_body": "Envoi automatique dans un instant.",
+  "sync_section_uploading_body": "Envoi de cet itinéraire vers votre serveur.",
+  "sync_section_draft_body": "Cet enregistrement se trouve uniquement sur cet appareil.",
+  "sync_section_draft_title": "Pas encore envoyé",
+  "sync_section_failed_title": "Échec de l'envoi",
+  "sync_section_pending_offline_body": "Envoi dès que vous serez de nouveau en ligne",
+  "sync_section_retry": "Réessayer",
+  "sync_section_upload": "Envoyer",
+  "sync_section_upload_now": "Envoyer maintenant",
+  "sync_uploading": "Envoi en cours…",
   "tags": "Étiquettes",
-  "theme_dark": "Dark",
-  "theme_light": "Light",
-  "theme_system": "Follow system",
-  "time_in_motion": "Time in Motion",
+  "theme_dark": "Sombre",
+  "theme_light": "Clair",
+  "theme_system": "Suivre le système",
+  "time_in_motion": "Temps en mouvement",
   "trail": "{n, plural, =1 {Itinéraire} other {Itinéraires}}",
   "@trail": {
     "placeholders": {
@@ -405,18 +470,22 @@
       }
     }
   },
-  "trail_saved_successfully": "Itinéraire enregistrée",
-  "trail_not_on_this_device": "This trail is no longer on this device.",
-  "trail_uploaded_reopen_to_edit": "This trail finished uploading. Re-open it from your trails to keep editing.",
-  "some_waypoints_failed_to_save": "Trail saved, but some waypoints failed to save",
+  "trail_saved_successfully": "Itinéraire enregistré",
+  "trail_not_on_this_device": "Cet itinéraire n'est plus sur cet appareil.",
+  "trail_uploaded_reopen_to_edit": "L'envoi de cet itinéraire est terminé. Rouvrez-le depuis vos itinéraires pour continuer à le modifier.",
+  "some_waypoints_failed_to_save": "Itinéraire enregistré, mais certains points de passage n'ont pas pu l'être",
   "units": "Unités",
-  "users": "Users",
+  "update_elevation_with_terrain_data": "Mettre à jour l'altitude avec les données de terrain",
+  "@update_elevation_with_terrain_data": {
+    "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards. Replaces the track's stored elevation gain and loss with values computed from terrain data."
+  },
+  "users": "Utilisateurs",
   "username": "Nom d'utilisateur",
-  "username_not_unique": "This username is already taken. Please try another.",
+  "username_not_unique": "Ce nom d'utilisateur est déjà pris. Veuillez en essayer un autre.",
   "visibilty_status": "État de visibilité",
-  "web": "Web",
+  "web": "App and web",
   "@web": {
-    "description": "Noun naming a notification delivery channel: notifications shown in the web app, as opposed to push notifications on the phone. Appears as a toggle label under each notification type."
+    "description": "Noun naming a notification delivery channel: notifications listed in the app and on the web, as opposed to those sent by email. Appears as a toggle label under each notification type."
   },
   "waypoints": "{n, plural, =1 {Point de passage} other {Points de passage}}",
   "@waypoints": {
@@ -427,14 +496,26 @@
       }
     }
   },
-  "welcome_to": "Welcome to",
+  "welcome_to": "Bienvenue sur",
   "@welcome_to": {
     "description": "Sentence fragment on the welcome screen, followed by the untranslated product name: 'Welcome to wanderer'. Keep it as a fragment; the brand name is appended in code and must not be included in the translation."
   },
   "wrong_username_or_password": "Nom d'utilisateur ou mot de passe incorrect",
-  "server_incompatible_title": "Server not supported",
-  "server_incompatible": "This server runs a version of wanderer that the app does not support. Signing in becomes possible once it is updated.",
-  "server_incompatible_version": "Server version: {version}",
+  "oauth_provider_unavailable": "Ce serveur ne propose plus ce mode de connexion.",
+  "oauth_login_rate_limited": "Trop de tentatives de connexion depuis votre réseau. Réessayez dans une minute.",
+  "oauth_login_rate_limited_seconds": "Trop de tentatives de connexion depuis votre réseau. Réessayez dans {seconds, plural, =1{1 seconde} other{{seconds} secondes}}.",
+  "@oauth_login_rate_limited_seconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "oauth_login_server_unavailable": "Le serveur est temporairement indisponible. Réessayez de vous connecter plus tard.",
+  "oauth_login_rejected": "Le serveur n'a pas pu lancer cette connexion. Réessayez, puis mettez l'application à jour si le problème persiste.",
+  "server_incompatible_title": "Serveur non pris en charge",
+  "server_incompatible": "Ce serveur utilise une version de wanderer que l'application ne prend pas en charge. La connexion sera possible une fois qu'il aura été mis à jour.",
+  "server_incompatible_version": "Version du serveur : {version}",
   "@server_incompatible_version": {
     "placeholders": {
       "version": {
@@ -442,11 +523,11 @@
       }
     }
   },
-  "server_incompatible_docs": "How to update the server",
-  "you_have_arrived": "You've arrived",
-  "settings_categories_confirm_disable_title": "Hide this category?",
-  "settings_categories_confirm_disable_subcategory_title": "Hide this subcategory?",
-  "settings_categories_confirm_disable_body": "{count} of your trails use this category. They will stay published but this filter will be hidden.",
+  "server_incompatible_docs": "Comment mettre à jour le serveur",
+  "you_have_arrived": "Vous êtes arrivé",
+  "settings_categories_confirm_disable_title": "Masquer cette catégorie ?",
+  "settings_categories_confirm_disable_subcategory_title": "Masquer cette sous-catégorie ?",
+  "settings_categories_confirm_disable_body": "{count} de vos itinéraires utilisent cette catégorie. Ils resteront publiés, mais ce filtre sera masqué.",
   "@settings_categories_confirm_disable_body": {
     "placeholders": {
       "count": {
@@ -454,34 +535,37 @@
       }
     }
   },
-  "settings_categories_confirm_view_trails": "View trails",
-  "settings_categories_confirm_disable_confirm": "Disable anyway",
-  "settings_categories_empty_title": "No subcategories",
-  "settings_categories_empty_body": "This category has no subcategories to configure.",
-  "settings_categories_reorder_hint": "Categories control which trail types you see and in what order. Turn one off to hide it as a filter — your trails stay published, they just won't appear under that category. Tap a category to manage its subcategories individually.\n\nTo change the order, press and hold a row, then drag it to a new position. The order you set here is reflected everywhere categories are shown.",
-  "something_went_wrong": "Something went wrong",
-  "technical_details": "Technical Details",
-  "link": "Link",
+  "settings_categories_confirm_view_trails": "Voir les itinéraires",
+  "settings_categories_confirm_disable_confirm": "Masquer quand même",
+  "settings_categories_empty_title": "Aucune sous-catégorie",
+  "settings_categories_empty_body": "Cette catégorie n'a aucune sous-catégorie à configurer.",
+  "settings_categories_reorder_hint": "Les catégories déterminent les types d'itinéraires que vous voyez et leur ordre. Désactivez-en une pour la masquer des filtres : vos itinéraires restent publiés, ils n'apparaîtront simplement plus sous cette catégorie. Appuyez sur une catégorie pour gérer ses sous-catégories une par une.\n\nPour changer l'ordre, appuyez longuement sur une ligne, puis faites-la glisser vers sa nouvelle position. L'ordre défini ici s'applique partout où les catégories sont affichées.",
+  "something_went_wrong": "Une erreur s'est produite",
+  "technical_details": "Détails techniques",
+  "link": "Lien",
   "url": "URL",
   "open_in_new_tab": "Ouvrir dans un nouvel onglet",
-  "remove": "Remove",
-  "remove_download_confirm_body": "This removes the downloaded copy from this device. The trail itself is not deleted — you'll need to download it again to use it offline.",
-  "apply": "Apply",
+  "remove": "Retirer",
+  "remove_download_confirm_body": "Cette action supprime la copie téléchargée sur cet appareil. L'itinéraire lui-même n'est pas supprimé : vous devrez le télécharger à nouveau pour l'utiliser hors ligne.",
+  "apply": "Appliquer",
   "@apply": {
     "description": "Verb. Confirm button in the rich text editor's link dialog — applies the entered link to the selected text."
   },
-  "add_at_least_2_anchors_hint": "Add at least 2 anchors to see the elevation profile.",
+  "add_at_least_2_anchors_hint": "Ajoutez au moins 2 points d'ancrage pour voir le profil altimétrique.",
   "reverse_direction": "Inverser la direction",
-  "delete_all": "Delete all",
-  "auto_routing": "Auto-routing",
-  "auto_routing_hint": "Automatically follow roads and paths between anchors.",
-  "travel_profile": "Travel profile",
-  "no_track_data": "No track data",
-  "available_offline": "Available offline",
-  "no_lists_found": "No lists found",
-  "search_lists": "Search lists…",
-  "search_for_a_location": "Search for a location",
-  "no_results_for_query": "No results for \"{query}\"",
+  "delete_all": "Tout supprimer",
+  "auto_routing": "Routage automatique",
+  "auto_routing_hint": "Suivre automatiquement les routes et les chemins entre les points d'ancrage.",
+  "travel_profile": "Mode de déplacement",
+  "no_elevation_data": "Aucune donnée d'altitude",
+  "@no_elevation_data": {
+    "description": "Shown in place of the elevation chart when a trail has too few points with elevation. The track itself may still exist."
+  },
+  "available_offline": "Disponible hors ligne",
+  "no_lists_found": "Aucune liste trouvée",
+  "search_lists": "Rechercher des listes…",
+  "search_for_a_location": "Rechercher un lieu",
+  "no_results_for_query": "Aucun résultat pour « {query} »",
   "@no_results_for_query": {
     "placeholders": {
       "query": {
@@ -490,36 +574,71 @@
       }
     }
   },
-  "filter": "Filter",
+  "filter": "Filtrer",
   "@filter": {
     "description": "Button label that opens the filter options for a trail collection. Verb or noun, whichever reads better as a short button."
   },
-  "no_label_yet": "No {label} yet.",
-  "@no_label_yet": {
-    "placeholders": {
-      "label": {
-        "type": "String",
-        "description": "The already-localized noun describing what's missing, e.g. 'followers' or 'following'"
-      }
-    }
-  },
-  "no_lists_yet": "No lists yet.",
-  "no_bio_yet": "No bio yet.",
-  "show_more": "Show more",
+  "no_bio_yet": "Pas encore de description.",
+  "show_more": "Afficher plus",
   "@show_more": {
     "description": "Button label that expands a truncated profile bio to its full text"
   },
-  "show_less": "Show less",
+  "show_less": "Afficher moins",
   "@show_less": {
     "description": "Button label that collapses an expanded profile bio back to its truncated form"
   },
+  "timeline": "Timeline",
+  "@timeline": {
+    "description": "Heading above the days and posts on a profile."
+  },
+  "today": "Today",
+  "@today": {
+    "description": "Heading above the timeline posts of the current day."
+  },
+  "yesterday": "Yesterday",
+  "@yesterday": {
+    "description": "Heading above the timeline posts of the day before."
+  },
+  "timeline_shared_trail": "shared a trail",
+  "@timeline_shared_trail": {
+    "description": "Follows a username in the timeline, as in: alice shared a trail."
+  },
+  "timeline_created_list": "created a list",
+  "@timeline_created_list": {
+    "description": "Follows a username in the timeline, as in: alice created a list."
+  },
+  "timeline_logged_summit": "logged a summit",
+  "@timeline_logged_summit": {
+    "description": "Follows a username in the timeline, as in: alice logged a summit."
+  },
+  "timeline_list_more": "{count} more",
+  "@timeline_list_more": {
+    "description": "Below the first trails of a list in the timeline: how many more it holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeline_end": "You're all caught up.",
+  "@timeline_end": {
+    "description": "At the end of the timeline, once every post has loaded."
+  },
+  "timeline_load_more_failed": "More posts could not be loaded.",
+  "@timeline_load_more_failed": {
+    "description": "At the end of the timeline when the next posts failed to load. A Try again button follows it."
+  },
+  "profile_about": "About",
+  "@profile_about": {
+    "description": "Heading above the bio on a profile."
+  },
   "profile_feed_empty_own": "Vous n’avez encore aucune activité.",
   "@profile_feed_empty_own": {
-    "description": "Shown under the Feed heading on your own profile when it has no activity yet. A New Trail button follows it."
+    "description": "Shown under the Timeline heading on your own profile when it has no activity yet. A New Trail button follows it."
   },
   "profile_feed_empty_other": "{username} n’a encore aucune activité.",
   "@profile_feed_empty_other": {
-    "description": "Shown under the Feed heading on another user profile when it has no activity yet.",
+    "description": "Shown under the Timeline heading on another user profile when it has no activity yet.",
     "placeholders": {
       "username": {
         "type": "String",
@@ -527,12 +646,52 @@
       }
     }
   },
-  "no_trails_yet": "No trails yet.",
-  "library_empty_title": "No downloaded trails",
-  "library_empty_body": "Trails you download are kept here so you can open them offline.",
-  "library_empty_search_body": "Try a different search term or clear your filters.",
-  "search_location": "Search location",
-  "no_servers_match_query": "No servers match \"{query}\"",
+  "find_people": "Trouver des personnes",
+  "profile_trails_empty_other_title": "Aucun itinéraire public pour l'instant",
+  "profile_trails_empty_other_body": "Les itinéraires que {username} rend publics apparaîtront ici.",
+  "@profile_trails_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "profile_lists_empty_own_title": "Aucune liste pour l'instant",
+  "profile_lists_empty_own_body": "Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.",
+  "profile_lists_empty_other_title": "Aucune liste publique pour l'instant",
+  "profile_lists_empty_other_body": "Les listes que {username} rend publiques apparaîtront ici.",
+  "@profile_lists_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "profile_following_empty_title": "Aucun abonnement pour l'instant",
+  "profile_following_empty_own_body": "Suivez des personnes pour rester au courant de leurs derniers itinéraires publics, y compris sur d'autres instances.",
+  "profile_following_empty_other_body": "Les comptes suivis par {username} apparaîtront ici.",
+  "@profile_following_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "profile_followers_empty_title": "Aucun abonné pour l'instant",
+  "profile_followers_empty_own_body": "Les personnes qui vous suivent apparaîtront ici et resteront au courant de vos derniers itinéraires publics.",
+  "profile_followers_empty_other_body": "Les personnes qui suivent {username} apparaîtront ici.",
+  "@profile_followers_empty_other_body": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "library_empty_title": "Aucun itinéraire téléchargé",
+  "library_empty_body": "Les itinéraires que vous téléchargez sont conservés ici pour que vous puissiez les ouvrir hors ligne.",
+  "library_empty_search_body": "Essayez un autre terme de recherche ou effacez vos filtres.",
+  "search_location": "Rechercher un lieu",
+  "no_servers_match_query": "Aucun serveur ne correspond à « {query} »",
   "@no_servers_match_query": {
     "placeholders": {
       "query": {
@@ -541,13 +700,17 @@
       }
     }
   },
-  "use_custom_url_instead": "Use custom URL instead",
-  "select_instance": "Select Instance",
-  "enter_server_url_hint": "Enter server URL (e.g. wanderer.to)",
-  "last_used": "Last used",
-  "community_instances": "Community instances",
-  "search_library": "Search library…",
-  "language_and_units": "{language} & {units}",
+  "use_custom_url_instead": "Utiliser plutôt une URL personnalisée",
+  "reset_elevation_data": "Réinitialiser les données d'altitude",
+  "@reset_elevation_data": {
+    "description": "Item in the three-dot menu of a trail (below 'Edit') and of the user's own summit log cards, shown once the elevation was replaced with terrain data. Resets the elevation gain and loss to the values computed from the heights recorded in the track file."
+  },
+  "select_instance": "Sélectionner une instance",
+  "enter_server_url_hint": "Saisissez l'URL du serveur (ex. : wanderer.to)",
+  "last_used": "Dernière utilisation",
+  "community_instances": "Instances de la communauté",
+  "search_library": "Rechercher dans la bibliothèque…",
+  "language_and_units": "{language} et {units}",
   "@language_and_units": {
     "placeholders": {
       "language": {
@@ -561,25 +724,26 @@
     }
   },
   "edit_route": "Modifier l'itinéraire",
-  "undo": "Undo",
-  "redo": "Redo",
-  "bold": "Bold",
-  "italic": "Italic",
-  "underline": "Underline",
-  "bullet_list": "Bullet list",
-  "ordered_list": "Ordered list",
-  "blockquote": "Blockquote",
-  "library": "Library",
-  "settings_offline_regions_title": "Offline Maps/Regions",
-  "regions_search_hint": "Search regions",
-  "regions_dem_toggle_label": "Download elevation data (DEM)",
-  "regions_dem_toggle_caption": "Adds hillshading; increases download size",
-  "regions_update_available": "Update available",
-  "regions_update_action": "Update",
-  "regions_retry": "Retry",
-  "regions_not_yet_available": "Not yet available",
-  "regions_build_failed": "Build failed",
-  "regions_delete_confirm_title": "Delete {name}?",
+  "undo": "Annuler",
+  "redo": "Rétablir",
+  "bold": "Gras",
+  "italic": "Italique",
+  "underline": "Souligné",
+  "bullet_list": "Liste à puces",
+  "mention_someone": "Mention someone",
+  "ordered_list": "Liste numérotée",
+  "blockquote": "Citation",
+  "library": "Bibliothèque",
+  "settings_offline_regions_title": "Cartes et régions hors ligne",
+  "regions_search_hint": "Rechercher des régions",
+  "regions_dem_toggle_label": "Télécharger les données d'altitude (MNT)",
+  "regions_dem_toggle_caption": "Ajoute l'ombrage du relief ; augmente la taille du téléchargement",
+  "regions_update_available": "Mise à jour disponible",
+  "regions_update_action": "Mettre à jour",
+  "regions_retry": "Réessayer",
+  "regions_not_yet_available": "Pas encore disponible",
+  "regions_build_failed": "Échec de la génération",
+  "regions_delete_confirm_title": "Supprimer {name} ?",
   "@regions_delete_confirm_title": {
     "placeholders": {
       "name": {
@@ -587,9 +751,9 @@
       }
     }
   },
-  "regions_delete_confirm_body": "This removes the downloaded map and elevation data for this region. You'll need to download it again to use it offline.",
-  "regions_delete_confirm_action": "Delete",
-  "regions_disk_usage_summary": "{size} used across {count} downloaded region(s)",
+  "regions_delete_confirm_body": "Cette action supprime la carte et les données d'altitude téléchargées pour cette région. Vous devrez les télécharger à nouveau pour les utiliser hors ligne.",
+  "regions_delete_confirm_action": "Supprimer",
+  "regions_disk_usage_summary": "{size} utilisés pour {count} région(s) téléchargée(s)",
   "@regions_disk_usage_summary": {
     "placeholders": {
       "size": {
@@ -600,19 +764,19 @@
       }
     }
   },
-  "regions_empty_search_title": "No matching regions",
-  "regions_empty_search_body": "Try a different search term.",
-  "regions_empty_catalog_title": "No offline regions available",
-  "regions_empty_catalog_body": "Ask your Wanderer instance administrator to configure downloadable regions.",
-  "regions_vector_tile_title": "Vector",
-  "regions_dem_tile_title": "Elevation data",
-  "regions_download_failed": "Download failed",
-  "regions_dem_locked_subtitle": "Download map data first",
-  "regions_offline_unavailable_title": "Can't load regions",
-  "regions_offline_unavailable_body": "Connect to the internet to browse and manage downloadable regions.",
-  "regions_map_geometry_failed": "Could not load region outline",
-  "regions_map_back_label": "Back to regions",
-  "regions_group_expand_label": "Expand {name}",
+  "regions_empty_search_title": "Aucune région correspondante",
+  "regions_empty_search_body": "Essayez un autre terme de recherche.",
+  "regions_empty_catalog_title": "Aucune région hors ligne disponible",
+  "regions_empty_catalog_body": "Demandez à l'administrateur de votre instance Wanderer de configurer des régions à télécharger.",
+  "regions_vector_tile_title": "Carte vectorielle",
+  "regions_dem_tile_title": "Données d'altitude",
+  "regions_download_failed": "Échec du téléchargement",
+  "regions_dem_locked_subtitle": "Téléchargez d'abord les données de la carte",
+  "regions_offline_unavailable_title": "Impossible de charger les régions",
+  "regions_offline_unavailable_body": "Connectez-vous à Internet pour parcourir et gérer les régions à télécharger.",
+  "regions_map_geometry_failed": "Impossible de charger le contour de la région",
+  "regions_map_back_label": "Retour aux régions",
+  "regions_group_expand_label": "Déplier {name}",
   "@regions_group_expand_label": {
     "placeholders": {
       "name": {
@@ -620,7 +784,7 @@
       }
     }
   },
-  "regions_group_collapse_label": "Collapse {name}",
+  "regions_group_collapse_label": "Replier {name}",
   "@regions_group_collapse_label": {
     "placeholders": {
       "name": {
@@ -628,37 +792,379 @@
       }
     }
   },
-  "offline_title": "You're offline",
+  "offline_title": "Vous êtes hors ligne",
   "@offline_title": {
     "description": "Title shown by the shared offline takeover state (map, list, profile) when the backend is unreachable."
   },
-  "offline_try_again": "Try again",
+  "offline_try_again": "Réessayer",
   "@offline_try_again": {
     "description": "Retry button label on the shared offline takeover state."
   },
-  "offline_map_body": "Connect to the internet to load the map. Downloaded trails are still available.",
+  "offline_map_body": "Connectez-vous à Internet pour charger la carte. Les itinéraires téléchargés restent disponibles.",
   "@offline_map_body": {
     "description": "Body copy for the map screen's offline takeover."
   },
-  "offline_list_body": "Connect to the internet to load lists.",
+  "offline_list_body": "Connectez-vous à Internet pour charger les listes.",
   "@offline_list_body": {
     "description": "Body copy for the list screen's offline takeover."
   },
-  "offline_profile_body": "Connect to the internet to load your full profile.",
+  "offline_profile_body": "Connectez-vous à Internet pour charger votre profil complet.",
   "@offline_profile_body": {
     "description": "Body copy for the profile screen's offline takeover of network-only sections."
   },
-  "offline_settings_banner": "You're offline. Settings are read-only until you reconnect.",
-  "offline_action_unavailable": "You're offline — try again once you're back online.",
-  "offline_categories_body": "Connect to the internet to manage categories.",
+  "offline_settings_banner": "Vous êtes hors ligne. Les paramètres sont en lecture seule jusqu'à votre reconnexion.",
+  "offline_action_unavailable": "Vous êtes hors ligne. Réessayez une fois de nouveau en ligne.",
+  "offline_categories_body": "Connectez-vous à Internet pour gérer les catégories.",
   "@offline_categories_body": {
     "description": "Body copy for the categories and subcategories settings screens' offline state."
   },
-  "offline_trail_search_body": "Connect to the internet to search for trails. Downloaded trails are still available.",
+  "offline_trail_search_body": "Connectez-vous à Internet pour rechercher des itinéraires. Les itinéraires téléchargés restent disponibles.",
   "@offline_trail_search_body": {
     "description": "Body copy shown inside the map screen's draggable trail-results sheet when offline."
   },
-  "selected_location": "Selected location",
-  "distance_from_your_location": "{distance} from your location",
-  "plan_route_from_here": "Plan route from here"
+  "selected_location": "Lieu sélectionné",
+  "@selected_location": {
+    "description": "Heading of the map screen panel shown after tapping an empty spot on the map."
+  },
+  "distance_from_your_location": "À {distance} de votre position",
+  "@distance_from_your_location": {
+    "description": "Body of the map screen's selected-location panel. distance is pre-formatted with its unit, e.g. '2.40 km' or '350 m'.",
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "plan_route_from_here": "Planifier un itinéraire depuis ici",
+  "@plan_route_from_here": {
+    "description": "Button in the map screen's selected-location panel that opens the route planner centered on that location."
+  },
+  "recent_searches": "Recherches récentes",
+  "@recent_searches": {
+    "description": "Heading above the search history shown on the search screens while the query is empty."
+  },
+  "clear_search_history": "Effacer l'historique de recherche",
+  "@clear_search_history": {
+    "description": "Tooltip of the trashcan next to the search history heading, and title of its confirmation dialog."
+  },
+  "clear_search_history_confirm": "Supprimer toutes les recherches récentes ?",
+  "@clear_search_history_confirm": {
+    "description": "Body of the dialog confirming that the whole search history is removed."
+  },
+  "destination": "Destination",
+  "@destination": {
+    "description": "Noun. Shown in the navigation banner after the last turn, when the next point is the end of the route. A countdown such as 'in 400 m' is shown below it."
+  },
+  "show_track": "Afficher l'itinéraire",
+  "@show_track": {
+    "description": "Label of an on/off button on the navigation map that shows or hides the planned trail with its markers, not the track being recorded."
+  },
+  "add_comment": "Add a comment",
+  "@add_comment": {
+    "description": "Label of the field on a trail's comments tab that opens the comment editor, and title of that editor."
+  },
+  "edit_comment": "Edit comment",
+  "post_comment": "Post",
+  "@post_comment": {
+    "description": "Verb. Button that publishes a new comment."
+  },
+  "delete_comment_confirm": "Delete this comment? This can't be undone.",
+  "discard_comment_confirm": "Discard your comment?",
+  "@discard_comment_confirm": {
+    "description": "Asked when leaving the comment editor with text that was not posted or saved. Answered with 'Discard' or 'Cancel'."
+  },
+  "error_saving_comment": "Your comment could not be saved. Try again.",
+  "error_deleting_comment": "Error deleting comment",
+  "comment_placeholder": "Write a comment…",
+  "@comment_placeholder": {
+    "description": "Hint shown inside the empty text editor for a trail comment."
+  },
+  "create": "Create",
+  "@create": {
+    "description": "Title of the screen behind the plus button, with a section each for a new trail and a new list."
+  },
+  "new_list": "New List",
+  "edit_list": "Edit List",
+  "create_list": "Create list",
+  "create_list_description": "Group trails into a collection, like a multi-day trek or your local favorites.",
+  "list_image_add": "Add image",
+  "list_image_change": "Change image",
+  "list_image_remove": "Remove image",
+  "list_image_too_large": "This image is too large. Choose one below 5 MB.",
+  "list_add_trails": "Add trails",
+  "list_reorder_trails_hint": "Long-press and drag to reorder trails.",
+  "manage_lists": "Manage lists",
+  "no_own_lists": "You have no lists yet",
+  "list_no_trails": "This list has no trails yet.",
+  "list_hidden_trails": "{count, plural, =1 {This list also holds 1 trail you can't see. It stays in the list.} other {This list also holds {count} trails you can't see. They stay in the list.}}",
+  "@list_hidden_trails": {
+    "description": "Below the trails in the list editor, when others added private trails that are not shared with the user.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "search_trails": "Search trails…",
+  "your_trails": "Your trails",
+  "@your_trails": {
+    "description": "Heading above the trails offered for a list before the user types a search."
+  },
+  "public_federation_hint": "Public content is also sent to your followers on other servers. Setting it back to private does not remove those copies. Only deleting it does.",
+  "private_federation_hint": "Copies already sent to other servers stay there. Only deleting removes them.",
+  "list_private_trails_confirm": "{count, plural, =1 {This list is public, but 1 of your trails in it is private. Others won't see that trail unless you make it public too.} other {This list is public, but {count} of your trails in it are private. Others won't see those trails unless you make them public too.}}",
+  "@list_private_trails_confirm": {
+    "description": "Asked when saving a public list. Answered with 'Cancel', 'Keep private' or 'Make public'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "keep_private": "Keep private",
+  "make_public": "Make public",
+  "list_saved_successfully": "List saved successfully",
+  "error_saving_list": "Error saving list",
+  "error_loading_list": "The list could not be loaded.",
+  "error_deleting_list": "Error deleting list",
+  "delete_list_confirm": "Do you really want to delete this list? The trails in the list will still be available.",
+  "discard_list_confirm": "Discard your changes to this list?",
+  "no_notifications": "No notifications",
+  "mark_all_as_read": "Mark all as read",
+  "notification_unread": "Unread",
+  "error_marking_notifications": "Not all notifications could be marked as read.",
+  "offline_notifications_body": "Your notifications will show up here once you are back online.",
+  "notification_trail_share": "{user} shared a trail with you",
+  "@notification_trail_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_list_share": "{user} shared a list with you",
+  "@notification_list_share": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_new_follower": "You have a new follower",
+  "notification_trail_comment": "{user} left a comment on your trail \"{trail}\"",
+  "@notification_trail_comment": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_trail_like": "{user} liked your trail \"{trail}\"",
+  "@notification_trail_like": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_summit_log_create": "{user} created a summit log on your trail \"{trail}\"",
+  "@notification_summit_log_create": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "trail": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_comment_mention": "{user} mentioned you in a comment",
+  "@notification_comment_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_trail_mention": "{user} mentioned you in a trail",
+  "@notification_trail_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_summit_log_mention": "{user} mentioned you in a summit log",
+  "@notification_summit_log_mention": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "notification_unknown": "New notification from {user}",
+  "@notification_unknown": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "share_trail": "Share trail",
+  "share_list": "Share list",
+  "share_search_hint": "Name or @user@server",
+  "share_nobody_found": "Nobody else found",
+  "shared_with": "Shared with",
+  "not_shared": "Not shared with anyone",
+  "can_view": "Can view",
+  "can_edit": "Can edit",
+  "share_remote_view_only": "People on other servers can only view.",
+  "share_trail_must_be_public": "A trail must be public to be shared with people on other servers.",
+  "share_list_must_be_public": "A list must be public to be shared with people on other servers.",
+  "share_list_info": "Sharing a list also shares your private trails in it with people on your server. People on other servers only see public trails.",
+  "stop_sharing_confirm": "Stop sharing with {user}?",
+  "@stop_sharing_confirm": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "stop_sharing_list_note": "Trails that were shared along with the list stay shared.",
+  "public_access": "Public access",
+  "link_access_limited": "Limited",
+  "link_access_limited_description": "Only people with access can open the link",
+  "link_access_everyone": "Everyone with the link",
+  "link_access_everyone_description": "Anyone on the internet who has the link can see this trail",
+  "share_public_hint": "This is public: everyone can open the link.",
+  "share_list_private_hint": "Only people with access can open the link.",
+  "link_copied": "Link copied",
+  "error_sharing": "The change could not be saved.",
+  "error_loading_shares": "Could not load who this is shared with.",
+  "error_sharing_list_trails": "The list is shared, but not all of your private trails in it.",
+  "share_new_trails_confirm": "{count, plural, =1 {{names} can open this list, but not the private trail you are adding. Share the trail as well?} other {{names} can open this list, but not the {count} private trails you are adding. Share the trails as well?}}",
+  "@share_new_trails_confirm": {
+    "description": "Asked when adding private trails to a shared list. {names} is one or more names. Answered with 'Don't share' or 'Share'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "dont_share": "Don't share",
+  "error_sharing_trails": "The list was saved, but the trails could not be shared.",
+  "shared_by_view": "Shared by {user}. You can view it.",
+  "@shared_by_view": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "shared_by_edit": "Shared by {user}. You can edit it.",
+  "@shared_by_edit": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "export": "Export",
+  "export_trail": "Export trail",
+  "export_format": "File format",
+  "export_include": "Include",
+  "export_zip_hint": "With photos or the summit book you get a ZIP file.",
+  "needs_connection": "Needs a connection",
+  "export_saved": "Trail exported",
+  "error_exporting_trail": "The trail could not be exported.",
+  "select_all": "Select all",
+  "deselect_all": "Deselect all",
+  "selected_of_total": "{selected} of {total} selected",
+  "@selected_of_total": {
+    "placeholders": {
+      "selected": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "take_photo": "Take a photo",
+  "photo_waypoint_failed": "The photo could not be added.",
+  "camera_unavailable": "The camera could not be opened. Check the camera permission in the settings.",
+  "exit_deletes_photos": "{count, plural, =1 {Exiting without saving deletes the photo you took.} other {Exiting without saving deletes the {count} photos you took.}}",
+  "@exit_deletes_photos": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "description": "The number of photos taken during the recording or navigation"
+      }
+    }
+  },
+  "navigation": "Navigation",
+  "off_route_title": "You've left the trail",
+  "off_route_distance": "The trail is {distance} away",
+  "@off_route_distance": {
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "off_route_alert": "Off-route alert",
+  "off_route_alert_description": "Vibrates and shows a message when you leave the trail while navigating.",
+  "arrival_alert": "Arrival alert",
+  "arrival_alert_description": "Vibrates and shows a message when you reach the end of the trail while navigating.",
+  "distance_to_end": "To the end",
+  "@distance_to_end": {
+    "description": "Label above the distance left to the end of the trail, on the navigation screen. Keep it short: a third of the screen's width."
+  },
+  "maneuver_start": "Follow the trail",
+  "@maneuver_start": {
+    "description": "This and the other maneuver_ texts are directions shown on the navigation screen and in notifications, on foot and by bike, for example 'Turn right'. Short, without a full stop. English users never see these texts: they get the server's English, which also names the street. Leave a text out rather than copying the English one."
+  },
+  "maneuver_straight": "Continue straight ahead",
+  "maneuver_slight_right": "Turn slightly right",
+  "maneuver_right": "Turn right",
+  "maneuver_sharp_right": "Turn sharp right",
+  "maneuver_u_turn": "Turn around",
+  "maneuver_sharp_left": "Turn sharp left",
+  "maneuver_left": "Turn left",
+  "maneuver_slight_left": "Turn slightly left",
+  "maneuver_ramp_right": "Take the ramp on the right",
+  "maneuver_ramp_left": "Take the ramp on the left",
+  "maneuver_exit_right": "Take the exit on the right",
+  "maneuver_exit_left": "Take the exit on the left",
+  "maneuver_keep_right": "Keep right",
+  "maneuver_keep_left": "Keep left",
+  "maneuver_enter_roundabout": "Enter the roundabout",
+  "maneuver_exit_roundabout": "Leave the roundabout",
+  "maneuver_ferry": "Take the ferry",
+  "maneuver_leave_ferry": "Leave the ferry",
+  "maneuver_merge_right": "Merge right",
+  "maneuver_merge_left": "Merge left",
+  "turn_cues": "Turn cues",
+  "turn_cues_description": "Vibrates and shows a message shortly before a turn while navigating.",
+  "turn_cue_then": "Then, after {distance}: {instruction}",
+  "@turn_cue_then": {
+    "description": "Second line of a turn notification, for the turn that follows: 'Then, after 45 m: Turn left.'",
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      },
+      "instruction": {
+        "type": "String"
+      }
+    }
+  }
 }

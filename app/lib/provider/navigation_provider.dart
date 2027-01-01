@@ -5,6 +5,7 @@ import 'package:gpx/gpx.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/models/navigate_response.dart';
+import 'package:wanderer/util/gpx/recording_gap.dart';
 import 'package:wanderer/util/route/maneuver.dart';
 import 'package:wanderer/util/route/map_matcher.dart';
 
@@ -17,17 +18,20 @@ class NavigationState {
     required this.nextActionIndex,
     required this.breadcrumb,
     required this.breadcrumbLength,
+    this.segmentStarts = const [],
     this.metersToNextAction,
   });
 
   final NavigateResponse response;
 
-  /// Never decrements — advancement is forward-only.
+  /// Forward-only, unless the matcher finds that the user is only now beginning
+  /// the route, see [MapMatchResult.restarted].
   final int currentManeuverIndex;
 
   /// The upcoming maneuver the user has to act on, as shown in the banner and
-  /// on the map. Forward-only, and separate from [currentManeuverIndex], which
-  /// runs [Navigation._kManeuverAdvanceThresholdMeters] ahead of the user.
+  /// on the map. Forward-only in the same way, and separate from
+  /// [currentManeuverIndex], which runs
+  /// [Navigation._kManeuverAdvanceThresholdMeters] ahead of the user.
   final int nextActionIndex;
 
   /// Along-track distance in metres to [nextActionIndex]; null until the
@@ -47,6 +51,10 @@ class NavigationState {
   /// appends (the list itself keeps a stable identity by design).
   final int breadcrumbLength;
 
+  /// Indexes into [breadcrumb] that follow an interruption of the recording,
+  /// ascending. A new list whenever one is added.
+  final List<int> segmentStarts;
+
   NavigationState copyWith({
     NavigateResponse? response,
     int? currentManeuverIndex,
@@ -54,6 +62,7 @@ class NavigationState {
     double? metersToNextAction,
     List<Wpt>? breadcrumb,
     int? breadcrumbLength,
+    List<int>? segmentStarts,
   }) {
     return NavigationState(
       response: response ?? this.response,
@@ -62,6 +71,7 @@ class NavigationState {
       metersToNextAction: metersToNextAction ?? this.metersToNextAction,
       breadcrumb: breadcrumb ?? this.breadcrumb,
       breadcrumbLength: breadcrumbLength ?? this.breadcrumbLength,
+      segmentStarts: segmentStarts ?? this.segmentStarts,
     );
   }
 }
@@ -100,6 +110,7 @@ class Navigation extends _$Navigation {
     NavigateResponse response, {
     int? resumeManeuverIndex,
     List<Wpt>? resumeBreadcrumb,
+    List<int>? resumeSegmentStarts,
   }) {
     final shape = response.shapeAsGeographic;
     _hasShape = shape.isNotEmpty;
@@ -132,7 +143,8 @@ class Navigation extends _$Navigation {
     if (resumeManeuverIndex != null) {
       initialManeuverIndex = resumeManeuverIndex;
       final maneuvers = response.maneuvers;
-      if (maneuvers.isNotEmpty && shape.isNotEmpty) {
+      // At index 0 the user may not have begun yet, as in a new session.
+      if (resumeManeuverIndex > 0 && maneuvers.isNotEmpty && shape.isNotEmpty) {
         final clampedManeuver = resumeManeuverIndex.clamp(
           0,
           maneuvers.length - 1,
@@ -145,6 +157,7 @@ class Navigation extends _$Navigation {
       shape: shape,
       shapeCumulativeMeters: _shapeCumulativeMeters,
       initialAlongTrackMeters: seedAlongTrackMeters,
+      covered: _hasCoveredRoute(resumeManeuverIndex, resumeBreadcrumb),
     );
 
     // A resumed index can be a turn that is still up to the advance threshold
@@ -164,7 +177,23 @@ class Navigation extends _$Navigation {
       nextActionIndex: initialNextAction,
       breadcrumb: UnmodifiableListView(_breadcrumb),
       breadcrumbLength: _breadcrumb.length,
+      segmentStarts: resumeSegmentStarts ?? const [],
     );
+  }
+
+  /// Whether a resumed session was far enough along for the end of the route to
+  /// count, see [RouteMapMatcher]: it had arrived, or the recorded track is at
+  /// least half as long as the route.
+  bool _hasCoveredRoute(int? maneuverIndex, List<Wpt>? track) {
+    if (maneuverIndex == null || _shapeCumulativeMeters.isEmpty) return false;
+    if (maneuverIndex >= response.maneuvers.length - 1) return true;
+    var meters = 0.0;
+    for (var i = 1; i < (track?.length ?? 0); i++) {
+      meters += SphericalGreatCircle(
+        Geographic(lat: track![i - 1].lat!, lon: track[i - 1].lon!),
+      ).distanceTo(Geographic(lat: track[i].lat!, lon: track[i].lon!));
+    }
+    return meters >= _shapeCumulativeMeters.last / 2;
   }
 
   /// Feeds a GPS fix into the map matcher and advances
@@ -182,6 +211,9 @@ class Navigation extends _$Navigation {
   /// so pausing during turn-by-turn navigation does not stop progress
   /// tracking.
   ///
+  /// [mayFollowGap] is for the first position after the app was closed: if the
+  /// way to it was not recorded, it starts a new segment.
+  ///
   /// Returns whether [NavigationState.currentManeuverIndex] advanced — so the
   /// caller (holding a cached notifier reference) never needs a before/after
   /// pair of provider reads, each of which deep-hashes the family argument's
@@ -194,15 +226,29 @@ class Navigation extends _$Navigation {
     double? altitude,
     double? accuracy,
     bool recordBreadcrumb = true,
+    bool mayFollowGap = false,
   }) {
     if (recordBreadcrumb) {
       // In-place append + length-only state bump: the view object in
       // `state.breadcrumb` stays identity-stable, listeners key off
       // `breadcrumbLength` (see NavigationState docs).
-      _breadcrumb.add(
-        Wpt(lat: pos.lat, lon: pos.lon, ele: altitude, time: DateTime.now()),
+      final point = Wpt(
+        lat: pos.lat,
+        lon: pos.lon,
+        ele: altitude,
+        time: DateTime.now(),
       );
-      state = state.copyWith(breadcrumbLength: _breadcrumb.length);
+      final afterGap =
+          mayFollowGap &&
+          _breadcrumb.isNotEmpty &&
+          isRecordingGap(_breadcrumb.last, point);
+      _breadcrumb.add(point);
+      state = state.copyWith(
+        breadcrumbLength: _breadcrumb.length,
+        segmentStarts: afterGap
+            ? [...state.segmentStarts, _breadcrumb.length - 1]
+            : null,
+      );
     }
 
     if (!_hasShape || _maneuverCumulativeMeters.isEmpty) return false;
@@ -217,7 +263,7 @@ class Navigation extends _$Navigation {
     final atd = result.alongTrackMeters;
 
     final maneuvers = state.response.maneuvers;
-    final current = state.currentManeuverIndex;
+    final current = result.restarted ? 0 : state.currentManeuverIndex;
 
     // Advance to the highest maneuver reached; break on the first not-yet-reached
     // one so a single fix can skip multiple maneuvers if the user shortcutted.
@@ -235,7 +281,9 @@ class Navigation extends _$Navigation {
     // The next action moves on only once the turn is behind the user. A turn
     // right behind another one is passed earlier, so the second is already
     // shown before the first is reached.
-    var next = state.nextActionIndex;
+    var next = result.restarted
+        ? nextActionIndexFrom(maneuvers, 0)
+        : state.nextActionIndex;
     while (next < lastIndex) {
       final following = nextActionIndexFrom(maneuvers, next + 1);
       final gap =
@@ -253,7 +301,7 @@ class Navigation extends _$Navigation {
 
     final meters = math.max(0.0, _maneuverCumulativeMeters[next] - atd);
 
-    if (newIndex != current ||
+    if (newIndex != state.currentManeuverIndex ||
         next != state.nextActionIndex ||
         meters != state.metersToNextAction) {
       state = state.copyWith(

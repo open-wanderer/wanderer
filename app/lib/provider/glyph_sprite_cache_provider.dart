@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -19,6 +20,11 @@ const int _rangeCount = 256;
 /// Max concurrent downloads. Caps socket usage so warming the full
 /// 4-fontstack × 256-range set does not open hundreds of connections at once.
 const int _maxConcurrentDownloads = 8;
+
+/// How long a download may stay silent. The shared client sets no limit, and a
+/// connection that dies without notice, as on a change of network, would block
+/// its worker for good.
+const Duration _receiveTimeout = Duration(seconds: 30);
 
 /// The files that make up one sprite variant, keyed by the suffix the MapLibre
 /// sprite loader appends to the sprite base. Both the 1x (`.json`/`.png`) and
@@ -59,8 +65,34 @@ Future<GlyphSpriteCachePaths> resolveGlyphSpriteCachePaths() async {
 /// token is ever concatenated into a path.
 @Riverpod(keepAlive: true)
 class GlyphSpriteCache extends _$GlyphSpriteCache {
+  /// Whether the last run left files out for a reason that may pass, such as a
+  /// dropped connection.
+  bool _incomplete = false;
+
+  /// Numbers the runs, so that two of them never write the same partial file.
+  static int _runs = 0;
+
+  /// Fills the cache, or finishes it if an earlier run failed or left files
+  /// out. Never throws: the callers' own work does not depend on it.
+  Future<void> warm() async {
+    try {
+      if (!state.isLoading && (state.hasError || _incomplete)) {
+        // Kept alive, so it would hand out the same error again.
+        if (ref.read(mapStyleSourcesProvider).hasError) {
+          ref.invalidate(mapStyleSourcesProvider);
+        }
+        ref.invalidateSelf();
+      }
+      await future;
+    } catch (e) {
+      debugPrint('GlyphSpriteCache: not filled: $e');
+    }
+  }
+
   @override
   Future<GlyphSpriteCachePaths> build() async {
+    _incomplete = false;
+    final partialSuffix = '.warm${_runs++}';
     final sources = await ref.watch(mapStyleSourcesProvider.future);
     final api = ref.read(apiProvider);
 
@@ -71,21 +103,8 @@ class GlyphSpriteCache extends _$GlyphSpriteCache {
     // local path comes from map_cache_path.dart — never string-concatenated.
     final jobs = <_DownloadJob>[];
 
-    for (final fontstack in allowedFontstacks) {
-      for (var i = 0; i < _rangeCount; i++) {
-        final start = i * 256;
-        final range = '$start-${start + 255}';
-        final localPath = glyphCacheFilePath(root, fontstack, range);
-        // {fontstack} carries spaces — encode only for the REMOTE fetch URL; the
-        // on-disk directory keeps the literal name so file:// substitution
-        // matches at render time.
-        final url = sources.glyphUrl
-            .replaceAll('{fontstack}', Uri.encodeComponent(fontstack))
-            .replaceAll('{range}', range);
-        jobs.add(_DownloadJob(url: url, localPath: localPath));
-      }
-    }
-
+    // What every map needs comes first: the icons, then the low ranges of all
+    // fonts. The connection may be gone before the rest is done.
     for (final dark in <bool>[false, true]) {
       final localBase = spriteCacheBasePath(root, dark: dark);
       final remoteBase = '${sources.spriteUrl}/${dark ? 'dark' : 'light'}';
@@ -99,6 +118,21 @@ class GlyphSpriteCache extends _$GlyphSpriteCache {
       }
     }
 
+    for (var i = 0; i < _rangeCount; i++) {
+      final start = i * 256;
+      final range = '$start-${start + 255}';
+      for (final fontstack in allowedFontstacks) {
+        final localPath = glyphCacheFilePath(root, fontstack, range);
+        // {fontstack} carries spaces — encode only for the REMOTE fetch URL; the
+        // on-disk directory keeps the literal name so file:// substitution
+        // matches at render time.
+        final url = sources.glyphUrl
+            .replaceAll('{fontstack}', Uri.encodeComponent(fontstack))
+            .replaceAll('{range}', range);
+        jobs.add(_DownloadJob(url: url, localPath: localPath));
+      }
+    }
+
     // Known-404 memo: a fontstack covers only a fraction of the 256 Unicode
     // ranges, and a 404'd range used to be re-requested on EVERY session —
     // ~1000 HTTP round-trips per app start forever. Once a URL has 404'd it
@@ -107,7 +141,14 @@ class GlyphSpriteCache extends _$GlyphSpriteCache {
     final missing = await _readMissingManifest(root);
     final newMisses = <String>{};
 
-    await _runPooled(api, jobs, _maxConcurrentDownloads, missing, newMisses);
+    await _runPooled(
+      api,
+      jobs,
+      _maxConcurrentDownloads,
+      missing,
+      newMisses,
+      partialSuffix,
+    );
     await _appendMissingManifest(root, newMisses);
     return paths;
   }
@@ -143,11 +184,15 @@ class GlyphSpriteCache extends _$GlyphSpriteCache {
   /// [newMisses]; transient failures are swallowed best-effort WITHOUT being
   /// memoized, so they retry next session — not every fontstack covers every
   /// Unicode range, and a glyph miss must not fail the whole warm.
+  ///
+  /// The file only gets its name once it is complete: the app may be killed
+  /// at any time, and a truncated font would be served from then on.
   Future<void> _download(
     Dio api,
     _DownloadJob job,
     Set<String> missing,
     Set<String> newMisses,
+    String partialSuffix,
   ) async {
     if (missing.contains(job.url)) return;
     if (await File(job.localPath).exists()) return;
@@ -155,14 +200,21 @@ class GlyphSpriteCache extends _$GlyphSpriteCache {
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
+    final partial = File('${job.localPath}$partialSuffix');
     try {
-      await api.download(job.url, job.localPath);
+      await api.download(
+        job.url,
+        partial.path,
+        options: Options(receiveTimeout: _receiveTimeout),
+      );
+      await partial.rename(job.localPath);
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) {
         newMisses.add(job.url);
+      } else {
+        _incomplete = true;
       }
       // Best-effort: clean up any partial file so a later run retries cleanly.
-      final partial = File(job.localPath);
       if (await partial.exists()) {
         await partial.delete();
       }
@@ -178,11 +230,18 @@ class GlyphSpriteCache extends _$GlyphSpriteCache {
     int concurrency,
     Set<String> missing,
     Set<String> newMisses,
+    String partialSuffix,
   ) async {
     final iterator = jobs.iterator;
     Future<void> worker() async {
       while (iterator.moveNext()) {
-        await _download(api, iterator.current, missing, newMisses);
+        await _download(
+          api,
+          iterator.current,
+          missing,
+          newMisses,
+          partialSuffix,
+        );
       }
     }
 

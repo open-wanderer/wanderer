@@ -1,19 +1,16 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:wanderer/entities/user_entity.dart';
 import 'package:wanderer/models/actor.dart';
 import 'package:wanderer/provider/auth_provider.dart';
 import 'package:wanderer/provider/online_status_provider.dart';
-import 'package:wanderer/store/avatar_cache.dart';
 import 'package:wanderer/util/image_cache.dart';
 
 // ---------------------------------------------------------------------------
-// Actor avatar — the single avatar widget for every surface that shows who
-// authored something (profile header, trail card/list/panel, comments, summit
+// Actor avatar — the single avatar widget for every surface that shows a
+// person (bottom bar, profile header, trail card/list/panel, comments, summit
 // logs, lists).
 //
 // Two properties matter and both used to be missing outside the profile
@@ -23,10 +20,8 @@ import 'package:wanderer/util/image_cache.dart';
 //     replaced wrote `onBackgroundImageError: (_, _) => FaIcon(...)`, but
 //     that callback is an `ImageErrorListener` returning void — the icon was
 //     built and thrown away, leaving a bare grey circle.
-//   * the signed-in user's avatar resolves from the on-disk cache first, so
-//     it survives offline. That is the common case for a locally recorded,
-//     not-yet-synced trail: both the server URL and the DiceBear fallback are
-//     network fetches that cannot succeed there.
+//   * every avatar goes through the image disk cache, online or not, so one
+//     seen before also shows offline.
 // ---------------------------------------------------------------------------
 
 /// Test seam for the avatar image provider. `CachedNetworkImageProvider`'s
@@ -41,10 +36,8 @@ ImageProvider _avatarImage(String url) =>
     debugAvatarImageProviderFactory?.call(url) ??
     wandererImageProvider(url);
 
-/// Dispatches to the disk-cached avatar chain when the author is the
-/// signed-in user (so the avatar survives offline), and to the plain network
-/// avatar for everyone else — remote actors have no locally cached image to
-/// fall back on.
+/// The signed-in user's avatar comes from the auth state, which knows about a
+/// changed picture first; everyone else's from [imageUrl].
 ///
 /// Takes the author's identity as loose parts rather than an [Actor] because
 /// the trail card and list item are handed a `TrailSummary`, which for a
@@ -67,76 +60,78 @@ class ActorAvatar extends ConsumerWidget {
 
   final double radius;
 
+  /// Shown behind the image while it loads, and behind the glyph.
+  final Color? backgroundColor;
+
   const ActorAvatar({
     super.key,
     required this.actorId,
     required this.imageUrl,
     required this.nameSeed,
     required this.radius,
+    this.backgroundColor,
   });
 
-  ActorAvatar.fromActor({super.key, Actor? actor, required this.radius})
-    : actorId = actor?.id,
+  ActorAvatar.fromActor({
+    super.key,
+    Actor? actor,
+    required this.radius,
+    this.backgroundColor,
+  }) : actorId = actor?.id,
       imageUrl = actor?.icon,
       nameSeed = actor?.preferredUsername;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    return _NetworkAvatar(
+      url: _url(ref),
+      isOnline: ref.watch(onlineStatusProvider),
+      radius: radius,
+      backgroundColor: backgroundColor ?? Colors.grey.shade300,
+    );
+  }
+
+  String? _url(WidgetRef ref) {
     final authUser = ref.watch(authProvider).value;
     if (authUser != null && actorId != null && actorId == authUser.actorId) {
-      return _CachedAvatar(
-        user: authUser,
-        isOnline: ref.watch(onlineStatusProvider),
-        radius: radius,
-      );
+      return authUser.getFileUrl(authUser.serverUrl, authUser.avatar) ??
+          _initialsUrl(authUser.preferredUsername);
     }
 
-    if (imageUrl?.isNotEmpty == true) {
-      return _NetworkAvatar(url: imageUrl!, radius: radius);
-    }
+    if (imageUrl?.isNotEmpty == true) return imageUrl;
 
     // The initials fallback is gated on a resolved author: with no actorId
     // the display name is a placeholder ("Unknown"), and seeding the remote
     // service with it would just be one more network fetch that fails
     // wherever this matters most — offline, on a trail that has not synced.
     if (actorId != null && nameSeed?.isNotEmpty == true) {
-      return _NetworkAvatar(
-        url:
-            'https://api.dicebear.com/7.x/initials/png?seed=$nameSeed&backgroundType=gradientLinear',
-        radius: radius,
-      );
+      return _initialsUrl(nameSeed!);
     }
 
-    return _AvatarGlyph(radius: radius);
+    return null;
   }
+
+  static String _initialsUrl(String seed) =>
+      'https://api.dicebear.com/7.x/initials/png?seed=$seed&backgroundType=gradientLinear';
 }
 
-/// The terminal fallback: a plain circle with a person glyph actually painted
-/// inside it.
-class _AvatarGlyph extends StatelessWidget {
-  final double radius;
-
-  const _AvatarGlyph({required this.radius});
-
-  @override
-  Widget build(BuildContext context) {
-    return CircleAvatar(
-      radius: radius,
-      backgroundColor: Colors.grey.shade300,
-      child: FaIcon(FontAwesomeIcons.user, size: radius),
-    );
-  }
-}
-
-/// A network avatar that actually renders the glyph when the image fails to
-/// load, via a `_failed` state flag. `onBackgroundImageError` is an
-/// `ImageErrorListener` returning void, so returning a widget from it — as
-/// every inline call site used to — draws nothing at all.
+/// The avatar image, or a plain circle with a person glyph actually painted
+/// inside it when there is no [url] or it fails to load, via a `_failed` state
+/// flag. `onBackgroundImageError` is an `ImageErrorListener` returning void, so
+/// returning a widget from it — as every inline call site used to — draws
+/// nothing at all.
 class _NetworkAvatar extends StatefulWidget {
-  final String url;
+  final String? url;
+  final bool isOnline;
   final double radius;
+  final Color backgroundColor;
 
-  const _NetworkAvatar({required this.url, required this.radius});
+  const _NetworkAvatar({
+    required this.url,
+    required this.isOnline,
+    required this.radius,
+    required this.backgroundColor,
+  });
 
   @override
   State<_NetworkAvatar> createState() => _NetworkAvatarState();
@@ -148,98 +143,27 @@ class _NetworkAvatarState extends State<_NetworkAvatar> {
   @override
   void didUpdateWidget(covariant _NetworkAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url) _failed = false;
+    final backOnline = !oldWidget.isOnline && widget.isOnline;
+    if (oldWidget.url != widget.url || backOnline) _failed = false;
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_failed) {
-      return _AvatarGlyph(radius: widget.radius);
+    final url = widget.url;
+    if (url == null || _failed) {
+      return CircleAvatar(
+        radius: widget.radius,
+        backgroundColor: widget.backgroundColor,
+        child: FaIcon(FontAwesomeIcons.user, size: widget.radius),
+      );
     }
 
     return CircleAvatar(
       radius: widget.radius,
-      backgroundColor: Colors.grey.shade300,
-      backgroundImage: _avatarImage(widget.url),
+      backgroundColor: widget.backgroundColor,
+      backgroundImage: _avatarImage(url),
       onBackgroundImageError: (_, _) {
         if (mounted) setState(() => _failed = true);
-      },
-    );
-  }
-}
-
-/// Cached avatar — same cached-file / network / glyph fallback chain as the
-/// bottom-nav avatar (`wanderer_layout.dart`'s `_NavAvatar`).
-class _CachedAvatar extends StatefulWidget {
-  final UserEntity user;
-  final bool isOnline;
-  final double radius;
-
-  const _CachedAvatar({
-    required this.user,
-    required this.isOnline,
-    required this.radius,
-  });
-
-  @override
-  State<_CachedAvatar> createState() => _CachedAvatarState();
-}
-
-class _CachedAvatarState extends State<_CachedAvatar> {
-  late Future<File?> _avatarFuture;
-  bool _networkFailed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _avatarFuture = cachedAvatarFile(widget.user.id, widget.user.avatar);
-  }
-
-  @override
-  void didUpdateWidget(covariant _CachedAvatar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.user.id != widget.user.id ||
-        oldWidget.user.avatar != widget.user.avatar) {
-      setState(() {
-        _networkFailed = false;
-        _avatarFuture = cachedAvatarFile(widget.user.id, widget.user.avatar);
-      });
-    } else if (!oldWidget.isOnline && widget.isOnline && _networkFailed) {
-      setState(() => _networkFailed = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final user = widget.user;
-
-    return FutureBuilder<File?>(
-      future: _avatarFuture,
-      builder: (context, snapshot) {
-        final cachedFile = snapshot.data;
-        if (cachedFile != null) {
-          return CircleAvatar(
-            radius: widget.radius,
-            backgroundColor: Colors.grey.shade300,
-            backgroundImage: FileImage(cachedFile),
-          );
-        }
-
-        if (widget.isOnline && !_networkFailed) {
-          return CircleAvatar(
-            radius: widget.radius,
-            backgroundColor: Colors.grey.shade300,
-            backgroundImage: _avatarImage(
-              user.getFileUrl(user.serverUrl, user.avatar) ??
-                  "https://api.dicebear.com/7.x/initials/png?seed=${user.preferredUsername}&backgroundType=gradientLinear",
-            ),
-            onBackgroundImageError: (_, _) {
-              if (mounted) setState(() => _networkFailed = true);
-            },
-          );
-        }
-
-        return _AvatarGlyph(radius: widget.radius);
       },
     );
   }

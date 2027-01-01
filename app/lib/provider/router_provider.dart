@@ -46,6 +46,7 @@ import 'package:wanderer/routes/settings_account_screen.dart';
 import 'package:wanderer/routes/settings_appearance_screen.dart';
 import 'package:wanderer/routes/settings_categories_screen.dart';
 import 'package:wanderer/routes/settings_language_screen.dart';
+import 'package:wanderer/routes/settings_navigation_screen.dart';
 import 'package:wanderer/routes/settings_notifications_screen.dart';
 import 'package:wanderer/routes/settings_offline_regions_map_screen.dart';
 import 'package:wanderer/routes/settings_offline_regions_screen.dart';
@@ -60,6 +61,7 @@ import 'package:wanderer/routes/trail_filter_screen.dart';
 import 'package:wanderer/routes/share_screen.dart';
 import 'package:wanderer/routes/trail_lists_screen.dart';
 import 'package:wanderer/routes/create_screen.dart';
+import 'package:wanderer/routes/statistics_screen.dart';
 import 'package:wanderer/routes/trail_sort_screen.dart';
 import 'package:wanderer/routes/waypoint_create_screen.dart';
 import 'package:wanderer/routes/welcome_screen.dart';
@@ -302,7 +304,11 @@ class Router extends _$Router {
             // re-applied to it.
             GoRoute(
               path: '/library',
-              pageBuilder: _tabPageBuilder((context, state) => LibraryScreen()),
+              pageBuilder: _tabPageBuilder(
+                (context, state) => LibraryScreen(
+                  showDrafts: state.uri.queryParameters['tab'] == 'drafts',
+                ),
+              ),
             ),
             GoRoute(
               path: '/trail/create',
@@ -319,6 +325,12 @@ class Router extends _$Router {
         GoRoute(
           path: '/profile/share',
           builder: (context, state) => const ProfileShareScreen(),
+        ),
+        GoRoute(
+          path: '/profile/statistics',
+          pageBuilder: mapPageBuilder(
+            (context, state) => const StatisticsScreen(),
+          ),
         ),
         GoRoute(
           path: '/settings',
@@ -339,6 +351,10 @@ class Router extends _$Router {
             GoRoute(
               path: 'notifications',
               builder: (context, state) => const SettingsNotificationsScreen(),
+            ),
+            GoRoute(
+              path: 'navigation',
+              builder: (context, state) => const SettingsNavigationScreen(),
             ),
             GoRoute(
               path: 'appearance',
@@ -472,15 +488,25 @@ class Router extends _$Router {
           path: '/trail/create/edit',
           pageBuilder: mapPageBuilder((context, state) {
             final extra = state.extra;
+            final afterRecording =
+                state.uri.queryParameters['from'] == 'recording';
             if (extra is Trail) {
               pendingImportedTrail = null;
-              return TrailCreateScreen(trail: extra);
+              return TrailCreateScreen(
+                trail: extra,
+                afterRecording: afterRecording,
+              );
             }
             // extra is lost across process restart / deep-link, or a same-process
             // router refresh mid-navigation — recover a pending imported trail if
             // any, else fall back to the source selector.
             final pending = pendingImportedTrail;
-            if (pending != null) return TrailCreateScreen(trail: pending);
+            if (pending != null) {
+              return TrailCreateScreen(
+                trail: pending,
+                afterRecording: afterRecording,
+              );
+            }
             return const CreateScreen();
           }),
         ),

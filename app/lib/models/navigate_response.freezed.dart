@@ -298,7 +298,10 @@ as int,
 /// @nodoc
 mixin _$NavigateResponse {
 
- List<NavigateManeuver> get maneuvers; List<List<double>> get shape;
+ List<NavigateManeuver> get maneuvers; List<List<double>> get shape;/// The language the instructions are in, not the one that was asked for:
+/// the server answers in English when it does not know a language, and
+/// servers that do not name it always do.
+ String get language;
 /// Create a copy of NavigateResponse
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -312,20 +315,20 @@ $NavigateResponseCopyWith<NavigateResponse> get copyWith => _$NavigateResponseCo
 @override
 bool operator ==(Object other) {
   final _this = this as NavigateResponse;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is NavigateResponse&&const DeepCollectionEquality().equals(other.maneuvers, _this.maneuvers)&&const DeepCollectionEquality().equals(other.shape, _this.shape));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is NavigateResponse&&const DeepCollectionEquality().equals(other.maneuvers, _this.maneuvers)&&const DeepCollectionEquality().equals(other.shape, _this.shape)&&(identical(other.language, _this.language) || other.language == _this.language));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as NavigateResponse;
-  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.maneuvers),const DeepCollectionEquality().hash(_this.shape));
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.maneuvers),const DeepCollectionEquality().hash(_this.shape),_this.language);
 }
 
 @override
 String toString() {
   final _this = this as NavigateResponse;
-  return 'NavigateResponse(maneuvers: ${_this.maneuvers}, shape: ${_this.shape})';
+  return 'NavigateResponse(maneuvers: ${_this.maneuvers}, shape: ${_this.shape}, language: ${_this.language})';
 }
 
 
@@ -336,7 +339,7 @@ abstract mixin class $NavigateResponseCopyWith<$Res>  {
   factory $NavigateResponseCopyWith(NavigateResponse value, $Res Function(NavigateResponse) _then) = _$NavigateResponseCopyWithImpl;
 @useResult
 $Res call({
- List<NavigateManeuver> maneuvers, List<List<double>> shape
+ List<NavigateManeuver> maneuvers, List<List<double>> shape, String language
 });
 
 
@@ -353,11 +356,12 @@ class _$NavigateResponseCopyWithImpl<$Res>
 
 /// Create a copy of NavigateResponse
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? maneuvers = null,Object? shape = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? maneuvers = null,Object? shape = null,Object? language = null,}) {
   return _then(NavigateResponse(
 maneuvers: null == maneuvers ? _self.maneuvers : maneuvers // ignore: cast_nullable_to_non_nullable
 as List<NavigateManeuver>,shape: null == shape ? _self.shape : shape // ignore: cast_nullable_to_non_nullable
-as List<List<double>>,
+as List<List<double>>,language: null == language ? _self.language : language // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 
@@ -442,10 +446,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<NavigateManeuver> maneuvers,  List<List<double>> shape)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<NavigateManeuver> maneuvers,  List<List<double>> shape,  String language)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _NavigateResponse() when $default != null:
-return $default(_that.maneuvers,_that.shape);case _:
+return $default(_that.maneuvers,_that.shape,_that.language);case _:
   return orElse();
 
 }
@@ -463,10 +467,10 @@ return $default(_that.maneuvers,_that.shape);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<NavigateManeuver> maneuvers,  List<List<double>> shape)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<NavigateManeuver> maneuvers,  List<List<double>> shape,  String language)  $default,) {final _that = this;
 switch (_that) {
 case _NavigateResponse():
-return $default(_that.maneuvers,_that.shape);case _:
+return $default(_that.maneuvers,_that.shape,_that.language);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -483,10 +487,10 @@ return $default(_that.maneuvers,_that.shape);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<NavigateManeuver> maneuvers,  List<List<double>> shape)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<NavigateManeuver> maneuvers,  List<List<double>> shape,  String language)?  $default,) {final _that = this;
 switch (_that) {
 case _NavigateResponse() when $default != null:
-return $default(_that.maneuvers,_that.shape);case _:
+return $default(_that.maneuvers,_that.shape,_that.language);case _:
   return null;
 
 }
@@ -498,7 +502,7 @@ return $default(_that.maneuvers,_that.shape);case _:
 
 @JsonSerializable(explicitToJson: true)
 class _NavigateResponse implements NavigateResponse {
-  const _NavigateResponse({required  List<NavigateManeuver> maneuvers, required  List<List<double>> shape}): _maneuvers = maneuvers,_shape = shape;
+  const _NavigateResponse({required  List<NavigateManeuver> maneuvers, required  List<List<double>> shape, this.language = 'en'}): _maneuvers = maneuvers,_shape = shape;
   factory _NavigateResponse.fromJson(Map<String, dynamic> json) => _$NavigateResponseFromJson(json);
 
  final  List<NavigateManeuver> _maneuvers;
@@ -515,6 +519,10 @@ class _NavigateResponse implements NavigateResponse {
   return EqualUnmodifiableListView(_shape);
 }
 
+/// The language the instructions are in, not the one that was asked for:
+/// the server answers in English when it does not know a language, and
+/// servers that do not name it always do.
+@override@JsonKey() final  String language;
 
 /// Create a copy of NavigateResponse
 /// with the given fields replaced by the non-null parameter values.
@@ -529,18 +537,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _NavigateResponse&&const DeepCollectionEquality().equals(other.maneuvers, _maneuvers)&&const DeepCollectionEquality().equals(other.shape, _shape));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _NavigateResponse&&const DeepCollectionEquality().equals(other.maneuvers, _maneuvers)&&const DeepCollectionEquality().equals(other.shape, _shape)&&(identical(other.language, language) || other.language == language));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_maneuvers),const DeepCollectionEquality().hash(_shape));
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_maneuvers),const DeepCollectionEquality().hash(_shape),language);
 }
 
 @override
 String toString() {
-    return 'NavigateResponse(maneuvers: $maneuvers, shape: $shape)';
+    return 'NavigateResponse(maneuvers: $maneuvers, shape: $shape, language: $language)';
 }
 
 
@@ -551,7 +559,7 @@ abstract mixin class _$NavigateResponseCopyWith<$Res> implements $NavigateRespon
   factory _$NavigateResponseCopyWith(_NavigateResponse value, $Res Function(_NavigateResponse) _then) = __$NavigateResponseCopyWithImpl;
 @override @useResult
 $Res call({
- List<NavigateManeuver> maneuvers, List<List<double>> shape
+ List<NavigateManeuver> maneuvers, List<List<double>> shape, String language
 });
 
 
@@ -568,11 +576,12 @@ class __$NavigateResponseCopyWithImpl<$Res>
 
 /// Create a copy of NavigateResponse
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? maneuvers = null,Object? shape = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? maneuvers = null,Object? shape = null,Object? language = null,}) {
   return _then(_NavigateResponse(
 maneuvers: null == maneuvers ? _self._maneuvers : maneuvers // ignore: cast_nullable_to_non_nullable
 as List<NavigateManeuver>,shape: null == shape ? _self._shape : shape // ignore: cast_nullable_to_non_nullable
-as List<List<double>>,
+as List<List<double>>,language: null == language ? _self.language : language // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 

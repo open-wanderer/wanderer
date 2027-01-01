@@ -104,6 +104,10 @@
             android:value="2" />
 
         <meta-data android:name="io.flutter.embedding.android.EnableFlutterGPU" android:value="true" />
+        <!-- Hybrid Composition++ for the maps, on Android 14+ with Vulkan; other
+             devices keep the mode the map asks for. Smoother sheets and markers
+             over a map, at the same power draw. -->
+        <meta-data android:name="io.flutter.embedding.android.EnableHcpp" android:value="true" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
@@ -126,6 +130,11 @@
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="https"/>
+        </intent>
+        <!-- Required to find the phone's text-to-speech engine for the spoken
+             instructions. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
     </queries>
 </manifest>

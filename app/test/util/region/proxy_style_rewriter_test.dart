@@ -112,12 +112,18 @@ void main() {
 
     test('dark variant points the sprite at sprite/dark', () {
       final result = rewriteStyleForProxy(
-        _onlineStyle(),
+        {
+          ..._onlineStyle(),
+          'sprite': [
+            {'id': 'dark', 'url': 'https://example.com/sprites/dark'},
+          ],
+        },
         proxyBaseUrl: proxyBaseUrl,
-        dark: true,
       );
 
-      expect(result['sprite'], '$proxyBaseUrl/sprite/dark');
+      expect(result['sprite'], [
+        {'id': 'dark', 'url': '$proxyBaseUrl/sprite/dark'},
+      ]);
     });
 
     test(
@@ -185,6 +191,51 @@ void main() {
         );
       },
     );
+
+    test('a source already on the proxy stays as it is', () {
+      Map<String, dynamic> contours() => {
+        'type': 'vector',
+        'tiles': ['$proxyBaseUrl/contour/1/metric/{z}/{x}/{y}.pbf'],
+        'minzoom': 12,
+        'maxzoom': 14,
+      };
+      Map<String, dynamic> elevation() => {
+        'type': 'raster-dem',
+        'tiles': ['$proxyBaseUrl/dem/{z}/{x}/{y}.png'],
+        'encoding': 'terrarium',
+        'tileSize': 512,
+        'minzoom': 7,
+        'maxzoom': 12,
+        'attribution': 'elevation',
+      };
+      final style = _onlineStyle();
+      (style['sources'] as Map<String, dynamic>)
+        ..['contourSource'] = contours()
+        ..['hillshadeSource'] = elevation();
+
+      final result = rewriteStyleForProxy(style, proxyBaseUrl: proxyBaseUrl);
+
+      final sources = result['sources'] as Map<String, dynamic>;
+      expect(sources['contourSource'], contours());
+      expect(sources['hillshadeSource'], elevation());
+      expect((sources['protomaps'] as Map)['tiles'], [
+        '$proxyBaseUrl/vector/{z}/{x}/{y}.pbf',
+      ]);
+    });
+
+    test('a source on another local port is still rewritten', () {
+      final style = _onlineStyle();
+      (style['sources'] as Map<String, dynamic>)['protomaps'] = {
+        'type': 'vector',
+        'tiles': ['${proxyBaseUrl}0/{z}/{x}/{y}.pbf'],
+      };
+
+      final result = rewriteStyleForProxy(style, proxyBaseUrl: proxyBaseUrl);
+
+      expect(((result['sources'] as Map)['protomaps'] as Map)['tiles'], [
+        '$proxyBaseUrl/vector/{z}/{x}/{y}.pbf',
+      ]);
+    });
 
     test('rejects a non-loopback proxyBaseUrl', () {
       expect(

@@ -77,7 +77,10 @@ class TrailPanel extends ConsumerWidget {
     final isSkeleton = Skeletonizer.maybeOf(context)?.enabled ?? false;
 
     final webPhotos = trail.photos
-        .map((p) => trail.getFileUrl(user?.serverUrl ?? '', p, thumb: '1200x0') ?? '')
+        .map(
+          (p) =>
+              trail.getFileUrl(user?.serverUrl ?? '', p, thumb: '1200x0') ?? '',
+        )
         .toList();
 
     final displayDuration = trailDisplayDuration(trail);
@@ -108,9 +111,8 @@ class TrailPanel extends ConsumerWidget {
         children: [
           Text(
             l18n.description,
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           // Replaced rather than boned in place: Skeletonizer merges Html's
@@ -139,54 +141,58 @@ class TrailPanel extends ConsumerWidget {
           SizedBox(height: 16),
           Text(
             l18n.route(1),
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.bold),
           ),
           if (trail.expand?.gpx != null) ...{
             SizedBox(height: 16),
-            Stack(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.all(Radius.circular(16)),
-                  child: SizedBox(
-                    height: 200,
-                    child: Material(
-                      child: TrailMap(
-                        trail: trail,
-                        disabled: true,
-                        // Inside a SingleChildScrollView — picks the
-                        // texture-layer composition mode so the native
-                        // surface scrolls in sync with the rest of the
-                        // panel. See TrailMap's build site.
-                        embedded: true,
-                        onTap: mapLocation == null
+            // The page repaints on every scrolled pixel. The boundaries here, on
+            // the chart below and in [TrailTimeline] keep the waypoint markers,
+            // icons and cards from being drawn again each time.
+            RepaintBoundary(
+              child: Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.all(Radius.circular(16)),
+                    child: SizedBox(
+                      height: 200,
+                      child: Material(
+                        child: TrailMap(
+                          trail: trail,
+                          disabled: true,
+                          // Inside a SingleChildScrollView — picks the
+                          // texture-layer composition mode so the native
+                          // surface scrolls in sync with the rest of the
+                          // panel. See TrailMap's build site.
+                          embedded: true,
+                          onPreviewTap: mapLocation == null
+                              ? null
+                              : () => context.push(mapLocation),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8.0),
+                      child: IconButton(
+                        style: IconButton.styleFrom(
+                          backgroundColor: Theme.of(context).canvasColor,
+                        ),
+                        icon: FaIcon(
+                          FontAwesomeIcons.upRightAndDownLeftFromCenter,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                        onPressed: mapLocation == null
                             ? null
-                            : (_) => context.push(mapLocation),
+                            : () => context.push(mapLocation),
                       ),
                     ),
                   ),
-                ),
-                Align(
-                  alignment: Alignment.topRight,
-                  child: Padding(
-                    padding: const EdgeInsets.all(8.0),
-                    child: IconButton(
-                      style: IconButton.styleFrom(
-                        backgroundColor: Theme.of(context).canvasColor,
-                      ),
-                      icon: FaIcon(
-                        FontAwesomeIcons.upRightAndDownLeftFromCenter,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                      onPressed: mapLocation == null
-                          ? null
-                          : () => context.push(mapLocation),
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
             if (showsElevationChart(trail)) ...{
               SizedBox(height: 16),
@@ -194,10 +200,12 @@ class TrailPanel extends ConsumerWidget {
                 onTap: mapLocation == null
                     ? null
                     : () => context.push(mapLocation),
-                child: ElevationProfile(
-                  trail: trail,
-                  gpx: trail.expand!.gpx!,
-                  enableLineTouch: false,
+                child: RepaintBoundary(
+                  child: ElevationProfile(
+                    trail: trail,
+                    gpx: trail.expand!.gpx!,
+                    enableLineTouch: false,
+                  ),
                 ),
               ),
               SizedBox(height: 16),
@@ -218,9 +226,9 @@ class TrailPanel extends ConsumerWidget {
                 child: Container(
                   height: 200,
                   decoration: BoxDecoration(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerHighest,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
                     borderRadius: const BorderRadius.all(Radius.circular(16)),
                   ),
                 ),
@@ -397,12 +405,11 @@ class TrailPanel extends ConsumerWidget {
                                 StatChip(
                                   icon: FontAwesomeIcons.clock,
                                   label:
-                                      Duration(
-                                        seconds: displayDuration.toInt(),
-                                      ).pretty(
-                                        abbreviated: true,
-                                        tersity: DurationTersity.minute,
-                                      ),
+                                      Duration(seconds: displayDuration.toInt())
+                                          .pretty(
+                                            abbreviated: true,
+                                            tersity: DurationTersity.minute,
+                                          ),
                                 ),
                               StatChip(
                                 icon: FontAwesomeIcons.arrowTrendUp,
@@ -445,7 +452,8 @@ class TrailPanel extends ConsumerWidget {
             // constructed at all. On the detail screen this replaces the title
             // chip; trail_card.dart and trail_list_item.dart keep
             // SyncStatusChip.
-            if (isUnsyncedState(trail.syncState)) SyncStatusSection(trail: trail),
+            if (isUnsyncedState(trail.syncState))
+              SyncStatusSection(trail: trail),
 
             const Divider(height: 1, thickness: 1),
             if (showsServerTabs)
@@ -457,9 +465,8 @@ class TrailPanel extends ConsumerWidget {
                 width: double.infinity,
                 height: 46,
                 child: TabBar(
-                  labelStyle: Theme.of(
-                    context,
-                  ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                  labelStyle: Theme.of(context).textTheme.labelLarge
+                      ?.copyWith(fontWeight: FontWeight.w600),
                   unselectedLabelStyle: Theme.of(context).textTheme.labelLarge,
                   dividerHeight: 0,
                   tabs: [

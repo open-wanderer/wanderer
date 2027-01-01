@@ -2,11 +2,13 @@ import 'package:wanderer/components/map/map_ui_controls.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show exp, pi;
+import 'dart:io' show Platform;
 import 'dart:ui' show lerpDouble;
 
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/services.dart' show HapticFeedback, PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rotation_sensor/flutter_rotation_sensor.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -14,13 +16,16 @@ import 'package:geolocator/geolocator.dart' as geo;
 import 'package:go_router/go_router.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:gpx/gpx.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:maplibre/maplibre.dart' as ml;
 import 'package:objectbox/objectbox.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:wanderer/components/base/wanderer_attribution.dart';
 import 'package:wanderer/components/map/location_marker_layer.dart';
 import 'package:wanderer/components/map/next_action_layer.dart';
 import 'package:wanderer/components/map/trail_layer.dart';
 import 'package:wanderer/components/map/trail_outline.dart';
+import 'package:wanderer/components/navigation/arrival_banner.dart';
 import 'package:wanderer/components/trail/elevation_profile.dart';
 import 'package:wanderer/components/trail/waypoint_sheet.dart';
 import 'package:wanderer/entities/active_navigation_entity.dart';
@@ -48,20 +53,33 @@ import 'package:wanderer/provider/trail/trail_library_provider.dart';
 import 'package:wanderer/provider/trail/trail_provider.dart';
 import 'package:wanderer/store/active_navigation_store.dart' as active_nav;
 import 'package:wanderer/store/current_account.dart';
+import 'package:wanderer/store/local_photo_store.dart';
 import 'package:wanderer/store/local_trail_store.dart';
 import 'package:wanderer/util/local/id.dart';
+import 'package:wanderer/util/local/session_waypoints.dart';
 import 'package:wanderer/util/format.dart';
 import 'package:wanderer/util/gpx/conversion.dart' show serializeGpxToXml;
 import 'package:wanderer/util/gpx/gpx.dart';
+import 'package:wanderer/util/gpx/recording_gap.dart';
 import 'package:wanderer/util/region/proxy_style_rewriter.dart';
 import 'package:wanderer/util/geo/polyline.dart';
 import 'package:wanderer/util/route/maneuver.dart';
 import 'package:wanderer/util/route/planner_handoff.dart';
 import 'package:wanderer/util/route/track_position_matcher.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
+import 'package:wanderer/services/arrival_alert.dart';
+import 'package:wanderer/services/navigation_alert_service.dart';
+import 'package:wanderer/services/off_route_alert.dart';
+import 'package:wanderer/services/rest_detector.dart';
 import 'package:wanderer/services/tracelet_position_source.dart';
+import 'package:wanderer/services/turn_cues.dart';
 import 'package:wanderer/actions/import_trail_file.dart';
+import 'package:wanderer/util/route/remaining_distance.dart';
 import 'package:wanderer/util/route/valhalla.dart';
+import 'package:wanderer/util/trail/photo_waypoint_merge.dart';
+import 'package:wanderer/services/speech_engine.dart';
+import 'package:wanderer/services/spoken_instructions.dart';
+import 'package:wanderer/util/route/spoken_text.dart';
 
 /// The three actions offered by [_NavigationScreenState._confirmExit]'s
 /// premature-exit dialog.
@@ -152,11 +170,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   late final Stream<geo.Position> _positionStream;
   StreamSubscription<geo.Position>? _sub;
 
-  /// Drives `NavigationStatsNotifier.setStationary` from tracelet's native
-  /// speed-motion engine (via [TraceletPositionSource.isMovingStream]), so
-  /// the timer/GPS/stats auto-freeze while stationary and auto-resume on
-  /// motion.
-  StreamSubscription<bool>? _movingSub;
+  /// Drives `NavigationStatsNotifier.setStationary` from
+  /// [TraceletPositionSource.restStream], so the timer, the stats and the
+  /// recorded track freeze during a rest and resume by themselves.
+  StreamSubscription<RestChange>? _restSub;
 
   /// ObjectBox store, read once in [initState] — used to persist/clear the
   /// single active-session row via `active_navigation_store`.
@@ -175,6 +192,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   late final int? _resumeManeuverIndex;
   late final List<Wpt>? _resumeBreadcrumb;
+
+  /// Whether the next recorded position is the first since the app was closed,
+  /// so that the way to it may be missing. Not after a manual pause, where the
+  /// user chose not to record.
+  late bool _gapPossible;
   late final NavigationStatsSeed? _resumeStats;
 
   /// Resolved once in [initState]: a resumed recording's own persisted
@@ -205,6 +227,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// [ref.listenManual] subscription — so the per-fix handler never has to
   /// `ref.read` the stats provider (see [_statsProviderInstance] docs).
   bool _frozen = false;
+
+  /// Mirror of `stats.isPaused`, maintained alongside [_frozen].
+  bool _paused = false;
 
   /// False while the app is backgrounded (paused/hidden/detached). Gates the
   /// per-fix breadcrumb GeoJSON serialization + platform-channel push — the
@@ -257,6 +282,20 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// mode (the chart is the breadcrumb, the user is always at its end),
   /// while the trail is loading, or when the trail has no plottable track.
   TrackPositionMatcher? _trackMatcher;
+
+  /// Null while recording without a trail, and until the trail has been read.
+  OffRouteAlert? _offRouteAlert;
+  final _alerts = NavigationAlertService();
+  late final ArrivalAlert _arrivalAlert;
+  late final TurnCues _turnCues;
+  late final SpokenInstructions _voice;
+
+  /// The notification sound has played out by then, so the voice does not speak
+  /// over it.
+  static const _afterNotification = Duration(seconds: 2);
+
+  /// Whether the user closed the message that they have arrived.
+  bool _arrivalDismissed = false;
 
   /// Latest on-track along-track metres for the elevation chart's live
   /// marker, null = off-track/unknown. A [ValueNotifier], like
@@ -356,9 +395,34 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   Waypoint? _selectedWaypoint;
 
+  /// The localId of the draft this session becomes, see
+  /// [ActiveNavigationEntity.draftLocalId].
+  late final String _draftLocalId;
+
+  /// Waypoints added during this session, oldest first. Replaced, never
+  /// mutated.
+  List<Waypoint> _sessionWaypoints = const [];
+
+  /// [_sessionWaypoints] in the form [TrailMarkerLayer] draws; null while
+  /// there are none.
+  Trail? _sessionWaypointsTrail;
+
+  /// See [ActiveNavigationEntity.pendingPhotoLat].
+  ml.Geographic? _pendingPhotoPosition;
+
+  /// The photo being taken or stored. Saving and leaving wait for it, so that
+  /// a photo is never written into a session that has already ended.
+  Future<void>? _photoCapture;
+
   static const _kSheetMinSize = 0.2;
-  static const _kSheetStatsSize = 0.3;
+  static const _kSheetRecordingStatsSize = 0.3;
+  static const _kSheetNavigationStatsSize = 0.38;
   static const _kSheetElevationSize = 0.45;
+
+  /// Navigating shows one more value than recording, in a second row.
+  double get _sheetStatsSize => widget.isRecording
+      ? _kSheetRecordingStatsSize
+      : _kSheetNavigationStatsSize;
 
   ml.MapController? _controller;
 
@@ -425,6 +489,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     _activeRowObxId = resumeSession?.obxId ?? 0;
     _recordingCosting =
         resumeSession?.recordingCosting ?? widget.recordingCosting;
+    _draftLocalId = resumeSession?.draftLocalId ?? mintLocalId();
+    _setSessionWaypoints(decodeSessionWaypoints(resumeSession?.waypointsJson));
+    final pendingLat = resumeSession?.pendingPhotoLat;
+    final pendingLon = resumeSession?.pendingPhotoLon;
+    if (pendingLat != null && pendingLon != null) {
+      _pendingPhotoPosition = ml.Geographic(lat: pendingLat, lon: pendingLon);
+    }
     final resumePos = resumeSession?.breadcrumbPolyline != null
         ? PolylineUtil.decode(resumeSession!.breadcrumbPolyline!)
         : null;
@@ -458,6 +529,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           )
         : null;
 
+    _gapPossible = resumeSession != null && !resumeSession.isPaused;
+
     // Family instances + notifiers cached once — see the field docs. Every
     // later read/watch/listen in this file MUST go through these so the
     // family seeds can never split-brain.
@@ -465,6 +538,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       widget.response,
       resumeManeuverIndex: _resumeManeuverIndex,
       resumeBreadcrumb: _resumeBreadcrumb,
+      resumeSegmentStarts: resumeSession?.segmentStarts,
     );
     _statsProviderInstance = navigationStatsProvider(
       widget.response,
@@ -472,11 +546,43 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
     _navNotifier = ref.read(_navProviderInstance.notifier);
     _statsNotifier = ref.read(_statsProviderInstance.notifier);
+    // Before the listener and the first [_persistNow], which both use it.
+    _voice = SpokenInstructions(
+      engine: ref.read(speechEngineProvider),
+      isEnabled: () =>
+          !widget.isRecording &&
+          ref.read(localSettingsProvider).spokenInstructionsEnabled,
+      muted: resumeSession?.voiceMuted ?? false,
+    );
     // Keeps the per-fix handler free of provider reads: mirror the frozen
     // flag on every stats emission instead of re-deriving it per fix.
     ref.listenManual(_statsProviderInstance, fireImmediately: true, (_, next) {
       _frozen = next.isPaused || next.isStationary;
+      // A rest that freezes the timer by itself is not a pause.
+      if (next.isPaused && !_paused) _voice.stop();
+      _paused = next.isPaused;
     });
+
+    _arrivalDismissed = resumeSession?.arrivalDismissed ?? false;
+    _arrivalAlert = ArrivalAlert(
+      alreadyArrived: _hasArrived(ref.read(_navProviderInstance)),
+      isEnabled: () => !ref.read(localSettingsProvider).arrivalAlertDisabled,
+      onArrived: _onArrived,
+    );
+    _turnCues = TurnCues(
+      route: widget.response,
+      lastCued: resumeSession?.lastCuedManeuverIndex,
+      isEnabled: () =>
+          ref.read(localSettingsProvider).turnCuesEnabled || _voice.isOn,
+      onCue: _onTurnCue,
+      onImminent: _onTurnImminent,
+      onPassed: () {
+        unawaited(_alerts.clearTurn());
+        // Only the turn: leaving the trail also passes it, just after that has
+        // been said.
+        _voice.cancel(SpeechKind.turn);
+      },
+    );
 
     if (resumeSession == null) {
       // Fresh session: clear any stale prior-trail row, then write an
@@ -491,11 +597,14 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
     _positionSource = TraceletPositionSource();
     _positionStream = _positionSource.stream;
-    // Couples tracelet's native speed-motion engine to the stats notifier:
-    // stationary → freeze timer/GPS-power/stats; moving → auto-resume. The
-    // notifier never computes motion itself, it only reacts to this stream.
-    _movingSub = _positionSource.isMovingStream.listen((moving) {
-      _statsNotifier.setStationary(!moving);
+    // Resting freezes the timer, the stats and the recorded track; walking on
+    // resumes them. The notifier never detects rests itself.
+    _restSub = _positionSource.restStream.listen((change) {
+      _statsNotifier.setStationary(
+        change.resting,
+        at: change.at,
+        positionsMissing: change.positionsMissing,
+      );
     });
     // AppLocalizations.of(context) isn't safe to call synchronously here —
     // inherited-widget dependencies aren't established until after the first
@@ -503,6 +612,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // deferred by one frame.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      if (_pendingPhotoPosition != null) {
+        _runPhotoCapture(_recoverLostPhoto);
+      }
       final localizations = AppLocalizations.of(context)!;
       // Awaited (not fire-and-forget) purely so the rewrite below can never
       // reconfigure the service before it has been configured.
@@ -526,8 +638,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       final trail = await ref
           .read(trailProvider(widget.id).future)
           .then<Trail?>((trail) => trail, onError: (_) => null);
-      if (!mounted || trail == null) return;
-      _initTrackMatcher(trail.expand?.gpx);
+      if (!mounted) return;
+      _initTrackMatcher(trail?.expand?.gpx);
+      _initOffRouteAlert(trail?.expand?.gpx);
+      _prepareAlerts(isNew: resumeSession == null);
+      if (trail == null) return;
       final name = trail.name;
       if (name.isEmpty) return;
       await _positionSource.setNotificationText(
@@ -546,7 +661,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         // argument, which deep-walks the full route shape (see the
         // _navProviderInstance field docs).
         //
-        // Frozen (manually paused and/or tracelet-detected stationary) must
+        // Frozen (manually paused and/or resting) must
         // not append to the breadcrumb — that's the data persisted to disk
         // and exported as the saved trail's GPX. Maneuver-advance detection
         // is unrelated bookkeeping and must keep running even while frozen,
@@ -567,7 +682,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           speed: pos.speed,
           accuracy: pos.accuracy,
           recordBreadcrumb: !_frozen,
+          mayFollowGap: _gapPossible && !_paused,
         );
+        if (_paused || !_frozen) _gapPossible = false;
         _statsNotifier.onPosition(pos);
         _onFix(pos);
         // Same fix that just drove _onFix (the map marker), so the map
@@ -583,7 +700,28 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
             accuracy: pos.accuracy,
           );
         }
+        _offRouteAlert?.onPosition(
+          fix,
+          accuracy: pos.accuracy,
+          paused: _paused,
+          at: DateTime.now(),
+        );
+        if (!widget.isRecording) {
+          final navState = ref.read(_navProviderInstance);
+          _turnCues.onPosition(
+            fix,
+            next: navState.nextActionIndex,
+            meters: navState.metersToNextAction,
+            speed: pos.speed,
+            paused: _paused,
+            onTrail: _offRouteAlert?.isOnTrail ?? false,
+          );
+        }
         if (advanced) {
+          if (_hasArrived(ref.read(_navProviderInstance))) {
+            _offRouteAlert?.stop();
+            _arrivalAlert.onPosition(arrived: true, paused: _paused);
+          }
           _persistNow();
         }
       },
@@ -597,19 +735,235 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   /// Builds [_trackMatcher] from the navigated trail's [gpx], once, from the
   /// post-frame callback in [initState] — never from the per-fix hot path.
-  /// Uses [buildRawTrackPoints] (not the chart's 250-point thinning) so
-  /// switchbacks are not chord-cut, and the same raw `distanceM` axis the
-  /// chart plots on. Leaves [_trackMatcher] null (no live marker) when
-  /// [gpx] is absent or has fewer than 2 plottable points.
+  /// Leaves [_trackMatcher] null (no live marker, no distance to the end) when
+  /// [gpx] is absent or has no track.
   void _initTrackMatcher(Gpx? gpx) {
     if (gpx == null) return;
-    final raw = buildRawTrackPoints(gpx);
-    if (raw.length < 2) return;
-    _trackMatcher = TrackPositionMatcher(
-      shape: raw.map((p) => p.lonlat).toList(growable: false),
-      cumulativeMeters: raw.map((p) => p.distanceM).toList(growable: false),
+    final resumeSession = widget.resumeSession;
+    _trackMatcher = trackMatcherFor(
+      gpx,
+      route: widget.response,
+      resumed: resumeSession == null
+          ? null
+          : (
+              maneuverIndex: resumeSession.currentManeuverIndex ?? 0,
+              walkedMeters: resumeSession.distanceMeters,
+            ),
     );
   }
+
+  /// Starts watching whether the user leaves the trail. Falls back to the
+  /// route the directions follow when the trail has no usable [gpx].
+  void _initOffRouteAlert(Gpx? gpx) {
+    var trail = gpx == null
+        ? const <ml.Geographic>[]
+        : buildRawTrackPoints(gpx).map((p) => p.lonlat).toList(growable: false);
+    if (trail.length < 2) trail = widget.response.shapeAsGeographic;
+    if (trail.length < 2 || _hasArrived(ref.read(_navProviderInstance))) return;
+
+    setState(() {
+      _offRouteAlert = OffRouteAlert(
+        trail: trail,
+        isEnabled: () => !ref.read(localSettingsProvider).offRouteAlertDisabled,
+        onLeft: _onLeftTrail,
+        onReturned: () {
+          unawaited(_alerts.clearOffRoute());
+          _voice.cancel(SpeechKind.offRoute);
+        },
+      );
+    });
+  }
+
+  /// Asks for the notification permission, unless no alert can come anymore,
+  /// and loads the voice, so that the first sentence is not late. A new
+  /// navigation begins with a word, so that the user knows the voice works.
+  void _prepareAlerts({required bool isNew}) {
+    if (_hasArrived(ref.read(_navProviderInstance))) return;
+    final settings = ref.read(localSettingsProvider);
+    final speaks = settings.spokenInstructionsEnabled;
+    if (speaks) {
+      final language = spokenLanguage(
+        widget.response.language,
+        AppLocalizations.of(context)!,
+      );
+      unawaited(
+        ref.read(speechEngineProvider).prepare(language).then((_) {
+          // Not over a turn, nor after a pause that came first.
+          if (!mounted || !isNew || !_voice.isUnused) return;
+          _sayPhrase(SpeechKind.start, (l) => l.spoken_start);
+        }),
+      );
+    }
+    // A turn the voice cannot say is shown as a notification.
+    if (settings.offRouteAlertDisabled &&
+        settings.arrivalAlertDisabled &&
+        !settings.turnCuesEnabled &&
+        !speaks) {
+      return;
+    }
+    unawaited(_alerts.prepare());
+  }
+
+  void _sayPhrase(
+    SpeechKind kind,
+    String Function(AppLocalizations l) phrase, {
+    Duration delay = Duration.zero,
+  }) {
+    if (!_voice.isOn) return;
+    _voice.say(
+      kind,
+      spokenPhrase(
+        phrase,
+        responseLanguage: widget.response.language,
+        localizations: AppLocalizations.of(context)!,
+      ),
+      delay: delay,
+    );
+  }
+
+  void _onArrived() {
+    final notified = !_uiVisible;
+    _alertArrived();
+    _sayPhrase(
+      SpeechKind.arrival,
+      (l) => l.spoken_arrival,
+      delay: notified ? _afterNotification : Duration.zero,
+    );
+  }
+
+  void _alertArrived() {
+    if (_uiVisible) {
+      unawaited(HapticFeedback.vibrate());
+      return;
+    }
+    final localizations = AppLocalizations.of(context)!;
+    unawaited(
+      _alerts.showArrival(
+        title: localizations.you_have_arrived,
+        body: localizations.reached_end_of_trail,
+        channelName: localizations.arrival_alert,
+      ),
+    );
+  }
+
+  void _onTurnCue(
+    NavigateManeuver maneuver,
+    double meters,
+    NavigateManeuver? then,
+    double thenMeters,
+  ) {
+    // What turn cues do, which also stands in for a voice that cannot speak.
+    void announce() {
+      // While the app is open the banner shows the turn.
+      if (_uiVisible) {
+        unawaited(HapticFeedback.vibrate());
+        return;
+      }
+      final unit = ref.read(unitProvider);
+      final localizations = AppLocalizations.of(context)!;
+      unawaited(
+        _alerts.showTurn(
+          title: maneuverText(
+            maneuver,
+            localizations,
+            responseLanguage: widget.response.language,
+          ),
+          body: [
+            localizations.in_distance(formatDistance(meters, unit: unit)),
+            if (then != null)
+              localizations.turn_cue_then(
+                formatDistance(thenMeters, unit: unit),
+                maneuverText(
+                  then,
+                  localizations,
+                  responseLanguage: widget.response.language,
+                ),
+              ),
+          ].join('\n'),
+          channelName: localizations.turn_cues,
+        ),
+      );
+    }
+
+    final cuesOn = ref.read(localSettingsProvider).turnCuesEnabled;
+    final notified = cuesOn && !_uiVisible;
+    if (cuesOn) announce();
+    if (_voice.isOn) {
+      _voice.say(
+        SpeechKind.turn,
+        spokenTurn(
+          maneuver,
+          meters,
+          then,
+          thenMeters,
+          responseLanguage: widget.response.language,
+          localizations: AppLocalizations.of(context)!,
+          unit: ref.read(unitProvider),
+        ),
+        delay: notified ? _afterNotification : Duration.zero,
+        // Turn cues have announced it already.
+        onFailed: cuesOn ? null : announce,
+      );
+    }
+    _persistNow();
+  }
+
+  /// Only the voice calls a turn out again, as its cue has already vibrated, and
+  /// not over a sentence that is still being said.
+  void _onTurnImminent(
+    NavigateManeuver maneuver,
+    NavigateManeuver? then,
+    double thenMeters,
+  ) {
+    if (!_voice.isOn) return;
+    final text = spokenTurn(
+      maneuver,
+      0,
+      then,
+      thenMeters,
+      responseLanguage: widget.response.language,
+      localizations: AppLocalizations.of(context)!,
+      unit: ref.read(unitProvider),
+    );
+    if (text != null) _voice.sayIfQuiet(SpeechKind.turn, text);
+  }
+
+  void _dismissArrival() {
+    setState(() => _arrivalDismissed = true);
+    _persistNow();
+  }
+
+  void _onLeftTrail(double distanceMeters) {
+    final notified = !_uiVisible;
+    _alertLeftTrail(distanceMeters);
+    _sayPhrase(
+      SpeechKind.offRoute,
+      (l) => l.off_route_title,
+      delay: notified ? _afterNotification : Duration.zero,
+    );
+  }
+
+  void _alertLeftTrail(double distanceMeters) {
+    // While the app is open the banner says it, and iOS shows no notification.
+    if (_uiVisible) {
+      unawaited(HapticFeedback.vibrate());
+      return;
+    }
+    final localizations = AppLocalizations.of(context)!;
+    unawaited(
+      _alerts.showOffRoute(
+        title: localizations.off_route_title,
+        body: localizations.off_route_distance(
+          formatDistance(distanceMeters, unit: ref.read(unitProvider)),
+        ),
+        channelName: localizations.off_route_alert,
+      ),
+    );
+  }
+
+  static bool _hasArrived(NavigationState state) =>
+      state.response.maneuvers.isNotEmpty &&
+      state.currentManeuverIndex >= state.response.maneuvers.length - 1;
 
   /// Body of the Android foreground-service notification for this session.
   ///
@@ -829,12 +1183,14 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     switch (state) {
       case AppLifecycleState.resumed:
         _uiVisible = true;
+        // The banner takes over from here.
+        unawaited(_alerts.clearAll());
         unawaited(_positionSource.setForeground(true));
         _startHeadingSub();
         _syncBearingFollowTicker();
         // Catch the paused native map up on everything recorded while
         // backgrounded — per-fix pushes are skipped while !_uiVisible.
-        _pushBreadcrumbSources(ref.read(_navProviderInstance).breadcrumb);
+        _pushBreadcrumbSources(ref.read(_navProviderInstance));
       case AppLifecycleState.inactive:
         // Transient (notification shade, incoming call, app-switcher peek) —
         // treating it as background used to bounce tracelet through a full
@@ -857,7 +1213,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
-    _movingSub?.cancel();
+    _restSub?.cancel();
     _headingSub?.cancel();
     _persistTimer?.cancel();
     _positionAnimController.dispose();
@@ -875,6 +1231,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
     _currentPosition.dispose();
     _liveTrackMeters.dispose();
+    _offRouteAlert?.dispose();
+    _voice.dispose();
+    unawaited(_alerts.clearAll());
     _sheetController.dispose();
     _waypointSheetController.dispose();
     super.dispose();
@@ -896,7 +1255,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       trailId: widget.isRecording ? null : widget.id,
       recordingCosting: widget.isRecording ? _recordingCosting : null,
       navResponseJson: _sessionNavJson,
+      draftLocalId: _draftLocalId,
+      waypointsJson: _sessionWaypoints.isEmpty
+          ? null
+          : encodeSessionWaypoints(_sessionWaypoints),
+      pendingPhotoLat: _pendingPhotoPosition?.lat,
+      pendingPhotoLon: _pendingPhotoPosition?.lon,
       currentManeuverIndex: navState.currentManeuverIndex,
+      arrivalDismissed: _arrivalDismissed,
+      lastCuedManeuverIndex: _turnCues.lastCued,
+      voiceMuted: _voice.muted,
       breadcrumbPolyline: PolylineUtil.encode(
         navState.breadcrumb
             .map((wpt) => ml.Geographic(lon: wpt.lon!, lat: wpt.lat!))
@@ -913,6 +1281,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                 (wpt.time ?? DateTime.now()).toUtc().millisecondsSinceEpoch,
           )
           .toList(),
+      segmentStarts: navState.segmentStarts,
       distanceMeters: stats.distanceMeters,
       elevationGainMeters: stats.elevationGainMeters,
       elevationLossMeters: stats.elevationLossMeters,
@@ -922,6 +1291,230 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       updatedAtUtc: DateTime.now().toUtc(),
     );
     _activeRowObxId = active_nav.save(_store, entity);
+  }
+
+  /// The category and subcategory the draft of this session gets.
+  ({String? category, String? subcategory}) _draftCategory() {
+    final originalTrail = ref.read(trailProvider(widget.id)).value;
+
+    // For a real trail, keep its own category/subcategory. For a trail-less
+    // recording, derive a (sub)category from the chosen travel profile
+    // (the same settings-driven pre-fill the route planner uses) rather
+    // than always leaving it unset.
+    //
+    // Precision limit: `_recordingCosting` only ever carries the binary
+    // `'bicycle'`/`'pedestrian'` Valhalla costing string (captured via
+    // `bucket.costing` in create_screen's `_openRecorder`),
+    // not the full RouteTravelBucket — so a recording started on
+    // MTB/Gravel/Road collapses to the generic Hybrid bike bucket here.
+    // That is a pre-existing limitation, not a new regression: widening it
+    // needs ActiveNavigationEntity/router_provider schema changes, which
+    // are out of scope for this task.
+    final recordingBucket = _recordingCosting == null
+        ? null
+        : (_recordingCosting == 'bicycle'
+              ? RouteTravelBucket.bikingHybrid
+              : RouteTravelBucket.hiking);
+    final selection = recordingBucket == null
+        ? null
+        : categorySelectionForBucket(
+            recordingBucket,
+            ref.read(categoryProvider).value ?? const [],
+            ref.read(subcategoryProvider),
+            // Never auto-assign a subcategory the user has hidden.
+            subcategoryPrefs:
+                ref.read(subcategoryPreferenceProvider).value ?? const [],
+          );
+
+    return (
+      category: originalTrail?.categoryId ?? selection?.categoryId,
+      subcategory: originalTrail?.subcategoryId ?? selection?.subcategoryId,
+    );
+  }
+
+  /// How photos of the draft's category are merged into waypoints. Falls back
+  /// to the defaults while the categories are not loaded.
+  PhotoWaypointMerge _photoMerge() {
+    final id = _draftCategory().category;
+    final categories = ref.read(categoryProvider).value;
+    return PhotoWaypointMerge.fromCategorySettings(
+      categories?.firstWhereOrNull((c) => c.id == id)?.settings,
+    );
+  }
+
+  int get _sessionPhotoCount =>
+      _sessionWaypoints.map((w) => w.localPhotos.length).sum;
+
+  void _setSessionWaypoints(List<Waypoint> waypoints) {
+    _sessionWaypoints = waypoints;
+    final now = DateTime.now();
+    _sessionWaypointsTrail = waypoints.isEmpty
+        ? null
+        : Trail(
+            id: '',
+            name: '',
+            created: now,
+            updated: now,
+            expand: TrailExpand(waypointsViaTrail: waypoints),
+          );
+  }
+
+  void _errorToast(String text) {
+    ref
+        .read(toastProvider.notifier)
+        .add(
+          ToastMessage(
+            type: ToastType.error,
+            icon: FontAwesomeIcons.circleExclamation,
+            text: text,
+          ),
+        );
+  }
+
+  /// The latest raw fix, or the end of the recorded track when a resumed
+  /// session has no fix yet.
+  ml.Geographic? _photoPosition() {
+    final lat = _animTargetLat;
+    final lon = _animTargetLon;
+    if (lat != null && lon != null) return ml.Geographic(lat: lat, lon: lon);
+    final last = ref.read(_navProviderInstance).breadcrumb.lastOrNull;
+    return last == null ? null : ml.Geographic(lat: last.lat!, lon: last.lon!);
+  }
+
+  /// Runs one photo capture at a time. [capture] finds the position in
+  /// [_pendingPhotoPosition], which is released once it is done.
+  void _runPhotoCapture(Future<void> Function() capture) {
+    if (_photoCapture != null) return;
+    Future<void> run() async {
+      try {
+        await capture();
+      } catch (e) {
+        debugPrint('NavigationScreen: adding a photo failed — $e');
+        if (mounted) {
+          _errorToast(AppLocalizations.of(context)!.photo_waypoint_failed);
+        }
+      } finally {
+        _pendingPhotoPosition = null;
+        if (mounted) {
+          setState(() => _photoCapture = null);
+          _persistNow();
+        }
+      }
+    }
+
+    // A block: setState rejects a callback that returns a Future.
+    setState(() {
+      _photoCapture = run();
+    });
+  }
+
+  void _onTakePhoto() {
+    final position = _photoPosition();
+    if (position == null) {
+      _errorToast(AppLocalizations.of(context)!.location_unavailable);
+      return;
+    }
+    _pendingPhotoPosition = position;
+    // Written before the camera opens: the app may not survive it.
+    _persistNow();
+    // Starts loading the categories if nothing has yet, for [_photoMerge].
+    ref.read(categoryProvider);
+    _runPhotoCapture(() async {
+      final XFile? photo;
+      try {
+        photo = await ImagePicker().pickImage(source: ImageSource.camera);
+      } on PlatformException catch (e) {
+        debugPrint('NavigationScreen: opening the camera failed — $e');
+        if (mounted) {
+          _errorToast(AppLocalizations.of(context)!.camera_unavailable);
+        }
+        return;
+      }
+      if (photo == null || !mounted) return;
+      // The user may have walked on before pressing the shutter.
+      await _addPhotoWaypoint(photo.path, _photoPosition() ?? position);
+    });
+  }
+
+  /// Fetches the photo of a camera that was open when Android killed the app.
+  Future<void> _recoverLostPhoto() async {
+    final position = _pendingPhotoPosition;
+    if (position == null || !Platform.isAndroid) return;
+    final lost = await ImagePicker().retrieveLostData();
+    final photo = lost.files?.firstOrNull;
+    if (photo == null || !mounted) return;
+    await _addPhotoWaypoint(photo.path, position);
+  }
+
+  /// Copies the photo at [path] into the folder of the later draft and adds it
+  /// to the waypoint of the photos taken around [position], or to a new one.
+  Future<void> _addPhotoWaypoint(String path, ml.Geographic position) async {
+    final accountId = currentAccountId(_store);
+    if (accountId == null) throw StateError('no signed-in account');
+
+    final now = DateTime.now();
+    final distance = ref.read(_statsProviderInstance).distanceMeters;
+    final match = _photoMerge().match(
+      _sessionWaypoints,
+      position: position,
+      time: now,
+    );
+    final key = match?.localKey ?? mintLocalId();
+    final appDir = await getApplicationDocumentsDirectory();
+    final copy = await reconcileLocalPhotos(
+      dir: unsyncedWaypointPhotoDir(appDir.path, accountId, _draftLocalId, key),
+      // The earlier photos too: what is not listed is deleted.
+      desiredPaths: [...?match?.localPhotos, path],
+    );
+    if (copy.failedCount > 0) throw StateError('the photo could not be copied');
+    if (!mounted) return;
+
+    final l10n = AppLocalizations.of(context)!;
+    setState(
+      () => _setSessionWaypoints(
+        match == null
+            ? [
+                ..._sessionWaypoints,
+                Waypoint(
+                  id: '',
+                  localKey: key,
+                  name: '${l10n.waypoints(1)} ${_sessionWaypoints.length + 1}',
+                  lat: position.lat,
+                  lon: position.lon,
+                  distanceFromStart: distance,
+                  icon: photoWaypointIcon(1),
+                  localPhotos: copy.paths,
+                  created: now,
+                  updated: now,
+                ),
+              ]
+            : [
+                for (final wp in _sessionWaypoints)
+                  if (wp.localKey == key)
+                    addPhoto(
+                      wp,
+                      localPhotos: copy.paths,
+                      position: position,
+                      distanceFromStart: distance,
+                      time: now,
+                    )
+                  else
+                    wp,
+              ],
+      ),
+    );
+    _persistNow();
+  }
+
+  /// Ends the session without saving it, along with the photos taken.
+  Future<void> _discardSession() async {
+    await _photoCapture;
+    _persistTimer?.cancel();
+    active_nav.clear(_store);
+    final accountId = currentAccountId(_store);
+    if (accountId != null && _sessionWaypoints.isNotEmpty) {
+      unawaited(deleteUnsyncedPhotoDir(accountId, _draftLocalId));
+    }
   }
 
   /// Whether the recorded breadcrumb has enough points for "Save track" to be
@@ -966,48 +1559,21 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     setState(() => _savingTrack = true);
 
     try {
+      await _photoCapture;
+      if (!context.mounted) return;
+
       final navState = ref.read(_navProviderInstance);
       final navStats = ref.read(_statsProviderInstance);
 
-      final originalTrail = ref.read(trailProvider(widget.id)).value;
-
       // The full recorded breadcrumb, times and all, doubling as the
       // draft's original track.
-      final gpx = buildGpxFromPoints(navState.breadcrumb);
+      final gpx = buildGpxFromPoints(
+        navState.breadcrumb,
+        segmentStarts: navState.segmentStarts,
+      );
       final recordedXml = await compute(serializeGpxToXml, gpx);
 
-      // For a real trail, keep its own category/subcategory. For a trail-less
-      // recording, derive a (sub)category from the chosen travel profile
-      // (the same settings-driven pre-fill the route planner uses) rather
-      // than always leaving it unset.
-      //
-      // Precision limit: `_recordingCosting` only ever carries the binary
-      // `'bicycle'`/`'pedestrian'` Valhalla costing string (captured via
-      // `bucket.costing` in create_screen's `_openRecorder`),
-      // not the full RouteTravelBucket — so a recording started on
-      // MTB/Gravel/Road collapses to the generic Hybrid bike bucket here.
-      // That is a pre-existing limitation, not a new regression: widening it
-      // needs ActiveNavigationEntity/router_provider schema changes, which
-      // are out of scope for this task.
-      final recordingBucket = _recordingCosting == null
-          ? null
-          : (_recordingCosting == 'bicycle'
-                ? RouteTravelBucket.bikingHybrid
-                : RouteTravelBucket.hiking);
-      final selection = recordingBucket == null
-          ? null
-          : categorySelectionForBucket(
-              recordingBucket,
-              ref.read(categoryProvider).value ?? const [],
-              ref.read(subcategoryProvider),
-              // Never auto-assign a subcategory the user has hidden.
-              subcategoryPrefs:
-                  ref.read(subcategoryPreferenceProvider).value ?? const [],
-            );
-
-      final category = originalTrail?.categoryId ?? selection?.categoryId;
-      final subcategory =
-          originalTrail?.subcategoryId ?? selection?.subcategoryId;
+      final (:category, :subcategory) = _draftCategory();
 
       // NavigationStats.elapsed is already moving time — the 1-second
       // tick is a no-op while isPaused || isStationary, and it is already
@@ -1022,7 +1588,15 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         subcategory: subcategory,
         movingDuration: navStats.elapsed,
       );
-      final trail = draft.copyWith(originalGpxData: recordedXml);
+      final trail = draft.copyWith(
+        originalGpxData: recordedXml,
+        expand: (draft.expand ?? const TrailExpand()).copyWith(
+          waypointsViaTrail: [
+            ...?draft.expand?.waypointsViaTrail,
+            ..._sessionWaypoints,
+          ],
+        ),
+      );
 
       // Durability ordering: the draft row is written BEFORE the session row
       // is released, so an OS kill in between can never lose the recording.
@@ -1040,8 +1614,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
             trail: trail,
             ownerAccountId: accountId,
             authorActorId: ref.read(authProvider).value?.actorId,
-            localId: mintLocalId(),
+            localId: _draftLocalId,
             trailLocalPhotos: const [],
+            // Already in the draft's photo folder, and set on the waypoints.
             waypointLocalPhotosByKey: const {},
             asDraft: true,
           );
@@ -1069,7 +1644,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
       pendingImportedTrail = draftTrail;
       if (context.mounted) {
-        context.pushReplacement('/trail/create/edit', extra: draftTrail);
+        context.pushReplacement(
+          '/trail/create/edit?from=recording',
+          extra: draftTrail,
+        );
       }
     } catch (_) {
       if (!context.mounted) return;
@@ -1145,8 +1723,6 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       final offlineStyle = rewriteStyleForProxy(
         decoded,
         proxyBaseUrl: ref.read(tileProxyBaseUrlProvider),
-        dark:
-            effectiveBrightness(ref.read(themeModeProvider)) == Brightness.dark,
       );
       return jsonEncode(offlineStyle);
     } catch (e) {
@@ -1171,33 +1747,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     }
   }
 
-  /// JSON-encodes the breadcrumb as a single LineString Feature. Never string
-  /// concatenation — keeps the geometry structurally isolated.
-  ///
-  /// A GeoJSON `LineString` requires at least 2 coordinates (RFC 7946
-  /// §3.1.4) — the native MapLibre parser rejects a 0/1-point one, which
-  /// would throw on the very first `addSource` call (before any GPS fix has
-  /// landed) and permanently skip creating the `breadcrumb`
-  /// source/`breadcrumb-route` layer for the rest of the session. So below
-  /// 2 points this returns an empty (but valid) FeatureCollection instead,
-  /// which renders nothing until real geometry is available.
-  String _breadcrumbGeoJson(List<Wpt> pts) {
-    if (pts.length < 2) {
-      return jsonEncode(<String, Object?>{
-        'type': 'FeatureCollection',
-        'features': <Object?>[],
-      });
-    }
-    return jsonEncode(<String, Object?>{
-      'type': 'Feature',
-      'properties': <String, Object?>{},
-      'geometry': <String, Object?>{
-        'type': 'LineString',
-        'coordinates': <List<double>>[
-          for (final p in pts) <double>[p.lon!, p.lat!],
-        ],
-      },
-    });
+  /// The breadcrumb from point [from] on, as map source data: one line per
+  /// segment. Below 2 points this is valid but draws nothing, so the first
+  /// `addSource` call works before any GPS fix has landed.
+  String _breadcrumbGeoJson(NavigationState navState, {int from = 0}) {
+    final points = [
+      for (final p in navState.breadcrumb.skip(from))
+        ml.Geographic(lat: p.lat!, lon: p.lon!),
+    ];
+    final starts = [for (final start in navState.segmentStarts) start - from];
+    return jsonEncode(linesGeoJson(splitSegments(points, starts)));
   }
 
   /// Pushes the breadcrumb to the map across its two native sources: the
@@ -1212,12 +1771,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   /// Idempotent against arbitrary gaps: passing the full current list after
   /// any number of skipped pushes (style reload, backgrounded interval)
   /// converges both sources — callers never need to replay missed fixes.
-  void _pushBreadcrumbSources(List<Wpt> pts) {
+  void _pushBreadcrumbSources(NavigationState navState) {
+    final pts = navState.breadcrumb;
     final style = _controller?.style;
     if (style == null) return;
     if (pts.length - _frozenCount >= _kBreadcrumbTailMax) {
       style
-          .updateGeoJsonSource(id: 'breadcrumb', data: _breadcrumbGeoJson(pts))
+          .updateGeoJsonSource(
+            id: 'breadcrumb',
+            data: _breadcrumbGeoJson(navState),
+          )
           .catchError((Object e) {
             debugPrint('NavigationScreen: failed to update breadcrumb — $e');
           });
@@ -1227,7 +1790,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     style
         .updateGeoJsonSource(
           id: 'breadcrumb-tail',
-          data: _breadcrumbGeoJson(pts.sublist(tailStart)),
+          data: _breadcrumbGeoJson(navState, from: tailStart),
         )
         .catchError((Object e) {
           debugPrint('NavigationScreen: failed to update breadcrumb tail — $e');
@@ -1251,21 +1814,21 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     }
     var breadcrumbLayerAdded = false;
     try {
-      final breadcrumb = ref.read(_navProviderInstance).breadcrumb;
+      final navState = ref.read(_navProviderInstance);
       // Two-source split: everything so far seeds the frozen source; the
       // tail source starts empty and takes the per-fix updates — see
       // [_pushBreadcrumbSources].
       await style.addSource(
         ml.GeoJsonSource(
           id: 'breadcrumb',
-          data: _breadcrumbGeoJson(breadcrumb),
+          data: _breadcrumbGeoJson(navState),
         ),
       );
-      _frozenCount = breadcrumb.length;
+      _frozenCount = navState.breadcrumb.length;
       await style.addSource(
         ml.GeoJsonSource(
           id: 'breadcrumb-tail',
-          data: _breadcrumbGeoJson(const []),
+          data: jsonEncode(linesGeoJson(const [])),
         ),
       );
       // Style-spec defaults to butt cap / miter join, which reads as
@@ -1334,7 +1897,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     ref.listen(_navProviderInstance, (prev, next) {
       if (prev?.breadcrumbLength == next.breadcrumbLength) return;
       if (!_uiVisible) return;
-      _pushBreadcrumbSources(next.breadcrumb);
+      _pushBreadcrumbSources(next);
     });
 
     // Deliberately NOT a whole-state watch: navigation state changes per GPS
@@ -1343,13 +1906,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // needs whether the route is finished and which maneuver is next; its
     // distance, the stats sheet and the pause button watch their own slices
     // via scoped Consumers below.
-    final isArrived = ref.watch(
-      _navProviderInstance.select(
-        (s) =>
-            s.response.maneuvers.isNotEmpty &&
-            s.currentManeuverIndex >= s.response.maneuvers.length - 1,
-      ),
-    );
+    final isArrived = ref.watch(_navProviderInstance.select(_hasArrived));
     final nextActionIndex = ref.watch(
       _navProviderInstance.select((s) => s.nextActionIndex),
     );
@@ -1360,6 +1917,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     final user = ref.watch(authProvider).value;
     final localizations = AppLocalizations.of(context)!;
     final unit = ref.watch(unitProvider);
+    final speaks =
+        !widget.isRecording &&
+        ref.watch(
+          localSettingsProvider.select((s) => s.spokenInstructionsEnabled),
+        );
 
     final baseAsync = ref.watch(mapStyleJsonProvider);
     final baseJson = baseAsync.value;
@@ -1423,6 +1985,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                           _pendingStyle = null;
                           _onStyleLoaded(pending);
                         }
+                        // The style may have changed while the map was being
+                        // created.
+                        _lastStyleJson = _mapOptions!.initStyle;
+                        _swapStyle();
                       },
                       onStyleLoaded: (style) {
                         if (_controller == null) {
@@ -1450,6 +2016,12 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                         if (_showTrail && trailAsync.value?.expand?.gpx != null)
                           TrailMarkerLayer(
                             trail: trailAsync.value!,
+                            selectedWaypoint: _selectedWaypoint,
+                            onWaypointTap: _onWaypointSelected,
+                          ),
+                        if (_sessionWaypointsTrail != null)
+                          TrailMarkerLayer(
+                            trail: _sessionWaypointsTrail!,
                             selectedWaypoint: _selectedWaypoint,
                             onWaypointTap: _onWaypointSelected,
                           ),
@@ -1560,6 +2132,33 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                                     ),
                                   ),
                                 ],
+                                if (speaks && !isArrived) ...[
+                                  const SizedBox(height: 8),
+                                  IconButton(
+                                    tooltip: _voice.muted
+                                        ? localizations.unmute_voice
+                                        : localizations.mute_voice,
+                                    icon: FaIcon(
+                                      _voice.muted
+                                          ? FontAwesomeIcons.volumeXmark
+                                          : FontAwesomeIcons.volumeHigh,
+                                    ),
+                                    onPressed: () {
+                                      setState(
+                                        () => _voice.muted = !_voice.muted,
+                                      );
+                                      _persistNow();
+                                    },
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: Theme.of(
+                                        context,
+                                      ).colorScheme.surface,
+                                      foregroundColor: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1568,7 +2167,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                     ),
                   ),
 
-                  if (!widget.isRecording)
+                  if (!widget.isRecording && !(isArrived && _arrivalDismissed))
                     SafeArea(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
@@ -1610,9 +2209,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         content: Text(
-          widget.isRecording
-              ? localizations.stop_recording_confirm
-              : localizations.stop_navigation_confirm,
+          [
+            widget.isRecording
+                ? localizations.stop_recording_confirm
+                : localizations.stop_navigation_confirm,
+            if (_sessionWaypoints.isNotEmpty)
+              localizations.exit_deletes_photos(_sessionPhotoCount),
+          ].join('\n\n'),
         ),
         actions: [
           TextButton(
@@ -1630,14 +2233,14 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
             ),
         ],
       ),
-    ).then((choice) {
+    ).then((choice) async {
       switch (choice) {
         case _NavExitChoice.saveTrack:
           if (context.mounted) _saveRecordedTrack(context);
         case _NavExitChoice.exit:
           // Deliberate exit — best-effort clear so no stale resume prompt
           // appears on next launch.
-          active_nav.clear(_store);
+          await _discardSession();
           if (context.mounted) {
             context.pop();
           }
@@ -1664,15 +2267,67 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
         child: isArrived
-            ? _buildCompletionBannerContent(context, localizations)
-            : _buildActiveBannerContent(
-                context,
-                localizations,
-                maneuvers,
-                nextActionIndex,
-                unit,
+            ? ArrivalBanner(
+                onClose: _dismissArrival,
+                canSave: _hasSavableTrack(),
+                saving: _savingTrack,
+                onSave: () => _saveRecordedTrack(context),
+              )
+            : ValueListenableBuilder(
+                valueListenable:
+                    _offRouteAlert?.distanceMeters ?? _neverOffRoute,
+                builder: (context, offRouteMeters, _) => offRouteMeters == null
+                    ? _buildActiveBannerContent(
+                        context,
+                        localizations,
+                        maneuvers,
+                        nextActionIndex,
+                        unit,
+                      )
+                    : _buildOffRouteBannerContent(
+                        context,
+                        localizations,
+                        offRouteMeters,
+                        unit,
+                      ),
               ),
       ),
+    );
+  }
+
+  static final _neverOffRoute = ValueNotifier<double?>(null);
+
+  Widget _buildOffRouteBannerContent(
+    BuildContext context,
+    AppLocalizations localizations,
+    double distanceMeters,
+    String unit,
+  ) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Icon(Icons.wrong_location, color: theme.colorScheme.error, size: 24),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                localizations.off_route_title,
+                style: theme.textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                localizations.off_route_distance(
+                  formatDistance(distanceMeters, unit: unit),
+                ),
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -1692,7 +2347,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // until the end of the route is reached.
     final instruction = safeIndex == maneuvers.length - 1
         ? localizations.destination
-        : maneuver.instruction;
+        : maneuverText(
+            maneuver,
+            localizations,
+            responseLanguage: widget.response.language,
+          );
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -1752,55 +2411,6 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
   }
 
-  Widget _buildCompletionBannerContent(
-    BuildContext context,
-    AppLocalizations localizations,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            FaIcon(FontAwesomeIcons.circleCheck, color: Colors.greenAccent),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    localizations.you_have_arrived,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    localizations.reached_end_of_trail,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        if (_hasSavableTrack()) ...[
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _savingTrack ? null : () => _saveRecordedTrack(context),
-            icon: _savingTrack
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const FaIcon(FontAwesomeIcons.floppyDisk, size: 16),
-            label: Text(localizations.save_track),
-          ),
-        ],
-      ],
-    );
-  }
-
   Widget _buildStatsSheet(
     BuildContext context,
     AppLocalizations localizations,
@@ -1810,7 +2420,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     final theme = Theme.of(context);
     final maxSize = _sheetAtElevationSize
         ? _kSheetElevationSize
-        : _kSheetStatsSize;
+        : _sheetStatsSize;
 
     return DraggableScrollableSheet(
       controller: _sheetController,
@@ -1894,11 +2504,15 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                 localizations.distance,
                 formatDistance(stats.distanceMeters, unit: unit),
               ),
-              _buildStatCell(
-                context,
-                localizations.elevation_gain,
-                formatElevation(stats.elevationGainMeters, unit: unit),
-              ),
+              if (widget.isRecording)
+                _buildElevationGainCell(context, localizations, stats, unit)
+              else
+                _buildDistanceToEndCell(
+                  context,
+                  localizations,
+                  trailAsync.value?.distance,
+                  unit,
+                ),
             ],
           ),
         ),
@@ -1909,7 +2523,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           builder: (ctx, child) {
             final targetSize = _showingElevation
                 ? _kSheetElevationSize
-                : _kSheetStatsSize;
+                : _sheetStatsSize;
             final t = _sheetController.isAttached
                 ? ((_sheetController.size - _kSheetMinSize) /
                           (targetSize - _kSheetMinSize))
@@ -1955,13 +2569,19 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         mainAxisSize: MainAxisSize.min,
         children: [
           const SizedBox(height: 12),
+          if (!widget.isRecording) ...[
+            Row(
+              children: [
+                _buildElevationGainCell(context, localizations, stats, unit),
+                _buildElevationLossCell(context, localizations, stats, unit),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
-              _buildStatCell(
-                context,
-                localizations.elevation_loss,
-                formatElevation(stats.elevationLossMeters, unit: unit),
-              ),
+              if (widget.isRecording)
+                _buildElevationLossCell(context, localizations, stats, unit),
               _buildStatCell(
                 context,
                 localizations.speed,
@@ -1979,31 +2599,85 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
   }
 
-  Widget _buildStatCell(BuildContext context, String label, String value) {
+  Widget _buildElevationGainCell(
+    BuildContext context,
+    AppLocalizations localizations,
+    NavigationStats stats,
+    String unit,
+  ) => _buildStatCell(
+    context,
+    localizations.elevation_gain,
+    formatElevation(stats.elevationGainMeters, unit: unit),
+  );
+
+  Widget _buildElevationLossCell(
+    BuildContext context,
+    AppLocalizations localizations,
+    NavigationStats stats,
+    String unit,
+  ) => _buildStatCell(
+    context,
+    localizations.elevation_loss,
+    formatElevation(stats.elevationLossMeters, unit: unit),
+  );
+
+  /// The distance left to the end of the trail; "–" while the user is off the
+  /// trail or their place on it is uncertain.
+  Widget _buildDistanceToEndCell(
+    BuildContext context,
+    AppLocalizations localizations,
+    double? trailMeters,
+    String unit,
+  ) => Expanded(
+    child: Consumer(
+      builder: (context, ref, _) {
+        final arrived = ref.watch(_navProviderInstance.select(_hasArrived));
+        return ValueListenableBuilder(
+          valueListenable: _liveTrackMeters,
+          builder: (context, alongMeters, _) {
+            final meters = remainingTrailMeters(
+              alongMeters: alongMeters,
+              trackMeters: _trackMatcher?.totalMeters,
+              trailMeters: trailMeters,
+              arrived: arrived,
+            );
+            return _buildStat(
+              context,
+              localizations.distance_to_end,
+              meters == null ? '–' : formatDistance(meters, unit: unit),
+            );
+          },
+        );
+      },
+    ),
+  );
+
+  Widget _buildStatCell(BuildContext context, String label, String value) =>
+      Expanded(child: _buildStat(context, label, value));
+
+  Widget _buildStat(BuildContext context, String label, String value) {
     final theme = Theme.of(context);
-    return Expanded(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
           ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
   }
 
@@ -2110,8 +2784,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   /// Dominant Pause/Resume, icon-only FAB — shared verbatim between nav mode
   /// (center slot) and recording mode (left slot). Reflects only the manual
-  /// [NavigationStats.isPaused] flag — isStationary (auto-freeze by
-  /// tracelet's motion engine) still freezes the timer/breadcrumb but must
+  /// [NavigationStats.isPaused] flag — isStationary (auto-freeze
+  /// during a rest) still freezes the timer/breadcrumb but must
   /// not flip this button to its "paused" state, since the user never asked
   /// to pause and onPressed always toggles the manual flag regardless of
   /// isStationary.
@@ -2171,7 +2845,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           // sheet is never clamped mid-animation.
           setState(() => _showingElevation = false);
           _sheetController.animateTo(
-            _kSheetStatsSize,
+            _sheetStatsSize,
             duration: const Duration(milliseconds: 300),
             curve: Curves.easeInOut,
           );
@@ -2187,6 +2861,35 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         color: Theme.of(context).colorScheme.onSurface,
         size: 18,
       ),
+    );
+  }
+
+  /// Opens the camera; the photo becomes a waypoint at the current position.
+  /// The badge counts the photos and so confirms a new one: its marker is still under the location
+  /// dot, and a toast would cover this row.
+  Widget _buildCameraFab(AppLocalizations localizations) {
+    final enabled = _photoCapture == null && !_savingTrack;
+    final button = FloatingActionButton.small(
+      heroTag: 'nav_camera',
+      tooltip: localizations.take_photo,
+      shape: const StadiumBorder(),
+      elevation: 2,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      onPressed: enabled ? _onTakePhoto : null,
+      child: FaIcon(
+        FontAwesomeIcons.camera,
+        color: Theme.of(
+          context,
+        ).colorScheme.onSurface.withValues(alpha: enabled ? 1 : 0.4),
+        size: 18,
+      ),
+    );
+    return Badge.count(
+      count: _sessionPhotoCount,
+      isLabelVisible: _sessionWaypoints.isNotEmpty,
+      backgroundColor: Theme.of(context).colorScheme.primary,
+      textColor: Theme.of(context).colorScheme.onPrimary,
+      child: button,
     );
   }
 
@@ -2224,6 +2927,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                   : const FaIcon(FontAwesomeIcons.stop),
             ),
 
+            _buildCameraFab(localizations),
+
             // Right — toggle between additional stats and elevation profile.
             _buildElevationFab(localizations),
           ],
@@ -2253,6 +2958,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
           // Center — dominant Pause/Resume.
           _buildPauseFab(localizations),
+
+          _buildCameraFab(localizations),
 
           // Right — toggle between additional stats and elevation profile.
           _buildElevationFab(localizations),

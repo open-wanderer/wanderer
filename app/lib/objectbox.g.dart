@@ -793,7 +793,7 @@ final _entities = <obx_int.ModelEntity>[
   obx_int.ModelEntity(
     id: const obx_int.IdUid(8, 5734302023385580278),
     name: 'LocalSettingsEntity',
-    lastPropertyId: const obx_int.IdUid(9, 682150364037804139),
+    lastPropertyId: const obx_int.IdUid(13, 9137186211726295646),
     flags: 0,
     properties: <obx_int.ModelProperty>[
       obx_int.ModelProperty(
@@ -842,6 +842,30 @@ final _entities = <obx_int.ModelEntity>[
         id: const obx_int.IdUid(9, 682150364037804139),
         name: 'recentServersJson',
         type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(10, 8425962685774700407),
+        name: 'offRouteAlertDisabled',
+        type: 1,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(11, 5921152306843345119),
+        name: 'arrivalAlertDisabled',
+        type: 1,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(12, 2260643603070890688),
+        name: 'turnCuesEnabled',
+        type: 1,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(13, 9137186211726295646),
+        name: 'spokenInstructionsEnabled',
+        type: 1,
         flags: 0,
       ),
     ],
@@ -917,7 +941,7 @@ final _entities = <obx_int.ModelEntity>[
   obx_int.ModelEntity(
     id: const obx_int.IdUid(10, 8580051984298238879),
     name: 'ActiveNavigationEntity',
-    lastPropertyId: const obx_int.IdUid(19, 8065206108951194476),
+    lastPropertyId: const obx_int.IdUid(27, 257809950415396752),
     flags: 0,
     properties: <obx_int.ModelProperty>[
       obx_int.ModelProperty(
@@ -1015,6 +1039,54 @@ final _entities = <obx_int.ModelEntity>[
         id: const obx_int.IdUid(19, 8065206108951194476),
         name: 'navResponseJson',
         type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(20, 137538877696623365),
+        name: 'draftLocalId',
+        type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(21, 1572602320965940570),
+        name: 'waypointsJson',
+        type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(22, 4967808468184309934),
+        name: 'pendingPhotoLat',
+        type: 8,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(23, 6566834313877088163),
+        name: 'pendingPhotoLon',
+        type: 8,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(24, 3923688968662636770),
+        name: 'segmentStarts',
+        type: 27,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(25, 2120537616779762842),
+        name: 'arrivalDismissed',
+        type: 1,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(26, 4778543491733033449),
+        name: 'lastCuedManeuverIndex',
+        type: 6,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(27, 257809950415396752),
+        name: 'voiceMuted',
+        type: 1,
         flags: 0,
       ),
     ],
@@ -2238,7 +2310,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final recentServersJsonOffset = fbb.writeString(
           object.recentServersJson,
         );
-        fbb.startTable(10);
+        fbb.startTable(14);
         fbb.addInt64(0, object.obxId);
         fbb.addOffset(1, themeModeOffset);
         fbb.addBool(3, object.backgroundLocationAsked);
@@ -2247,6 +2319,10 @@ obx_int.ModelDefinition getObjectBoxModel() {
         fbb.addOffset(6, mapStyleSourcesJsonOffset);
         fbb.addOffset(7, demTileTemplateOffset);
         fbb.addOffset(8, recentServersJsonOffset);
+        fbb.addBool(9, object.offRouteAlertDisabled);
+        fbb.addBool(10, object.arrivalAlertDisabled);
+        fbb.addBool(11, object.turnCuesEnabled);
+        fbb.addBool(12, object.spokenInstructionsEnabled);
         fbb.finish(fbb.endTable());
         return object.obxId;
       },
@@ -2279,6 +2355,30 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final recentServersJsonParam = const fb.StringReader(
           asciiOptimization: true,
         ).vTableGet(buffer, rootOffset, 20, '');
+        final offRouteAlertDisabledParam = const fb.BoolReader().vTableGet(
+          buffer,
+          rootOffset,
+          22,
+          false,
+        );
+        final arrivalAlertDisabledParam = const fb.BoolReader().vTableGet(
+          buffer,
+          rootOffset,
+          24,
+          false,
+        );
+        final turnCuesEnabledParam = const fb.BoolReader().vTableGet(
+          buffer,
+          rootOffset,
+          26,
+          false,
+        );
+        final spokenInstructionsEnabledParam = const fb.BoolReader().vTableGet(
+          buffer,
+          rootOffset,
+          28,
+          false,
+        );
         final object = LocalSettingsEntity(
           themeMode: themeModeParam,
           backgroundLocationAsked: backgroundLocationAskedParam,
@@ -2287,6 +2387,10 @@ obx_int.ModelDefinition getObjectBoxModel() {
           mapStyleSourcesJson: mapStyleSourcesJsonParam,
           demTileTemplate: demTileTemplateParam,
           recentServersJson: recentServersJsonParam,
+          offRouteAlertDisabled: offRouteAlertDisabledParam,
+          arrivalAlertDisabled: arrivalAlertDisabledParam,
+          turnCuesEnabled: turnCuesEnabledParam,
+          spokenInstructionsEnabled: spokenInstructionsEnabledParam,
         )..obxId = const fb.Int64Reader().vTableGet(buffer, rootOffset, 4, 0);
 
         return object;
@@ -2393,7 +2497,16 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final navResponseJsonOffset = object.navResponseJson == null
             ? null
             : fbb.writeString(object.navResponseJson!);
-        fbb.startTable(20);
+        final draftLocalIdOffset = object.draftLocalId == null
+            ? null
+            : fbb.writeString(object.draftLocalId!);
+        final waypointsJsonOffset = object.waypointsJson == null
+            ? null
+            : fbb.writeString(object.waypointsJson!);
+        final segmentStartsOffset = object.segmentStarts == null
+            ? null
+            : fbb.writeListInt64(object.segmentStarts!);
+        fbb.startTable(28);
         fbb.addInt64(0, object.obxId);
         fbb.addInt64(1, object.dbSessionType);
         fbb.addOffset(2, trailIdOffset);
@@ -2410,6 +2523,14 @@ obx_int.ModelDefinition getObjectBoxModel() {
         fbb.addOffset(16, timestampsUtcOffset);
         fbb.addOffset(17, recordingCostingOffset);
         fbb.addOffset(18, navResponseJsonOffset);
+        fbb.addOffset(19, draftLocalIdOffset);
+        fbb.addOffset(20, waypointsJsonOffset);
+        fbb.addFloat64(21, object.pendingPhotoLat);
+        fbb.addFloat64(22, object.pendingPhotoLon);
+        fbb.addOffset(23, segmentStartsOffset);
+        fbb.addBool(24, object.arrivalDismissed);
+        fbb.addInt64(25, object.lastCuedManeuverIndex);
+        fbb.addBool(26, object.voiceMuted);
         fbb.finish(fbb.endTable());
         return object.obxId;
       },
@@ -2429,6 +2550,20 @@ obx_int.ModelDefinition getObjectBoxModel() {
         ).vTableGetNullable(buffer, rootOffset, 38);
         final currentManeuverIndexParam = const fb.Int64Reader()
             .vTableGetNullable(buffer, rootOffset, 12);
+        final arrivalDismissedParam = const fb.BoolReader().vTableGet(
+          buffer,
+          rootOffset,
+          52,
+          false,
+        );
+        final lastCuedManeuverIndexParam = const fb.Int64Reader()
+            .vTableGetNullable(buffer, rootOffset, 54);
+        final voiceMutedParam = const fb.BoolReader().vTableGet(
+          buffer,
+          rootOffset,
+          56,
+          false,
+        );
         final breadcrumbPolylineParam = const fb.StringReader(
           asciiOptimization: true,
         ).vTableGetNullable(buffer, rootOffset, 32);
@@ -2440,9 +2575,28 @@ obx_int.ModelDefinition getObjectBoxModel() {
           fb.Int64Reader(),
           lazy: false,
         ).vTableGetNullable(buffer, rootOffset, 36);
+        final segmentStartsParam = const fb.ListReader<int>(
+          fb.Int64Reader(),
+          lazy: false,
+        ).vTableGetNullable(buffer, rootOffset, 50);
         final navResponseJsonParam = const fb.StringReader(
           asciiOptimization: true,
         ).vTableGetNullable(buffer, rootOffset, 40);
+        final draftLocalIdParam = const fb.StringReader(asciiOptimization: true)
+            .vTableGetNullable(buffer, rootOffset, 42);
+        final waypointsJsonParam = const fb.StringReader(
+          asciiOptimization: true,
+        ).vTableGetNullable(buffer, rootOffset, 44);
+        final pendingPhotoLatParam = const fb.Float64Reader().vTableGetNullable(
+          buffer,
+          rootOffset,
+          46,
+        );
+        final pendingPhotoLonParam = const fb.Float64Reader().vTableGetNullable(
+          buffer,
+          rootOffset,
+          48,
+        );
         final distanceMetersParam = const fb.Float64Reader().vTableGet(
           buffer,
           rootOffset,
@@ -2489,10 +2643,18 @@ obx_int.ModelDefinition getObjectBoxModel() {
                 trailId: trailIdParam,
                 recordingCosting: recordingCostingParam,
                 currentManeuverIndex: currentManeuverIndexParam,
+                arrivalDismissed: arrivalDismissedParam,
+                lastCuedManeuverIndex: lastCuedManeuverIndexParam,
+                voiceMuted: voiceMutedParam,
                 breadcrumbPolyline: breadcrumbPolylineParam,
                 elevations: elevationsParam,
                 timestampsUtc: timestampsUtcParam,
+                segmentStarts: segmentStartsParam,
                 navResponseJson: navResponseJsonParam,
+                draftLocalId: draftLocalIdParam,
+                waypointsJson: waypointsJsonParam,
+                pendingPhotoLat: pendingPhotoLatParam,
+                pendingPhotoLon: pendingPhotoLonParam,
                 distanceMeters: distanceMetersParam,
                 elevationGainMeters: elevationGainMetersParam,
                 elevationLossMeters: elevationLossMetersParam,
@@ -3415,6 +3577,25 @@ class LocalSettingsEntity_ {
   static final recentServersJson = obx.QueryStringProperty<LocalSettingsEntity>(
     _entities[6].properties[7],
   );
+
+  /// See [LocalSettingsEntity.offRouteAlertDisabled].
+  static final offRouteAlertDisabled =
+      obx.QueryBooleanProperty<LocalSettingsEntity>(_entities[6].properties[8]);
+
+  /// See [LocalSettingsEntity.arrivalAlertDisabled].
+  static final arrivalAlertDisabled =
+      obx.QueryBooleanProperty<LocalSettingsEntity>(_entities[6].properties[9]);
+
+  /// See [LocalSettingsEntity.turnCuesEnabled].
+  static final turnCuesEnabled = obx.QueryBooleanProperty<LocalSettingsEntity>(
+    _entities[6].properties[10],
+  );
+
+  /// See [LocalSettingsEntity.spokenInstructionsEnabled].
+  static final spokenInstructionsEnabled =
+      obx.QueryBooleanProperty<LocalSettingsEntity>(
+        _entities[6].properties[11],
+      );
 }
 
 /// [SubcategoryEntity] entity fields to define ObjectBox queries.
@@ -3556,6 +3737,51 @@ class ActiveNavigationEntity_ {
       obx.QueryStringProperty<ActiveNavigationEntity>(
         _entities[8].properties[15],
       );
+
+  /// See [ActiveNavigationEntity.draftLocalId].
+  static final draftLocalId = obx.QueryStringProperty<ActiveNavigationEntity>(
+    _entities[8].properties[16],
+  );
+
+  /// See [ActiveNavigationEntity.waypointsJson].
+  static final waypointsJson = obx.QueryStringProperty<ActiveNavigationEntity>(
+    _entities[8].properties[17],
+  );
+
+  /// See [ActiveNavigationEntity.pendingPhotoLat].
+  static final pendingPhotoLat =
+      obx.QueryDoubleProperty<ActiveNavigationEntity>(
+        _entities[8].properties[18],
+      );
+
+  /// See [ActiveNavigationEntity.pendingPhotoLon].
+  static final pendingPhotoLon =
+      obx.QueryDoubleProperty<ActiveNavigationEntity>(
+        _entities[8].properties[19],
+      );
+
+  /// See [ActiveNavigationEntity.segmentStarts].
+  static final segmentStarts =
+      obx.QueryIntegerVectorProperty<ActiveNavigationEntity>(
+        _entities[8].properties[20],
+      );
+
+  /// See [ActiveNavigationEntity.arrivalDismissed].
+  static final arrivalDismissed =
+      obx.QueryBooleanProperty<ActiveNavigationEntity>(
+        _entities[8].properties[21],
+      );
+
+  /// See [ActiveNavigationEntity.lastCuedManeuverIndex].
+  static final lastCuedManeuverIndex =
+      obx.QueryIntegerProperty<ActiveNavigationEntity>(
+        _entities[8].properties[22],
+      );
+
+  /// See [ActiveNavigationEntity.voiceMuted].
+  static final voiceMuted = obx.QueryBooleanProperty<ActiveNavigationEntity>(
+    _entities[8].properties[23],
+  );
 }
 
 /// [DownloadedTilePackageEntity] entity fields to define ObjectBox queries.

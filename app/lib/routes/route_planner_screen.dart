@@ -76,12 +76,8 @@ class RoutePlannerScreen extends ConsumerStatefulWidget {
 }
 
 class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
-  // Instance field, not static: RouteSegmentLayer tracks whether its layers
-  // were added to the CURRENT native style via its own `_added` flag. A
-  // static field would go stale across remounts — the second time this
-  // screen opens there's a fresh style with no layers yet, but a stale
-  // `_added == true` would silently skip re-adding them, leaving segments
-  // permanently unrendered.
+  // Instance field, not static: it holds on to the native style its layers
+  // were added to, which must not outlive this screen.
   final _segmentLayer = RouteSegmentLayer();
 
   ml.MapController? _mapController;
@@ -89,6 +85,9 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
   /// Buffers a style-loaded event that arrives before [_mapController] is
   /// set (mirrors `TrailMap`'s pattern).
   ml.StyleController? _pendingStyle;
+
+  /// The style the map was created with.
+  String? _initStyle;
 
   /// The last resolved style, cached so [ref.listen] can push segment
   /// updates without waiting for another `onStyleLoaded` call.
@@ -132,6 +131,15 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
     final seed = _seedState;
     return seed != null && !_sameGeometry(state, seed);
   }
+
+  /// In edit mode the trail stays open in the editor below, so only the route
+  /// changes are lost.
+  Future<void> _confirmDiscard() => confirmDiscardTrail(
+    context,
+    message: _editMode
+        ? AppLocalizations.of(context)!.discard_trail_changes_confirm
+        : null,
+  );
 
   /// Compares anchor positions and segment lines. Not `==`: a reverse-geocoded
   /// label filling in later is not an edit.
@@ -239,6 +247,12 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
       }
     });
 
+    // Swap the style in place on a theme change; `_onStyleLoaded` draws the
+    // segments again.
+    ref.listen(mapStyleJsonProvider, (prev, next) {
+      final json = next.value;
+      if (json != null && json != prev?.value) _mapController?.setStyle(json);
+    });
     final styleJson = ref.watch(mapStyleJsonProvider).value;
 
     final hasUnsavedRoute = _hasUnsavedRoute(state);
@@ -249,7 +263,7 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
     return PopScope(
       canPop: !hasUnsavedRoute,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) confirmDiscardTrail(context);
+        if (!didPop) _confirmDiscard();
       },
       child: Scaffold(
         extendBodyBehindAppBar: true,
@@ -257,7 +271,7 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
           leading: IconButton(
             icon: const BackButtonIcon(),
             onPressed: () => hasUnsavedRoute
-                ? confirmDiscardTrail(context)
+                ? _confirmDiscard()
                 : (context.canPop()
                       ? context.pop()
                       : context.pushReplacement('/map')),
@@ -391,7 +405,7 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
 
     return ml.MapLibreMap(
       options: ml.MapOptions(
-        initStyle: styleJson,
+        initStyle: _initStyle ??= styleJson,
         initCenter: widget.initialCenter,
         initZoom: widget.initialCenter.lat == 0 && widget.initialCenter.lon == 0
             ? 2
@@ -409,6 +423,11 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
         if (pending != null) {
           _pendingStyle = null;
           _onStyleLoaded(pending);
+        }
+        // The style may have changed while the map was being created.
+        final current = ref.read(mapStyleJsonProvider).value;
+        if (current != null && current != _initStyle) {
+          controller.setStyle(current);
         }
       },
       onStyleLoaded: (style) {
@@ -488,7 +507,7 @@ class _RoutePlannerScreenState extends ConsumerState<RoutePlannerScreen> {
   }
 
   /// (Re)runs the style-loaded work: caches the resolved style and adds all
-  /// native segment layers for the first time. Buffered/replayed via
+  /// native segment layers to it. Buffered/replayed via
   /// [_pendingStyle] if `onStyleLoaded` fires before `onMapCreated`.
   void _onStyleLoaded(ml.StyleController style) {
     _resolvedStyle = style;

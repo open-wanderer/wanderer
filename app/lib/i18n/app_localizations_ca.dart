@@ -105,6 +105,14 @@ class AppLocalizationsCa extends AppLocalizations {
       'Voleu descartar aquest sender i els seus canvis?';
 
   @override
+  String get discard_trail_changes_confirm =>
+      'Discard your changes to this trail?';
+
+  @override
+  String get discard_draft_changes_confirm =>
+      'Discard your changes? The recording stays in your library as a draft.';
+
+  @override
   String card(num n) {
     String _temp0 = intl.Intl.pluralLogic(
       n,
@@ -322,7 +330,7 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get filter_category_deselect_hint =>
-      'Press and hold to deselect a category';
+      'Manteniu premut per desseleccionar una categoria';
 
   @override
   String get filter_tags => 'Filtra les etiquetes';
@@ -693,7 +701,7 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get track_transform_failed =>
-      'Couldn\'t adjust the track. Check your connection and try again.';
+      'No s\'ha pogut ajustar la ruta. Comproveu la connexió i torneu-ho a provar.';
 
   @override
   String get save => 'Desa';
@@ -782,7 +790,7 @@ class AppLocalizationsCa extends AppLocalizations {
   String get shared => 'Compartit';
 
   @override
-  String get shortcut_new_trail => 'New trail';
+  String get shortcut_new_trail => 'Nova ruta';
 
   @override
   String get show_on_map => 'Mostra al mapa';
@@ -930,7 +938,7 @@ class AppLocalizationsCa extends AppLocalizations {
   String get visibilty_status => 'Estat de visibilitat';
 
   @override
-  String get web => 'Web';
+  String get web => 'App and web';
 
   @override
   String waypoints(num n) {
@@ -952,30 +960,30 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get oauth_provider_unavailable =>
-      'This server no longer offers this sign-in option.';
+      'Aquest servidor ja no ofereix aquesta opció d\'inici de sessió.';
 
   @override
   String get oauth_login_rate_limited =>
-      'Too many sign-in attempts from your network. Try again in a minute.';
+      'Massa intents d\'inici de sessió des de la vostra xarxa. Torneu-ho a provar d\'aquí a un minut.';
 
   @override
   String oauth_login_rate_limited_seconds(int seconds) {
     String _temp0 = intl.Intl.pluralLogic(
       seconds,
       locale: localeName,
-      other: '$seconds seconds',
-      one: '1 second',
+      other: '$seconds segons',
+      one: '1 segon',
     );
-    return 'Too many sign-in attempts from your network. Try again in $_temp0.';
+    return 'Massa intents d\'inici de sessió des de la vostra xarxa. Torneu-ho a provar d\'aquí a $_temp0.';
   }
 
   @override
   String get oauth_login_server_unavailable =>
-      'The server is temporarily unavailable. Try signing in again later.';
+      'El servidor no està disponible temporalment. Torneu a iniciar la sessió més tard.';
 
   @override
   String get oauth_login_rejected =>
-      'The server could not start this sign-in. Try again, and update the app if it keeps failing.';
+      'El servidor no ha pogut iniciar aquesta sessió. Torneu-ho a intentar i actualitzeu l\'aplicació si continua fallant.';
 
   @override
   String get server_incompatible_title => 'Servidor no compatible';
@@ -1072,7 +1080,7 @@ class AppLocalizationsCa extends AppLocalizations {
   String get travel_profile => 'Perfil de desplaçament';
 
   @override
-  String get no_elevation_data => 'No elevation data';
+  String get no_elevation_data => 'Sense dades d\'elevació';
 
   @override
   String get available_offline => 'Disponible sense connexió';
@@ -1144,53 +1152,55 @@ class AppLocalizationsCa extends AppLocalizations {
   }
 
   @override
-  String get find_people => 'Find people';
+  String get find_people => 'Cerca persones';
 
   @override
-  String get profile_trails_empty_other_title => 'No public trails yet';
+  String get profile_trails_empty_other_title =>
+      'Encara no hi ha senders públics';
 
   @override
   String profile_trails_empty_other_body(String username) {
-    return 'Trails $username makes public will appear here.';
+    return 'Els itineraris que $username faci públics apareixeran aquí.';
   }
 
   @override
-  String get profile_lists_empty_own_title => 'No lists yet';
+  String get profile_lists_empty_own_title => 'Encara no hi ha llistes';
 
   @override
   String get profile_lists_empty_own_body =>
       'Lists group trails into collections, like a multi-day trek or your local favorites. Tap the plus button to create one.';
 
   @override
-  String get profile_lists_empty_other_title => 'No public lists yet';
+  String get profile_lists_empty_other_title =>
+      'Encara no hi ha llistes públiques';
 
   @override
   String profile_lists_empty_other_body(String username) {
-    return 'Lists $username makes public will appear here.';
+    return 'Les llistes que $username faci públiques apareixeran aquí.';
   }
 
   @override
-  String get profile_following_empty_title => 'Not following anyone yet';
+  String get profile_following_empty_title => 'Encara no segueixes a ningú';
 
   @override
   String get profile_following_empty_own_body =>
-      'Follow people to stay up to date with their newest public trails, including people on other instances.';
+      'Segueix persones per estar al dia de les seves rutes públiques més recents, incloent-hi persones d\'altres instàncies.';
 
   @override
   String profile_following_empty_other_body(String username) {
-    return 'Accounts $username follows will appear here.';
+    return 'Els comptes que segueix $username apareixeran aquí.';
   }
 
   @override
-  String get profile_followers_empty_title => 'No followers yet';
+  String get profile_followers_empty_title => 'Encara no hi ha seguidors';
 
   @override
   String get profile_followers_empty_own_body =>
-      'People who follow you will appear here and stay up to date with your newest public trails.';
+      'Les persones que et segueixen apareixeran aquí i estaran al dia de les teves rutes públiques més recents.';
 
   @override
   String profile_followers_empty_other_body(String username) {
-    return 'People who follow $username will appear here.';
+    return 'Les persones que segueixen $username apareixeran aquí.';
   }
 
   @override
@@ -1323,6 +1333,17 @@ class AppLocalizationsCa extends AppLocalizations {
 
   @override
   String get blockquote => 'Citació';
+
+  @override
+  String library_drafts(int n) {
+    return 'Drafts ($n)';
+  }
+
+  @override
+  String get library_empty_drafts_search_body => 'Try a different search term.';
+
+  @override
+  String get library_downloads => 'Downloaded';
 
   @override
   String get library => 'Biblioteca';
@@ -1458,24 +1479,25 @@ class AppLocalizationsCa extends AppLocalizations {
       'Connecta\'t a internet per cercar senders. Els senders baixats encara estan disponibles.';
 
   @override
-  String get selected_location => 'Selected location';
+  String get selected_location => 'Ubicació seleccionada';
 
   @override
   String distance_from_your_location(String distance) {
-    return '$distance from your location';
+    return '$distance fins a la vostra ubicació';
   }
 
   @override
-  String get plan_route_from_here => 'Plan route from here';
+  String get plan_route_from_here => 'Planifica la ruta des d\'aquí';
 
   @override
-  String get recent_searches => 'Recent searches';
+  String get recent_searches => 'Cerques recents';
 
   @override
-  String get clear_search_history => 'Clear search history';
+  String get clear_search_history => 'Esborra l\'historial de cerca';
 
   @override
-  String get clear_search_history_confirm => 'Remove all recent searches?';
+  String get clear_search_history_confirm =>
+      'Voleu suprimir totes les cerques recents?';
 
   @override
   String get destination => 'Destination';
@@ -1832,4 +1854,249 @@ class AppLocalizationsCa extends AppLocalizations {
   String selected_of_total(int selected, int total) {
     return '$selected of $total selected';
   }
+
+  @override
+  String get take_photo => 'Take a photo';
+
+  @override
+  String get photo_waypoint_failed => 'The photo could not be added.';
+
+  @override
+  String get camera_unavailable =>
+      'The camera could not be opened. Check the camera permission in the settings.';
+
+  @override
+  String exit_deletes_photos(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Exiting without saving deletes the $count photos you took.',
+      one: 'Exiting without saving deletes the photo you took.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get navigation => 'Navigation';
+
+  @override
+  String get off_route_title => 'You\'ve left the trail';
+
+  @override
+  String off_route_distance(String distance) {
+    return 'The trail is $distance away';
+  }
+
+  @override
+  String get off_route_alert => 'Off-route alert';
+
+  @override
+  String get off_route_alert_description =>
+      'Vibrates and shows a message when you leave the trail while navigating.';
+
+  @override
+  String get arrival_alert => 'Arrival alert';
+
+  @override
+  String get arrival_alert_description =>
+      'Vibrates and shows a message when you reach the end of the trail while navigating.';
+
+  @override
+  String get distance_to_end => 'To the end';
+
+  @override
+  String get maneuver_start => 'Follow the trail';
+
+  @override
+  String get maneuver_straight => 'Continue straight ahead';
+
+  @override
+  String get maneuver_slight_right => 'Turn slightly right';
+
+  @override
+  String get maneuver_right => 'Turn right';
+
+  @override
+  String get maneuver_sharp_right => 'Turn sharp right';
+
+  @override
+  String get maneuver_u_turn => 'Turn around';
+
+  @override
+  String get maneuver_sharp_left => 'Turn sharp left';
+
+  @override
+  String get maneuver_left => 'Turn left';
+
+  @override
+  String get maneuver_slight_left => 'Turn slightly left';
+
+  @override
+  String get maneuver_ramp_right => 'Take the ramp on the right';
+
+  @override
+  String get maneuver_ramp_left => 'Take the ramp on the left';
+
+  @override
+  String get maneuver_exit_right => 'Take the exit on the right';
+
+  @override
+  String get maneuver_exit_left => 'Take the exit on the left';
+
+  @override
+  String get maneuver_keep_right => 'Keep right';
+
+  @override
+  String get maneuver_keep_left => 'Keep left';
+
+  @override
+  String get maneuver_enter_roundabout => 'Enter the roundabout';
+
+  @override
+  String get maneuver_exit_roundabout => 'Leave the roundabout';
+
+  @override
+  String get maneuver_ferry => 'Take the ferry';
+
+  @override
+  String get maneuver_leave_ferry => 'Leave the ferry';
+
+  @override
+  String get maneuver_merge_right => 'Merge right';
+
+  @override
+  String get maneuver_merge_left => 'Merge left';
+
+  @override
+  String get turn_cues => 'Turn cues';
+
+  @override
+  String get turn_cues_description =>
+      'Vibrates and shows a message shortly before a turn while navigating.';
+
+  @override
+  String turn_cue_then(String distance, String instruction) {
+    return 'Then, after $distance: $instruction';
+  }
+
+  @override
+  String spoken_turn_meters(int count, String instruction) {
+    return 'In $count metres: $instruction';
+  }
+
+  @override
+  String spoken_turn_feet(int count, String instruction) {
+    return 'In $count feet: $instruction';
+  }
+
+  @override
+  String spoken_then_meters(int count, String instruction) {
+    return 'Then, after $count metres: $instruction';
+  }
+
+  @override
+  String spoken_then_feet(int count, String instruction) {
+    return 'Then, after $count feet: $instruction';
+  }
+
+  @override
+  String get spoken_instructions => 'Spoken instructions';
+
+  @override
+  String get spoken_instructions_description =>
+      'Says each turn aloud while navigating, and tells you when you leave the trail. Other audio gets quieter meanwhile.';
+
+  @override
+  String get spoken_instructions_no_voice =>
+      'Your phone has no offline voice for the instructions. It vibrates or shows a message instead.';
+
+  @override
+  String get mute_voice => 'Mute the voice';
+
+  @override
+  String get unmute_voice => 'Unmute the voice';
+
+  @override
+  String get statistics => 'Statistics';
+
+  @override
+  String get statistics_activities => 'Activities';
+
+  @override
+  String statistics_activity_count(num n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n activities',
+      one: '1 activity',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get statistics_all_categories => 'All categories';
+
+  @override
+  String get statistics_all_time => 'All time';
+
+  @override
+  String get statistics_period => 'Period';
+
+  @override
+  String get statistics_empty_title => 'Nothing counted yet';
+
+  @override
+  String get statistics_empty_body =>
+      'An activity counts once you mark its trail as completed or add a summit log. Recorded trails count on the day of the recording.';
+
+  @override
+  String get statistics_empty_action => 'Trails not completed';
+
+  @override
+  String get statistics_no_match_title => 'No activities here';
+
+  @override
+  String get statistics_no_match_body => 'Try another year or category.';
+
+  @override
+  String get statistics_show_all_categories => 'Show all categories';
+
+  @override
+  String get statistics_trail_unavailable => 'Trail not available';
+
+  @override
+  String get offline_statistics_body =>
+      'Connect to the internet to see your statistics.';
+
+  @override
+  String get statistics_show_all_routes => 'Show all routes';
+
+  @override
+  String statistics_without_route(num n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n activities without a route',
+      one: '1 activity without a route',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get statistics_by_month => 'By month';
+
+  @override
+  String get statistics_by_year => 'By year';
+
+  @override
+  String get statistics_by_category => 'By category';
+
+  @override
+  String get statistics_no_category => 'No category';
+
+  @override
+  String get spoken_start => 'Let\'s go';
+
+  @override
+  String get spoken_arrival => 'Trail completed';
 }

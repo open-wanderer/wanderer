@@ -155,6 +155,93 @@ void main() {
       expect(row.currentElapsedSeconds, 100 + 17 + 5 + 5 + 60);
     });
 
+    test('leaves a rest out of the track and out of the moving time', () async {
+      // tracelet no longer reports rests itself: every fix says it is moving.
+      final row = _row();
+      final fixes = [
+        for (var i = 1; i <= 4; i++)
+          _fix(
+            _lastFixUtc.add(Duration(seconds: i * 5)),
+            lat: 53.11565 + i * 0.0001,
+            altitude: 73.0,
+          ),
+        // Noise around the resting place, for ten minutes.
+        for (var i = 1; i <= 20; i++)
+          _fix(
+            _lastFixUtc.add(Duration(seconds: 20 + i * 30)),
+            lat: 53.11605 + (i.isEven ? 0.00004 : -0.00004),
+            altitude: 73.0,
+          ),
+        _fix(
+          _lastFixUtc.add(const Duration(seconds: 640)),
+          lat: 53.11620,
+          altitude: 73.0,
+        ),
+      ];
+
+      final added = await backfillSessionGap(
+        row,
+        ensureTraceletReady: () async {},
+        readStoredLocations: () async => fixes,
+      );
+
+      expect(added, 5);
+      expect(
+        PolylineUtil.decode(row.breadcrumbPolyline!).last.lat,
+        closeTo(53.11620, 1e-9),
+      );
+      // 20 s of walking, plus the 10 s before standing still counts as a rest.
+      expect(row.currentElapsedSeconds, 100 + 20 + 10);
+    });
+
+    test('starts a new segment where tracelet has nothing either', () async {
+      final row = _row()..segmentStarts = [1];
+
+      await backfillSessionGap(
+        row,
+        ensureTraceletReady: () async {},
+        readStoredLocations: () async => [
+          _fix(
+            _lastFixUtc.add(const Duration(seconds: 5)),
+            lat: 53.11581,
+            altitude: 73.0,
+          ),
+          for (var i = 0; i < 2; i++)
+            _fix(
+              _lastFixUtc.add(Duration(minutes: 10, seconds: i * 5)),
+              lat: 53.12 + i * 0.0001,
+              altitude: 73.0,
+            ),
+        ],
+      );
+
+      expect(PolylineUtil.decode(row.breadcrumbPolyline!), hasLength(5));
+      expect(row.segmentStarts, [1, 3]);
+    });
+
+    test('a recovered walk with a rest stays one segment', () async {
+      final row = _row();
+
+      await backfillSessionGap(
+        row,
+        ensureTraceletReady: () async {},
+        readStoredLocations: () async => [
+          _fix(
+            _lastFixUtc.add(const Duration(seconds: 5)),
+            lat: 53.11581,
+            altitude: 73.0,
+          ),
+          _fix(
+            _lastFixUtc.add(const Duration(minutes: 30)),
+            lat: 53.11596,
+            altitude: 73.0,
+          ),
+        ],
+      );
+
+      expect(row.segmentStarts, isEmpty);
+    });
+
     test('leaves the row untouched when readying tracelet fails', () async {
       final row = _row();
       final polylineBefore = row.breadcrumbPolyline;

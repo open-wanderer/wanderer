@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre/maplibre.dart';
+import 'package:wanderer/i18n/app_localizations.dart';
+import 'package:wanderer/i18n/app_localizations_en.dart';
 import 'package:wanderer/models/navigate_response.dart';
 import 'package:wanderer/util/route/maneuver.dart';
 
@@ -11,6 +13,16 @@ NavigateManeuver _m(int type, [int shapeIndex = 0]) => NavigateManeuver(
   type: type,
 );
 
+/// A language without texts of its own gets the English ones.
+class _Untranslated extends AppLocalizationsEn {
+  _Untranslated() : super('xx');
+}
+
+/// The same for a language Valhalla knows.
+class _Copied extends AppLocalizationsEn {
+  _Copied() : super('fr');
+}
+
 /// A first maneuver plus [middle] types plus a final destination.
 List<NavigateManeuver> _route(
   List<int> middle, {
@@ -19,6 +31,147 @@ List<NavigateManeuver> _route(
 }) => [_m(first), for (final t in middle) _m(t), _m(last)];
 
 void main() {
+  group('maneuverText', () {
+    String text(
+      int type,
+      AppLocalizations localizations, {
+      String response = 'en',
+    }) => maneuverText(
+      _m(type),
+      localizations,
+      responseLanguage: response,
+    );
+    final german = lookupAppLocalizations(const Locale('de'));
+    final english = lookupAppLocalizations(const Locale('en'));
+    final norwegian = lookupAppLocalizations(const Locale('no'));
+
+    NavigateManeuver turn(String instruction, [int type = 10]) =>
+        NavigateManeuver(
+          instruction: instruction,
+          length: 0,
+          beginShapeIndex: 0,
+          type: type,
+        );
+    final inEnglish = turn('Turn right onto Hauptstraße.');
+    final inGerman = turn('Rechts auf Hauptstraße abbiegen.');
+
+    test('is the server\'s sentence in the app\'s language', () {
+      for (var type = 0; type <= 40; type++) {
+        expect(text(type, german, response: 'de-DE'), 'm$type');
+      }
+      expect(text(10, norwegian, response: 'nb-NO'), 'm10');
+      expect(text(10, _Copied(), response: 'fr-FR'), 'm10');
+    });
+
+    test('is the app\'s words when the server\'s are English', () {
+      String of(AppLocalizations l) =>
+          maneuverText(inEnglish, l, responseLanguage: 'en');
+      expect(of(german), 'Rechts abbiegen');
+      expect(of(_Copied()), inEnglish.instruction);
+      expect(of(english), inEnglish.instruction);
+    });
+
+    test('is English rather than a third language', () {
+      String of(AppLocalizations l) =>
+          maneuverText(inGerman, l, responseLanguage: 'de-DE');
+      expect(of(english), 'Turn right');
+      expect(of(_Copied()), 'Turn right');
+    });
+
+    test('is the server\'s sentence when there is nothing else to show', () {
+      final untyped = turn('Rechts auf Hauptstraße abbiegen.', 0);
+      expect(
+        maneuverText(untyped, english, responseLanguage: 'de-DE'),
+        untyped.instruction,
+      );
+    });
+
+    test('is German for every type that has an icon', () {
+      for (var type = 1; type <= 38; type++) {
+        final hasIcon =
+            type <= 8 || iconForManeuverType(type) != Icons.navigation;
+        expect(
+          text(type, german),
+          hasIcon ? isNot('m$type') : 'm$type',
+          reason: 'type $type',
+        );
+      }
+      expect(text(10, german), 'Rechts abbiegen');
+      expect(text(15, german), 'Links abbiegen');
+      expect(text(26, german), 'In den Kreisverkehr einfahren');
+    });
+
+    test('names the same side as the icon', () {
+      for (var type = 9; type <= 38; type++) {
+        final icon = iconForManeuverType(type);
+        // A turn around is the same either way.
+        if (icon == Icons.u_turn_left || icon == Icons.u_turn_right) continue;
+        final right = [
+          Icons.turn_slight_right,
+          Icons.turn_right,
+          Icons.turn_sharp_right,
+        ].contains(icon);
+        final left = [
+          Icons.turn_slight_left,
+          Icons.turn_left,
+          Icons.turn_sharp_left,
+        ].contains(icon);
+        final words = text(type, german).toLowerCase();
+        expect(words.contains('rechts'), right, reason: 'type $type');
+        expect(words.contains('links'), left, reason: 'type $type');
+      }
+    });
+
+    test('stays as the server words it in English', () {
+      for (var type = 0; type <= 40; type++) {
+        expect(text(type, english), 'm$type');
+      }
+    });
+
+    test('stays as it is for a type without words', () {
+      for (final type in [0, 25, 30, 36, 99]) {
+        expect(text(type, german), 'm$type');
+      }
+    });
+
+    test('stays as it is in a language without a translation', () {
+      expect(text(10, _Untranslated()), 'm10');
+    });
+  });
+
+  group('maneuverTextIn', () {
+    final german = lookupAppLocalizations(const Locale('de'));
+    String? textIn(
+      String language,
+      int type, {
+      String response = 'en',
+      AppLocalizations? localizations,
+    }) => maneuverTextIn(
+      language,
+      _m(type),
+      responseLanguage: response,
+      localizations: localizations ?? german,
+    );
+
+    test('takes the server\'s sentence in the language asked for', () {
+      expect(textIn('en', 0), 'm0');
+      expect(textIn('de', 0, response: 'de-DE'), 'm0');
+    });
+
+    test('takes the app\'s words otherwise', () {
+      expect(textIn('de', 10), 'Rechts abbiegen');
+      expect(textIn('en', 10, response: 'de-DE'), 'Turn right');
+    });
+
+    test('has nothing without words in that language', () {
+      expect(textIn('de', 0), isNull);
+      expect(textIn('en', 0, response: 'de-DE'), isNull);
+      expect(textIn('fr', 10, localizations: _Copied()), isNull);
+      // The localizations only know the app's language and English.
+      expect(textIn('fr', 10), isNull);
+    });
+  });
+
   group('isManeuverAction', () {
     test('turns, forks and untyped maneuvers in the middle are actions', () {
       for (final type in [0, 10, 15, 22, 26]) {

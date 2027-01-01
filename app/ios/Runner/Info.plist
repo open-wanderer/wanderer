@@ -99,7 +99,7 @@
 		</dict>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Wanderer needs camera access so you can take a new profile photo.</string>
+	<string>Wanderer needs camera access so you can add photos to your trails while recording or navigating.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Wanderer needs your location at all times to continue navigation when the screen locks.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
@@ -134,6 +134,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>audio</string>
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>

@@ -23,7 +23,9 @@ class RouteSegmentLayer {
   static const _straightLayerId = 'route-segments-straight';
   static const _blockedLayerId = 'route-segments-blocked';
 
-  bool _added = false;
+  /// The style the layers were added to. A theme change brings a new one that
+  /// has lost them.
+  ml.StyleController? _addedTo;
 
   // What the native source holds after the last successful add/upload, so an
   // update that would change nothing can be skipped. An upload hands MapLibre
@@ -57,11 +59,9 @@ class RouteSegmentLayer {
   ) async {
     // A different StyleController is a different native style: it has none of
     // our layers yet, so it is never skipped.
+    final added = identical(style, _addedTo);
     final shown =
-        _added &&
-        identical(style, _style) &&
-        _segments != null &&
-        _data != null;
+        added && identical(style, _style) && _segments != null && _data != null;
 
     // Cheap check first (ids, state, polyline identity): skips the encode too.
     if (shown && segmentsRenderIdentically(_segments!, segments)) {
@@ -78,7 +78,7 @@ class RouteSegmentLayer {
       return;
     }
 
-    if (!_added) {
+    if (!added) {
       await style.addSource(ml.GeoJsonSource(id: sourceId, data: data));
 
       await style.addLayer(
@@ -180,7 +180,7 @@ class RouteSegmentLayer {
         ),
       );
 
-      _added = true;
+      _addedTo = style;
       _style = style;
       _segments = segments;
       _data = data;
@@ -220,7 +220,7 @@ class RouteSegmentLayer {
     try {
       await style.removeSource(sourceId);
     } catch (_) {}
-    _added = false;
+    _addedTo = null;
     _forget();
   }
 }

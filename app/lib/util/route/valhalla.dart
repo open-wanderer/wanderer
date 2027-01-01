@@ -5,8 +5,22 @@ import 'package:wanderer/models/subcategory.dart';
 import 'package:wanderer/models/subcategory_preference.dart';
 import 'package:wanderer/models/trail.dart';
 import 'package:wanderer/models/valhalla_profile.dart';
+import 'package:wanderer/util/language_tag.dart';
 import 'package:wanderer/util/category/preference_sort.dart';
 import 'package:wanderer/models/route_travel_bucket.dart';
+
+/// The body of a `/valhalla/navigate` request, asking for instructions in
+/// [appLanguage] if Valhalla has it. A server that cannot word them ignores it,
+/// so only the response says which language they are in.
+Map<String, dynamic> navigateRequest({
+  required List<Map<String, double>> shape,
+  required String costing,
+  required String appLanguage,
+}) => {
+  'shape': shape,
+  'costing': costing,
+  'language': ?valhallaLanguage(appLanguage),
+};
 
 /// Valhalla's own default `walking_speed`/`cycling_speed` (km/h, `Hybrid`
 /// bike type) — used when a segment has no Valhalla-resolved time and no

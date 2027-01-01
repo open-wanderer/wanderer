@@ -30,3 +30,11 @@
 # same bug to whenever the plugin starts calling something new.
 -keep class org.maplibre.android.** { *; }
 -keep interface org.maplibre.android.** { *; }
+
+# ---------------------------------------------------------------------------
+# flutter_local_notifications -- reads its list of scheduled notifications with
+# Gson's TypeToken, which needs the generic type R8 strips. Without these rules
+# every cancel() removes the notification but then reports an error.
+-keepattributes Signature
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
