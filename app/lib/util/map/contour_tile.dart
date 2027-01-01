@@ -9,7 +9,7 @@ import 'dart:typed_data';
 
 /// Part of the tile URL. Raise it when the output changes, or the map goes on
 /// showing the tiles it has cached.
-const contourVersion = 1;
+const contourVersion = 5;
 
 const contourMinZoom = 12, contourMaxZoom = 14;
 
@@ -25,14 +25,14 @@ const contourMargin = 5;
 /// Elevation pixels along one side of a contour tile at [zoom].
 int contourCells(int zoom) => elevationTileSize >> (zoom - elevationZoom);
 
-/// The weight of a line by its height divided by the smallest interval (10 m or
-/// 40 ft). The style draws and fades the lines by this.
+/// The weight of a line by its height divided by the smallest interval (20 m or
+/// 80 ft). The style draws and fades the lines by this: ranks 0 (200 m) and 2
+/// (100 m) are the main lines, between them lie 1 (40 m) and 3 (20 m).
 int contourRank(int step) {
-  if (step % 50 == 0) return 0;
-  if (step % 10 == 0) return 1;
-  if (step % 2 == 0) return 2;
-  if (step % 5 == 0) return 3;
-  return 4;
+  if (step % 10 == 0) return 0;
+  if (step % 2 == 0) return 1;
+  if (step % 5 == 0) return 2;
+  return 3;
 }
 
 const _extent = 4096;
@@ -70,7 +70,7 @@ Uint8List contourTile(
   }
 
   // The smallest interval, and how many of them lie between lines at [zoom].
-  final base = imperial ? 40 : 10;
+  final base = imperial ? 80 : 20;
   final stride = switch (zoom) {
     12 => 10,
     13 => 2,

@@ -494,6 +494,9 @@
       "source": "hillshadeSource",
       "minzoom": 7,
       "paint": {
+        "hillshade-shadow-color": "rgba(0, 0, 0, 0.65)",
+        "hillshade-highlight-color": "rgba(150, 170, 205, 0.3)",
+        "hillshade-accent-color": "rgba(0, 0, 0, 0.35)",
         "hillshade-exaggeration": [
           "interpolate",
           ["linear"],
@@ -515,7 +518,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#a08b72",
+        "line-color": "#b8996f",
         "line-opacity": [
           "interpolate",
           [
@@ -533,11 +536,8 @@
               "get",
               "rank"
             ],
-            [
-              0,
-              1
-            ],
-            0.4,
+            0,
+            0.6,
             0
           ],
           14,
@@ -547,54 +547,39 @@
               "get",
               "rank"
             ],
-            [
-              0,
-              1,
-              2
-            ],
-            0.4,
+            0,
+            0.6,
+            1,
+            0.22,
             0
           ],
           15,
-          0.4
+          [
+            "match",
+            [
+              "get",
+              "rank"
+            ],
+            [
+              0,
+              2
+            ],
+            0.6,
+            0.22
+          ]
         ],
         "line-width": [
-          "interpolate",
+          "match",
           [
-            "linear"
+            "get",
+            "rank"
           ],
           [
-            "zoom"
+            0,
+            2
           ],
-          13,
-          [
-            "match",
-            [
-              "get",
-              "rank"
-            ],
-            [
-              0,
-              3
-            ],
-            1.1,
-            0.6
-          ],
-          14,
-          [
-            "match",
-            [
-              "get",
-              "rank"
-            ],
-            [
-              0,
-              1,
-              3
-            ],
-            1.1,
-            0.6
-          ]
+          1.1,
+          0.6
         ]
       }
     },
@@ -2376,15 +2361,14 @@
         ],
         [
           0,
-          1,
-          3
+          2
         ],
         true,
         false
       ],
       "layout": {
         "symbol-placement": "line",
-        "symbol-spacing": 350,
+        "symbol-spacing": 220,
         "symbol-sort-key": [
           "get",
           "rank"
@@ -2399,13 +2383,13 @@
         "text-font": [
           "Noto Sans Regular"
         ],
-        "text-size": 10,
+        "text-size": 10.5,
         "text-max-angle": 45
       },
       "paint": {
-        "text-color": "#a39480",
+        "text-color": "#d3b993",
         "text-halo-color": "#12141c",
-        "text-halo-width": 1,
+        "text-halo-width": 1.5,
         "text-opacity": [
           "interpolate",
           [
@@ -2434,10 +2418,7 @@
               "get",
               "rank"
             ],
-            [
-              0,
-              1
-            ],
+            0,
             1,
             0
           ],
