@@ -11,9 +11,22 @@
     },
     "hillshadeSource": {
       "type": "raster-dem",
-      "url": "https://tiles.mapterhorn.com/tilejson.json",
+      "tiles": [
+        "__DEM_URL__"
+      ],
+      "encoding": "terrarium",
+      "tileSize": 512,
+      "attribution": "<a href=\"https://mapterhorn.com/attribution\">© Mapterhorn</a>",
       "minzoom": 7,
       "maxzoom": 12
+    },
+    "contourSource": {
+      "type": "vector",
+      "tiles": [
+        "__CONTOUR_URL__"
+      ],
+      "minzoom": 12,
+      "maxzoom": 14
     }
   },
   "layers": [
@@ -481,6 +494,9 @@
       "source": "hillshadeSource",
       "minzoom": 7,
       "paint": {
+        "hillshade-shadow-color": "rgba(72, 62, 84, 0.62)",
+        "hillshade-highlight-color": "rgba(255, 255, 255, 0.5)",
+        "hillshade-accent-color": "rgba(72, 62, 84, 0.3)",
         "hillshade-exaggeration": [
           "interpolate",
           ["linear"],
@@ -489,6 +505,81 @@
           0,
           9.5,
           0.5
+        ]
+      }
+    },
+    {
+      "id": "contours",
+      "type": "line",
+      "source": "contourSource",
+      "source-layer": "contour",
+      "minzoom": 12,
+      "layout": {
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#7a5733",
+        "line-opacity": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          0,
+          13,
+          [
+            "match",
+            [
+              "get",
+              "rank"
+            ],
+            0,
+            0.75,
+            0
+          ],
+          14,
+          [
+            "match",
+            [
+              "get",
+              "rank"
+            ],
+            0,
+            0.75,
+            1,
+            0.28,
+            0
+          ],
+          15,
+          [
+            "match",
+            [
+              "get",
+              "rank"
+            ],
+            [
+              0,
+              2
+            ],
+            0.75,
+            0.28
+          ]
+        ],
+        "line-width": [
+          "match",
+          [
+            "get",
+            "rank"
+          ],
+          [
+            0,
+            2
+          ],
+          1.1,
+          0.6
         ]
       }
     },
@@ -2240,6 +2331,86 @@
           5,
           18,
           15
+        ]
+      }
+    },
+    {
+      "id": "contour_labels",
+      "type": "symbol",
+      "source": "contourSource",
+      "source-layer": "contour",
+      "minzoom": 12,
+      "filter": [
+        "match",
+        [
+          "get",
+          "rank"
+        ],
+        [
+          0,
+          2
+        ],
+        true,
+        false
+      ],
+      "layout": {
+        "symbol-placement": "line",
+        "symbol-spacing": 220,
+        "symbol-sort-key": [
+          "get",
+          "rank"
+        ],
+        "text-field": [
+          "to-string",
+          [
+            "get",
+            "ele"
+          ]
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-size": 10.5,
+        "text-max-angle": 45
+      },
+      "paint": {
+        "text-color": "#5c3f22",
+        "text-halo-color": "rgba(255, 255, 255, 0.9)",
+        "text-halo-width": 1.5,
+        "text-opacity": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          0,
+          13,
+          [
+            "match",
+            [
+              "get",
+              "rank"
+            ],
+            0,
+            1,
+            0
+          ],
+          14,
+          [
+            "match",
+            [
+              "get",
+              "rank"
+            ],
+            0,
+            1,
+            0
+          ],
+          15,
+          1
         ]
       }
     },

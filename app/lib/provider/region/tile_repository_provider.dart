@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wanderer/entities/region_entity.dart';
 import 'package:wanderer/models/region_download_state.dart';
 import 'package:wanderer/models/region_status.dart';
 import 'package:wanderer/provider/api_provider.dart';
 import 'package:wanderer/provider/download_notification_provider.dart';
+import 'package:wanderer/provider/glyph_sprite_cache_provider.dart';
 import 'package:wanderer/provider/objectbox_store_provider.dart';
+import 'package:wanderer/provider/online_status_provider.dart';
 import 'package:wanderer/provider/region/region_provider.dart';
 import 'package:wanderer/services/tile_repository_manager.dart';
 import 'package:wanderer/util/region/notification_id.dart';
@@ -48,6 +52,27 @@ class TileRepositoryStatus extends _$TileRepositoryStatus {
   /// opening 0% is never swallowed as a duplicate.
   final Map<int, int> _lastNotifiedPercent = {};
 
+  /// Caches the fonts and icons if a region is on the device, for regions
+  /// downloaded before that was part of the download, and to finish a cache
+  /// that was cut short. Does nothing offline: that is about 1000 requests.
+  Future<void> warmMapAssetsForDownloadedRegions() async {
+    final hasRegion = ref
+        .read(regionListNotifierProvider)
+        .any(
+          (region) =>
+              region.vectorPackage.target?.localFilePath != null ||
+              region.demPackage.target?.localFilePath != null,
+        );
+    if (!hasRegion) return;
+    if (!await ref.read(onlineStatusProvider.notifier).refresh()) return;
+    await _warmMapAssets();
+  }
+
+  /// Fonts and icons are not part of a region's archives, and MapLibre does
+  /// not draw a tile until the fonts of its labels are there.
+  Future<void> _warmMapAssets() =>
+      ref.read(glyphSpriteCacheProvider.notifier).warm();
+
   /// Starts a fresh vector download for [regionPath]. Idempotent re-entry
   /// guard: a second call while already downloading is a no-op, matching
   /// `DownloadingTrailIds.download`'s guard.
@@ -63,6 +88,7 @@ class TileRepositoryStatus extends _$TileRepositoryStatus {
     bool showNotification = true,
   }) async {
     if (state[regionPath]?.vectorProgress != null) return;
+    unawaited(_warmMapAssets());
 
     state = {
       ...state,
@@ -130,6 +156,7 @@ class TileRepositoryStatus extends _$TileRepositoryStatus {
     bool showNotification = true,
   }) async {
     if (state[regionPath]?.demProgress != null) return;
+    unawaited(_warmMapAssets());
 
     state = {
       ...state,

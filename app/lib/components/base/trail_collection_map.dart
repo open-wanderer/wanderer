@@ -20,6 +20,10 @@ import 'package:wanderer/util/map/deliver_map_event.dart';
 /// `onStyleLoaded` — this host only exposes the seams (`layers`, `children`,
 /// `onStyleLoaded`, `onMapEvent`, `onMapCreated`) callers build on.
 ///
+/// Its base map comes straight from upstream. Elevation and contour lines come
+/// through the tile proxy, as the style says, and so from downloaded regions
+/// too.
+///
 /// Used by `list_detail_map_screen.dart`, `list_detail_screen.dart`'s
 /// `_ListMap`, and `map_screen.dart` — screens that render N trails
 /// (or none) rather than a single trail's track.
@@ -184,6 +188,9 @@ class _TrailCollectionMapState extends ConsumerState<TrailCollectionMap>
           _pendingStyle = null;
           _onStyleLoaded(pending);
         }
+        // The style may have changed while the map was being created.
+        _lastStyleJson = _mapOptions!.initStyle;
+        _swapStyle();
       },
       onStyleLoaded: (style) {
         if (_controller == null) {

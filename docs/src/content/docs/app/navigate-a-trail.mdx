@@ -12,7 +12,7 @@ import navigationShot from '../../../assets/guides/wanderer_app_navigation.png';
 Tap **Navigate** on any [trail's detail page](/app/trail-details) to follow it step by step.
 
 :::note[What navigation does and doesn't do in the beta]
-- The app does not speak directions. They are shown on screen, and [turn cues](#turn-cues) can announce them with a vibration or a notification.
+- Directions are shown on screen. [Turn cues](#turn-cues) can announce them with a vibration or a notification, and [spoken instructions](#spoken-instructions) can say them aloud. Both are off by default.
 - The app **does not recalculate** the route if you leave the trail. It [alerts you](#if-you-leave-the-trail) and shows how far away the trail is; use the map to find your way back.
 - You need to have **downloaded the trail** beforehand to navigate without a network connection.
 :::
@@ -21,7 +21,7 @@ Tap **Navigate** on any [trail's detail page](/app/trail-details) to follow it s
 
 <PhoneGrid src={navigationShot} alt="The navigation screen with the next turn at the top">
 
-The navigation screen shows the trail and your live position on the map. The banner at the top shows the next turn with an icon, the instruction, and how far away it is ("In 300 m …"). The instructions appear in the app's language, or in English where a translation is still missing. Only the English ones also name the street or path, and the exit to take at a roundabout. When you reach the end of the trail, the banner changes to **You've arrived**; see [At the end of the trail](#at-the-end-of-the-trail).
+The navigation screen shows the trail and your live position on the map. The banner at the top shows the next turn with an icon, the instruction, and how far away it is ("In 300 m …"). The instructions appear in the app's language, or in English where a translation is still missing. Whether they also name the street or path, and the exit to take at a roundabout, depends on the language and on your server. When you reach the end of the trail, the banner changes to **You've arrived**; see [At the end of the trail](#at-the-end-of-the-trail).
 
 The map starts north-up and follows your position. Tap the **compass** to switch to heading-up mode, where the map rotates so your direction of travel points up; tap it again to return to north-up. If you drag the map away from your position, a **crosshair** button appears; tap it to recenter.
 
@@ -42,6 +42,20 @@ With turn cues switched on, your phone vibrates shortly before each turn, so you
 - There are no cues while navigation is paused, before you have reached the trail, or when you have left it. After a shortcut, they start again once you have followed the trail for about 40 m.
 
 Turn cues are off by default, because a winding trail can have many turns. Switch them on under **Settings → Navigation**.
+
+## Spoken instructions
+
+With spoken instructions switched on, your phone says each turn aloud, so it can stay in your pocket.
+
+- Turns are said at the same moments as [turn cues](#turn-cues), whether turn cues are on or off, also with the screen off. With both on, the voice follows the notification.
+- Right before a turn, the voice says it once more, without the distance. It skips this if the first announcement was only just before.
+- A short phrase at the start tells you that the voice works. If the alerts for them are on, the voice also tells you when you [leave the trail](#if-you-leave-the-trail) and when you [reach its end](#at-the-end-of-the-trail).
+- The voice speaks the app's language, with a voice of that language. If there are no instructions in your language yet, it speaks English with an English voice.
+- Other audio, such as music or a podcast, gets quieter while the voice speaks. The voice uses the media volume, so you also hear it when your phone is set to silent.
+- It is silent while navigation is paused. The **speaker** button on the map mutes it for the current navigation only.
+- It works offline, with a voice installed on your phone. Without a voice for the language, and for the few turns that have no text in it, your phone vibrates or shows a notification instead.
+
+Spoken instructions are off by default. Switch them on under **Settings → Navigation**.
 
 ## If you leave the trail
 

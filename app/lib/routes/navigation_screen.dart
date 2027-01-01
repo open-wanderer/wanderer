@@ -77,6 +77,9 @@ import 'package:wanderer/actions/import_trail_file.dart';
 import 'package:wanderer/util/route/remaining_distance.dart';
 import 'package:wanderer/util/route/valhalla.dart';
 import 'package:wanderer/util/trail/photo_waypoint_merge.dart';
+import 'package:wanderer/services/speech_engine.dart';
+import 'package:wanderer/services/spoken_instructions.dart';
+import 'package:wanderer/util/route/spoken_text.dart';
 
 /// The three actions offered by [_NavigationScreenState._confirmExit]'s
 /// premature-exit dialog.
@@ -285,6 +288,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   final _alerts = NavigationAlertService();
   late final ArrivalAlert _arrivalAlert;
   late final TurnCues _turnCues;
+  late final SpokenInstructions _voice;
+
+  /// The notification sound has played out by then, so the voice does not speak
+  /// over it.
+  static const _afterNotification = Duration(seconds: 2);
 
   /// Whether the user closed the message that they have arrived.
   bool _arrivalDismissed = false;
@@ -538,10 +546,20 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
     _navNotifier = ref.read(_navProviderInstance.notifier);
     _statsNotifier = ref.read(_statsProviderInstance.notifier);
+    // Before the listener and the first [_persistNow], which both use it.
+    _voice = SpokenInstructions(
+      engine: ref.read(speechEngineProvider),
+      isEnabled: () =>
+          !widget.isRecording &&
+          ref.read(localSettingsProvider).spokenInstructionsEnabled,
+      muted: resumeSession?.voiceMuted ?? false,
+    );
     // Keeps the per-fix handler free of provider reads: mirror the frozen
     // flag on every stats emission instead of re-deriving it per fix.
     ref.listenManual(_statsProviderInstance, fireImmediately: true, (_, next) {
       _frozen = next.isPaused || next.isStationary;
+      // A rest that freezes the timer by itself is not a pause.
+      if (next.isPaused && !_paused) _voice.stop();
       _paused = next.isPaused;
     });
 
@@ -554,9 +572,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     _turnCues = TurnCues(
       route: widget.response,
       lastCued: resumeSession?.lastCuedManeuverIndex,
-      isEnabled: () => ref.read(localSettingsProvider).turnCuesEnabled,
+      isEnabled: () =>
+          ref.read(localSettingsProvider).turnCuesEnabled || _voice.isOn,
       onCue: _onTurnCue,
-      onPassed: () => unawaited(_alerts.clearTurn()),
+      onImminent: _onTurnImminent,
+      onPassed: () {
+        unawaited(_alerts.clearTurn());
+        // Only the turn: leaving the trail also passes it, just after that has
+        // been said.
+        _voice.cancel(SpeechKind.turn);
+      },
     );
 
     if (resumeSession == null) {
@@ -616,7 +641,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       if (!mounted) return;
       _initTrackMatcher(trail?.expand?.gpx);
       _initOffRouteAlert(trail?.expand?.gpx);
-      _prepareAlerts();
+      _prepareAlerts(isNew: resumeSession == null);
       if (trail == null) return;
       final name = trail.name;
       if (name.isEmpty) return;
@@ -741,24 +766,72 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         trail: trail,
         isEnabled: () => !ref.read(localSettingsProvider).offRouteAlertDisabled,
         onLeft: _onLeftTrail,
-        onReturned: () => unawaited(_alerts.clearOffRoute()),
+        onReturned: () {
+          unawaited(_alerts.clearOffRoute());
+          _voice.cancel(SpeechKind.offRoute);
+        },
       );
     });
   }
 
-  /// Asks for the notification permission, unless no alert can come anymore.
-  void _prepareAlerts() {
+  /// Asks for the notification permission, unless no alert can come anymore,
+  /// and loads the voice, so that the first sentence is not late. A new
+  /// navigation begins with a word, so that the user knows the voice works.
+  void _prepareAlerts({required bool isNew}) {
+    if (_hasArrived(ref.read(_navProviderInstance))) return;
     final settings = ref.read(localSettingsProvider);
+    final speaks = settings.spokenInstructionsEnabled;
+    if (speaks) {
+      final language = spokenLanguage(
+        widget.response.language,
+        AppLocalizations.of(context)!,
+      );
+      unawaited(
+        ref.read(speechEngineProvider).prepare(language).then((_) {
+          // Not over a turn, nor after a pause that came first.
+          if (!mounted || !isNew || !_voice.isUnused) return;
+          _sayPhrase(SpeechKind.start, (l) => l.spoken_start);
+        }),
+      );
+    }
+    // A turn the voice cannot say is shown as a notification.
     if (settings.offRouteAlertDisabled &&
         settings.arrivalAlertDisabled &&
-        !settings.turnCuesEnabled) {
+        !settings.turnCuesEnabled &&
+        !speaks) {
       return;
     }
-    if (_hasArrived(ref.read(_navProviderInstance))) return;
     unawaited(_alerts.prepare());
   }
 
+  void _sayPhrase(
+    SpeechKind kind,
+    String Function(AppLocalizations l) phrase, {
+    Duration delay = Duration.zero,
+  }) {
+    if (!_voice.isOn) return;
+    _voice.say(
+      kind,
+      spokenPhrase(
+        phrase,
+        responseLanguage: widget.response.language,
+        localizations: AppLocalizations.of(context)!,
+      ),
+      delay: delay,
+    );
+  }
+
   void _onArrived() {
+    final notified = !_uiVisible;
+    _alertArrived();
+    _sayPhrase(
+      SpeechKind.arrival,
+      (l) => l.spoken_arrival,
+      delay: notified ? _afterNotification : Duration.zero,
+    );
+  }
+
+  void _alertArrived() {
     if (_uiVisible) {
       unawaited(HapticFeedback.vibrate());
       return;
@@ -779,28 +852,80 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     NavigateManeuver? then,
     double thenMeters,
   ) {
-    // While the app is open the banner shows the turn.
-    if (_uiVisible) {
-      unawaited(HapticFeedback.vibrate());
-    } else {
+    // What turn cues do, which also stands in for a voice that cannot speak.
+    void announce() {
+      // While the app is open the banner shows the turn.
+      if (_uiVisible) {
+        unawaited(HapticFeedback.vibrate());
+        return;
+      }
       final unit = ref.read(unitProvider);
       final localizations = AppLocalizations.of(context)!;
       unawaited(
         _alerts.showTurn(
-          title: maneuverText(maneuver, localizations),
+          title: maneuverText(
+            maneuver,
+            localizations,
+            responseLanguage: widget.response.language,
+          ),
           body: [
             localizations.in_distance(formatDistance(meters, unit: unit)),
             if (then != null)
               localizations.turn_cue_then(
                 formatDistance(thenMeters, unit: unit),
-                maneuverText(then, localizations),
+                maneuverText(
+                  then,
+                  localizations,
+                  responseLanguage: widget.response.language,
+                ),
               ),
           ].join('\n'),
           channelName: localizations.turn_cues,
         ),
       );
     }
+
+    final cuesOn = ref.read(localSettingsProvider).turnCuesEnabled;
+    final notified = cuesOn && !_uiVisible;
+    if (cuesOn) announce();
+    if (_voice.isOn) {
+      _voice.say(
+        SpeechKind.turn,
+        spokenTurn(
+          maneuver,
+          meters,
+          then,
+          thenMeters,
+          responseLanguage: widget.response.language,
+          localizations: AppLocalizations.of(context)!,
+          unit: ref.read(unitProvider),
+        ),
+        delay: notified ? _afterNotification : Duration.zero,
+        // Turn cues have announced it already.
+        onFailed: cuesOn ? null : announce,
+      );
+    }
     _persistNow();
+  }
+
+  /// Only the voice calls a turn out again, as its cue has already vibrated, and
+  /// not over a sentence that is still being said.
+  void _onTurnImminent(
+    NavigateManeuver maneuver,
+    NavigateManeuver? then,
+    double thenMeters,
+  ) {
+    if (!_voice.isOn) return;
+    final text = spokenTurn(
+      maneuver,
+      0,
+      then,
+      thenMeters,
+      responseLanguage: widget.response.language,
+      localizations: AppLocalizations.of(context)!,
+      unit: ref.read(unitProvider),
+    );
+    if (text != null) _voice.sayIfQuiet(SpeechKind.turn, text);
   }
 
   void _dismissArrival() {
@@ -809,6 +934,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   }
 
   void _onLeftTrail(double distanceMeters) {
+    final notified = !_uiVisible;
+    _alertLeftTrail(distanceMeters);
+    _sayPhrase(
+      SpeechKind.offRoute,
+      (l) => l.off_route_title,
+      delay: notified ? _afterNotification : Duration.zero,
+    );
+  }
+
+  void _alertLeftTrail(double distanceMeters) {
     // While the app is open the banner says it, and iOS shows no notification.
     if (_uiVisible) {
       unawaited(HapticFeedback.vibrate());
@@ -1097,6 +1232,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     _currentPosition.dispose();
     _liveTrackMeters.dispose();
     _offRouteAlert?.dispose();
+    _voice.dispose();
     unawaited(_alerts.clearAll());
     _sheetController.dispose();
     _waypointSheetController.dispose();
@@ -1128,6 +1264,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       currentManeuverIndex: navState.currentManeuverIndex,
       arrivalDismissed: _arrivalDismissed,
       lastCuedManeuverIndex: _turnCues.lastCued,
+      voiceMuted: _voice.muted,
       breadcrumbPolyline: PolylineUtil.encode(
         navState.breadcrumb
             .map((wpt) => ml.Geographic(lon: wpt.lon!, lat: wpt.lat!))
@@ -1507,7 +1644,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
       pendingImportedTrail = draftTrail;
       if (context.mounted) {
-        context.pushReplacement('/trail/create/edit', extra: draftTrail);
+        context.pushReplacement(
+          '/trail/create/edit?from=recording',
+          extra: draftTrail,
+        );
       }
     } catch (_) {
       if (!context.mounted) return;
@@ -1777,6 +1917,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     final user = ref.watch(authProvider).value;
     final localizations = AppLocalizations.of(context)!;
     final unit = ref.watch(unitProvider);
+    final speaks =
+        !widget.isRecording &&
+        ref.watch(
+          localSettingsProvider.select((s) => s.spokenInstructionsEnabled),
+        );
 
     final baseAsync = ref.watch(mapStyleJsonProvider);
     final baseJson = baseAsync.value;
@@ -1840,6 +1985,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                           _pendingStyle = null;
                           _onStyleLoaded(pending);
                         }
+                        // The style may have changed while the map was being
+                        // created.
+                        _lastStyleJson = _mapOptions!.initStyle;
+                        _swapStyle();
                       },
                       onStyleLoaded: (style) {
                         if (_controller == null) {
@@ -1972,6 +2121,33 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                                     onPressed: () {
                                       setState(() => _showTrail = !_showTrail);
                                       _trailOutline.setVisible(_showTrail);
+                                    },
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: Theme.of(
+                                        context,
+                                      ).colorScheme.surface,
+                                      foregroundColor: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ],
+                                if (speaks && !isArrived) ...[
+                                  const SizedBox(height: 8),
+                                  IconButton(
+                                    tooltip: _voice.muted
+                                        ? localizations.unmute_voice
+                                        : localizations.mute_voice,
+                                    icon: FaIcon(
+                                      _voice.muted
+                                          ? FontAwesomeIcons.volumeXmark
+                                          : FontAwesomeIcons.volumeHigh,
+                                    ),
+                                    onPressed: () {
+                                      setState(
+                                        () => _voice.muted = !_voice.muted,
+                                      );
+                                      _persistNow();
                                     },
                                     style: IconButton.styleFrom(
                                       backgroundColor: Theme.of(
@@ -2171,7 +2347,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     // until the end of the route is reached.
     final instruction = safeIndex == maneuvers.length - 1
         ? localizations.destination
-        : maneuverText(maneuver, localizations);
+        : maneuverText(
+            maneuver,
+            localizations,
+            responseLanguage: widget.response.language,
+          );
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,

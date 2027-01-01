@@ -251,10 +251,21 @@ class TrailLayer {
 List<ml.Layer> trailPolylineLayers(
   List<ml.Feature<ml.LineString>> polylines, {
   Color routeColor = kTrailRouteColor,
+  double minZoom = 0,
 }) {
   return [
-    ml.PolylineLayer(polylines: polylines, color: Colors.white, width: 9),
-    ml.PolylineLayer(polylines: polylines, color: routeColor, width: 5),
+    ml.PolylineLayer(
+      polylines: polylines,
+      color: Colors.white,
+      width: 9,
+      minZoom: minZoom,
+    ),
+    ml.PolylineLayer(
+      polylines: polylines,
+      color: routeColor,
+      width: 5,
+      minZoom: minZoom,
+    ),
   ];
 }
 

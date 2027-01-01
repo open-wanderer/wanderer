@@ -478,4 +478,29 @@ void main() {
       }
     });
   });
+
+  group('navigateRequest', () {
+    const shape = [
+      {'lat': 1.0, 'lon': 2.0},
+    ];
+
+    Map<String, dynamic> request(String appLanguage) => navigateRequest(
+      shape: shape,
+      costing: 'pedestrian',
+      appLanguage: appLanguage,
+    );
+
+    test('asks for instructions in the app\'s language', () {
+      expect(request('de'), {
+        'shape': shape,
+        'costing': 'pedestrian',
+        'language': 'de-DE',
+      });
+      expect(request('no')['language'], 'nb-NO');
+    });
+
+    test('names no language Valhalla does not have', () {
+      expect(request('eu'), {'shape': shape, 'costing': 'pedestrian'});
+    });
+  });
 }

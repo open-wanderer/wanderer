@@ -298,11 +298,23 @@ abstract class AppLocalizations {
   /// **'Discard'**
   String get discard;
 
-  /// Question when leaving the trail form or the route planner with unsaved changes. Buttons: 'Cancel' and 'Discard'.
+  /// Question when leaving the trail form or the route planner with a new trail that was never saved. Buttons: 'Cancel' and 'Discard'.
   ///
   /// In en, this message translates to:
   /// **'Discard this trail and its changes?'**
   String get discard_trail_confirm;
+
+  /// Question when leaving the trail form or the route planner with unsaved changes to a trail that already exists. Only the changes are lost. Buttons: 'Cancel' and 'Discard'.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your changes to this trail?'**
+  String get discard_trail_changes_confirm;
+
+  /// Question when leaving the trail form after a recording without saving. The recording itself is kept on the device. Use the same words as 'library' and 'sync_draft'. Buttons: 'Cancel' and 'Discard'.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your changes? The recording stays in your library as a draft.'**
+  String get discard_draft_changes_confirm;
 
   /// No description provided for @card.
   ///
@@ -2176,6 +2188,60 @@ abstract class AppLocalizations {
   /// **'Community instances'**
   String get community_instances;
 
+  /// List of wanderer servers: this server is for people from any country. Shown instead of 'For {countries}'.
+  ///
+  /// In en, this message translates to:
+  /// **'For everyone'**
+  String get server_for_everyone;
+
+  /// List of wanderer servers: who a server is for. {countries} is one or more country names, separated by commas.
+  ///
+  /// In en, this message translates to:
+  /// **'For {countries}'**
+  String server_for_countries(String countries);
+
+  /// List of wanderer servers: what most trails on a server are. {activities} is one or more activities, separated by commas, such as 'Hiking, Biking'.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly {activities}'**
+  String server_mostly(String activities);
+
+  /// List of wanderer servers: label on a server where new accounts cannot be created.
+  ///
+  /// In en, this message translates to:
+  /// **'Signup closed'**
+  String get server_signup_closed;
+
+  /// List of wanderer servers: label on a server that cannot be reached at the moment.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get server_offline;
+
+  /// List of wanderer servers: note on the demo server, which is only for trying out wanderer.
+  ///
+  /// In en, this message translates to:
+  /// **'For testing. Data is reset regularly.'**
+  String get server_demo;
+
+  /// List of wanderer servers: number of public trails on a server.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 public trail} other{{count} public trails}}'**
+  String server_public_trails(int count);
+
+  /// List of wanderer servers: number of users on a server.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 user} other{{count} users}}'**
+  String server_users(int count);
+
+  /// Link at the end of the list of wanderer servers. Opens a form for operators who want their server to be listed. Verb.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your server'**
+  String get add_your_server;
+
   /// Hint in the search field of the library, the place for downloaded trails. Verb.
   ///
   /// In en, this message translates to:
@@ -2247,6 +2313,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Blockquote'**
   String get blockquote;
+
+  /// Library: tab with finished recordings that were not saved or uploaded yet. Keep it short. Use the same word as 'sync_draft'. {n} is how many there are.
+  ///
+  /// In en, this message translates to:
+  /// **'Drafts ({n})'**
+  String library_drafts(int n);
+
+  /// Library: text below 'No trails found' when the search matches no draft.
+  ///
+  /// In en, this message translates to:
+  /// **'Try a different search term.'**
+  String get library_empty_drafts_search_body;
+
+  /// Library: tab with the downloaded trails, next to the tab 'Drafts'. Adjective, the trails that were downloaded. Keep it short.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded'**
+  String get library_downloads;
 
   /// Navigation tab with the trails downloaded to the device. Also a shortcut when long-pressing the app icon.
   ///
@@ -3142,7 +3226,7 @@ abstract class AppLocalizations {
   /// **'To the end'**
   String get distance_to_end;
 
-  /// This and the other maneuver_ texts are directions shown on the navigation screen and in notifications, on foot and by bike, for example 'Turn right'. Short, without a full stop. English users never see these texts: they get the server's English, which also names the street. Leave a text out rather than copying the English one.
+  /// This and the other maneuver_ texts are directions shown on the navigation screen, in notifications and spoken aloud, on foot and by bike, for example 'Turn right'. Short, without a full stop. They are used whenever the server's instruction, which also names the street, is in another language than the app's, for English users too. Leave a text out rather than copying the English one.
   ///
   /// In en, this message translates to:
   /// **'Follow the trail'**
@@ -3285,6 +3369,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Then, after {distance}: {instruction}'**
   String turn_cue_then(String distance, String instruction);
+
+  /// Read aloud while navigating, for example 'In 90 metres: Turn right'. The number is a multiple of 10. Write units out, they are spoken. Leave a text out rather than copying the English one.
+  ///
+  /// In en, this message translates to:
+  /// **'In {count} metres: {instruction}'**
+  String spoken_turn_meters(int count, String instruction);
+
+  /// As spoken_turn_meters, with imperial units.
+  ///
+  /// In en, this message translates to:
+  /// **'In {count} feet: {instruction}'**
+  String spoken_turn_feet(int count, String instruction);
+
+  /// Read aloud after spoken_turn_meters when a second turn follows closely: 'Then, after 20 metres: Turn left'. Write units out. Leave a text out rather than copying the English one.
+  ///
+  /// In en, this message translates to:
+  /// **'Then, after {count} metres: {instruction}'**
+  String spoken_then_meters(int count, String instruction);
+
+  /// As spoken_then_meters, with imperial units.
+  ///
+  /// In en, this message translates to:
+  /// **'Then, after {count} feet: {instruction}'**
+  String spoken_then_feet(int count, String instruction);
+
+  /// Navigation settings: switch for reading the turn instructions aloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Spoken instructions'**
+  String get spoken_instructions;
+
+  /// Navigation settings: explanation below the 'Spoken instructions' switch. 'Other audio' is music or a podcast from another app.
+  ///
+  /// In en, this message translates to:
+  /// **'Says each turn aloud while navigating, and tells you when you leave the trail. Other audio gets quieter meanwhile.'**
+  String get spoken_instructions_description;
+
+  /// Short message after switching on spoken instructions when the phone has no text-to-speech voice for the language that works offline.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone has no offline voice for the instructions. It vibrates or shows a message instead.'**
+  String get spoken_instructions_no_voice;
+
+  /// Button on the navigation screen that silences the spoken instructions for this navigation only. Read by screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute the voice'**
+  String get mute_voice;
+
+  /// Button on the navigation screen that turns the silenced spoken instructions back on. Read by screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute the voice'**
+  String get unmute_voice;
+
+  /// Button on the user's own profile, and title of the screen it opens: a look back at the user's own activities, with totals and a list.
+  ///
+  /// In en, this message translates to:
+  /// **'Statistics'**
+  String get statistics;
+
+  /// Statistics: label below the number of activities. An activity is a hike, bike ride and so on, not only a hike.
+  ///
+  /// In en, this message translates to:
+  /// **'Activities'**
+  String get statistics_activities;
+
+  /// Statistics: number of activities in a month, next to the month's name.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1 {1 activity} other {{n} activities}}'**
+  String statistics_activity_count(num n);
+
+  /// Statistics: choice in the category filter that shows the activities of every category.
+  ///
+  /// In en, this message translates to:
+  /// **'All categories'**
+  String get statistics_all_categories;
+
+  /// Statistics: choice in the year filter that shows the activities of every year.
+  ///
+  /// In en, this message translates to:
+  /// **'All time'**
+  String get statistics_all_time;
+
+  /// Statistics: title of the sheet with the years to choose from.
+  ///
+  /// In en, this message translates to:
+  /// **'Period'**
+  String get statistics_period;
+
+  /// Statistics: title when the user has no activities at all.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing counted yet'**
+  String get statistics_empty_title;
+
+  /// Statistics: explanation when the user has no activities. 'Completed' is the setting in the trail editor. A summit log is a dated entry about having done a trail.
+  ///
+  /// In en, this message translates to:
+  /// **'An activity counts once you mark its trail as completed or add a summit log. Recorded trails count on the day of the recording.'**
+  String get statistics_empty_body;
+
+  /// Statistics: button that opens the user's own trails, filtered to those not marked as completed.
+  ///
+  /// In en, this message translates to:
+  /// **'Trails not completed'**
+  String get statistics_empty_action;
+
+  /// Statistics: title when the chosen year and category have no activities, but others do.
+  ///
+  /// In en, this message translates to:
+  /// **'No activities here'**
+  String get statistics_no_match_title;
+
+  /// Statistics: text below 'No activities here'.
+  ///
+  /// In en, this message translates to:
+  /// **'Try another year or category.'**
+  String get statistics_no_match_body;
+
+  /// Statistics: button that removes the category filter when it leaves no activities.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all categories'**
+  String get statistics_show_all_categories;
+
+  /// Statistics: shown instead of the trail's name when the user can no longer see the trail of an activity.
+  ///
+  /// In en, this message translates to:
+  /// **'Trail not available'**
+  String get statistics_trail_unavailable;
+
+  /// Statistics: text of the offline state, below 'You're offline'.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to the internet to see your statistics.'**
+  String get offline_statistics_body;
+
+  /// Statistics: button on the map that zooms out until every route is in view. Read by screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all routes'**
+  String get statistics_show_all_routes;
+
+  /// Statistics: number of activities that are counted but not on the map, because their trail has no route.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1 {1 activity without a route} other {{n} activities without a route}}'**
+  String statistics_without_route(num n);
+
+  /// Statistics: heading of a chart with one bar per month.
+  ///
+  /// In en, this message translates to:
+  /// **'By month'**
+  String get statistics_by_month;
+
+  /// Statistics: heading of a chart with one bar per year.
+  ///
+  /// In en, this message translates to:
+  /// **'By year'**
+  String get statistics_by_year;
+
+  /// Statistics: heading of a chart with one bar per category, such as hiking or biking.
+  ///
+  /// In en, this message translates to:
+  /// **'By category'**
+  String get statistics_by_category;
+
+  /// Statistics: name for activities whose trail has no category, or is not available.
+  ///
+  /// In en, this message translates to:
+  /// **'No category'**
+  String get statistics_no_category;
+
+  /// Read aloud when navigation starts, so that the user knows the voice works. Short and encouraging. Leave it out rather than copying the English one.
+  ///
+  /// In en, this message translates to:
+  /// **'Let\'s go'**
+  String get spoken_start;
+
+  /// Read aloud when the user reaches the end of the trail while navigating. Short. Leave it out rather than copying the English one.
+  ///
+  /// In en, this message translates to:
+  /// **'Trail completed'**
+  String get spoken_arrival;
 }
 
 class _AppLocalizationsDelegate

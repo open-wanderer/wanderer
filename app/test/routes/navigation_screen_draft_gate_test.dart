@@ -127,7 +127,7 @@ void main() {
       expect(body.contains('extra: trail)'), isFalse);
       expect(
         body.indexOf('persistDraftThenClearSession(') <
-            body.indexOf("pushReplacement('/trail/create/edit'"),
+            body.indexOf("'/trail/create/edit?from=recording'"),
         isTrue,
       );
     });

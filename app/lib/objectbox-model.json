@@ -648,7 +648,7 @@
     },
     {
       "id": "8:5734302023385580278",
-      "lastPropertyId": "12:2260643603070890688",
+      "lastPropertyId": "13:9137186211726295646",
       "name": "LocalSettingsEntity",
       "properties": [
         {
@@ -705,6 +705,11 @@
         {
           "id": "12:2260643603070890688",
           "name": "turnCuesEnabled",
+          "type": 1
+        },
+        {
+          "id": "13:9137186211726295646",
+          "name": "spokenInstructionsEnabled",
           "type": 1
         }
       ],
@@ -770,7 +775,7 @@
     },
     {
       "id": "10:8580051984298238879",
-      "lastPropertyId": "26:4778543491733033449",
+      "lastPropertyId": "27:257809950415396752",
       "name": "ActiveNavigationEntity",
       "properties": [
         {
@@ -890,6 +895,11 @@
           "id": "26:4778543491733033449",
           "name": "lastCuedManeuverIndex",
           "type": 6
+        },
+        {
+          "id": "27:257809950415396752",
+          "name": "voiceMuted",
+          "type": 1
         }
       ],
       "relations": []

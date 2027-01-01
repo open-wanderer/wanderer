@@ -83,6 +83,29 @@ void main() {
       );
     });
 
+    test('drafts are left out of the own-trails list and read on their own, '
+        'by owner', () {
+      expect(
+        sliceBody(readStore(), 'List<Trail> readOwnLocalTrails(').contains(
+          'if (entity.syncState == TrailSyncState.draft) continue;',
+        ),
+        isTrue,
+        reason: 'Drafts are listed in the library, not in the profile.',
+      );
+
+      final drafts = sliceBody(
+        readStore(),
+        'List<Trail> readOwnDraftTrails(',
+      );
+      expect(drafts.contains('TrailEntity_.owner.equals(accountId)'), isTrue);
+      expect(
+        drafts.contains(
+          'TrailEntity_.dbSyncState.equals(TrailSyncState.draft.index)',
+        ),
+        isTrue,
+      );
+    });
+
     test('updateLocalTrail promotes via syncStateAfterLocalEdit and keeps '
         'the same row', () {
       final body = sliceBody(

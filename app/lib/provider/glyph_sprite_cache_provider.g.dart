@@ -57,7 +57,7 @@ final class GlyphSpriteCacheProvider
   GlyphSpriteCache create() => GlyphSpriteCache();
 }
 
-String _$glyphSpriteCacheHash() => r'925adc62e7d07832d61831b3ca24fb893a336499';
+String _$glyphSpriteCacheHash() => r'7816150ed98e207663143dc9057a3807ae096036';
 
 /// The one shared app-wide glyph/sprite cache.
 ///

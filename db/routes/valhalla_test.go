@@ -1275,3 +1275,246 @@ func TestValhallaTraceRules(t *testing.T) {
 		})
 	}
 }
+
+// outAndBack is a track that goes north for 1 km in 50 m steps and returns the
+// same way.
+func outAndBack() [][]float64 {
+	const steps = 20
+	line := make([][]float64, 0, 2*steps+1)
+	for i := 0; i <= 2*steps; i++ {
+		line = append(line, []float64{47 + 0.00045*float64(min(i, 2*steps-i)), 11})
+	}
+	return line
+}
+
+func lineBody(line [][]float64) map[string]any {
+	shape := make([]any, len(line))
+	for i, p := range line {
+		shape[i] = pointMap(p[0], p[1])
+	}
+	return map[string]any{"shape": shape, "costing": "pedestrian"}
+}
+
+func TestValhallaTraceRouteTurnaround(t *testing.T) {
+	f := newValhallaFixture(t)
+	track := outAndBack()
+
+	// breakThen answers the whole track in two pieces and every section with
+	// what answer returns for it.
+	breakThen := func(t *testing.T, answer func(section [][]float64) (int, string)) *valhallaFake {
+		return newValhallaFake(t, func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Shape []struct{ Lat, Lon float64 }
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if len(body.Shape) == len(track) {
+				respondWith(http.StatusOK, jsonString(t, map[string]any{
+					"trip":       traceTrip(track[:19]),
+					"alternates": []any{map[string]any{"trip": traceTrip(track[25:])}},
+				}))(w, r)
+				return
+			}
+			section := make([][]float64, len(body.Shape))
+			for i, p := range body.Shape {
+				section[i] = []float64{p.Lat, p.Lon}
+			}
+			status, raw := answer(section)
+			respondWith(status, raw)(w, r)
+		})
+	}
+	onePiece := func(section [][]float64) (int, string) {
+		return http.StatusOK, jsonString(t, map[string]any{"trip": traceTrip(section)})
+	}
+
+	t.Run("matches both directions and joins them", func(t *testing.T) {
+		fake := breakThen(t, onePiece)
+		rec := f.post(t, "/valhalla/trace-route", lineBody(track), f.token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+		var got struct {
+			Shape []struct{ Lat, Lon float64 }
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Shape) != len(track) {
+			t.Fatalf("shape has %d points, want %d", len(got.Shape), len(track))
+		}
+		for i, p := range track {
+			if d := got.Shape[i].Lat - p[0]; d > 1e-6 || d < -1e-6 {
+				t.Errorf("shape[%d].lat = %v, want %v", i, got.Shape[i].Lat, p[0])
+			}
+		}
+		if n := fake.Requests(); n != 3 {
+			t.Errorf("valhalla requests = %d, want 3", n)
+		}
+	})
+
+	refused := map[string]struct {
+		answer func(section [][]float64) (int, string)
+		detail string
+	}{
+		"a section breaks too": {func(section [][]float64) (int, string) {
+			return http.StatusOK, jsonString(t, map[string]any{
+				"trip":       traceTrip(section[:5]),
+				"alternates": []any{map[string]any{"trip": traceTrip(section[10:])}},
+			})
+		}, "partial_match"},
+		"the sections do not meet": {func(section [][]float64) (int, string) {
+			return onePiece(section[3 : len(section)-3])
+		}, "partial_match"},
+		"the way back is cut short": {func(section [][]float64) (int, string) {
+			if section[0][0] > section[len(section)-1][0] {
+				section = section[:len(section)/2]
+			}
+			return onePiece(section)
+		}, "partial_match"},
+	}
+	for name, c := range refused {
+		t.Run("answers 502 when "+name, func(t *testing.T) {
+			breakThen(t, c.answer)
+			rec := f.post(t, "/valhalla/trace-route", lineBody(track), f.token)
+			if rec.Code != http.StatusBadGateway {
+				t.Fatalf("status = %d, want 502: %s", rec.Code, rec.Body.String())
+			}
+			if message, data := decodeAPIError(t, rec); message != "valhalla_error" || data["detail"] != c.detail {
+				t.Errorf("message %q data %v, want valhalla_error and %s", message, data, c.detail)
+			}
+		})
+	}
+
+	t.Run("answers 502 when Valhalla refuses a section", func(t *testing.T) {
+		breakThen(t, func([][]float64) (int, string) { return http.StatusBadRequest, `{"error":"no match"}` })
+		rec := f.post(t, "/valhalla/trace-route", lineBody(track), f.token)
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("navigate still stitches the pieces of one match", func(t *testing.T) {
+		fake := breakThen(t, onePiece)
+		rec := f.post(t, "/valhalla/navigate", lineBody(track), f.token)
+		if rec.Code != http.StatusOK || fake.Requests() != 1 {
+			t.Errorf("status = %d after %d requests, want 200 after 1", rec.Code, fake.Requests())
+		}
+	})
+}
+
+func TestValhallaNavigateLanguage(t *testing.T) {
+	f := newValhallaFixture(t)
+
+	// trip is one matched piece that says its instructions are in language; an
+	// empty language leaves the field out.
+	trip := func(language string) map[string]any {
+		out := traceTrip(traceLine(2, 0), traceManeuver{1, 0}, traceManeuver{4, 1})
+		if language != "" {
+			out["language"] = language
+		}
+		return out
+	}
+	// navigate posts body and returns the answer's fields.
+	navigate := func(t *testing.T, body map[string]any) map[string]any {
+		t.Helper()
+		rec := f.post(t, "/valhalla/navigate", body, f.token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+		var got map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	withLanguage := func(language any) map[string]any {
+		body := traceBody()
+		body["language"] = language
+		return body
+	}
+
+	for _, language := range []string{"de-DE", "nb-NO", "de", "en-US-x-pirate"} {
+		t.Run("passes on "+language, func(t *testing.T) {
+			fake := newValhallaFake(t, respondWith(http.StatusOK, jsonString(t, map[string]any{"trip": trip(language)})))
+			got := navigate(t, withLanguage(language))
+			if sent := sentToValhalla(t, fake); sent["language"] != language {
+				t.Errorf("valhalla received language %v, want %s", sent["language"], language)
+			}
+			if got["language"] != language {
+				t.Errorf("language = %v, want %s", got["language"], language)
+			}
+		})
+	}
+
+	t.Run("answers the language Valhalla fell back to", func(t *testing.T) {
+		fake := newValhallaFake(t, respondWith(http.StatusOK, jsonString(t, map[string]any{"trip": trip("en-US")})))
+		got := navigate(t, withLanguage("xx-XX"))
+		if sent := sentToValhalla(t, fake); sent["language"] != "xx-XX" {
+			t.Errorf("valhalla received language %v, want xx-XX", sent["language"])
+		}
+		if got["language"] != "en-US" {
+			t.Errorf("language = %v, want en-US", got["language"])
+		}
+	})
+
+	t.Run("leaves the language out when Valhalla names none", func(t *testing.T) {
+		newValhallaFake(t, respondWith(http.StatusOK, jsonString(t, map[string]any{"trip": trip("")})))
+		if got, ok := navigate(t, withLanguage("de-DE"))["language"]; ok {
+			t.Errorf("language = %v, want no language", got)
+		}
+	})
+
+	unusable := map[string]any{
+		"null":            nil,
+		"a number":        5,
+		"an object":       map[string]any{"tag": "de-DE"},
+		"an empty string": "",
+		"an underscore":   "de_DE",
+		"a newline":       "de-DE\n",
+		"a quote":         `de"DE`,
+		"non-ASCII":       "dé-DE",
+		"an overlong tag": "de" + strings.Repeat("-abcdefgh", 4),
+	}
+	for name, language := range unusable {
+		t.Run("navigates without a language for "+name, func(t *testing.T) {
+			fake := newValhallaFake(t, respondWith(http.StatusOK, jsonString(t, map[string]any{"trip": trip("en-US")})))
+			got := navigate(t, withLanguage(language))
+			if sent, ok := sentToValhalla(t, fake)["language"]; ok {
+				t.Errorf("valhalla received language %v, want none", sent)
+			}
+			if got["language"] != "en-US" {
+				t.Errorf("language = %v, want en-US", got["language"])
+			}
+		})
+	}
+
+	pieces := []struct{ name, first, second, want string }{
+		{"the language all pieces share", "de-DE", "de-DE", "de-DE"},
+		{"no language when the pieces differ", "de-DE", "en-US", ""},
+		{"no language when a piece names none", "de-DE", "", ""},
+	}
+	for _, c := range pieces {
+		t.Run("answers "+c.name, func(t *testing.T) {
+			newValhallaFake(t, respondWith(http.StatusOK, jsonString(t, map[string]any{
+				"trip":       trip(c.first),
+				"alternates": []any{map[string]any{"trip": trip(c.second)}},
+			})))
+			got, _ := navigate(t, withLanguage("de-DE"))["language"].(string)
+			if got != c.want {
+				t.Errorf("language = %q, want %q", got, c.want)
+			}
+		})
+	}
+
+	t.Run("trace-route neither sends nor answers a language", func(t *testing.T) {
+		for _, language := range []any{"de-DE", 5} {
+			fake := newValhallaFake(t, respondWith(http.StatusOK, jsonString(t, map[string]any{"trip": trip("en-US")})))
+			rec := f.post(t, "/valhalla/trace-route", withLanguage(language), f.token)
+			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "language") {
+				t.Errorf("status %d body %s, want 200 without a language", rec.Code, rec.Body.String())
+			}
+			if sent, ok := sentToValhalla(t, fake)["language"]; ok {
+				t.Errorf("valhalla received language %v, want none", sent)
+			}
+		}
+	})
+}

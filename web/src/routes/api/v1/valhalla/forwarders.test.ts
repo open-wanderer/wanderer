@@ -46,7 +46,7 @@ const endpoints: Array<{
   {
     name: "navigate",
     handler: navigate,
-    body: shapeBody,
+    body: { ...shapeBody, language: "xx-XX" },
     answer: {
       maneuvers: [
         { instruction: "Walk north.", length: 0.4, begin_shape_index: 0, bearing: 12 },
@@ -55,6 +55,7 @@ const endpoints: Array<{
         [48.1, 11.5],
         [48.2, 11.6],
       ],
+      language: "en-US",
     },
   },
   {

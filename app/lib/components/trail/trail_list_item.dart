@@ -3,14 +3,13 @@ import 'dart:io';
 import 'package:duration/duration.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:wanderer/components/base/actor_avatar.dart';
-import 'package:wanderer/components/base/wanderer_photo.dart';
 import 'package:wanderer/components/trail/stat_chip.dart';
 import 'package:wanderer/components/trail/sync_status_chip.dart';
 import 'package:wanderer/components/trail/trail_category_label.dart';
+import 'package:wanderer/components/trail/trail_thumbnail.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/trail_summary.dart';
 import 'package:wanderer/provider/auth_provider.dart';
@@ -72,11 +71,7 @@ class TrailListItem extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // ── Thumbnail ──────────────────────────────────────────
-                  _Thumbnail(
-                    localFile: localFile,
-                    networkUrl: networkUrl,
-                    trail: trail,
-                  ),
+                  TrailThumbnail(localFile: localFile, networkUrl: networkUrl),
 
                   const SizedBox(width: 12),
 
@@ -226,47 +221,6 @@ class TrailListItem extends ConsumerWidget {
 }
 
 // ── Private helpers ────────────────────────────────────────────────────────────
-
-class _Thumbnail extends StatelessWidget {
-  final String? localFile;
-  final String? networkUrl;
-  final TrailSummary trail;
-
-  const _Thumbnail({
-    required this.localFile,
-    required this.networkUrl,
-    required this.trail,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: SizedBox(
-        width: 90,
-        height: 90,
-        child: localFile != null
-            ? WandererPhoto.file(localFile!, errorBuilder: _placeholder)
-            : networkUrl != null
-            ? WandererPhoto.network(networkUrl!, errorBuilder: _placeholder)
-            : _placeholder(context),
-      ),
-    );
-  }
-
-  Widget _placeholder(BuildContext context) {
-    return Container(
-      color: Theme.of(context).colorScheme.secondaryContainer,
-      child: Center(
-        child: SvgPicture.asset(
-          "assets/svgs/empty_state_trail_${Theme.of(context).brightness.name}.svg",
-          semanticsLabel: 'wanderer logo',
-          height: 40,
-        ),
-      ),
-    );
-  }
-}
 
 class _BadgeRow extends StatelessWidget {
   final bool isPublic;

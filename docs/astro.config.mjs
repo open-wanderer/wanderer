@@ -183,7 +183,19 @@ export default defineConfig({
     customCss: ['./src/custom.css', './src/tailwind.css', '@fontsource/ibm-plex-sans/400.css', '@fontsource/ibm-plex-sans/600.css', '@fontsource/ibm-plex-mono/400.css', '@fontsource/ibm-plex-mono/600.css']
   }), svelte()],
   output: "server",
-  vite: { plugins: [tailwindcss()] },
+  vite: {
+    plugins: [tailwindcss()],
+    server: {
+      // In production the reverse proxy of wanderer.to does this.
+      proxy: {
+        '/server/': {
+          target: 'https://open-wanderer.github.io',
+          changeOrigin: true,
+          rewrite: (path) => `/servers${path}`,
+        },
+      },
+    },
+  },
   adapter: node({
     mode: "standalone"
   }),

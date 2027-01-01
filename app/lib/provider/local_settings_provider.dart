@@ -54,6 +54,13 @@ class LocalSettingsNotifier extends _$LocalSettingsNotifier {
     ref.invalidateSelf();
   }
 
+  Future<void> setSpokenInstructionsEnabled(bool enabled) async {
+    final entity = _box.getAll().firstOrNull ?? LocalSettingsEntity();
+    entity.spokenInstructionsEnabled = enabled;
+    _box.put(entity);
+    ref.invalidateSelf();
+  }
+
   String _modeToString(ThemeMode mode) => switch (mode) {
     ThemeMode.light => 'light',
     ThemeMode.dark => 'dark',

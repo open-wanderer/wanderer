@@ -153,4 +153,33 @@ void main() {
       expect(result.maneuvers[0].type, 0);
     });
   });
+
+  group('NavigateResponse.language', () {
+    Map<String, dynamic> json([Map<String, dynamic> extra = const {}]) => {
+      'maneuvers': [
+        {'instruction': 'Go', 'length': 10.0, 'begin_shape_index': 0},
+      ],
+      'shape': [
+        [47.1, 9.2],
+      ],
+      ...extra,
+    };
+
+    test('is kept through JSON', () {
+      final response = NavigateResponse.fromJson(json({'language': 'de-DE'}));
+      final stored = jsonEncode(response.toJson());
+
+      expect(
+        NavigateResponse.fromJson(
+          jsonDecode(stored) as Map<String, dynamic>,
+        ).language,
+        'de-DE',
+      );
+    });
+
+    test('is English when the server does not name it', () {
+      expect(NavigateResponse.fromJson(json()).language, 'en');
+      expect(NavigateResponse.fromJson(json({'language': null})).language, 'en');
+    });
+  });
 }

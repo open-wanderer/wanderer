@@ -106,6 +106,14 @@ class AppLocalizationsDe extends AppLocalizations {
       'Diese Route und ihre Änderungen verwerfen?';
 
   @override
+  String get discard_trail_changes_confirm =>
+      'Deine Änderungen an dieser Route verwerfen?';
+
+  @override
+  String get discard_draft_changes_confirm =>
+      'Deine Änderungen verwerfen? Die Aufnahme bleibt als Entwurf in deiner Bibliothek.';
+
+  @override
   String card(num n) {
     String _temp0 = intl.Intl.pluralLogic(
       n,
@@ -1234,6 +1242,61 @@ class AppLocalizationsDe extends AppLocalizations {
   String get community_instances => 'Community-Instanzen';
 
   @override
+  String get server_for_everyone => 'For everyone';
+
+  @override
+  String server_for_countries(String countries) {
+    return 'For $countries';
+  }
+
+  @override
+  String server_mostly(String activities) {
+    return 'Mostly $activities';
+  }
+
+  @override
+  String get server_signup_closed => 'Signup closed';
+
+  @override
+  String get server_offline => 'Offline';
+
+  @override
+  String get server_demo => 'For testing. Data is reset regularly.';
+
+  @override
+  String server_public_trails(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString public trails',
+      one: '1 public trail',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String server_users(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString users',
+      one: '1 user',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get add_your_server => 'Add your server';
+
+  @override
   String get search_library => 'Bibliothek durchsuchen…';
 
   @override
@@ -1270,6 +1333,18 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get blockquote => 'Zitat';
+
+  @override
+  String library_drafts(int n) {
+    return 'Entwürfe ($n)';
+  }
+
+  @override
+  String get library_empty_drafts_search_body =>
+      'Versuche einen anderen Suchbegriff.';
+
+  @override
+  String get library_downloads => 'Heruntergeladen';
 
   @override
   String get library => 'Bibliothek';
@@ -1910,4 +1985,125 @@ class AppLocalizationsDe extends AppLocalizations {
   String turn_cue_then(String distance, String instruction) {
     return 'Nach weiteren $distance: $instruction';
   }
+
+  @override
+  String spoken_turn_meters(int count, String instruction) {
+    return 'In $count Metern: $instruction';
+  }
+
+  @override
+  String spoken_turn_feet(int count, String instruction) {
+    return 'In $count Fuß: $instruction';
+  }
+
+  @override
+  String spoken_then_meters(int count, String instruction) {
+    return 'Dann nach $count Metern: $instruction';
+  }
+
+  @override
+  String spoken_then_feet(int count, String instruction) {
+    return 'Dann nach $count Fuß: $instruction';
+  }
+
+  @override
+  String get spoken_instructions => 'Sprachansagen';
+
+  @override
+  String get spoken_instructions_description =>
+      'Sagt während der Navigation jede Abbiegung an und meldet, wenn du die Route verlässt. Andere Töne werden dabei leiser.';
+
+  @override
+  String get spoken_instructions_no_voice =>
+      'Auf deinem Gerät fehlt eine Offline-Stimme für die Ansagen. Stattdessen vibriert es oder zeigt eine Meldung.';
+
+  @override
+  String get mute_voice => 'Stimme stummschalten';
+
+  @override
+  String get unmute_voice => 'Stimme einschalten';
+
+  @override
+  String get statistics => 'Statistics';
+
+  @override
+  String get statistics_activities => 'Activities';
+
+  @override
+  String statistics_activity_count(num n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n activities',
+      one: '1 activity',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get statistics_all_categories => 'All categories';
+
+  @override
+  String get statistics_all_time => 'All time';
+
+  @override
+  String get statistics_period => 'Period';
+
+  @override
+  String get statistics_empty_title => 'Nothing counted yet';
+
+  @override
+  String get statistics_empty_body =>
+      'An activity counts once you mark its trail as completed or add a summit log. Recorded trails count on the day of the recording.';
+
+  @override
+  String get statistics_empty_action => 'Trails not completed';
+
+  @override
+  String get statistics_no_match_title => 'No activities here';
+
+  @override
+  String get statistics_no_match_body => 'Try another year or category.';
+
+  @override
+  String get statistics_show_all_categories => 'Show all categories';
+
+  @override
+  String get statistics_trail_unavailable => 'Trail not available';
+
+  @override
+  String get offline_statistics_body =>
+      'Connect to the internet to see your statistics.';
+
+  @override
+  String get statistics_show_all_routes => 'Show all routes';
+
+  @override
+  String statistics_without_route(num n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n activities without a route',
+      one: '1 activity without a route',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get statistics_by_month => 'By month';
+
+  @override
+  String get statistics_by_year => 'By year';
+
+  @override
+  String get statistics_by_category => 'By category';
+
+  @override
+  String get statistics_no_category => 'No category';
+
+  @override
+  String get spoken_start => 'Los geht\'s';
+
+  @override
+  String get spoken_arrival => 'Route geschafft';
 }

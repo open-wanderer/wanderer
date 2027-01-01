@@ -35,10 +35,12 @@ _NavigateResponse _$NavigateResponseFromJson(Map<String, dynamic> json) =>
                 (e as List<dynamic>).map((e) => (e as num).toDouble()).toList(),
           )
           .toList(),
+      language: json['language'] as String? ?? 'en',
     );
 
 Map<String, dynamic> _$NavigateResponseToJson(_NavigateResponse instance) =>
     <String, dynamic>{
       'maneuvers': instance.maneuvers.map((e) => e.toJson()).toList(),
       'shape': instance.shape,
+      'language': instance.language,
     };

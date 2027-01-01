@@ -13,6 +13,7 @@
 // or shows the wrong confirmation copy. No assertion here reads the source
 // text of any lib file.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -104,6 +105,25 @@ class _FailingAdapter implements HttpClientAdapter {
       requestOptions: options,
       reason: 'simulated offline',
     );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// Answers every request only once [response] completes -- a slow server.
+class _PendingAdapter implements HttpClientAdapter {
+  final response = Completer<ResponseBody>();
+  int requests = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    requests++;
+    return response.future;
   }
 
   @override
@@ -591,5 +611,102 @@ void main() {
         reason: trail.name,
       );
     }
+  });
+
+  group('while the server is deleting', () {
+    late _PendingAdapter adapter;
+
+    Future<void> startDelete(WidgetTester tester) async {
+      adapter = _PendingAdapter();
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
+        ..httpClientAdapter = adapter;
+      await tester.pumpWidget(_harness(synced, api: dio));
+
+      // Put the menu on a pushed screen, so that leaving it is observable.
+      final home = tester.widget<MaterialApp>(find.byType(MaterialApp)).home!;
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Previous screen')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => home)));
+      await tester.pumpAndSettle();
+
+      await _openMenu(tester);
+      await tester.tap(
+        find.widgetWithText(PopupMenuItem<TrailAction>, 'Delete'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('the dialog shows a spinner, then leaves the screen', (
+      tester,
+    ) async {
+      await startDelete(tester);
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      for (final button in tester.widgetList<TextButton>(
+        find.byType(TextButton),
+      )) {
+        expect(button.onPressed, isNull);
+      }
+
+      adapter.response.complete(ResponseBody.fromString('', 204));
+      await tester.pumpAndSettle();
+
+      expect(adapter.requests, 1);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Previous screen'), findsOneWidget);
+    });
+
+    testWidgets('a failed delete closes the dialog, stays on the screen and '
+        'reports the error', (tester) async {
+      await startDelete(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(AlertDialog)),
+      );
+
+      adapter.response.complete(ResponseBody.fromString('', 500));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(TrailDropdown), findsOneWidget);
+      expect(container.read(toastProvider).single.text, 'Error deleting trail');
+      // Lets the toast's dismiss timer run out.
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a user who dismissed the dialog and left is not sent back '
+        'another screen', (tester) async {
+      await startDelete(tester);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+
+      await tester.tapAt(const Offset(5, 300));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Next screen')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      adapter.response.complete(ResponseBody.fromString('', 204));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Next screen'), findsOneWidget);
+    });
   });
 }

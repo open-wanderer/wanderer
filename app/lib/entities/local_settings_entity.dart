@@ -58,6 +58,9 @@ class LocalSettingsEntity {
   /// Whether turns are announced. Off by default.
   bool turnCuesEnabled;
 
+  /// Whether turns are said aloud. Off by default.
+  bool spokenInstructionsEnabled;
+
   LocalSettingsEntity({
     this.themeMode = 'system',
     this.backgroundLocationAsked = false,
@@ -69,5 +72,6 @@ class LocalSettingsEntity {
     this.offRouteAlertDisabled = false,
     this.arrivalAlertDisabled = false,
     this.turnCuesEnabled = false,
+    this.spokenInstructionsEnabled = false,
   });
 }

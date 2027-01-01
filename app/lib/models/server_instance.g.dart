@@ -22,6 +22,11 @@ _ServerInstance _$ServerInstanceFromJson(
   category:
       (json['category'] as List<dynamic>?)?.map((e) => e as String).toList() ??
       const [],
+  online: json['online'] as bool?,
+  signupOpen: json['signupOpen'] as bool?,
+  users: (json['users'] as num?)?.toInt(),
+  publicTrails: (json['publicTrails'] as num?)?.toInt(),
+  demo: json['demo'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$ServerInstanceToJson(_ServerInstance instance) =>
@@ -33,4 +38,9 @@ Map<String, dynamic> _$ServerInstanceToJson(_ServerInstance instance) =>
       'region': instance.region,
       'language': instance.language,
       'category': instance.category,
+      'online': instance.online,
+      'signupOpen': instance.signupOpen,
+      'users': instance.users,
+      'publicTrails': instance.publicTrails,
+      'demo': instance.demo,
     };
