@@ -18,6 +18,8 @@ export class ListsPage {
   readonly confirmModal: Locator;
   readonly confirmModalConfirmButton: Locator;
 
+  // The search request of the last loaded overview.
+  private overviewSearch: unknown;
 
   constructor(page: Page) {
     this.page = page;
@@ -60,7 +62,7 @@ export class ListsPage {
         name: 'Empty State showing a wanderer going into the distance', exact: true,
       }),
     )).toBeVisible();
-    return searchResponse.request().postDataJSON();
+    this.overviewSearch = searchResponse.request().postDataJSON();
   }
 
   private async selectDropdownAction(action: string) {
@@ -84,7 +86,14 @@ export class ListsPage {
   ) {
     // Reuse the overview's actual filter and the browser's current cookies.
     // Poll only the search API: map/image traffic must not delay indexing checks.
-    const body = await this.loadOverview();
+    if (expected) {
+      await this.loadOverview();
+    } else {
+      // Don't show the overview while the deleted list is still indexed: its
+      // card would request an avatar that no longer exists.
+      await this.page.goto('about:blank');
+    }
+    const body = this.overviewSearch;
     const indexedList = expect.poll(async () => {
       const searchResponse = await this.page.request.post('/api/v1/search/lists', {
         data: body,
