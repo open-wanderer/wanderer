@@ -254,6 +254,8 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordUpdateRequest("comments").BindFunc(hooks.UpdateCommentHandler())
 	app.OnRecordAfterDeleteSuccess("comments").BindFunc(hooks.DeleteCommentHandler(client))
 
+	app.OnFileDownloadRequest("trails", "waypoints", "summit_logs", "lists").BindFunc(hooks.AuthorizeFileDownloadHandler())
+
 	app.OnRecordCreateRequest("trail_share").BindFunc(hooks.CreateTrailShareHandler())
 	app.OnRecordUpdateRequest("trail_share").BindFunc(hooks.UpdateShareHandler("trails", "trail"))
 	app.OnRecordAfterCreateSuccess("trail_share").BindFunc(hooks.UpdateTrailShareIndexHandler(client))
