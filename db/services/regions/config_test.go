@@ -25,6 +25,7 @@ func TestIsValidRegionID(t *testing.T) {
 		{"algeria..central", false},
 		{"a\\b", false},
 		{".hidden", false},
+		{"_world", false},
 	}
 
 	for _, c := range cases {
@@ -57,6 +58,9 @@ func TestArchivePathsFollowTheDataDir(t *testing.T) {
 	}
 	if got, want := RegionDemPath(app, "bavaria"), filepath.Join(CacheDir(app), "bavaria", "dem.pmtiles"); got != want {
 		t.Errorf("RegionDemPath = %q, want %q", got, want)
+	}
+	if got, want := WorldArchivePath(app), filepath.Join("srv", "wanderer", "pb_data", "region_archives", "_world", "world.pmtiles"); got != want {
+		t.Errorf("WorldArchivePath = %q, want %q", got, want)
 	}
 }
 

@@ -169,6 +169,7 @@ func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 func TestRegionsListReportsAFirstBuildGeometryFailure(t *testing.T) {
+	t.Setenv("REGION_ARCHIVE_WORLD", "false")
 	previous := http.DefaultTransport
 	http.DefaultTransport = failingTransport{}
 	t.Cleanup(func() { http.DefaultTransport = previous })
