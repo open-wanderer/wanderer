@@ -1,7 +1,7 @@
 # ==========================================
 # 1. DOWNLOAD CURL (Native Intel Execution)
 # ==========================================
-FROM --platform=$BUILDPLATFORM curlimages/curl:8.23.0 AS download-curl
+FROM --platform=$BUILDPLATFORM curlimages/curl:8.24.0 AS download-curl
 
 # renovate: datasource=github-releases depName=stunnel/static-curl packageName=stunnel/static-curl
 ENV CURL_VERSION=8.22.0
@@ -32,7 +32,7 @@ chmod +x /tmp/curl ;
 # ==========================================
 # 2. DOWNLOAD PMTILES (Native Intel Execution)
 # ==========================================
-FROM --platform=$BUILDPLATFORM curlimages/curl:8.23.0 AS download-pmtiles
+FROM --platform=$BUILDPLATFORM curlimages/curl:8.24.0 AS download-pmtiles
 
 ENV PMTILES_VERSION=1.28.0
 ARG TARGETARCH
@@ -60,7 +60,7 @@ chmod +x /tmp/pmtiles ;
 # ==========================================
 # 3. BUILD POCKETBASE (Native Intel Cross-Compilation)
 # ==========================================
-FROM --platform=$BUILDPLATFORM golang:1.26@sha256:9d2f36f06329b2a141b9db99ffa32765cf695ee57b813ca29e245e8670bcbfff AS build
+FROM --platform=$BUILDPLATFORM golang:1.27@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 
 WORKDIR /app
 
