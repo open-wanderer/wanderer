@@ -25,13 +25,14 @@ export async function profile_show(handle: string, f: (url: RequestInfo | URL, c
 
 }
 
-export async function profile_lists_index(handle: string, filter: ListFilter, page: number = 1, perPage: number = 6, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+export async function profile_lists_index(handle: string, filter: ListFilter, page: number = 1, perPage: number = 6, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, filterText?: string) {
     let r = await f(`/api/v1/profile/${handle}/lists`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             q: filter.q,
             options: {
+                ...(filterText ? { filter: filterText } : {}),
                 sort: [`${filter.sort}:${filter.sortOrder == "+" ? "asc" : "desc"}`],
                 hitsPerPage: perPage,
                 page: page
@@ -73,15 +74,19 @@ export async function profile_feed_index(handle: string, page: number, perPage: 
     return await r.json() as ListResult<FeedItem>;
 }
 
-export async function profile_trails_index(handle: string, filter: TrailFilter, page: number = 1, perPage: number = 1, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+export async function profile_trails_index(handle: string, filter: TrailFilter, page: number = 1, perPage: number = 1, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, filterText?: string) {
+    const sort = filter.sort === "relevance" && !filter.q.trim() ? "created" : filter.sort;
     let r = await f(`/api/v1/profile/${handle}/trails`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             q: filter.q,
             options: {
+                ...(filterText ? { filter: filterText } : {}),
                 attributesToRetrieve: defaultTrailSearchAttributes,
-                sort: [`${filter.sort}:${filter.sortOrder == "+" ? "asc" : "desc"}`],
+                ...(sort !== "relevance" ? {
+                    sort: [`${sort}:${filter.sortOrder == "+" ? "asc" : "desc"}`],
+                } : {}),
                 hitsPerPage: perPage,
                 page: page
             }

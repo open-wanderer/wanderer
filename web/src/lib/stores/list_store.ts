@@ -244,7 +244,7 @@ function buildFilterText(user: AuthRecord | undefined, filter: ListFilter): stri
     return filterText
 }
 
-function buildSearchFilterText(user: AuthRecord, filter: ListFilter): string {
+export function buildSearchFilterText(user: AuthRecord, filter: ListFilter): string {
     let filterText: string = "";
 
     if (filter.author?.length) {

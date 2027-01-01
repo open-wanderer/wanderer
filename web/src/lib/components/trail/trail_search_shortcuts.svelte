@@ -15,22 +15,24 @@
         caret: number;
         selectionEnd: number;
         preserveInputFocus?: boolean;
+        showAuthor?: boolean;
         onselect: (choice: TrailSearchShortcutChoice, shortcut: TrailSearchShortcut) => void;
         onremove: (choice: TrailSearchShortcutChoice) => void;
         onfocusinput: () => void;
     }
 
-    let { id, filter, caret, selectionEnd, preserveInputFocus = false, onselect, onremove, onfocusinput }: Props = $props();
+    let { id, filter, caret, selectionEnd, preserveInputFocus = false, showAuthor = true, onselect, onremove, onfocusinput }: Props = $props();
     let root = $state<HTMLDivElement>();
     let choices = $state<TrailSearchShortcutChoice[]>([]);
     let captured = $state<TrailSearchShortcutChoice[]>([]);
     let failed = $state(false);
-    const shortcut = $derived(findTrailSearchShortcut(filter.q, caret, selectionEnd));
+    const foundShortcut = $derived(findTrailSearchShortcut(filter.q, caret, selectionEnd));
+    const shortcut = $derived(!showAuthor && foundShortcut?.kind === "author" ? null : foundShortcut);
     const visible = $derived(Boolean(shortcut));
     const needsLogin = $derived(shortcut?.kind === "author" && !$currentUser);
     const caption = $derived($_(shortcut?.kind === "author" ? "author" : "tags"));
     const capturedFilters = $derived(captured.filter(choice => choice.kind === "author"
-        ? filter.author === choice.author.id
+        ? showAuthor && filter.author === choice.author.id
         : filter.tags.includes(choice.tag.name)));
 
     $effect(() => {

@@ -27,6 +27,8 @@ export async function buildPaginationFixture(dev: boolean, showAllViews = false)
                 if (id === 'svelte-i18n') return '\0fixture:i18n';
                 if (id === '#lib/stores/profile_store.ts') return '\0fixture:store';
                 if (id === '#lib/stores/toast_store.svelte.ts') return '\0fixture:toast';
+                if (id === '#lib/stores/trail_store.ts') return '\0fixture:trail_store';
+                if (id === '#lib/stores/user_store.ts') return '\0fixture:user_store';
                 if (id.startsWith('#lib/')) return resolve(root, 'src/lib', id.slice(5) + (extname(id) ? '' : '.ts'));
             },
             async load(id) {
@@ -35,12 +37,16 @@ export async function buildPaginationFixture(dev: boolean, showAllViews = false)
                     import Target from ${showAllViews ? "'fixture:all_views.svelte'" : JSON.stringify(profile)};
                     mount(Target, { target: document.body, props: { data: {
                         trails: { page: 1, totalPages: 10, items: [] },
-                        filter: { q: '', sort: 'name', sortOrder: '+' }
+                        filter: { q: '', sort: 'name', sortOrder: '+' },
+                        categories: [],
+                        subcategories: [],
                     } } });
                 `;
-                if (id === '\0fixture:state') return `export const page = { params: { handle: 'tester' } };`;
+                if (id === '\0fixture:state') return `export const page = { params: { handle: 'tester' }, data: {} };`;
                 if (id === '\0fixture:navigation') return 'export function goto() {}';
                 if (id === '\0fixture:toast') return 'export function show_toast() {}';
+                if (id === '\0fixture:trail_store') return 'export function buildFilterText() { return ""; }';
+                if (id === '\0fixture:user_store') return 'export const currentUser = { subscribe(fn) { fn(null); return () => {}; } };';
                 if (id === '\0fixture:i18n') return `
                     export const _ = { subscribe(fn) { fn(key => key); return () => {}; } };
                 `;
@@ -108,6 +114,7 @@ export async function buildPaginationFixture(dev: boolean, showAllViews = false)
                         break;
                     case 'empty_state_search.svelte':
                     case 'trail_dropdown.svelte':
+                    case 'trail_search_bar.svelte':
                         source = '';
                         break;
                     default:

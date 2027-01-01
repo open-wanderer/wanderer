@@ -2,8 +2,12 @@
     import { page } from "$app/state";
     import LoadMoreButton from "#lib/components/base/load_more_button.svelte";
     import ListCard from "#lib/components/list/list_card.svelte";
-    import type { List } from "#lib/models/list.ts";
+    import ListSearchBar from "#lib/components/list/list_search_bar.svelte";
+    import type { List, ListFilter } from "#lib/models/list.ts";
+    import { buildSearchFilterText } from "#lib/stores/list_store.ts";
     import { profile_lists_index } from "#lib/stores/profile_store.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
+    import { untrack } from "svelte";
     import { _ } from "svelte-i18n";
 
     let { data } = $props();
@@ -15,27 +19,29 @@
     let totalPages = $derived(data.lists?.totalPages ?? 0);
     let failed = $derived(data.lists === null);
     let loading = $state(false);
-    let query = $state("");
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
+    let filter: ListFilter = $state(untrack(() => ({ ...data.filter })));
+    let loadRevision = 0;
 
-    // A search replaces the loaded pages, so it starts again at page 1.
-    function search(value: string) {
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => load(value), 300);
+    function listFilterText(current: ListFilter) {
+        return $currentUser ? buildSearchFilterText($currentUser, { ...current, author: "" }) : undefined;
     }
 
-    async function load(value: string) {
-        const requested = value;
+    // A search replaces the loaded pages, so it starts again at page 1.
+    async function load() {
+        const revision = ++loadRevision;
+        const requested = $state.snapshot(filter);
         loading = true;
         failed = false;
         try {
             const found = await profile_lists_index(
                 page.params.handle!,
-                { ...data.filter, q: requested },
+                requested,
                 1,
                 data.perPage,
+                fetch,
+                listFilterText(requested),
             );
-            if (query !== requested) {
+            if (revision !== loadRevision) {
                 return;
             }
             lists = found.items;
@@ -43,21 +49,31 @@
             totalPages = found.totalPages;
         } catch (e) {
             console.error(e);
-            if (query === requested) {
+            if (revision === loadRevision) {
                 failed = true;
             }
         } finally {
-            loading = false;
+            if (revision === loadRevision) {
+                loading = false;
+            }
         }
     }
 
     async function loadMore() {
         // A page requested before a new load must not be added to its lists.
         const current = lists;
+        const requested = $state.snapshot(filter);
         loading = true;
         failed = false;
         try {
-            const next = await profile_lists_index(page.params.handle!, data.filter, pageNumber + 1, data.perPage);
+            const next = await profile_lists_index(
+                page.params.handle!,
+                requested,
+                pageNumber + 1,
+                data.perPage,
+                fetch,
+                listFilterText(requested),
+            );
             if (lists !== current) {
                 return;
             }
@@ -79,15 +95,9 @@
     <title>{$_("profile")} | wanderer</title>
 </svelte:head>
 
-<label class="profile-lists-search">
-    <span class="sr-only">{$_("search-list")}</span>
-    <input
-        type="search"
-        placeholder={$_("search-list")}
-        bind:value={query}
-        oninput={() => search(query)}
-    />
-</label>
+<div class="profile-lists-search">
+    <ListSearchBar bind:filter showAuthor={false} onapply={() => load()} />
+</div>
 
 {#if lists.length > 0}
     <ul class="profile-lists">
@@ -117,23 +127,7 @@
 
 <style>
     .profile-lists-search {
-        display: block;
         margin-bottom: 1rem;
-    }
-
-    .profile-lists-search input {
-        border: 1px solid var(--home-line);
-        border-radius: 0.5rem;
-        padding: 0.5rem 0.75rem;
-        width: 100%;
-    }
-
-    .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip: rect(0 0 0 0);
     }
 
     .profile-lists {
