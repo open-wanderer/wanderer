@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, smoothElevations, waypointTrackIndex } from './tools';
+import { haversineCumulatedDistanceWgs84, MIN_STORED_DISTANCE_METERS, positionElevation, smoothElevations, waypointTrackIndex } from './tools';
 import type { Position } from 'geojson';
 
 describe('tools', () => {
+    describe('positionElevation', () => {
+        it('reads numbers and numeric strings as elevations', () => {
+            expect(positionElevation([8, 47, 140])).toBe(140);
+            expect(positionElevation([8, 47, '140.5' as unknown as number])).toBe(140.5);
+            expect(positionElevation([8, 47, 0])).toBe(0);
+        });
+
+        it('gives NaN for a missing or unreadable elevation', () => {
+            expect(positionElevation([8, 47])).toBeNaN();
+            expect(positionElevation([8, 47, '' as unknown as number])).toBeNaN();
+            expect(positionElevation([8, 47, 'n/a' as unknown as number])).toBeNaN();
+        });
+    });
+
     describe('haversineCumulatedDistanceWgs84', () => {
         it('returns empty array when path has less than 2 coordinates', () => {
             expect(haversineCumulatedDistanceWgs84([])).toEqual([]);
@@ -100,13 +114,26 @@ describe('tools', () => {
             expect(smoothed[2][2]).toBeCloseTo(weighted / 15, 5);
         });
 
-        it('treats a position without elevation as 0', () => {
-            // Nothing in the app reaches this: GPX.toGeoJSON already emits
-            // `pt.ele ?? 0`. Kept as a guard so a 2D LineString cannot poison
-            // an entire window with NaN.
+        it('leaves a gap where a position has no elevation and ignores it in its neighbours', () => {
+            // Positions 0, 1, 3 and 4 average only their finite neighbours with
+            // the same increasing weights; nothing is interpolated across the
+            // gap and nothing reads it as 0.
+            const points: Position[] = [[0, 0, 10], [1, 1, 20], [2, 2], [3, 3, 40], [4, 4, 50]];
+            const smoothed = smoothElevations(points, 3);
+            expect(smoothed[0][2]).toBeCloseTo(50 / 3, 2);
+            expect(smoothed[1][2]).toBeCloseTo(50 / 3, 2);
+            expect(smoothed[2][2]).toBeNaN();
+            expect(smoothed[3][2]).toBeCloseTo(46.0, 2);
+            expect(smoothed[4][2]).toBeCloseTo(140 / 3, 2);
+            // Longitude and latitude of the gap survive.
+            expect(smoothed[2][0]).toBe(2);
+            expect(smoothed[2][1]).toBe(2);
+        });
+
+        it('returns NaN for every position of a fully 2D input', () => {
             const flat: Position[] = [[0, 0], [1, 1], [2, 2]];
             for (const position of smoothElevations(flat, 3)) {
-                expect(position[2]).toBe(0);
+                expect(position[2]).toBeNaN();
             }
         });
 
@@ -139,22 +166,28 @@ describe('tools', () => {
             }
         });
 
-        it('matches the previous implementation on degenerate elevations', () => {
-            const cases: Record<string, Position[]> = {
-                extremes: [[0, 0, 0], [1, 1, -0], [2, 2, 1e308], [3, 3, -1e308], [4, 4, 0.1]],
-                nan: [[0, 0, NaN], [1, 1, 1], [2, 2, 2]],
-                infinity: [[0, 0, Infinity], [1, 1, 1], [2, 2, 2]],
-            };
-            for (const [name, positions] of Object.entries(cases)) {
-                const expected = referenceSmoothElevations(positions, 3);
-                const actual = smoothElevations(positions, 3);
-                for (let i = 0; i < expected.length; i++) {
-                    expect(
-                        Object.is(actual[i][2], expected[i][2]),
-                        `${name} i=${i}: ${actual[i][2]} != ${expected[i][2]}`,
-                    ).toBe(true);
-                }
+        it('matches the previous implementation on extreme finite elevations', () => {
+            const positions: Position[] = [[0, 0, 0], [1, 1, -0], [2, 2, 1e308], [3, 3, -1e308], [4, 4, 0.1]];
+            const expected = referenceSmoothElevations(positions, 3);
+            const actual = smoothElevations(positions, 3);
+            for (let i = 0; i < expected.length; i++) {
+                expect(
+                    Object.is(actual[i][2], expected[i][2]),
+                    `extremes i=${i}: ${actual[i][2]} != ${expected[i][2]}`,
+                ).toBe(true);
             }
+        });
+
+        it('treats NaN and Infinity like a missing elevation instead of spreading them', () => {
+            const nan = smoothElevations([[0, 0, NaN], [1, 1, 1], [2, 2, 2]], 3);
+            expect(nan[0][2]).toBeNaN();
+            expect(nan[1][2]).toBeCloseTo(8 / 5, 5);
+            expect(nan[2][2]).toBeCloseTo(5 / 3, 5);
+
+            const infinity = smoothElevations([[0, 0, Infinity], [1, 1, 1], [2, 2, 2]], 3);
+            expect(infinity[0][2]).toBeNaN();
+            expect(Number.isFinite(infinity[1][2])).toBe(true);
+            expect(Number.isFinite(infinity[2][2])).toBe(true);
         });
     });
 

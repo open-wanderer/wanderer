@@ -1,25 +1,18 @@
 <script lang="ts">
     import { page } from "$app/state";
-    import Search, {
-        type SearchItem,
-    } from "$lib/components/base/search.svelte";
     import Select, {
         type SelectItem,
-    } from "$lib/components/base/select.svelte";
+    } from "#lib/components/base/select.svelte";
 
-    import Slider from "$lib/components/base/slider.svelte";
-    import TextField from "$lib/components/base/text_field.svelte";
-    import {
-        searchLocations,
-        type LocationSearchResult,
-    } from "$lib/stores/search_store";
-    import { settings_update } from "$lib/stores/settings_store";
-    import { currentUser } from "$lib/stores/user_store";
-    import { getIconForLocation } from "$lib/util/icon_util";
+    import Slider from "#lib/components/base/slider.svelte";
+    import TextField from "#lib/components/base/text_field.svelte";
+    import { settings_update } from "#lib/stores/settings_store.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
     import { onMount, untrack } from "svelte";
     import { _ } from "svelte-i18n";
-    import Toggle from "$lib/components/base/toggle.svelte";
-    import { show_toast } from "$lib/stores/toast_store.svelte.js";
+    import Toggle from "#lib/components/base/toggle.svelte";
+    import SettingsLocationSearch from "#lib/components/settings/settings_location_search.svelte";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
 
     let settings = $derived(page.data.settings);
 
@@ -53,6 +46,7 @@
             const updatedSettings = {
                 ...settings,
                 behavior: {
+                    ...settings.behavior,
                     allowAutoGeolocate: allowAutoGeolocate,
                     mapClusteringMaxZoom: Number(mapClusteringMaxZoom),
                     showTrailStartMarker: showTrailStartMarker,
@@ -78,8 +72,6 @@
     let selectedLanguage = "en";
     let selectedMapFocus = $state("trails");
 
-    let searchDropdownItems: SearchItem[] = $state([]);
-    let citySearchQuery: string = $state("");
 
     let customTilesetName: string = $state("");
     let customTilesetURL: string = $state("");
@@ -87,36 +79,12 @@
     let hillshadingURL: string = $state("");
 
     onMount(() => {
-        citySearchQuery = settings?.location?.name ?? "";
         selectedLanguage = settings?.language || "en";
         selectedMapFocus = settings?.mapFocus ?? "trails";
 
         terrainURL = settings?.terrain?.terrain ?? "";
         hillshadingURL = settings?.terrain?.hillshading ?? "";
     });
-
-    async function searchCities(q: string) {
-        const r = await searchLocations(q, 5);
-
-        searchDropdownItems = r.map((h: LocationSearchResult) => ({
-            text: h.name,
-            description: h.description,
-            value: h,
-            icon: getIconForLocation(h),
-        }));
-    }
-
-    async function handleSearchClick(item: SearchItem) {
-        citySearchQuery = item.text;
-        await settings_update({
-            id: settings?.id!,
-            location: {
-                name: item.value.name,
-                lat: item.value.lat,
-                lon: item.value.lon,
-            },
-        });
-    }
 
     async function handleMapFocusSelection(value: "trails" | "location") {
         await settings_update({
@@ -177,14 +145,10 @@
             ></Select>
             {#if selectedMapFocus == "location"}
                 <div class="mt-3">
-                    <Search
-                        items={searchDropdownItems}
-                        placeholder="{$_('search-for-trails-places')}..."
-                        clearAfterSelect={false}
-                        bind:value={citySearchQuery}
-                        onupdate={searchCities}
-                        onclick={handleSearchClick}
-                    ></Search>
+                    <SettingsLocationSearch
+                        {settings}
+                        placeholder={$_("search-for-trails-places")}
+                    ></SettingsLocationSearch>
                 </div>
             {/if}
             <div class="mt-8 space-y-4">

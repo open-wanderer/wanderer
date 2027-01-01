@@ -2,6 +2,130 @@
 title: Changelog
 description: What changed in the last patch?
 ---
+## v0.22.0
+
+### Breaking Changes
+
+- The sample `docker-compose.yml` now reads all settings and secrets from a `.env` file next to it, and Compose stops with an error if `ORIGIN` or one of the three secrets is missing. Your existing values are not carried over. Before you replace your `docker-compose.yml` (thanks @huggenknubbel):
+  1. Keep a copy of the old file and make a [backup](/run/backend-configuration/backup-server).
+  2. Copy [`.env.example`](https://github.com/open-wanderer/wanderer/blob/main/.env.example) to `.env`. If you already have a `.env`, for example for `POCKETBASE_PROXY_SECRET`, add the missing lines to it instead of overwriting it.
+  3. Copy `POCKETBASE_ENCRYPTION_KEY` from the old file **unchanged**, even if it is still the sample value. Do not generate a new one: with a different key, wanderer can no longer read the stored plugin credentials and federation keys.
+  4. Copy `ORIGIN`, `MEILI_MASTER_KEY`, `POCKETBASE_PROXY_SECRET` and every other value you set under `environment`, such as signup, email or login provider settings. `KEY: value` becomes `KEY=value`. Put values that contain `$`, `#` or spaces in single quotes, and write `$$` as `$`.
+  5. Transfer your own changes to ports, volumes and image tags to the new `docker-compose.yml`, then run `docker compose up -d`.
+
+  Do not use the setup script for this, it is only for new installations. You can also keep your old `docker-compose.yml`, but then make the changes for Nominatim and Valhalla below by hand. See the [Docker installation](/run/installation/docker).
+- Search and reverse geocoding now run on `db`. Before upgrading, move any private `NOMINATIM_URL` (or legacy `PUBLIC_NOMINATIM_URL`) set only on `web` to `NOMINATIM_URL` on `db`. With the old web-only setting, requests that would go to public Nominatim return HTTP 502 instead of exposing search terms or coordinates. See the [environment configuration](/run/environment-configuration#geocoding--routing).
+- Routing and the heights of drawn routes now run on `db`. Before upgrading, move `VALHALLA_URL` set only on `web` to `db`; otherwise auto-routing, route heights, navigation and "Follow roads" stop working until it is moved. The sample Compose file passes `VALHALLA_URL` to `db` only, defaulting to `https://valhalla1.openstreetmap.de`, and an empty value turns routing and the elevation correction off together. `/api/v1/valhalla/route` now requires a logged-in user. `/api/v1/valhalla/route` and `/api/v1/valhalla/height` accept only the fields wanderer's clients send (`locations`, `costing`, `costing_options`, `directions_type`; `encoded_polyline` or `shape`) and answer other Valhalla options with HTTP 400. Each Valhalla request is limited to 15 seconds. `PUBLIC_VALHALLA_URL` is no longer read by `db` or `web`; rename it to `VALHALLA_URL`. Until then the sample Compose file passes a `PUBLIC_VALHALLA_URL` from `.env` to `db` as `VALHALLA_URL`, and `db` logs a warning when `PUBLIC_VALHALLA_URL` names a different instance than `VALHALLA_URL`. Setups without the sample Compose file have routing and the elevation correction off until `VALHALLA_URL` is set. See the [environment configuration](/run/environment-configuration#geocoding--routing).
+- App versions up to beta 25 work only partly with this release. Signing in through a third-party provider fails, while signing in with a password still works. Trail search can fail as soon as the results include a trail without a difficulty. Both need a newer app version.
+- For API clients: the server now measures every GPX file it stores. Distance always comes from the file, and duration and elevation do when the file contains them; values sent along are ignored in that case. Unreadable files are refused with HTTP 400 and a `validation_gpx_*` code. `/api/v1/trail/upload` creates trails without a difficulty unless you send one, refuses files without a track or route, and answers files over the size limit with HTTP 413. In the search index, `difficulty` is `null` for trails without one.
+
+### Security
+
+- Photos and GPX files of trails, waypoints and summit logs, and cover images of lists, are only served to people who can view them. Direct links to files of private trails no longer work without a login or the share link. (GHSA-wxjr-qq48-f74p, thanks @akash111-hue)
+- Updated handling of requests to other instances. (GHSA-j83x-gj9h-wm94, thanks @manus-use)
+- Updated the redirect after login. (GHSA-gcm7-9r4v-9c4w, thanks @p-w and @the-arma-of-owl)
+- Updated the visibility of ActivityPub activity records. (GHSA-9pmf-2473-h224, thanks @furkan-arslan-sec)
+- Updated access rules for notifications, plugin settings, and comments, summit logs and likes from other instances. (GHSA-r24g-pc38-fhc8, thanks @akash111-hue)
+- Plugin connectors only use network settings made by an administrator. (GHSA-54m4-8w7x-mhp7, thanks @akash111-hue)
+
+### Upgrade Notes
+
+- The first start takes longer than usual, especially on instances with many trails or cached remote accounts. Migrations run first, and the search indexes for trails and accounts are rebuilt. Trail lines are then redrawn in the background, so some can be missing from the map until the `db` log shows `backfill polyline completed`.
+- The default size limit for GPX files rises from 5 MiB to 25 MiB. A limit you set yourself stays as it is. See [file size limits](/run/backend-configuration/adjust-filesize-limits).
+- Updating the Docker images does not update installed plugins. Hammerhead 0.2.0, Komoot 0.1.3 and Strava 0.1.2 are attached to this release; see [how to update them](/run/installation/plugins).
+
+### Mobile App
+
+- The regular images now support the [mobile app](/app). The separate `-app` images are no longer needed: if you use them, change both `db` and `web` from `v0.21.2-app` to `v0.22.0`. Your data and built map regions are kept.
+- **To see a map in the app, set `PROTOMAPS_API_KEY` or `TILE_SERVER_URL` on `web`.** Without one of them, the app has no online base map; only downloaded regions show one. The web version is not affected. If you already set one for the `-app` images, keep it. See [custom map tiles](/run/backend-configuration/map-tiles).
+- Administrators can offer map regions for offline use in the app. Choose them on the new `/region-catalog/` page of the PocketBase dashboard; the server then builds the map and elevation files and keeps them up to date. No region is enabled by default, and large regions can take several gigabytes. See the [region catalogue](/run/backend-configuration/region-catalogue).
+- Trails recorded with the app show their moving time instead of the total time.
+- New versions of the app itself are released separately.
+
+### Features
+
+#### Home, Profile and Landing Page
+
+- New home page for signed-in users. A timeline shows trails, lists and summit logs from you and the people you follow, from your instance, or from connected instances. On wide screens, a sidebar shows your latest trails and lists, trails near you, and people to follow.
+- "Trails near you" is off by default. Turn it on under **Settings → Privacy**, with your device location or a place you choose.
+- The profile page uses the same timeline, now including summit logs, with tabs for timeline, trails and statistics.
+- New landing page for visitors who are not logged in. Animated contour lines replace the 3D scene, which kept the graphics card busy. On a private instance the page offers login instead of trails and search.
+- Administrators can set an instance name, welcome texts, the about text, an announcement banner and footer links to an imprint, privacy policy, terms and contact, and can hide parts of the landing page. See [landing page and footer](/run/frontend-configuration/instance-settings).
+
+#### Search and Map
+
+- Trails, map and lists now share one live search bar. Results update as you type, active filters appear as removable chips, and places, lists, `@name` and `#tag` are suggested or recognized while you type. (thanks @slothful-vassal)
+- Choose under **Settings → Search** which filters are always visible and which are under "More filters". (thanks @slothful-vassal)
+- The map page has a resizable result list, category icons for trailheads and a button that enlarges the map. "Show on map" opens the results of a trail search on the map. (thanks @slothful-vassal)
+- A **Create** menu in the navigation bar replaces "New Trail". It creates trails and lists and imports from a file or URL. (thanks @slothful-vassal)
+- Custom map styles and terrain can use PMTiles files, so you can host a map without a tile server. See [customize the map](/use/customize-map). (thanks @cDurham)
+
+#### Trails, GPX and Elevation
+
+- The server now measures all GPX files the same way, whether they are uploaded, imported, synced by a plugin or received from another instance. Values taken from the file are read-only in the editor. Existing trails keep their numbers until their route changes.
+- Trail pages and maps load a compact track instead of the whole GPX file. Tracks for existing trails are created in the background.
+- "Update elevation with terrain data" replaces wrong or missing heights of a trail, a summit log or several selected trails. "Reset elevation data" goes back to the heights in the file, and the GPX file itself is never changed. See [how it works](/use/create-a-trail#correct-the-elevation-with-terrain-data).
+- Elevation for files without heights now also works for plugin imports, summit logs and the API. For this, `db` sends the coordinates of the track, including those of private trails, to the server in `VALHALLA_URL`. See the [environment configuration](/run/environment-configuration#elevation-of-files-without-elevation).
+- Trails can have no difficulty. Imported tracks start as "Not specified" instead of "Easy", and you can filter for them. (thanks @slothful-vassal)
+- Uploads through the API and the upload folder take the category from the activity type in the GPX file. (thanks @animatorluffy)
+- The trail page shows the time a recording started next to its date. (thanks @animatorluffy)
+- Trails and summit logs without photos get a preview image of their route, now also for uploads and imports.
+- "From Photos" also reads the position of PNG and WebP photos. (thanks @slothful-vassal)
+
+#### PDF Export
+
+- Trail PDFs are printed at 300 ppi, or 150 ppi for smaller files. This applies to the map and the elevation profile, which is also easier to read on paper. (thanks @slothful-vassal)
+- Changing the paper size or orientation fits the trail to the page again. (thanks @slothful-vassal)
+- Trails without a GPX file, or with a hidden elevation profile, can be exported. Imperial units, text in dark mode and the space below the profile are corrected. (thanks @slothful-vassal)
+
+#### Plugins
+
+- "Sync now" starts a plugin sync right away, and enabling a trail plugin starts its first sync. Administrators can limit or turn off manual syncs with `POCKETBASE_PLUGIN_SYNC_COOLDOWN`, `POCKETBASE_PLUGIN_SYNC_MAX_RUNNING` and `POCKETBASE_PLUGIN_SYNC_TIMEOUT`. (thanks @simonvanlierde)
+- Imported photos with a position become waypoints. Currently only Komoot provides positions. (thanks @simonvanlierde)
+- Hammerhead can receive the current waypoints of a trail. "Include waypoints" is on for new connections and stays off for existing ones unless you turn it on. This needs Hammerhead 0.2.0. (thanks @slothful-vassal)
+- Syncs are more reliable: long syncs no longer skip trails, changes you make during a sync are kept, and incomplete syncs are reported. (thanks @simonvanlierde, @slothful-vassal)
+- Each plugin worker may use up to 256 MiB of WASM memory by default. Change this with `WANDERER_PLUGIN_WORKER_WASM_MEMORY_MIB`. (thanks @slothful-vassal)
+- For plugin developers: plugins that send trails now receive the trail ID, and can receive waypoints through version 2 of the send function. (thanks @dafal, @slothful-vassal)
+
+### Federation
+
+- Administrators can connect two instances on the new `/federation/` page of the PocketBase dashboard. Once the other side approves, new and changed public trails, lists, comments and summit logs are sent in both directions. Both instances need v0.22.0 or newer. See [instance federation](/develop/federation#instance-federation).
+- Instances publish a NodeInfo document with their version, user and public trail counts, and whether registration is open. The app and the public server list use it.
+- Summit logs now appear in the feeds of your followers. Logs created before the upgrade are not added.
+- You are now notified about comments, summit logs and mentions from accounts on your own instance.
+- Follower lists and lookups of remote accounts now require a login. The upgrade removes cached remote accounts that nothing refers to; they are fetched again when needed.
+- Waypoints and summit logs deleted on the original instance are also removed from copies on other instances, and copies are no longer stored without their waypoints or summit logs. (thanks @slothful-vassal)
+- Followers on unreachable instances stay in follower lists.
+- Pixelfed no longer shows public wanderer profiles as private. (thanks @ryanchou1994)
+- Older wanderer instances may show trails without a difficulty as "Difficult".
+
+### Performance
+
+- Pages load faster for signed-in users on instances with many users and remote accounts.
+- The export of all trails loads them in smaller steps. (thanks @slothful-vassal)
+
+### Bug Fixes
+
+- Restarting the backend no longer signs users out.
+- Deleting an account that has liked trails no longer reports an error, and a failed deletion now shows a message. (thanks @Pat-rice)
+- "Export all trails" contains only your own trails, including those in hidden categories, and no longer stops at a trail without a GPX file. (thanks @slothful-vassal)
+- Trails without a difficulty, for example from Strava or Hammerhead, can be saved in the editor. (thanks @mmarkert)
+- Trail editor: replacing the route of an existing trail with a file is saved, changing the start of a route moves the trail's position, and deleted photos stay deleted. (thanks @slothful-vassal)
+- Loop trails are no longer drawn with a straight line across the route. Existing trails are redrawn. (thanks @jay23606)
+- Opening another trail from a trail page shows that trail instead of the previous one. (thanks @mvanhorn)
+- Points of interest load again from the default Overpass server, and their popups open. (thanks @jmichelsen)
+- Maps: old start and end markers no longer remain, and the map stays inside the trail page when you zoom out in the browser. (thanks @slothful-vassal, @animatorluffy)
+- Search: turning off "Public" no longer returns your private trails or an error, and names with special characters are found. (thanks @slothful-vassal)
+- The trails on a profile page update when you sign out in another tab.
+- Waypoints in plugin imports show the correct distance after a gap in the track. This applies to new imports. (thanks @slothful-vassal)
+- Requests to the API now declare their JSON content, so web application firewalls no longer block them.
+- Accessibility: screen readers announce messages and open dialogs, Escape closes menus, and multi-select fields work with the keyboard. (thanks @simonvanlierde, @slothful-vassal)
+- The upload window and the messages for merging trails are translated. (thanks @slothful-vassal)
+
+### Deprecations
+
+- Overriding `about.md` is deprecated. Move your text to the `about` field of the `instance_settings` collection; the file is only used while that field is empty. See [how to move it](/run/frontend-configuration/about).
+
 ## v0.21.2
 
 ### Breaking Changes

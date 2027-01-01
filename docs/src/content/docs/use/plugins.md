@@ -11,6 +11,31 @@ Plugin installation and self-hosted connector trust settings are administrator
 tasks. See [Plugin installation](/run/installation/plugins) for runtime bundle
 and connector details.
 
+## Syncing trails
+
+Enabling a trail plugin starts its first sync. Click **Sync now** on an enabled
+plugin to start another sync before the scheduled run. The button is disabled
+while a sync is running. An administrator can limit or disable manual syncs through
+[environment variables](/run/environment-configuration); scheduled syncs still run.
+
+## Sending routes
+
+Open **Send to …** from a trail and select an enabled provider to send the route.
+For providers that support sending saved waypoints, **Settings → Plugins → Route
+sending → Include waypoints** starts on when you set up a new connection in the
+web app, even before you enable the plugin. Turn it off before saving if you
+want to send routes only. Existing connections keep their saved preference;
+if none was saved, waypoints stay off. When enabled, the route’s currently
+saved waypoints are included each time you send to that provider. This is an
+account setting for that plugin, shared across your devices.
+
+Hammerhead stops before uploading if the waypoint data needed to verify the
+transfer cannot fit in the 4 MiB response limit per step. This is separate from
+the 20 MiB limit on the data prepared for a v2 plugin. A later step or the
+provider’s read-back can still leave a transfer partial or unconfirmed.
+Transfers are not automatically resent. Check the destination before sending
+again after a partial or unknown result to avoid duplicates.
+
 ## Strava Plugin
 
 :::caution[A Strava subscription is required]

@@ -2,11 +2,19 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extname, resolve } from 'node:path';
-import { compile } from 'svelte/compiler';
-import { build } from 'vite';
+import { compile, compileModule } from 'svelte/compiler';
+import { build, transformWithOxc } from 'vite';
 import { expect, type Page } from '@playwright/test';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
+
+export const englishI18nFixture = String.raw`
+    import { writable } from 'svelte/store';
+    import messages from '#lib/i18n/locales/en.json';
+    export const _ = writable((key, options) =>
+        messages[key]?.replace(/\{(\w+)\}/g, (_, name) => String(options?.values?.[name] ?? '')) ?? key);
+    export const locale = writable('en');
+`;
 
 // Keep the real dialogs, controls and API stores; replace unrelated app state.
 export async function buildTrailModalFixture(dev: boolean, pairSource?: string, sourceStubs: Record<string, string> = {}) {
@@ -20,18 +28,20 @@ export async function buildTrailModalFixture(dev: boolean, pairSource?: string, 
             enforce: 'pre',
             resolveId(id) {
                 if (id.startsWith('fixture:')) return `\0${id}`;
-                if (id === '$app/environment') return '\0fixture:environment';
+                if (id === '$app/env') return '\0fixture:environment';
+                if (id === '$app/env/public') return '\0fixture:public-environment';
                 if (id === '$app/state') return '\0fixture:state';
                 if (id === '$app/navigation') return '\0fixture:navigation';
                 if (id === 'svelte-i18n') return '\0fixture:i18n';
-                if (id === '$lib/stores/toast_store.svelte') return '\0fixture:toast';
-                if (id.startsWith('$lib/')) {
+                if (id === '#lib/stores/toast_store.svelte.ts') return '\0fixture:toast';
+                if (id.startsWith('#lib/')) {
                     const path = resolve(root, 'src/lib', id.slice(5));
                     if (extname(id)) return path.endsWith('.js') && !existsSync(path) ? path.slice(0, -3) + '.ts' : path;
                     return [path + '.ts', path + '.js', resolve(path, 'index.ts'), resolve(path, 'index.js')].find(existsSync);
                 }
             },
             async load(id) {
+                if (id in sourceStubs && !id.endsWith('.svelte') && !id.endsWith('.svelte.ts') && !sourceStubs[id].trimStart().startsWith('<script')) return sourceStubs[id];
                 if (id === '\0fixture:entry') return `
                     import { mount, unmount } from 'svelte';
                     import Pair from 'fixture:pair.svelte';
@@ -41,11 +51,12 @@ export async function buildTrailModalFixture(dev: boolean, pairSource?: string, 
                     document.body.dataset.modalFixtureReady = 'true';
                 `;
                 if (id === '\0fixture:environment') return 'export const browser = true;';
+                if (id === '\0fixture:public-environment') return 'export const PUBLIC_POCKETBASE_URL = \'https://a.example\'; export const PUBLIC_MAP_MAX_POLYLINES = undefined; export const PUBLIC_PRIVATE_INSTANCE = undefined;';
                 if (id === '\0fixture:state') return 'export const page = { url: new URL(location.href), params: {}, data: {} };';
-                if (id === '\0fixture:navigation') return 'export function pushState() {}';
+                if (id === '\0fixture:navigation') return 'export function goto() {}';
                 if (id === '\0fixture:i18n') return `
                     import { writable } from 'svelte/store';
-                    export const _ = writable(key => key);
+                    export const _ = writable((key, options) => key === 'trail-results-select-trail' ? 'Select ' + options.values.name : key);
                     export const locale = writable('en');
                 `;
                 if (id === resolve(root, 'src/lib/stores/user_store.ts')) return `
@@ -58,22 +69,23 @@ export async function buildTrailModalFixture(dev: boolean, pairSource?: string, 
                     export async function trails_show(id) { return { id, name: id }; }
                 `;
                 if (id === resolve(root, 'src/lib/stores/search_store.ts')) return 'export async function searchActors() { return []; }';
-                if (id === '\0fixture:toast') return 'export function show_toast() {}';
+                if (id === '\0fixture:toast') return 'export function show_toast(toast) { (window.toasts ??= []).push(toast); }';
 
+                if (id.endsWith('.svelte.ts')) return compileModule((await transformWithOxc(sourceStubs[id] ?? await readFile(id, 'utf8'), id, { lang: 'ts', target: 'esnext' })).code, { filename: id, generate: 'client', dev }).js.code;
                 let source: string;
                 if (id in sourceStubs) source = sourceStubs[id];
                 else if (id === '\0fixture:pair.svelte') source = pairSource ?? `
                     <script>
-                        import Duplicate from '$lib/components/trail/trail_duplicate_modal.svelte';
-                        import Export from '$lib/components/trail/trail_export_modal.svelte';
-                        import Share from '$lib/components/trail/trail_share_modal.svelte';
-                        import Send from '$lib/components/trail/trail_send_modal.svelte';
-                        import Merge from '$lib/components/trail/trail_merge_modal.svelte';
-                        import Confirm from '$lib/components/confirm_modal.svelte';
-                        import Lists from '$lib/components/list/list_search_modal.svelte';
-                        import BulkEdit from '$lib/components/trail/trail_bulk_edit_modal.svelte';
-                        import Editor from '$lib/components/base/editor.svelte';
-                        import Modal from '$lib/components/base/modal.svelte';
+                        import Duplicate from '#lib/components/trail/trail_duplicate_modal.svelte';
+                        import Export from '#lib/components/trail/trail_export_modal.svelte';
+                        import Share from '#lib/components/trail/trail_share_modal.svelte';
+                        import Send from '#lib/components/trail/trail_send_modal.svelte';
+                        import Merge from '#lib/components/trail/trail_merge_modal.svelte';
+                        import Confirm from '#lib/components/confirm_modal.svelte';
+                        import Lists from '#lib/components/list/list_search_modal.svelte';
+                        import BulkEdit from '#lib/components/trail/trail_bulk_edit_modal.svelte';
+                        import Editor from '#lib/components/base/editor.svelte';
+                        import Modal from '#lib/components/base/modal.svelte';
                         const duplicates = {}, exports = {}, shares = {}, sends = {}, merges = {}, confirmations = {}, lists = {}, bulkEdits = {};
                         let namedConfirmation;
                         let editorParent;
@@ -152,7 +164,10 @@ export async function mountTrailModalFixture(page: Page, bundle: string) {
             id: 'device', name: 'Test Device', status: 'available',
             capabilities: ['prepare_trail_send.v1'], manifest: { auth: {}, metadata: {} },
         }] };
-        else if (path === '/api/v1/plugin-instance') json = { items: [{ plugin_id: 'device', enabled: true }] };
+        else if (path === '/api/v1/plugin-instance') json = { items: [{
+            id: 'instance0000001', user: 'tester', plugin_id: 'device', enabled: true, status: 'configured',
+        }] };
+        else if (path === '/api/v1/plugin-system/trail-send') json = { ok: true };
         else if (path === '/api/v1/trail-merge/suggest') {
             const { trailIds } = request.postDataJSON();
             json = { targetTrailId: trailIds[0], candidates: trailIds.map((trailId: string) => ({

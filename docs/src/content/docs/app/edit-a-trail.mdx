@@ -4,6 +4,8 @@ description: The trail editor in the wanderer app, with details, photos, waypoin
 ---
 
 import BetaNotice from '../../../components/beta_notice.astro';
+import PhoneGrid from '../../../components/phone_grid.astro';
+import editShot from '../../../assets/guides/wanderer_app_edit_trail.png';
 
 <BetaNotice />
 
@@ -11,13 +13,17 @@ Whichever way a trail starts, [recorded](/app/record-a-trail), [planned](/app/pl
 
 ## Basic info
 
+<PhoneGrid src={editShot} alt="The trail editor with the basic info">
+
 - **Name** and **Description**: the description supports simple formatting (bold, italic, lists, quotes, links).
 - **Location**: a place name for the trail, free text.
 - **Date**: the day of the hike, used for the *Date* sort order and date filters.
 - **Tags**: free-form keywords other users can filter by.
 - **Category** and **Difficulty** (easy, moderate, difficult). A recording or planned route pre-selects the category from the travel profile you chose.
 - **Public / Private**: whether other users can see the trail. New trails start with the default from your [privacy settings](/app/settings#privacy).
-- **Completed / Not completed**: marks the trail as one you have done, for the *Completion status* filter. It does not create a summit log; those are written on the web for now.
+- **Completed / Not completed**: marks the trail as one you have done, for the *Completion status* filter and your [statistics](/use/statistics). A trail you recorded starts as completed; a planned or imported one doesn't. In the statistics, a completed trail counts on its **date**, also if it is uploaded later. The exception is a planned or imported trail that is already on your instance: it counts on the day you mark it as completed. The switch does not create a summit log; those are written on the web for now.
+
+</PhoneGrid>
 
 ## Photos & videos
 
@@ -34,10 +40,19 @@ Tap a waypoint in the list to edit or remove it.
 
 ## Route
 
-**Edit route** (the pencil on the map preview) opens the [planner](/app/plan-a-route) with the trail's route as anchors. Move, add or delete anchors and confirm with the checkmark to bring the changed route back into the editor.
+**Edit route** (the route icon at the top, next to the save icon) opens the [planner](/app/plan-a-route) with the trail's route as anchors. Move, add or delete anchors and confirm with the checkmark to bring the changed route back into the editor.
+
+## Track options
+
+Two switches below the elevation profile change the track. Both are applied by your instance when the trail is saved, and either can be switched off again until then.
+
+- **Recalculate heights** replaces the track's elevation with values from the map. Online, the editor shows the new elevation right away; offline, your instance applies it when the trail uploads. On a trail that is already on your instance, the switch shows whether its elevation comes from the map; switching it off restores the heights of the GPX file, the same as **Reset elevation data** in the [trail menu](/app/trail-details). Your GPX file itself is kept as it is.
+- **Follow roads** snaps the track to the nearest roads and trails, using the trail's category to choose between footpaths and cycling routes. The snapped track has new points without elevation of its own, so **Recalculate heights** stays on with it. Once saved, the original track is gone. It needs a connection and is not offered for routes planned with several anchors, which already follow the roads you chose.
+
+The switches are not offered for a route fresh from the planner, whose elevation already comes from the map. If your instance can't apply the elevation when the trail is saved, the trail is saved with the GPX file's own heights; when you save online, the app tells you so.
 
 ## Saving and offline
 
-**Save** stores the trail on your device first and uploads it to your instance right away. Without a connection the trail waits in your [Library](/app/offline-use#the-library) and uploads automatically later.
+**Save** stores the trail on your device first and uploads it to your instance right away. Without a connection the trail waits in your [profile](/app/profile#trails--lists) under **Trails** and uploads automatically later.
 
-Editing an existing trail that is already on your instance needs a connection, because the changes are made to the server copy. If you leave the editor with unsaved changes, the app asks whether to discard them.
+Editing an existing trail that is already on your instance needs a connection, because the changes are made to the server copy. If you leave the editor with unsaved changes, the app asks whether to discard them. Only the changes are lost: a trail that was already saved, or a recording that is stored as a draft, stays as it was.

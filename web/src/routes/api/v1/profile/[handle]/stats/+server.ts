@@ -1,8 +1,8 @@
-import { RecordListOptionsSchema } from '$lib/models/api/base_schema';
-import type { StatisticActivity } from '$lib/models/statistic_activity';
-import type { Subcategory } from '$lib/models/subcategory';
-import type { SummitLog } from '$lib/models/summit_log';
-import type { Trail } from '$lib/models/trail';
+import { RecordListOptionsSchema } from '#lib/models/api/base_schema.ts';
+import type { StatisticActivity } from '#lib/models/statistic_activity.ts';
+import type { Subcategory } from '#lib/models/subcategory.ts';
+import type { SummitLog } from '#lib/models/summit_log.ts';
+import type { Trail } from '#lib/models/trail.ts';
 import {
     buildCompletedTrailFilter,
     buildSummitLogStatisticsFilter,
@@ -10,11 +10,15 @@ import {
     ProfileStatisticsFilterSchema,
     summitLogToStatisticActivity,
     type ProfileStatisticsFilter,
-} from '$lib/server/profile_statistics';
-import { getActorResponseForHandle } from '$lib/util/activitypub_server_util';
-import { Collection, handleError } from '$lib/util/api_util';
-import { error, json, type RequestEvent } from '@sveltejs/kit';
+} from '#lib/server/profile_statistics.ts';
+import { getActorResponseForHandle } from '#lib/util/activitypub_server_util.ts';
+import { Collection, handleError } from '#lib/util/api_util.ts';
+import { DownloadError, fetchExternalJson } from '#lib/util/secure_fetch_util.ts';
+import { error, type RequestEvent } from '@sveltejs/kit';
 import { ClientResponseError } from 'pocketbase';
+
+// Not paged: every activity of the requested range, for a long-time user too.
+const MAX_REMOTE_STATS_BYTES = 32 * 1024 * 1024;
 
 /**
  * @swagger
@@ -63,17 +67,19 @@ import { ClientResponseError } from 'pocketbase';
  *         description: Not Found
  *       500:
  *         description: Internal Server Error
+ *       502:
+ *         description: The instance of a federated profile could not be reached safely
  */
 export async function GET(event: RequestEvent) {
     const handle = event.params.handle;
     if (!handle) {
-        return error(400, { message: "Bad request" })
+        return error(400, "Bad request")
     }
     
     try {
         const { actor } = await getActorResponseForHandle(event, handle);
         if (!actor.id) {
-            return error(404, { message: "Actor not found" });
+            return error(404, "Actor not found");
         }
 
         const searchParams = Object.fromEntries(event.url.searchParams);
@@ -127,12 +133,11 @@ export async function GET(event: RequestEvent) {
             remoteSearchParams.delete('filter');
             const origin = new URL(actor.iri).origin
             const summitLogURL = `${origin}/api/v1/profile/${actor.preferred_username}/stats?` + remoteSearchParams
-            const response = await event.fetch(summitLogURL, { method: 'GET' })
+            const response = await fetchExternalJson(summitLogURL, { maxBytes: MAX_REMOTE_STATS_BYTES })
             if (!response.ok) {
-                const errorResponse = await response.json()
-                throw new ClientResponseError({ status: response.status, response: errorResponse });
+                throw new ClientResponseError({ status: response.status, response: response.json });
             }
-            const remoteActivities: Array<StatisticActivity | SummitLog> = await response.json()
+            const remoteActivities: Array<StatisticActivity | SummitLog> = response.json
             activities = remoteActivities.map((activity) =>
                 'source' in activity
                     ? activity
@@ -154,13 +159,17 @@ export async function GET(event: RequestEvent) {
             })
         }
 
-        return json(activities, {
+        return Response.json(activities, {
             headers: {
                 'Cache-Control': 'private, no-store',
                 Vary: 'Cookie, Authorization',
             },
         })
     } catch (e) {
+        if (e instanceof DownloadError) {
+            console.warn(`federated stats for ${handle} failed`, e);
+            return Response.json({ message: "remote_instance_unavailable" }, { status: 502 });
+        }
         return handleError(e)
     }
 }

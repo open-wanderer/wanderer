@@ -14,11 +14,14 @@ The messages below are quoted as the app shows them. If yours isn't here, or the
 **The app can't reach my instance.**
 Type the address without anything in front of it (`wanderer.example.com`); the app adds `https://` itself. Instances must be reachable over HTTPS; connections to a plain `http://` address are blocked by the phone. If the address is right and the web interface works in your browser, check the next entry.
 
-**Login fails with `type 'List<dynamic>' is not a subtype of type 'Map<String, dynamic>' in type cast`.**
-The instance is running a version that doesn't support the app yet. This affects password and third-party logins alike. Ask your administrator to follow [Mobile app support](/run/backend-configuration/mobile-app).
+**The app shows "Server not supported" and login is disabled.**
+The instance is running a version that doesn't support the app yet. This affects password and third-party logins alike. Ask your administrator to follow [Mobile app support](/run/backend-configuration/mobile-app). Older app builds don't show this message; on those, login fails with `type 'List<dynamic>' is not a subtype of type 'Map<String, dynamic>' in type cast` instead.
 
 **Login fails with the right password.**
 Log in on the web once to rule out the account itself, then try again. If your instance uses a third-party login (Google, GitHub, …), use the same button in the app.
+
+**The password reset email doesn't arrive.**
+Check your spam folder and that you selected the right instance: your account only exists there. The app can't tell whether an account belongs to the address you entered, or whether the instance can send emails at all. If nothing arrives, ask your instance's administrator to check its [SMTP settings](/run/backend-configuration/smtp).
 
 **I want to use a different instance or account.**
 Log out from the bottom of the [settings](/app/settings#log-out). The welcome screen lets you pick another instance.
@@ -33,6 +36,9 @@ Open your phone's Settings → Apps → wanderer → Permissions → Location an
 
 **My recording stopped when the screen locked.**
 Background location isn't allowed. See [Allow location access in the background](/app/record-a-trail#allow-location-access-in-the-background). The app only asks once; after that the permission has to be changed in the system settings.
+
+**The line of my recorded trail is interrupted.**
+Your phone closed the app while you were recording, and no positions are available for that part. The trail is still saved as one. See [While recording](/app/record-a-trail#while-recording).
 
 **"Unable to determine your location. Please try again."**
 The phone hasn't got a GPS fix yet. Step outside or away from tall buildings and wait a few seconds. Indoors, GPS can take a long time or fail entirely.
@@ -83,13 +89,26 @@ The list of regions comes from your instance. Regions you already downloaded kee
 **The trail shows on an empty background.**
 The trail is downloaded, but the map region around it isn't. See [Download map regions](/app/offline-use#download-map-regions).
 
+**No shaded relief and no contour lines without a connection.**
+The region's elevation data isn't downloaded. Add it to the region, see [Download map regions](/app/offline-use#download-map-regions).
+
 ## Navigation
 
 **The map doesn't rotate with me.**
 That's the default. Tap the **compass** to switch to heading-up mode; see [Navigate a trail](/app/navigate-a-trail#on-the-trail).
 
 **I left the trail and the directions don't change.**
-The app doesn't reroute in the beta; it keeps pointing at the next turn of the original trail. Use the map to get back onto it.
+The app doesn't reroute in the beta. It tells you that you have left the trail and how far away it is; use the map to get back onto it. The directions continue once you have followed the trail again for about 40 m, also if that is further along.
+
+**I left the trail and got no alert.**
+Check that **Settings → Navigation → Off-route alert** is on and that your phone allows notifications for wanderer. The alert needs a moment and a clear distance to the trail; see [If you leave the trail](/app/navigate-a-trail#if-you-leave-the-trail).
 
 **I don't hear any directions.**
-There is no voice guidance in the beta. Directions are shown in the banner at the top of the screen.
+Spoken directions are off by default. Check that:
+
+- **Settings → Navigation → Spoken instructions** is on.
+- The voice isn't muted with the speaker button on the navigation screen.
+- The media volume is up.
+- A voice for the app's language, or for English if there are no instructions in your language yet, is installed in your phone's text-to-speech settings.
+
+If a trail you downloaded long ago only vibrates at turns, download it again. See [Spoken instructions](/app/navigate-a-trail#spoken-instructions).

@@ -3,19 +3,19 @@ title: Mobile app support
 description: What your instance needs so users can connect the wanderer mobile app to it
 ---
 
-The <span class="-tracking-[0.075em]">wanderer</span> [mobile app](/app) is in public beta. It talks to your instance through the same API the web interface uses, plus a handful of endpoints (region catalogue, health probe, navigation, and more) that are **not in the regular release yet**. Until the app is merged into the main release line, an instance only supports the app if it runs the `-app` builds.
+The <span class="-tracking-[0.075em]">wanderer</span> [mobile app](/app) is in public beta. It talks to your instance through the same API the web interface uses. An instance supports the app if it runs **v0.22.0 or newer**; there is nothing extra to install.
 
-## Run the `-app` images
+## Run v0.22.0 or newer
 
-Both images carry a matching `-app` tag next to every regular release, e.g. `v0.21.0-app`. Pin **both** services to the same tag; the `web` image hosts the API proxy the app relies on, so mixing a `-app` backend with a regular frontend does not work.
+Use the regular images and give `db` and `web` the same tag. The `web` image passes the app's requests on to `db`, so mixing versions does not work.
 
 ```yaml
 services:
   db:
-    image: flomp/wanderer-db:v0.21.0-app
+    image: flomp/wanderer-db:v0.22.0
     # ...
   web:
-    image: flomp/wanderer-web:v0.21.0-app
+    image: flomp/wanderer-web:v0.22.0
     # ...
 ```
 
@@ -26,9 +26,11 @@ docker compose pull
 docker compose up -d
 ```
 
-There are no `-app` git tags. If you run from source, the app-compatible backend is on the `feature/app` branch; see [App development](/develop/app-development).
+:::caution[Coming from an `-app` image]
+Before v0.22.0 the app needed separate images such as `v0.21.2-app`. They are no longer published, and new app versions do not accept them. Change both services to `v0.22.0` or newer. Your data and the map regions you have built are kept. Take a [backup](/run/backend-configuration/backup-server) first, and read the breaking changes in the [changelog](/changelog), as for any other upgrade.
+:::
 
-The `-app` builds contain everything the regular release of the same version does, plus the app endpoints and their migrations. Treat them like any other upgrade: take a [backup](/run/backend-configuration/backup-server) first.
+If you run from source, check out `v0.22.0` or newer; see [From source](/run/installation/from-source).
 
 ## Reachable over HTTPS
 
@@ -44,7 +46,11 @@ The app can download map regions for offline use, but only the ones you enable. 
 
 ## What users see when an instance isn't ready
 
-The app does not check the instance version up front. On an instance without the `-app` images, users can select it, but logging in fails with `type 'List<dynamic>' is not a subtype of type 'Map<String, dynamic>' in type cast`, for password and third-party logins alike. The [Getting started](/app/getting-started#choose-your-instance) page tells them to ask their administrator, which is you.
+As soon as users pick an instance, the app reads its NodeInfo document at `/.well-known/nodeinfo/2.1` and compares the reported version against the minimum it supports. If the instance runs an older version, the app shows **Server not supported** with a link to this page, and keeps login and registration disabled until the instance is updated. The [Getting started](/app/getting-started#choose-your-instance) page tells them to ask their administrator, which is you.
+
+To check what the app sees, open `https://<your-instance>/.well-known/nodeinfo/2.1`: `software.version` must be `0.22.0` or newer. A 404 means the instance runs a version that is too old to publish this document.
+
+Older app versions do not perform this check. On an unsupported instance, their login fails with `type 'List<dynamic>' is not a subtype of type 'Map<String, dynamic>' in type cast` instead.
 
 If everything else works but the map is blank, the instance has no [map tile source](#a-map-tile-source) configured.
 

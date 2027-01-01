@@ -1,4 +1,4 @@
-import type { TrailFilter } from "$lib/models/trail";
+import type { TrailFilter } from "#lib/models/trail.ts";
 import { describe, expect, it, vi } from "vitest";
 import { trails_search_filter } from "./trail_store";
 
@@ -81,4 +81,37 @@ describe("trail search radius", () => {
             expect(filter).toContain("distance >= 0");
         },
     );
+});
+
+describe("searchResultToTrailList", () => {
+    it.each([
+        [{ difficulty: 0 }, "easy"],
+        [{ difficulty: 1 }, "moderate"],
+        [{ difficulty: 2 }, "difficult"],
+        [{ difficulty: null }, undefined],
+        [{ difficulty: "1" }, undefined],
+        [{ difficulty: false }, undefined],
+        [{ difficulty: -1 }, undefined],
+    ])("decodes nullable numeric difficulty without inventing a rating: %j", async (fields, expected) => {
+        const { searchResultToTrailList } = await import("./trail_store");
+        const [trail] = await searchResultToTrailList([{ _geo: { lat: 47, lng: 11 }, ...fields }] as any);
+
+        expect(trail.difficulty).toBe(expected);
+    });
+
+    it("keeps the moving time, which cards and lists prefer over the total duration", async () => {
+        const { searchResultToTrailList } = await import("./trail_store");
+        const { trailDisplayDuration } = await import("#lib/util/format_util.ts");
+        const hit = {
+            id: "trail000000001", name: "Ridge", author: "actor", author_name: "alice", author_avatar: "",
+            created: 0, date: 0, public: true, completed: false, difficulty: 1, distance: 5000,
+            duration: 3432, moving_duration: 1800, elevation_gain: 300, elevation_loss: 300,
+            _geo: { lat: 47, lng: 11 }, tags: [],
+        };
+
+        const [trail] = await searchResultToTrailList([hit] as any);
+
+        expect(trail.moving_duration).toBe(1800);
+        expect(trailDisplayDuration(trail)).toBe(1800);
+    });
 });

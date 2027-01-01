@@ -9,9 +9,9 @@ import newTrailShot from '../../../assets/guides/wanderer_app_new_trail.png';
 
 <BetaNotice />
 
-<PhoneGrid src={newTrailShot} alt="The New Trail screen">
+<PhoneGrid src={newTrailShot} alt="The sources for a new trail">
 
-Tap the **plus** button in the middle of the bottom bar to open the **New Trail** screen. You can choose between three sources:
+Tap the **plus** button in the middle of the bottom bar to open the **Create** screen. Under **New Trail** you can choose between three sources:
 
 - **Open trail planner**: draw a new route on the map ([Plan a route](/app/plan-a-route)); needs a connection
 - **Record trail**: track your live position and log your journey in real time
@@ -36,28 +36,33 @@ A persistent notification ("Recording your trail") shows that location tracking 
 
 The screen shows your track on the map along with live stats: distance, elevation gain and loss, speed, average speed, and time in motion. You can **pause** and **resume** at any time, and leave the recording screen; an active recording survives app restarts. If you open the app while a recording is running, it asks "Resume recording?"; choose yes to get back to it.
 
+If part of the way is missing because your phone closed the app, the app fills it in as far as it can. Where nothing was recorded, the line on the map is interrupted instead of running straight across. You still get a single trail; its distance includes the straight-line distance across the gap.
+
 ## Saving
 
 Tap the **stop** button and the app asks "Stop recording?":
 
 - **Cancel** keeps recording.
 - **Exit** stops and **discards** the recording; there is no undo.
-- **Save track** stops and continues to the save options below. It only appears once you have recorded enough to be worth saving.
+- **Save track** stops and opens the trail editor. It only appears once you have recorded enough to be worth saving.
 
-The **Save recording** options let you polish the track before it becomes a trail:
+The recording is stored on your device as a **Draft** before the editor opens. If you leave the editor without saving, the app opens the **Drafts** tab of your [Library](/app/offline-use#the-library), where you find the recording. You can edit or upload it there later. A draft is not uploaded on its own.
 
-- **Follow roads**: snap the recorded path to the nearest roads and trails
+In the [trail editor](/app/edit-a-trail) you add a name, description, category, photos, and waypoints before saving. A recording is already marked as **Completed**, so it counts in your [statistics](/use/statistics) on the day of the hike; choose **Not completed** if you don't want that. Two switches let you polish the track:
+
 - **Recalculate heights**: replace recorded GPS elevation with more accurate values from the map
+- **Follow roads**: snap the recorded path to the nearest roads and trails
 
-Both run on your instance, so they are only offered while you have a connection. Afterwards, the trail editor opens where you add a name, description, category, photos, and waypoints before saving.
+Both are applied by your instance when it receives the trail, and you can switch either one off again until you save. See [Track options](/app/edit-a-trail#track-options) for the details.
 
 ## Recording offline
 
-Recording works entirely without a network connection. The recording and the finished trail are stored on your device first and appear in your [Library](/app/offline-use#the-library). As soon as your instance is reachable again, the app uploads the trail automatically; the sync status chip on the trail shows the current state ("Waiting to upload", "Uploading…", "Upload failed · Tap to retry").
+Recording works entirely without a network connection. The recording and the finished trail are stored on your device first; once saved, the trail appears in your [profile](/app/profile#trails--lists) under **Trails**. As soon as your instance is reachable again, the app uploads the trail automatically; the sync status chip on the trail shows the current state ("Waiting to upload", "Uploading…", "Upload failed · Tap to retry").
 
 Two things are different offline:
 
-- The **Save recording** options are skipped; the track is saved exactly as recorded. You can still edit the trail later.
+- **Follow roads** is not offered. Once the trail is uploaded, you can [edit it](/app/edit-a-trail#track-options) and switch it on.
+- **Recalculate heights** can still be switched on; your instance applies it when the trail uploads.
 - Until the trail has uploaded, its detail page only offers **Edit**; navigating and downloading become available once it is on your instance.
 
 To also have a base map while recording offline, download the region beforehand; see [Offline use](/app/offline-use).

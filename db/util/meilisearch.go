@@ -23,9 +23,9 @@ var SearchWriteOptions = &meilisearch.DocumentOptions{PrimaryKey: meilisearch.St
 // and list documents in full but actor documents by preferred_username only,
 // so a change to any other actor field is only picked up through a bump.
 var SearchDocumentVersions = map[string]int{
-	"trails": 2,
+	"trails": 4, // Rebuilds with a single, nullable difficulty field.
 	"lists":  2,
-	"actors": 1,
+	"actors": 2,
 }
 
 func documentFromTrailRecord(r *core.Record, author *core.Record, includeShares bool) (map[string]interface{}, error) {
@@ -94,7 +94,10 @@ func documentFromTrailRecord(r *core.Record, author *core.Record, includeShares 
 		"elevation_gain":             r.GetFloat("elevation_gain"),
 		"elevation_loss":             r.GetFloat("elevation_loss"),
 		"duration":                   r.GetFloat("duration"),
-		"difficulty":                 difficultyToNumber(r.GetString("difficulty")),
+		"moving_duration":            r.GetFloat("moving_duration"),
+		"elevation_dem":              r.GetBool("elevation_dem"),
+		"file_has_elevation":         r.GetBool("file_has_elevation"),
+		"difficulty":                 trailSearchDifficulty(r.GetString("difficulty")),
 		"category":                   category,
 		"category_id":                categoryIDValue,
 		"category_icon":              categoryIcon,
@@ -139,7 +142,9 @@ func documentFromTrailRecord(r *core.Record, author *core.Record, includeShares 
 	return document, nil
 }
 
-func difficultyToNumber(difficulty string) int32 {
+// trailSearchDifficulty returns the JSON value for difficulty, including an
+// explicit null to clear a rating even on a partial document update.
+func trailSearchDifficulty(difficulty string) any {
 	switch difficulty {
 	case "easy":
 		return 0
@@ -147,9 +152,9 @@ func difficultyToNumber(difficulty string) int32 {
 		return 1
 	case "difficult":
 		return 2
+	default:
+		return nil
 	}
-
-	return 0
 }
 
 func getStoredBounds(r *core.Record) [4]float64 {

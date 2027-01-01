@@ -1,13 +1,16 @@
 <script lang="ts">
     import * as M from "maplibre-gl";
-    import "$lib/util/maplibre_worker";
+    import "#lib/util/maplibre_worker.ts";
 
-    import GPX from "$lib/models/gpx/gpx";
-    import { fromFile } from "$lib/util/gpx_util";
+    import GPX from "#lib/models/gpx/gpx.ts";
+    import { fromFile } from "#lib/util/gpx_util.ts";
+    import type { FeatureCollection } from "geojson";
     import { onMount } from "svelte";
     interface Props {
         trailFile: File | Blob | undefined | null;
         trailData: string | undefined;
+        // The stored route of an existing record, drawn while no file is picked.
+        track?: FeatureCollection;
         hasTrail?: boolean;
         label?: string;
         onchange: (data: string | null) => void;
@@ -16,6 +19,7 @@
     let {
         trailFile = $bindable(),
         trailData = $bindable(),
+        track = undefined,
         hasTrail = false,
         label = "",
         onchange
@@ -37,7 +41,6 @@
             attributionControl: false,
             dragPan: false,
             scrollZoom: false,
-            canvasContextAttributes: { preserveDrawingBuffer: true }
         });
     }
 
@@ -66,30 +69,38 @@
             return;
         }
 
-        trailFile = files.item(0);
-        if (!trailFile) {
+        const file = files.item(0);
+        if (!file) {
             return;
         }
-        const parseResult = await fromFile(trailFile);
+        const parseResult = await fromFile(file);
 
+        // Upload the GPX the file was converted to, not the FIT, TCX or KML
+        // itself: the server measures GPX only.
+        trailFile = parseResult.gpxFile;
         trailData = parseResult.gpxData;
 
         onchange?.(trailData);
     }
 
     async function showTrailOnMap() {
-        if (!trailData || !map) {
+        if (!(trailData || track) || !map) {
             return;
         }
         const sourceId = "trail-picker-geojson-source";
         const layerId = "trail-picker-geojson-layer";
 
-        const gpx = GPX.parse(trailData)
-        if(gpx instanceof Error) {
-            throw gpx;
+        // A picked file is parsed locally; otherwise the stored track is drawn.
+        let geojson;
+        if (trailData) {
+            const gpx = GPX.parse(trailData)
+            if(gpx instanceof Error) {
+                throw gpx;
+            }
+            geojson = gpx.toGeoJSON()
+        } else {
+            geojson = track!;
         }
-
-        const geojson = gpx.toGeoJSON()
 
         if (layer) {
             map.removeLayer(layerId);
@@ -129,7 +140,7 @@
         }
     }
     $effect(() => {
-        if (trailData !== undefined) {
+        if (trailData !== undefined || track !== undefined) {
             showTrailOnMap();
         } else {
             removeTrailFromMap();

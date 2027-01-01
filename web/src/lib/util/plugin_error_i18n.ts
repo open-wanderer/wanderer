@@ -1,6 +1,6 @@
 import { get } from "svelte/store";
 import { _ } from "svelte-i18n";
-import { APIError } from "$lib/util/api_util";
+import { APIError } from "#lib/util/api_util.ts";
 
 type PluginErrorLike = {
     code?: unknown;
@@ -33,6 +33,12 @@ export function translatePluginError(code?: string, message?: string): string {
 
     if (normalizedCode === "sync_item_limit_exceeded") {
         return get(_)("plugin-error-sync-item-limit-exceeded");
+    }
+    if (normalizedCode === "sync_timeout") {
+        return get(_)("plugin-error-sync-timeout");
+    }
+    if (normalizedCode === "sync_incomplete") {
+        return get(_)("plugin-error-sync-incomplete");
     }
 
     if (normalizedCode && credentialErrorCodes.has(normalizedCode)) {

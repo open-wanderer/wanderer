@@ -125,10 +125,10 @@ func testInboxProcessingWarning(t *testing.T, mailFailure bool) {
 		settings := add("settings", &core.TextField{Name: "user"}, &core.JSONField{Name: "notifications"})
 		save(settings, map[string]any{"user": user.Id, "notifications": map[string]any{}})
 		add("notifications", &core.TextField{Name: "type"}, &core.JSONField{Name: "metadata"}, &core.BoolField{Name: "seen"}, &core.TextField{Name: "recipient"}, &core.TextField{Name: "author"})
-		trails := add("trails", &core.TextField{Name: "iri"}, &core.TextField{Name: "name"}, &core.TextField{Name: "author"})
+		trails := add("trails", &core.TextField{Name: "iri"}, &core.TextField{Name: "name"}, &core.TextField{Name: "author"}, &core.BoolField{Name: "public"})
 		add("trail_like", &core.TextField{Name: "trail"}, &core.TextField{Name: "actor"})
 		objectIRI = "https://local.example/api/v1/trail/present"
-		save(trails, map[string]any{"iri": objectIRI, "name": "Present", "author": recipient.Id})
+		save(trails, map[string]any{"iri": objectIRI, "name": "Present", "author": recipient.Id, "public": true})
 	}
 	var logs bytes.Buffer
 	app := activityProcessingLoggerApp{App: base, logger: slog.New(slog.NewJSONHandler(&logs, nil)), mailFailure: mailFailure}

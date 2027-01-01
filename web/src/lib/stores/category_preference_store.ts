@@ -1,5 +1,5 @@
-import type { UserCategoryPreference } from "$lib/models/category_preference";
-import { APIError } from "$lib/util/api_util";
+import type { UserCategoryPreference } from "#lib/models/category_preference.ts";
+import { APIError } from "#lib/util/api_util.ts";
 import { writable, type Writable } from "svelte/store";
 
 export const categoryPreferences: Writable<UserCategoryPreference[]> = writable(
@@ -28,6 +28,7 @@ export async function category_preferences_save(
 ) {
     const r = await fetch("/api/v1/user-category-preference", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(preference),
     });
     if (!r.ok) {
@@ -47,6 +48,7 @@ export async function category_preferences_save(
 export async function category_preferences_reorder(categories: string[]) {
     const r = await fetch("/api/v1/user-category-preference/reorder", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ categories }),
     });
     if (!r.ok) {

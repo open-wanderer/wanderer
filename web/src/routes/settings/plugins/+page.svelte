@@ -1,31 +1,38 @@
 <script lang="ts">
-    import ConfirmModal from "$lib/components/confirm_modal.svelte";
-    import PluginCard from "$lib/components/settings/plugins/plugin_card.svelte";
-    import PluginInfoModal from "$lib/components/settings/plugins/plugin_info_modal.svelte";
-    import PluginInstanceSettingsModal from "$lib/components/settings/plugins/plugin_instance_settings_modal.svelte";
-    import type { Category } from "$lib/models/category.js";
-    import type { PluginInstance } from "$lib/models/plugin_instance.js";
-    import type { PluginProvider } from "$lib/models/plugin_provider.js";
-    import type { Subcategory } from "$lib/models/subcategory.js";
+    import ConfirmModal from "#lib/components/confirm_modal.svelte";
+    import PluginCard from "#lib/components/settings/plugins/plugin_card.svelte";
+    import PluginInfoModal from "#lib/components/settings/plugins/plugin_info_modal.svelte";
+    import PluginInstanceSettingsModal from "#lib/components/settings/plugins/plugin_instance_settings_modal.svelte";
+    import type { Category } from "#lib/models/category.ts";
+    import type { PluginInstance } from "#lib/models/plugin_instance.ts";
+    import type { PluginProvider } from "#lib/models/plugin_provider.ts";
+    import type { Subcategory } from "#lib/models/subcategory.ts";
     import {
         plugin_category_remap_apply,
         plugin_category_remap_preview,
         plugin_instances_create,
+        plugin_instances_index,
+        pluginInstances,
         plugin_instances_update,
-    } from "$lib/stores/plugin_instance_store.js";
-    import { show_toast } from "$lib/stores/toast_store.svelte.js";
+        plugin_sync,
+        readScopedPluginInstance,
+    } from "#lib/stores/plugin_instance_store.ts";
+    import { supportsWaypointSend } from "#lib/stores/plugin_store.ts";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
     import {
         pluginDescription as localizedPluginDescription,
         pluginInformation as localizedPluginInformation,
         pluginTitle as localizedPluginTitle,
-    } from "$lib/util/plugin_i18n";
+    } from "#lib/util/plugin_i18n.ts";
     import {
         pluginSetupErrorKey,
         translatePluginError,
-    } from "$lib/util/plugin_error_i18n";
+    } from "#lib/util/plugin_error_i18n.ts";
     import { onMount, tick, untrack } from "svelte";
     import { _, locale } from "svelte-i18n";
-    import { theme } from "$lib/stores/theme_store";
+    import { theme } from "#lib/stores/theme_store.ts";
+    import { APIError } from "#lib/util/api_util.ts";
 
     let { data } = $props();
 
@@ -43,6 +50,8 @@
     let categoryRemapConfirmModal: ConfirmModal | undefined = $state();
     let selectedPlugin: PluginProvider | undefined = $state();
     let infoPlugin: PluginProvider | undefined = $state();
+    let ownerId = $derived($currentUser === undefined ? data.user?.id : $currentUser?.id);
+    let settingsOpenRequest = 0;
     let pendingCategoryRemap:
         | {
               instanceId: string;
@@ -51,12 +60,14 @@
               backfilledSinceMapping: number;
               backfilledOnly: boolean;
               beforeSave?: boolean;
-              onresolve?: (confirmed: boolean) => void;
+              dismissal?: { id: string; user: string; plugin_id: string; mapping: string };
+              onresolve?: (confirmed: boolean, apply?: boolean) => void;
           }
         | undefined = $state();
     let currentTheme: "dark" | "light" = $state("light");
-    const applyRemapAfterSave = new Set<string>();
-    const suppressRemapPromptAfterSave = new Set<string>();
+    // A confirmation belongs to the submitted form, not a future save of
+    // this instance if the fresh settings read fails or the form is replaced.
+    const applyRemapAfterSave = new WeakSet<Partial<PluginInstance>>();
     let pluginGroups = $derived.by(() => {
         const groups: { type: PluginProvider["type"]; plugins: PluginProvider[] }[] = [];
         for (const plugin of plugins) {
@@ -75,26 +86,47 @@
         queueMicrotask(() => {
             void maybePromptBackfilledCategoryRemap();
         });
-        return theme.subscribe((value) => {
+        const unsubscribe = theme.subscribe((value) => {
             currentTheme = value;
         });
+        let refreshing = false;
+        const refreshAbort = new AbortController();
+        const refresh = setInterval(async () => {
+            if (refreshing || !instances.some(syncInProgress)) return;
+            refreshing = true;
+            try {
+                const beforeRefresh = instances;
+                const refreshed = await plugin_instances_index((url, options) =>
+                    fetch(url, { ...options, signal: refreshAbort.signal }),
+                );
+                // Keep a newer toggle or settings save in both stores.
+                if (instances === beforeRefresh) instances = refreshed;
+                else pluginInstances.set(instances);
+            } catch {
+                // A temporary read failure can wait for the next poll.
+            } finally {
+                refreshing = false;
+            }
+        }, 3000);
+        return () => {
+            unsubscribe();
+            clearInterval(refresh);
+            refreshAbort.abort();
+        };
     });
 
     async function savePluginInstance(instance: Partial<PluginInstance>) {
+        const owner = ownerId;
         let saved: PluginInstance;
         try {
             if (instance.id) {
-                saved = await plugin_instances_update(
-                    instance as PluginInstance,
-                );
+                saved = await plugin_instances_update(instance);
             } else {
                 saved = await plugin_instances_create(instance);
             }
 
-            instances = [
-                ...instances.filter((existing) => existing.id != saved.id),
-                saved,
-            ];
+            if (owner !== ownerId) return saved;
+            instances = replaceInstance(saved);
 
             show_toast({
                 text: $_("settings-saved"),
@@ -112,8 +144,8 @@
             throw e;
         }
 
-        if (saved.id && applyRemapAfterSave.has(saved.id)) {
-            applyRemapAfterSave.delete(saved.id);
+        if (saved.id && applyRemapAfterSave.has(instance)) {
+            applyRemapAfterSave.delete(instance);
             try {
                 await applyCategoryRemap(saved.id);
             } catch (e) {
@@ -123,10 +155,14 @@
                     type: "error",
                 });
             }
-        } else if (saved.id && suppressRemapPromptAfterSave.has(saved.id)) {
-            suppressRemapPromptAfterSave.delete(saved.id);
         }
         return saved;
+    }
+
+    // Update responses carry no busy flag, so keep the one the list reported.
+    function replaceInstance(saved: PluginInstance) {
+        const busy = instances.find((existing) => existing.id == saved.id)?.busy;
+        return [...instances.filter((existing) => existing.id != saved.id), { ...saved, busy }];
     }
 
     async function onPluginToggle(
@@ -148,16 +184,17 @@
 
         try {
             const saved = await plugin_instances_update({
-                ...instance,
+                id: instance.id,
                 enabled: value,
                 status: plugin.auth.type === "oauth2" || value ? "configured" : "disabled",
             });
-            instances = [
-                ...instances.filter((existing) => existing.id != saved.id),
-                saved,
-            ];
+            instances = replaceInstance(saved);
             if (value) {
                 await maybePromptCategoryRemap(saved, plugin);
+            }
+            if (value && pluginCanSync(plugin)) {
+                // The first sync would otherwise wait for the nightly schedule.
+                void syncPlugin(plugin, saved, { quiet: true });
             }
         } catch (e) {
             show_toast({
@@ -180,13 +217,16 @@
         plugin: PluginProvider | undefined,
         options: { backfilledOnly?: boolean } = {},
     ) {
-        if (!instance.id || !plugin) {
+        if (!instance.id || !plugin || instance.user !== ownerId) {
             return;
         }
+        const dismissal = options.backfilledOnly
+            ? { id: instance.id, user: instance.user, plugin_id: instance.plugin_id, mapping: mappingVersion(instance) }
+            : undefined;
         try {
             const preview = await plugin_category_remap_preview(instance.id);
             const backfilledSinceMapping = preview.backfilledSinceMapping ?? 0;
-            if (preview.count <= 0 || (options.backfilledOnly && backfilledSinceMapping <= 0)) {
+            if (ownerId !== instance.user || preview.count <= 0 || (options.backfilledOnly && backfilledSinceMapping <= 0)) {
                 return;
             }
             pendingCategoryRemap = {
@@ -195,6 +235,7 @@
                 count: preview.count,
                 backfilledSinceMapping,
                 backfilledOnly: options.backfilledOnly ?? false,
+                dismissal,
             };
             await tick();
             categoryRemapConfirmModal?.openModal();
@@ -223,12 +264,7 @@
             return;
         }
         if (pendingCategoryRemap.beforeSave) {
-            if (pendingCategoryRemap.count > 0) {
-                applyRemapAfterSave.add(pendingCategoryRemap.instanceId);
-            } else {
-                suppressRemapPromptAfterSave.add(pendingCategoryRemap.instanceId);
-            }
-            pendingCategoryRemap.onresolve?.(true);
+            pendingCategoryRemap.onresolve?.(true, pendingCategoryRemap.count > 0);
             pendingCategoryRemap = undefined;
             return;
         }
@@ -249,68 +285,54 @@
         if (!pendingCategoryRemap?.beforeSave) {
             return;
         }
-        suppressRemapPromptAfterSave.add(pendingCategoryRemap.instanceId);
         pendingCategoryRemap.onresolve?.(true);
         pendingCategoryRemap = undefined;
     }
 
+    function mappingVersion(instance: PluginInstance) {
+        const host = instance.config?.host as Record<string, unknown> | undefined;
+        return JSON.stringify([host?.categoryMappingUpdatedAt, host?.categoryMapping]);
+    }
+
     async function dismissCategoryRemap() {
-        if (!pendingCategoryRemap) {
+        const pending = pendingCategoryRemap;
+        pendingCategoryRemap = undefined;
+        if (!pending) return;
+        if (pending.beforeSave) {
+            pending.onresolve?.(false);
             return;
         }
-        if (pendingCategoryRemap.beforeSave) {
-            pendingCategoryRemap.onresolve?.(false);
-            pendingCategoryRemap = undefined;
-            return;
-        }
-        const instance = instances.find(
-            (candidate) => candidate.id === pendingCategoryRemap?.instanceId,
-        );
-        if (!instance || !pendingCategoryRemap.backfilledOnly) {
-            pendingCategoryRemap = undefined;
-            return;
-        }
+        const target = pending.dismissal;
+        if (!target || target.user !== ownerId) return;
 
         try {
+            const latest = await readScopedPluginInstance(target);
+            if (target.user !== ownerId || !instances.some((item) =>
+                item.id === target.id && item.user === target.user && item.plugin_id === target.plugin_id)) return;
+            if (mappingVersion(latest) !== target.mapping) return;
             const saved = await plugin_instances_update({
-                ...instance,
+                id: target.id,
                 config: {
-                    ...(instance.config ?? {}),
+                    ...(latest.config ?? {}),
                     host: {
-                        ...((instance.config?.host as Record<string, unknown> | undefined) ?? {}),
+                        ...((latest.config?.host as Record<string, unknown> | undefined) ?? {}),
                         categoryRemapDismissedAt: new Date().toISOString(),
                     },
                 },
             });
-            instances = [
-                ...instances.filter((existing) => existing.id != saved.id),
-                saved,
-            ];
+            if (target.user === ownerId) instances = replaceInstance(saved);
         } catch (e) {
+            if (target.user !== ownerId) return;
             show_toast({
                 text: $_("plugin-category-remap-dismiss-error"),
                 icon: "close",
                 type: "error",
             });
-        } finally {
-            pendingCategoryRemap = undefined;
         }
-    }
-
-    function instanceError(instance: PluginInstance | undefined) {
-        if (!instance?.last_error) {
-            return "";
-        }
-        const code = instance.last_error.code?.trim();
-        const message = instance.last_error.message?.trim();
-        if (!code && !message) {
-            return "";
-        }
-        return translatePluginError(code, message);
     }
 
     function instanceForPlugin(plugin: PluginProvider) {
-        return instances.find((instance) => instance.plugin_id == plugin.id);
+        return instances.find((instance) => instance.plugin_id === plugin.id && instance.user === ownerId);
     }
 
     function pluginForInstance(instance: PluginInstance) {
@@ -351,6 +373,7 @@
 
         try {
             const preview = await plugin_category_remap_preview(candidate.id, candidate.config);
+            if (candidate.user !== ownerId) return false;
 
             let resolvePrompt: (confirmed: boolean) => void = () => {};
             const result = new Promise<boolean>((resolve) => {
@@ -363,7 +386,10 @@
                 backfilledSinceMapping: 0,
                 backfilledOnly: false,
                 beforeSave: true,
-                onresolve: resolvePrompt,
+                onresolve: (confirmed, apply) => {
+                    if (confirmed && apply) applyRemapAfterSave.add(candidate);
+                    resolvePrompt(confirmed);
+                },
             };
             await tick();
             categoryRemapConfirmModal?.openModal();
@@ -421,9 +447,25 @@
     }
 
     async function openPluginSettings(plugin: PluginProvider) {
+        const request = ++settingsOpenRequest;
+        const owner = $currentUser?.id;
+        if (supportsWaypointSend(plugin)) {
+            const beforeRefresh = instances;
+            try {
+                const refreshed = await plugin_instances_index((url, options) => fetch(url, { ...options, cache: "no-store" }));
+                if (request !== settingsOpenRequest || owner !== $currentUser?.id) return;
+                if (instances === beforeRefresh) instances = refreshed;
+                else pluginInstances.set(instances);
+            } catch {
+                if (request === settingsOpenRequest && owner === $currentUser?.id) {
+                    show_toast({ text: $_("plugin-settings-load-failed"), icon: "close", type: "error" });
+                }
+                return;
+            }
+        }
         selectedPlugin = plugin;
         await tick();
-        pluginSettingsModal?.openModal();
+        if (request === settingsOpenRequest && owner === $currentUser?.id) pluginSettingsModal?.openModal();
     }
 
     async function openPluginInfo(plugin: PluginProvider) {
@@ -470,25 +512,85 @@
         plugin: PluginProvider,
         instance: PluginInstance | undefined,
     ) {
-        if (plugin.status === "error") {
-            return pluginSetupError(plugin);
-        }
         if (plugin.status !== "available") {
-            return plugin.error ?? "";
+            return plugin.status === "error" || plugin.error ? $_("plugin-setup-error") : "";
         }
-        return instanceError(instance);
+        if (!instance?.last_error) {
+            return "";
+        }
+        const code = instance.last_error.code?.trim();
+        if (code === "sync_incomplete" && (!instance.enabled || syncInProgress(instance))) {
+            return "";
+        }
+        if (code === "auth_failed" && plugin.auth.type === "oauth2") {
+            return $_("plugin-error-reconnect-required");
+        }
+        if (!code && !instance.last_error.message?.trim()) {
+            return "";
+        }
+        // The card displays this text; use translations, not raw diagnostics.
+        return translatePluginError(code);
+    }
+
+    function syncInProgress(instance: PluginInstance | undefined) {
+        return instance?.busy || instance?.status === "syncing";
+    }
+
+    function pluginCanSync(plugin: PluginProvider) {
+        const capabilities = plugin.capabilities ?? [];
+        return capabilities.includes("list_routes.v1") || capabilities.includes("list_activities.v1");
+    }
+
+    async function syncPlugin(
+        plugin: PluginProvider,
+        instance: PluginInstance,
+        options: { quiet?: boolean } = {},
+    ) {
+        if (!instance.id) {
+            return;
+        }
+        const values = { plugin: pluginTitle(plugin) };
+        try {
+            await plugin_sync(instance.id);
+            instances = instances.map((item) => item.id === instance.id ? { ...item, busy: true } : item);
+            show_toast({
+                text: $_("plugin-sync-started", { values }),
+                icon: "check",
+                type: "success",
+            });
+        } catch (e) {
+            const status = e instanceof APIError ? e.status : undefined;
+            if (status === 409) {
+                instances = instances.map((item) => item.id === instance.id ? { ...item, busy: true } : item);
+            }
+            // Switching a plugin on asked for no sync: when it cannot start now
+            // (turned off, already running or too soon), the schedule syncs it.
+            if (options.quiet && (status === 403 || status === 409 || status === 429)) {
+                return;
+            }
+            let text = $_("plugin-sync-error", { values });
+            if (status === 403) {
+                text = $_("plugin-sync-off", { values });
+            } else if (status === 429) {
+                const minutes = Math.max(1, Math.ceil(((e as APIError).detail?.retryAfter ?? 60) / 60));
+                text = $_("plugin-sync-too-soon", { values: { ...values, minutes } });
+            } else if (status === 409) {
+                text = $_("plugin-sync-running", { values });
+            }
+            show_toast({ text, icon: "close", type: "error" });
+        }
     }
 
     function pluginRequiresConnection(
         plugin: PluginProvider,
         instance: PluginInstance | undefined,
     ) {
-        return plugin.auth.type === "oauth2" && instance?.status !== "configured";
+        return plugin.auth.type === "oauth2" && instance?.status !== "configured" && instance?.status !== "syncing";
     }
 
     function pluginSettingsModalKey(plugin: PluginProvider) {
         const instance = instanceForPlugin(plugin);
-        return `${plugin.id}:${instance?.id ?? "new"}:${JSON.stringify(instance?.config ?? {})}`;
+        return JSON.stringify([ownerId, plugin.id, instance?.id]);
     }
 
 </script>
@@ -550,6 +652,10 @@
                         oninfo={() => openPluginInfo(plugin)}
                         onclick={() => openPluginSettings(plugin)}
                         ontoggle={(value) => onPluginToggle(plugin, instance, value)}
+                        syncDisabled={syncInProgress(instance)}
+                        onsync={instance?.enabled && !settingsDisabled && pluginCanSync(plugin)
+                            ? () => syncPlugin(plugin, instance)
+                            : undefined}
                     ></PluginCard>
                 {/each}
             </div>

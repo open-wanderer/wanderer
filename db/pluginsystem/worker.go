@@ -57,7 +57,7 @@ func NewWorkerRuntime() WorkerRuntime {
 	return WorkerRuntime{}
 }
 
-func (r WorkerRuntime) Call(ctx context.Context, plugin LocalPlugin, export string, input []byte, policy RequestPolicyContext) ([]byte, error) {
+func (r WorkerRuntime) Call(ctx context.Context, plugin LocalPlugin, export string, input []byte, policy RequestPolicyContext, options RuntimeCallOptions) ([]byte, error) {
 	session, err := r.OpenSession(ctx, plugin, policy)
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func (r WorkerRuntime) Call(ctx context.Context, plugin LocalPlugin, export stri
 	defer func() {
 		_ = session.Close(context.Background())
 	}()
-	return session.Call(ctx, export, input)
+	return session.Call(ctx, export, input, options)
 }
 
 func (r WorkerRuntime) OpenSession(ctx context.Context, plugin LocalPlugin, policy RequestPolicyContext) (RuntimeSession, error) {
@@ -120,13 +120,12 @@ func (r WorkerRuntime) OpenSession(ctx context.Context, plugin LocalPlugin, poli
 		stderr:           stderr,
 		requestMaxBytes:  envInt("WANDERER_PLUGIN_WORKER_REQUEST_BYTES", defaultWorkerRequestMaxBytes),
 		responseMaxBytes: envInt("WANDERER_PLUGIN_WORKER_RESPONSE_BYTES", defaultWorkerResponseMaxBytes),
+		sessionTimeout:   envDuration("WANDERER_PLUGIN_WORKER_SESSION_TIMEOUT", defaultWorkerSessionTimeout),
 		exportTimeout:    envDuration("WANDERER_PLUGIN_WORKER_EXPORT_TIMEOUT", defaultWorkerExportTimeout),
+		openedAt:         time.Now(),
 		slot:             slot,
 	}
-	session.sessionTimer = time.AfterFunc(envDuration("WANDERER_PLUGIN_WORKER_SESSION_TIMEOUT", defaultWorkerSessionTimeout), func() {
-		session.markFatal("worker session timeout")
-		session.kill()
-	})
+	session.resetSessionTimerLocked()
 
 	releaseSlot = false
 	return session, nil
@@ -143,20 +142,80 @@ type workerRuntimeSession struct {
 	requestMaxBytes  int
 	responseMaxBytes int
 	exportTimeout    time.Duration
+	sessionTimeout   time.Duration
+	openedAt         time.Time
+	timerGeneration  uint64
 	sessionTimer     *time.Timer
 	slot             *semaphore.Weighted
 
-	mu       sync.Mutex
-	callMu   sync.Mutex
-	waitMu   sync.Mutex
-	waited   bool
-	waitErr  error
-	closed   bool
-	fatal    bool
-	fatalMsg string
+	mu         sync.Mutex
+	callMu     sync.Mutex
+	waitMu     sync.Mutex
+	waited     bool
+	waitErr    error
+	closed     bool
+	fatal      bool
+	fatalMsg   string
+	activeCall bool
 }
 
-func (s *workerRuntimeSession) Call(ctx context.Context, export string, input []byte) ([]byte, error) {
+// Renew refreshes the idle timeout, but never the worker's age. Once the soft
+// age limit is reached, the caller must recycle the worker between exports.
+func (s *workerRuntimeSession) Renew(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return RuntimeSessionFatalError{Err: fmt.Errorf("worker session is closed")}
+	}
+	if s.fatal {
+		return RuntimeSessionFatalError{Err: fmt.Errorf("worker session is invalid: %s", s.fatalMsg)}
+	}
+	if s.activeCall {
+		return nil
+	}
+	if time.Since(s.openedAt) >= s.sessionTimeout {
+		return ErrRuntimeSessionRecycleRequired
+	}
+	s.resetSessionTimerLocked()
+	return nil
+}
+
+func (s *workerRuntimeSession) stopSessionTimerLocked() {
+	if s.sessionTimer != nil {
+		s.sessionTimer.Stop()
+		s.sessionTimer = nil
+	}
+	s.timerGeneration++
+}
+
+func (s *workerRuntimeSession) resetSessionTimerLocked() {
+	s.stopSessionTimerLocked()
+	if s.closed || s.fatal || s.activeCall {
+		return
+	}
+	generation := s.timerGeneration
+	s.sessionTimer = time.AfterFunc(s.sessionTimeout, func() {
+		s.expireSession(generation)
+	})
+}
+
+func (s *workerRuntimeSession) expireSession(generation uint64) {
+	s.mu.Lock()
+	// Stop cannot cancel a callback already waiting for mu. Renewal, an active
+	// export and Close must all invalidate that callback before releasing mu.
+	if s.closed || s.fatal || s.activeCall || generation != s.timerGeneration {
+		s.mu.Unlock()
+		return
+	}
+	s.fatal, s.fatalMsg = true, "worker session timeout"
+	s.mu.Unlock()
+	s.kill()
+}
+
+func (s *workerRuntimeSession) Call(ctx context.Context, export string, input []byte, options RuntimeCallOptions) ([]byte, error) {
 	s.callMu.Lock()
 	defer s.callMu.Unlock()
 
@@ -170,14 +229,32 @@ func (s *workerRuntimeSession) Call(ctx context.Context, export string, input []
 		s.mu.Unlock()
 		return nil, RuntimeSessionFatalError{Err: fmt.Errorf("worker session is invalid: %s", msg)}
 	}
+	s.activeCall = true
+	s.stopSessionTimerLocked()
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.activeCall = false
+		// The export timeout/context, not the idle timer, bounds a running call.
+		s.resetSessionTimerLocked()
+	}()
 
 	callCtx, cancel := context.WithTimeout(ctx, s.exportTimeout)
 	defer cancel()
 
 	result := make(chan workerCallOutcome, 1)
 	go func() {
-		result <- s.call(callCtx, export, input)
+		// A panic here would take the server down. The worker's stream is then
+		// in an unknown state, so the session is ended.
+		defer func() {
+			if recover() != nil {
+				s.markFatal("worker call panicked")
+				s.kill()
+				result <- workerCallOutcome{err: RuntimeSessionFatalError{Err: errors.New("worker call panicked")}}
+			}
+		}()
+		result <- s.call(callCtx, export, input, options)
 	}()
 
 	select {
@@ -202,7 +279,10 @@ type workerCallOutcome struct {
 	err    error
 }
 
-func (s *workerRuntimeSession) call(ctx context.Context, export string, input []byte) workerCallOutcome {
+func (s *workerRuntimeSession) call(ctx context.Context, export string, input []byte, options RuntimeCallOptions) workerCallOutcome {
+	hostRequestLimit := EffectiveMaxHostRequests(options)
+	hostRequestCount := 0
+	var budgetErr error
 	msg, err := workerMessageWithData(workerMessageCallExport, workerCallExport{
 		WASMPath:    s.plugin.WASMPath,
 		Export:      export,
@@ -227,7 +307,29 @@ func (s *workerRuntimeSession) call(ctx context.Context, export string, input []
 		}
 		switch msg.Type {
 		case workerMessageHostHTTPRequest:
-			if err := s.handleHostHTTPRequest(ctx, msg); err != nil {
+			hostRequestCount++
+			if hostRequestCount > hostRequestLimit {
+				if budgetErr == nil {
+					budgetErr = HostRequestBudgetError{Limit: hostRequestLimit}
+				}
+				if err := s.writeHostHTTPResponse(hostHTTPResponse{
+					Error: &PluginError{Code: "request_budget_exceeded", Message: budgetErr.Error()},
+				}); err != nil {
+					s.markFatal("host http budget response failed")
+					s.kill()
+					return workerCallOutcome{err: RuntimeSessionFatalError{Err: s.withStderr(err)}}
+				}
+				continue
+			}
+			var err error
+			if options.BlockHostHTTP {
+				err = s.writeHostHTTPResponse(hostHTTPResponse{
+					Error: &PluginError{Code: "http_not_allowed", Message: "planning exports must return their next request"},
+				})
+			} else {
+				err = s.handleHostHTTPRequest(ctx, msg)
+			}
+			if err != nil {
 				s.markFatal("host http rpc failed")
 				s.kill()
 				return workerCallOutcome{err: RuntimeSessionFatalError{Err: s.withStderr(err)}}
@@ -240,6 +342,9 @@ func (s *workerRuntimeSession) call(ctx context.Context, export string, input []
 				s.markFatal("invalid call_result payload")
 				s.kill()
 				return workerCallOutcome{err: RuntimeSessionFatalError{Err: err}}
+			}
+			if budgetErr != nil {
+				return workerCallOutcome{err: budgetErr}
 			}
 			if result.PluginError != nil {
 				return workerCallOutcome{err: PluginCallError{
@@ -303,6 +408,10 @@ func (s *workerRuntimeSession) handleHostHTTPRequest(ctx context.Context, msg wo
 		return err
 	}
 	response := executeHostHTTPRequest(ctx, s.plugin.Manifest, s.policy, requestBytes)
+	return s.writeHostHTTPResponse(response)
+}
+
+func (s *workerRuntimeSession) writeHostHTTPResponse(response hostHTTPResponse) error {
 	responseBytes, err := json.Marshal(response)
 	if err != nil {
 		return err
@@ -324,11 +433,8 @@ func (s *workerRuntimeSession) Close(ctx context.Context) error {
 	}
 	s.closed = true
 	fatal := s.fatal
+	s.stopSessionTimerLocked()
 	s.mu.Unlock()
-
-	if s.sessionTimer != nil {
-		s.sessionTimer.Stop()
-	}
 	if !fatal {
 		_ = writeWorkerMessage(s.stdin, s.requestMaxBytes, workerMessage{Type: workerMessageShutdown})
 	}
@@ -398,6 +504,9 @@ func (s *workerRuntimeSession) withStderr(err error) error {
 
 func acquireWorkerSlot(ctx context.Context) (*semaphore.Weighted, error) {
 	timeout := envDuration("WANDERER_PLUGIN_WORKER_SLOT_TIMEOUT", defaultWorkerSlotAcquireTimeout)
+	if scoped, ok := ctx.Value(workerSlotAcquireTimeoutKey{}).(time.Duration); ok {
+		timeout = scoped
+	}
 	acquireCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	slot := workerSemaphore()
@@ -407,8 +516,14 @@ func acquireWorkerSlot(ctx context.Context) (*semaphore.Weighted, error) {
 	return slot, nil
 }
 
+// MaxWorkers is how many plugin worker sessions may run at once
+// (WANDERER_PLUGIN_WORKER_MAX, by default the number of CPUs and at least 2).
+func MaxWorkers() int {
+	return envInt("WANDERER_PLUGIN_WORKER_MAX", maxInt(2, runtime.NumCPU()))
+}
+
 func workerSemaphore() *semaphore.Weighted {
-	limit := int64(envInt("WANDERER_PLUGIN_WORKER_MAX", maxInt(2, runtime.NumCPU())))
+	limit := int64(MaxWorkers())
 	workerSlotsMu.Lock()
 	defer workerSlotsMu.Unlock()
 	if workerSlots == nil {

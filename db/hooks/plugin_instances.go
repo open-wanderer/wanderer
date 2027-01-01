@@ -13,6 +13,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/security"
 
 	"pocketbase/pluginsystem"
+	"pocketbase/services/pluginhost"
 )
 
 // ListPluginInstanceHandler censors auth values before plugin instances leave
@@ -25,6 +26,7 @@ func ListPluginInstanceHandler() func(e *core.RecordsListRequestEvent) error {
 		}
 		for _, r := range e.Records {
 			censorPluginInstanceAuth(e.App, r)
+			projectPluginInstanceBusy(r, e.Auth)
 		}
 
 		return e.Next()
@@ -39,6 +41,7 @@ func ViewPluginInstanceHandler() func(e *core.RecordRequestEvent) error {
 			return e.Next()
 		}
 		censorPluginInstanceAuth(e.App, e.Record)
+		projectPluginInstanceBusy(e.Record, e.Auth)
 
 		return e.Next()
 	}
@@ -83,11 +86,7 @@ func UpdatePluginInstanceHandler() func(e *core.RecordEvent) error {
 
 func mergePluginInstanceDefaultConfig(app core.App, r *core.Record) {
 	defaults := installedPluginDefaultConfig(app, r.GetString("plugin_id"))
-	if len(defaults) == 0 {
-		return
-	}
-	merged := pluginsystem.CloneJSONMap(defaults)
-	pluginsystem.MergePluginConfig(merged, pluginsystem.JSONMapFromRecord(r, "config"))
+	merged := pluginhost.MergeInstanceConfigDefaults(defaults, pluginsystem.JSONMapFromRecord(r, "config"))
 	r.Set("config", merged)
 }
 
@@ -104,6 +103,15 @@ func installedPluginDefaultConfig(app core.App, pluginID string) map[string]any 
 		return map[string]any{}
 	}
 	return pluginsystem.JSONMapFromRecord(record, "config")
+}
+
+func projectPluginInstanceBusy(record, auth *core.Record) {
+	record.Hide("busy")
+	if auth != nil && record.GetString("user") == auth.Id {
+		record.WithCustomData(true)
+		record.Set("busy", pluginsystem.InstanceBusy(record.Id))
+		record.Unhide("busy")
+	}
 }
 
 func censorPluginInstanceAuth(app core.App, r *core.Record) {

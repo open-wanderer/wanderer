@@ -9,6 +9,7 @@
     import { _ } from "svelte-i18n";
 
     interface Props {
+        id?: string;
         name?: string;
         items?: SelectItem[];
         value?: any;
@@ -20,6 +21,7 @@
     }
 
     let {
+        id,
         name = "",
         items = [],
         value = $bindable(items.at(0)?.value ?? ""),
@@ -37,11 +39,12 @@
 
 <div>
     {#if label.length}
-        <label for={name} class="block text-sm font-medium pb-1">
+        <label for={id ?? name} class="block text-sm font-medium pb-1">
             {label}
         </label>
     {/if}
     <select
+        {id}
         {name}
         class="block bg-input-background h-10 px-4 border-r-8 border-transparent outline-1 outline-input-border rounded-md focus:outline-input-border-focus transition-colors"
         class:w-full={fullWidth}

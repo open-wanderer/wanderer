@@ -74,7 +74,7 @@ func ListFeedHandler() func(e *core.RecordsListRequestEvent) error {
 			}
 
 			if typ == string(util.SummitLogFeed) {
-				errs := e.App.ExpandRecord(item, []string{"trail"}, fetchReadable)
+				errs := e.App.ExpandRecord(item, []string{"trail", "trail.author"}, fetchReadable)
 				if len(errs) > 0 {
 					return fmt.Errorf("failed to expand summit log feed item: %v", errs)
 				}

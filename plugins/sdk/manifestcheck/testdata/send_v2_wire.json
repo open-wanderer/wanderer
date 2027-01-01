@@ -1,0 +1,96 @@
+{
+  "input": {
+    "instance": {
+      "id": "instance",
+      "pluginId": "neutral"
+    },
+    "auth": {
+      "key": "value"
+    },
+    "config": {
+      "option": true
+    },
+    "name": "Route",
+    "trail": {
+      "format": "gpx",
+      "contentBase64": "PHRyay8+"
+    },
+    "waypoints": [
+      {
+        "id": "wp",
+        "name": "Water",
+        "description": "Drink",
+        "lat": 47.0,
+        "lon": 8.0,
+        "ele": 0.0,
+        "icon": "faucet"
+      }
+    ],
+    "requested": {
+      "waypoints": true
+    },
+    "state": {
+      "step": 2
+    },
+    "previousResponse": {
+      "status": 201,
+      "headerValues": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "bodyBase64": "e30="
+    },
+    "previousError": {
+      "code": "provider_unavailable",
+      "execution": "not_sent"
+    }
+  },
+  "output": {
+    "state": {
+      "step": 3
+    },
+    "nextRequest": {
+      "method": "PUT",
+      "target": {
+        "type": "connector",
+        "connector": "api",
+        "path": "/routes/remote"
+      },
+      "auth": "provider_session",
+      "body": {
+        "type": "json",
+        "json": {
+          "points": []
+        }
+      },
+      "expect": {}
+    },
+    "progress": {
+      "status": "partial",
+      "remoteResource": {
+        "id": "remote",
+        "url": "https://provider.example/routes/remote"
+      },
+      "route": {
+        "status": "transferred"
+      },
+      "waypointResults": [
+        {
+          "id": "wp",
+          "status": "unknown",
+          "reason": "pending"
+        }
+      ],
+      "waypointCounts": {
+        "requested": 1,
+        "transferred": 0,
+        "skipped": 0,
+        "unknown": 1
+      },
+      "warnings": [
+        "generic_symbol"
+      ]
+    }
+  }
+}

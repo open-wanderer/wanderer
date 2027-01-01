@@ -1,32 +1,35 @@
 <script lang="ts">
-    import Datepicker from "$lib/components/base/datepicker.svelte";
-    import Modal from "$lib/components/base/modal.svelte";
-    import Select, { type SelectItem } from "$lib/components/base/select.svelte";
-    import SingleSelect from "$lib/components/base/single_select.svelte";
-    import TextField from "$lib/components/base/text_field.svelte";
-    import Toggle from "$lib/components/base/toggle.svelte";
-    import PluginMergeSettings from "$lib/components/settings/plugins/plugin_merge_settings.svelte";
-    import CategoryPicker from "$lib/components/trail/category_picker.svelte";
-    import type { Category } from "$lib/models/category";
-    import type { PluginInstance } from "$lib/models/plugin_instance";
-    import type { ConfigField, PluginProvider } from "$lib/models/plugin_provider";
-    import type { Subcategory } from "$lib/models/subcategory";
-    import { plugin_auth_validate, plugin_oauth_start } from "$lib/stores/plugin_instance_store";
-    import { show_toast } from "$lib/stores/toast_store.svelte";
+    import Modal from "#lib/components/base/modal.svelte";
+    import type { SelectItem } from "#lib/components/base/select.svelte";
+    import SingleSelect from "#lib/components/base/single_select.svelte";
+    import TextField from "#lib/components/base/text_field.svelte";
+    import Toggle from "#lib/components/base/toggle.svelte";
+    import PluginConfigFields from "#lib/components/settings/plugins/plugin_config_fields.svelte";
+    import PluginTrailSettings from "#lib/components/settings/plugins/plugin_trail_settings.svelte";
+    import PluginMergeSettings from "#lib/components/settings/plugins/plugin_merge_settings.svelte";
+    import CategoryPicker from "#lib/components/trail/category_picker.svelte";
+    import type { Category } from "#lib/models/category.ts";
+    import type { PluginInstance } from "#lib/models/plugin_instance.ts";
+    import type { ConfigField, PluginProvider } from "#lib/models/plugin_provider.ts";
+    import type { Subcategory } from "#lib/models/subcategory.ts";
+    import { instanceSendWaypoints, plugin_auth_validate, plugin_oauth_start, readScopedPluginInstance, SEND_WAYPOINTS_KEY } from "#lib/stores/plugin_instance_store.ts";
+    import { supportsWaypointSend } from "#lib/stores/plugin_store.ts";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
     import {
         categoryMappingTargetFromUnknown,
         categoryMappingTargetToPickerValue,
         type CategoryMappingTarget,
-    } from "$lib/util/category_util";
-    import { translatePluginAPIError } from "$lib/util/plugin_error_i18n";
+    } from "#lib/util/category_util.ts";
+    import { translatePluginAPIError } from "#lib/util/plugin_error_i18n.ts";
     import {
         configFieldDescription,
         configFieldLabel,
         configFieldOptionLabel,
         pluginTitle as localizedPluginTitle,
         providerCategoryLabel,
-    } from "$lib/util/plugin_i18n";
-    import { tick } from "svelte";
+    } from "#lib/util/plugin_i18n.ts";
+    import { onDestroy, tick } from "svelte";
     import { _, locale } from "svelte-i18n";
 
     interface CategoryMappingRow {
@@ -50,10 +53,19 @@
     let { plugin, categories = [], subcategories = [], instance, onbeforecategorymappingsave, onsave }: Props = $props();
 
     let modal: Modal;
+    const settingsId = $props.id();
+    const waypointHintId = `${settingsId}-waypoint-hint`;
     let auth: Record<string, string> = $state(initialAuth());
     let planned = $state(true);
     let completed = $state(true);
     let mergeEnabled = $state(false);
+    let sendWaypoints = $state(false);
+    let supportsWaypoints = $derived(supportsWaypointSend(plugin));
+    let openedFor = $state("");
+    let formScope = $derived(JSON.stringify([$currentUser?.id, plugin.id, instance?.id]));
+    let formVersion = 0;
+    let waypointChoiceAtOpen = false;
+    onDestroy(() => { formVersion++; });
     let privacy = $state("original");
     let categoryMappingRows: CategoryMappingRow[] = $state(initialCategoryMappingRows());
     let categoryMappingList: HTMLDivElement | undefined = $state();
@@ -61,7 +73,7 @@
     let secretFields = $derived(new Set(plugin.auth.secretFields ?? plugin.auth.fields ?? []));
     let isOAuthPlugin = $derived(plugin.auth.type === "oauth2");
     let isSessionPlugin = $derived(plugin.auth.type === "session");
-    let isConnected = $derived(instance?.status === "configured");
+    let isConnected = $derived(instance?.status === "configured" || instance?.status === "syncing");
     let isSaving = $state(false);
     let needsOAuthConnect = $derived(isOAuthPlugin && (!isConnected || authChanged()));
     let plugin_id = $derived(plugin.id);
@@ -376,7 +388,7 @@
             instanceConfig.merge && typeof instanceConfig.merge === "object"
                 ? (instanceConfig.merge as Record<string, unknown>)
                 : {};
-        return {
+        const config = {
             ...manifestConfig,
             ...instanceConfig,
             merge: {
@@ -384,6 +396,14 @@
                 ...instanceMerge,
             },
         };
+        // The normal host defaults are not consent to send waypoint data.
+        delete (config as Record<string, unknown>)[SEND_WAYPOINTS_KEY];
+        return config;
+    }
+
+    function setWaypointPreference(host: Record<string, unknown>, preference: boolean | undefined) {
+        if (preference === undefined) delete host[SEND_WAYPOINTS_KEY];
+        else host[SEND_WAYPOINTS_KEY] = preference;
     }
 
     function authChanged() {
@@ -403,12 +423,18 @@
     }
 
     export function openModal() {
+        formVersion++;
+        openedFor = formScope;
         auth = initialAuth();
         const config = hostConfig();
         planned = supportsPlanned && (!hasTourKindChoice || ((config.planned as boolean | undefined) ?? true));
         completed =
             supportsCompleted && (!hasTourKindChoice || ((config.completed as boolean | undefined) ?? true));
         mergeEnabled = mergeAvailable && Boolean((config.merge as any)?.enabled);
+        sendWaypoints = instance
+            ? instanceSendWaypoints(instance, $currentUser?.id, plugin_id) === true
+            : supportsWaypoints;
+        waypointChoiceAtOpen = sendWaypoints;
         privacy = (config.privacy as string | undefined) ?? "original";
         extraConfig = initialExtraConfig();
         categoryMappingRows = initialCategoryMappingRows();
@@ -424,6 +450,9 @@
 
         const pluginRuntimeConfig: Record<string, unknown> = { ...pluginConfig() };
         const pluginHostConfig: Record<string, unknown> = { ...hostConfig() };
+        setWaypointPreference(pluginHostConfig, supportsWaypoints
+            ? sendWaypoints
+            : instanceSendWaypoints(instance, $currentUser?.id, plugin_id));
         if (supportsPlanned) {
             pluginHostConfig.planned = hasTourKindChoice ? planned : true;
         } else {
@@ -496,7 +525,7 @@
         return {
             ...instance,
             plugin_id,
-            enabled: isOAuthPlugin && status !== "configured" ? false : (instance?.enabled ?? false),
+            enabled: isOAuthPlugin && status !== "configured" && status !== "syncing" ? false : (instance?.enabled ?? false),
             auth: submittedAuth,
             config,
             status,
@@ -515,10 +544,34 @@
         });
     }
 
+    async function keepUntouchedWaypointChoice(candidate: PluginInstanceForm, current: () => boolean) {
+        if (!current()) return false;
+        if (!candidate.id) return true;
+        // V2 route-only plugins can retain an earlier choice without exposing
+        // the switch. Also preserve a stored choice if the capability vanished.
+        const owner = $currentUser?.id;
+        if (plugin.send?.protocol !== "v2" &&
+            instanceSendWaypoints(instance, owner, plugin_id) === undefined) return true;
+        if (!owner || candidate.user !== owner || candidate.plugin_id !== plugin_id) return false;
+        if (supportsWaypoints && sendWaypoints !== waypointChoiceAtOpen) return true;
+        try {
+            const fresh = await readScopedPluginInstance({ id: candidate.id, user: owner, plugin_id });
+            if (!current()) return false;
+            const host = candidate.config?.host as Record<string, unknown>;
+            setWaypointPreference(host, instanceSendWaypoints(fresh, owner, plugin_id));
+            return true;
+        } catch {
+            if (current()) show_toast({ text: $_("plugin-settings-load-failed"), icon: "close", type: "error" });
+            return false;
+        }
+    }
+
     async function submit() {
-        if (!validateConfig()) {
+        if (isSaving || openedFor !== formScope || !validateConfig()) {
             return;
         }
+        const version = formVersion;
+        const current = () => version === formVersion && openedFor === formScope;
         try {
             isSaving = true;
             await validateAuthIfNeeded();
@@ -533,6 +586,7 @@
         }
 
         try {
+            if (!current()) return;
             const candidate = pluginInstanceFromForm();
             if (candidate.mappingChanged) {
                 const shouldSave = await onbeforecategorymappingsave?.(candidate);
@@ -541,6 +595,7 @@
                 }
                 delete candidate.mappingChanged;
             }
+            if (!await keepUntouchedWaypointChoice(candidate, current) || !current()) return;
             await onsave?.(candidate as Partial<PluginInstance>);
             modal.closeModal();
         } catch {
@@ -556,23 +611,29 @@
     }
 
     async function startOAuth() {
-        if (!validateConfig()) {
+        if (isSaving || openedFor !== formScope || !validateConfig()) {
             return;
         }
+        const version = formVersion;
+        const owner = $currentUser?.id;
+        const current = () => version === formVersion && openedFor === formScope;
         try {
+            isSaving = true;
             const candidate = pluginInstanceFromForm();
             delete candidate.mappingChanged;
+            if (!await keepUntouchedWaypointChoice(candidate, current) || !current()) return;
             const saved = await onsave?.(candidate);
             const instanceId = saved?.id ?? instance?.id;
-            if (!instanceId) {
+            if (!instanceId || owner !== $currentUser?.id) {
                 return;
             }
             const redirectUri = `${window.location.origin}/settings/plugins/oauth/callback`;
             const result = await plugin_oauth_start({
-                pluginId: plugin.id,
+                pluginId: candidate.plugin_id ?? plugin_id,
                 instanceId,
                 redirectUri,
             });
+            if (owner !== $currentUser?.id) return;
             sessionStorage.setItem(`wanderer_plugin_oauth_${result.state}`, result.instanceId);
             window.location.href = result.url;
         } catch (e) {
@@ -581,6 +642,8 @@
                 icon: "close",
                 type: "error",
             });
+        } finally {
+            isSaving = false;
         }
     }
 </script>
@@ -626,86 +689,37 @@
                 </p>
             {/if}
 
-            {#if hasTourKindChoice}
-                <div class="flex flex-wrap gap-x-4">
+            <PluginTrailSettings
+                {hasTourKindChoice}
+                {supportsSourcePrivacy}
+                bind:planned
+                bind:completed
+                bind:privacy
+                {privacySelectItems}
+            />
+
+            <PluginConfigFields
+                fields={visibleConfigSchema}
+                bind:config={extraConfig}
+                {fieldLabel}
+                {fieldHint}
+                {fieldError}
+                {selectItems}
+            />
+
+            {#if supportsWaypoints}
+                <div class="space-y-1 pt-4 border-t border-input-border">
+                    <h4 class="text-sm font-medium">{$_("plugin-route-send")}</h4>
                     <Toggle
-                        bind:value={planned}
-                        label={$_("planned-tours", { values: { n: 2 } })}
-                    ></Toggle>
-                    <Toggle
-                        bind:value={completed}
-                        label={$_("completed-tours", { values: { n: 2 } })}
-                    ></Toggle>
+                        name={`host.${SEND_WAYPOINTS_KEY}`}
+                        bind:value={sendWaypoints}
+                        label={$_("plugin-send-waypoints")}
+                        ariaDescribedBy={waypointHintId}
+                        disabled={isSaving}
+                    />
+                    <p id={waypointHintId} class="text-xs text-secondary max-w-lg">{$_("plugin-send-waypoints-hint")}</p>
                 </div>
             {/if}
-
-            {#if supportsSourcePrivacy}
-                <Select
-                    label={$_("privacy")}
-                    items={privacySelectItems}
-                    bind:value={privacy}
-                ></Select>
-                <p class="text-xs text-gray-500 max-w-lg">
-                    {#if privacy == "original"}
-                        {$_("plugin-privacy-hint-original")}
-                    {:else}
-                        {$_("plugin-privacy-hint-user")}
-                    {/if}
-                </p>
-            {/if}
-
-            {#each visibleConfigSchema as field}
-                {#if field.type === "select"}
-                    <Select
-                        label={fieldLabel(field)}
-                        items={selectItems(field)}
-                        bind:value={extraConfig[field.key] as string}
-                        error={fieldError(field)}
-                    ></Select>
-                {:else if field.type === "boolean"}
-                    <Toggle
-                        bind:value={extraConfig[field.key]}
-                        label={fieldLabel(field)}
-                        error={fieldError(field)}
-                    ></Toggle>
-                    {@const hint = fieldHint(field)}
-                    {#if hint}
-                        <p class="text-xs text-gray-500 max-w-lg">{hint}</p>
-                    {/if}
-                {:else if field.type === "date"}
-                    {@const hint = fieldHint(field)}
-                    {#if hint}
-                        <p
-                            class="text-xs text-gray-500 max-w-lg pt-4 pb-1 border-t border-input-border"
-                        >
-                            {hint}
-                        </p>
-                    {/if}
-                    <div class="flex items-end relative gap-x-2">
-                        <Datepicker
-                            label={fieldLabel(field)}
-                            bind:value={extraConfig[field.key]}
-                            error={fieldError(field)}
-                        ></Datepicker>
-                        <button
-                            class="btn-icon mb-[10px]"
-                            type="button"
-                            onclick={() => {
-                                extraConfig[field.key] = undefined;
-                            }}
-                            aria-label={$_("clear")}
-                        ><i class="fa fa-close"></i></button>
-                    </div>
-                {:else if field.type === "text" || field.type === "url"}
-                    <TextField
-                        label={fieldLabel(field)}
-                        bind:value={extraConfig[field.key]}
-                        name={field.key}
-                        type={field.type === "url" ? "url" : "text"}
-                        error={fieldError(field)}
-                    ></TextField>
-                {/if}
-            {/each}
 
             {#if supportsCategoryMapping && categories.length > 0}
                 <div class="space-y-2 pt-4 border-t border-input-border">

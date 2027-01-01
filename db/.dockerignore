@@ -1,8 +1,10 @@
 *
 !commands
 !federation
+!geocoding
 !hooks
 !go.*
+!gpx
 !integrations
 !*.go
 *_test.go

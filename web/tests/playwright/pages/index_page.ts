@@ -13,21 +13,6 @@ export class IndexPage {
     await this.page.goto('/', { waitUntil: 'networkidle' });
   }
 
-  async search() {
-    // Start waiting for response before triggering the search
-    const responsePromise = this.page.waitForResponse(resp =>
-      resp.url().includes('/api/v1/search/multi') && resp.status() === 200
-    );
-    
-    await this.page.locator('input[name="q"]').fill('Munich');
-    await responsePromise;
-    
-    await this.page.locator('.menu-item').first().click();
-    await this.page.waitForURL(/\/map\?lat=.*&lon=.*/);
-
-  }
-
-
   async hasNoError() {
     await expect(this.error).toHaveCount(0);
   }

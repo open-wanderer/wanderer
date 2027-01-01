@@ -1,9 +1,8 @@
-import { env } from '$env/dynamic/public';
-import { UserCreateSchema } from '$lib/models/api/user_schema';
-import type { User } from '$lib/models/user';
-import { Collection, handleError } from '$lib/util/api_util';
-import { json, type RequestEvent } from '@sveltejs/kit';
-import { ClientResponseError } from 'pocketbase';
+import { PUBLIC_DISABLE_SIGNUP } from '$app/env/public';
+import { UserCreateSchema } from '#lib/models/api/user_schema.ts';
+import type { User } from '#lib/models/user.ts';
+import { Collection, handleError } from '#lib/util/api_util.ts';
+import type { RequestEvent } from '@sveltejs/kit';
 
 /**
  * @swagger
@@ -26,13 +25,15 @@ import { ClientResponseError } from 'pocketbase';
  *             schema:
  *               $ref: '#/components/schemas/User'
  *       400:
- *         description: Bad Request - Signup disabled or invalid data
+ *         description: Bad Request - Invalid data
+ *       403:
+ *         description: Signup is disabled on this instance
  *       500:
  *         description: Internal Server Error
  */
 export async function PUT(event: RequestEvent) {
-    if (env.PUBLIC_DISABLE_SIGNUP === "true") {
-        throw new ClientResponseError({ status: 401, response: { messgage: "Forbidden" } })
+    if (PUBLIC_DISABLE_SIGNUP === "true") {
+        return Response.json({ message: "signup_disabled" }, { status: 403 })
     }
 
     try {
@@ -44,7 +45,7 @@ export async function PUT(event: RequestEvent) {
 
         await event.locals.pb.collection('users').requestVerification(safeData.email);
 
-        return json(r);
+        return Response.json(r);
     } catch (e: any) {
         return handleError(e);
     }

@@ -33,9 +33,9 @@ func TestIncomingRepliesValidateAuthorBeforeFetchingParent(t *testing.T) {
 				activity := pub.Activity{Type: pub.CreateType, Object: object, Actor: pub.IRI(sender.GetString("iri"))}
 				var err error
 				if kind == "comment" {
-					err = processCreateOrUpdateCommentActivity(activity, f.app, sender)
+					err = processCreateOrUpdateCommentActivity(activity, f.app, sender, nil)
 				} else {
-					err = processCreateOrUpdateSummitLogActivity(activity, f.app, sender)
+					err = processCreateOrUpdateSummitLogActivity(activity, f.app, sender, nil)
 				}
 				if scenario == "local-sender" && err != nil {
 					t.Errorf("local sender was not ignored: %v", err)

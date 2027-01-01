@@ -1,15 +1,16 @@
-import { trails_show } from "$lib/stores/trail_store";
-import { remoteContentError } from "$lib/util/remote_content_error";
-import { APIError } from "$lib/util/api_util";
-import { error, type NumericRange, type ServerLoad } from "@sveltejs/kit";
+import { trails_show } from "#lib/stores/trail_store.ts";
+import { remoteContentError } from "#lib/util/remote_content_error.ts";
+import { APIError } from "#lib/util/api_util.ts";
+import { error, type ServerLoad } from "@sveltejs/kit";
 
 export const load: ServerLoad = async ({ params, url, fetch }) => {
     try {
-        const trail = await trails_show(params.id!, params.handle, url.searchParams.get("share") ?? undefined, true, fetch)
+        const trail = await trails_show(params.id!, params.handle, url.searchParams.get("share") ?? undefined, "track", fetch)
         return { trail };
     } catch (e) {
         if (e instanceof APIError) {
-            error(e.status as NumericRange<400, 599>, remoteContentError(e));
+            const { message, ...properties } = remoteContentError(e);
+            error(e.status, message, properties);
         }
         throw e
     }

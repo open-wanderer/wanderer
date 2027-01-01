@@ -1,34 +1,38 @@
 package routes
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"os"
 	"strings"
 
+	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/security"
 
 	"pocketbase/pluginsystem"
+	"pocketbase/services/pluginhost"
 	"pocketbase/util"
 )
 
 type pluginSystemTrailSendRequest struct {
-	PluginID string `json:"pluginId"`
-	TrailID  string `json:"trailId"`
-	Share    string `json:"share,omitempty"`
+	PluginID         string `json:"pluginId"`
+	TrailID          string `json:"trailId"`
+	Share            string `json:"share,omitempty"`
+	Protocol         string `json:"protocol,omitempty"`
+	IncludeWaypoints bool   `json:"includeWaypoints,omitempty"`
 }
 
 type pluginSystemTrailSendInput struct {
 	Instance pluginsystem.InstanceRef `json:"instance"`
 	Auth     map[string]any           `json:"auth,omitempty"`
 	Config   map[string]any           `json:"config,omitempty"`
+	TrailID  string                   `json:"trailId,omitempty"`
 	Name     string                   `json:"name,omitempty"`
 	Trail    pluginsystem.Track       `json:"trail"`
 }
@@ -47,6 +51,13 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	if data.PluginID == "" || data.TrailID == "" {
 		return apis.NewBadRequestError("pluginId and trailId are required", nil)
 	}
+	version := cmp.Or(data.Protocol, "v1")
+	if version != "v1" && version != "v2" {
+		return apis.NewBadRequestError("unsupported send protocol", nil)
+	}
+	if data.IncludeWaypoints && version != "v2" {
+		return apis.NewBadRequestError("waypoints require send protocol v2", nil)
+	}
 
 	instance, err := e.App.FindFirstRecordByFilter(
 		"plugin_instances",
@@ -54,12 +65,19 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 		dbx.Params{"user": e.Auth.Id, "plugin_id": data.PluginID},
 	)
 	if err != nil {
-		return apis.NewBadRequestError("no enabled plugin instance configured for this plugin", nil)
+		return trailSendPreflightError("plugin_instance_unavailable", "no enabled plugin instance configured for this plugin")
 	}
-
-	plugin, capability, err := localPluginCapability(e.App, data.PluginID, "prepare_trail_send", "v1")
+	plugin, capability, err := localPluginCapability(e.App, data.PluginID, "prepare_trail_send", version)
 	if err != nil {
 		return err
+	}
+	if version == "v2" {
+		if !plugin.Manifest.HasUnambiguousV2SendAuth() {
+			return trailSendPreflightError("send_auth_unavailable", "send auth context is ambiguous")
+		}
+		if data.IncludeWaypoints && !capability.SupportsSendWaypoints() {
+			return apis.NewBadRequestError("feature_not_supported", nil)
+		}
 	}
 
 	trail, err := e.App.FindRecordById("trails", data.TrailID)
@@ -69,13 +87,32 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	if !util.TrailViewableByUser(e.App, trail, e.Auth.Id, data.Share) {
 		return apis.NewForbiddenError("not allowed to send this trail", nil)
 	}
+	// Acquire in the same order as sync (instance, then worker). Sending does
+	// not consume a sync slot, but must not race another operation on its own
+	// connection, including a v1 send that may refresh stored OAuth credentials.
+	unlock, ok := pluginsystem.TryLockInstance(instance.Id)
+	if !ok {
+		const msg = "plugin instance is busy"
+		return apis.NewApiError(http.StatusConflict, msg, validation.Errors{"operation": validation.NewError("plugin_instance_busy", msg)})
+	}
+	defer unlock()
 
-	gpx, err := readTrailGPX(e.App, trail)
+	// The lookup above could have raced a sync or a settings write before we
+	// took the lock. Read the latest config and credentials before any export.
+	instance, err = e.App.FindRecordById("plugin_instances", instance.Id)
+	if err != nil || !instance.GetBool("enabled") || instance.GetString("user") != e.Auth.Id || instance.GetString("plugin_id") != plugin.Manifest.ID {
+		return trailSendPreflightError("plugin_instance_unavailable", "no enabled plugin instance configured for this plugin")
+	}
+	if version == "v2" {
+		return pluginSystemTrailSendV2(e, data, instance, trail, plugin, capability)
+	}
+
+	gpx, err := util.ReadTrailGPX(e.App, trail)
 	if err != nil {
 		return err
 	}
 	if len(gpx) == 0 {
-		return apis.NewBadRequestError("trail has no GPX track", nil)
+		return trailSendPreflightError("send_gpx_missing", "trail has no GPX track")
 	}
 
 	auth, err := decryptedInstanceAuth(instance)
@@ -88,16 +125,17 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 			ID:       instance.Id,
 			PluginID: instance.GetString("plugin_id"),
 		},
-		Auth: pluginsystem.PluginInputAuth(plugin, auth),
-		Name: trail.GetString("name"),
+		Auth:    pluginsystem.PluginInputAuth(plugin, auth),
+		TrailID: trail.Id,
+		Name:    trail.GetString("name"),
 		Trail: pluginsystem.Track{
 			Format:        "gpx",
 			ContentBase64: base64.StdEncoding.EncodeToString(gpx),
 		},
 	}
-	config := effectivePluginConfig(e.App, plugin.Manifest.ID, instance)
-	pluginConfig := pluginRuntimeConfig(config)
-	policy := pluginInstancePolicy(plugin, config)
+	config := pluginhost.EffectiveConfig(e.App, plugin.Manifest.ID, instance)
+	pluginConfig := pluginhost.RuntimeConfig(config)
+	policy := pluginhost.InstancePolicy(plugin, config)
 	input.Config = pluginConfig
 	inputBytes, err := json.Marshal(input)
 	if err != nil {
@@ -112,10 +150,8 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		_ = session.Close(context.Background())
-	}()
-	output, err := session.Call(e.Request.Context(), capability.Export, inputBytes)
+	defer session.Close(e.Request.Context())
+	output, err := session.Call(e.Request.Context(), capability.Export, inputBytes, pluginsystem.RuntimeCallOptions{MaxHostRequests: pluginsystem.TrailSendMaxHostRequestsPerCall})
 	if err != nil {
 		return err
 	}
@@ -156,6 +192,12 @@ func PluginSystemTrailSend(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
+// Only use this before any export can send the route. In particular, v1 also
+// reports provider HTTP failures as 400, which must not carry these codes.
+func trailSendPreflightError(code, message string) error {
+	return apis.NewBadRequestError(message, validation.Errors{"operation": validation.NewError(code, message)})
+}
+
 // executeHostRequest runs a plugin send plan through the shared host request
 // executor and maps provider failures to API errors.
 func executeHostRequest(ctx context.Context, manifest pluginsystem.Manifest, policy pluginsystem.RequestPolicyContext, spec pluginsystem.HostRequestSpec, gpx []byte) error {
@@ -174,50 +216,12 @@ func executeHostRequest(ctx context.Context, manifest pluginsystem.Manifest, pol
 	return nil
 }
 
-// readTrailGPX loads the trail GPX file that can be inserted into a plugin's
-// multipart send plan.
-func readTrailGPX(app core.App, trail *core.Record) ([]byte, error) {
-	gpxPath := trail.GetString("gpx")
-	if gpxPath == "" {
-		return nil, nil
-	}
-
-	fsys, err := app.NewFilesystem()
-	if err != nil {
-		return nil, err
-	}
-	defer fsys.Close()
-
-	reader, err := fsys.GetReader(trail.BaseFilesPath() + "/" + gpxPath)
-	if err != nil {
-		return nil, err
-	}
-	defer reader.Close()
-
-	return io.ReadAll(reader)
-}
-
 // decryptedInstanceAuth returns auth fields in the shape expected by host-side
 // auth injection and plugin input preparation.
 func decryptedInstanceAuth(instance *core.Record) (map[string]any, error) {
-	auth := pluginsystem.JSONMapFromRecord(instance, "auth")
-	if len(auth) == 0 {
-		return map[string]any{}, nil
-	}
-	encryptionKey := os.Getenv("POCKETBASE_ENCRYPTION_KEY")
-	if encryptionKey == "" {
+	auth, err := pluginhost.DecryptedInstanceAuth(instance)
+	if errors.Is(err, pluginhost.ErrMissingEncryptionKey) {
 		return nil, apis.NewBadRequestError("POCKETBASE_ENCRYPTION_KEY not set", nil)
 	}
-	for key, value := range auth {
-		secret, ok := value.(string)
-		if !ok || secret == "" || !util.CanDecryptSecret(secret) {
-			continue
-		}
-		decrypted, err := security.Decrypt(secret, encryptionKey)
-		if err != nil {
-			return nil, fmt.Errorf("decrypt %s: %w", key, err)
-		}
-		auth[key] = string(decrypted)
-	}
-	return auth, nil
+	return auth, err
 }

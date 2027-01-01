@@ -14,6 +14,8 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	pbtests "github.com/pocketbase/pocketbase/tests"
+
+	"pocketbase/util"
 )
 
 func newListDeleteTestApp(t *testing.T) (*pbtests.TestApp, *core.Record) {
@@ -27,7 +29,7 @@ func newListDeleteTestApp(t *testing.T) (*pbtests.TestApp, *core.Record) {
 	rule := ""
 	lists.DeleteRule = &rule
 	feed := core.NewBaseCollection("feed")
-	feed.Fields.Add(&core.TextField{Name: "item"})
+	feed.Fields.Add(&core.TextField{Name: "item"}, &core.TextField{Name: "type"})
 	for _, collection := range []*core.Collection{lists, feed} {
 		if err := app.Save(collection); err != nil {
 			t.Fatal(err)
@@ -39,6 +41,7 @@ func newListDeleteTestApp(t *testing.T) (*pbtests.TestApp, *core.Record) {
 	}
 	entry := core.NewRecord(feed)
 	entry.Set("item", list.Id)
+	entry.Set("type", string(util.ListFeed))
 	if err := app.Save(entry); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +166,7 @@ func newFederatedListDeleteTestApp(t *testing.T) (*pbtests.TestApp, *core.Record
 		t.Fatal(err)
 	}
 	feed := core.NewBaseCollection("feed")
-	feed.Fields.Add(&core.TextField{Name: "item"})
+	feed.Fields.Add(&core.TextField{Name: "item"}, &core.TextField{Name: "type"})
 	if err := app.Save(feed); err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +182,7 @@ func newFederatedListDeleteTestApp(t *testing.T) (*pbtests.TestApp, *core.Record
 	}
 	entry := core.NewRecord(feed)
 	entry.Set("item", list.Id)
+	entry.Set("type", string(util.ListFeed))
 	if err := app.Save(entry); err != nil {
 		t.Fatal(err)
 	}

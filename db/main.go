@@ -13,14 +13,18 @@ import (
 	"github.com/meilisearch/meilisearch-go"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/plugins/migratecmd"
 	"github.com/pocketbase/pocketbase/tools/auth"
 
 	"pocketbase/commands"
+	"pocketbase/federation"
 	"pocketbase/hooks"
 	"pocketbase/pluginsystem"
 	"pocketbase/routes"
+	"pocketbase/services/regions"
+	"pocketbase/services/trackfile"
 
 	_ "pocketbase/migrations"
 	"pocketbase/util"
@@ -33,7 +37,8 @@ const (
 
 // verifySettings checks if the required environment variables are set.
 // If they are not set, it logs a warning.
-func verifySettings(app core.App) {
+// It runs before app.Start(), so it logs with log.Printf.
+func verifySettings() {
 	encryptionKey := os.Getenv("POCKETBASE_ENCRYPTION_KEY")
 
 	if len(encryptionKey) != 32 {
@@ -43,17 +48,17 @@ func verifySettings(app core.App) {
 	}
 
 	if encryptionKey == defaultPocketBaseEncryptionKey {
-		app.Logger().Warn("POCKETBASE_ENCRYPTION_KEY is still set to the default value. Please change it to a secure value")
+		log.Printf("WARN: POCKETBASE_ENCRYPTION_KEY is still set to the default value. Please change it to a secure value")
 	}
 
 	meiliMasterKey := os.Getenv("MEILI_MASTER_KEY")
 
 	if len(meiliMasterKey) < 32 {
-		app.Logger().Warn("MEILI_MASTER_KEY not set or is shorter than 32 bytes")
+		log.Printf("WARN: MEILI_MASTER_KEY not set or is shorter than 32 bytes")
 	}
 
 	if meiliMasterKey == defaultMeiliMasterKey {
-		app.Logger().Warn("MEILI_MASTER_KEY is still set to the default value. Please change it to a secure value")
+		log.Printf("WARN: MEILI_MASTER_KEY is still set to the default value. Please change it to a secure value")
 	}
 }
 
@@ -65,7 +70,7 @@ func main() {
 	app := pocketbase.New()
 	client := initializeMeilisearch()
 
-	verifySettings(app)
+	verifySettings()
 
 	registerMigrations(app)
 	setupEventHandlers(app, client)
@@ -220,8 +225,10 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordUpdateRequest("trails", "lists").BindFunc(hooks.PreserveLocalObjectSyncState())
 	app.OnRecordCreateRequest("trails").BindFunc(hooks.ValidateTrailSubcategoryHandler())
 	app.OnRecordUpdateRequest("trails").BindFunc(hooks.ValidateTrailSubcategoryHandler())
+	hooks.BindGpxRequestHooks(app)
 	app.OnRecordCreate("trails").BindFunc(hooks.SetTrailCompletedAtHandler())
 	app.OnRecordUpdate("trails").BindFunc(hooks.SetTrailCompletedAtHandler())
+	app.OnRecordUpdateExecute("trails", "lists").Bind(hooks.SyncActivityVisibilityHandler())
 	app.OnRecordAfterCreateSuccess("trails").BindFunc(hooks.CreateTrailHandler(client))
 	app.OnRecordAfterUpdateSuccess("trails").BindFunc(hooks.UpdateTrailHandler(client))
 	app.OnRecordDelete("trails").BindFunc(hooks.CollectTrailDeleteRecipientsHandler())
@@ -235,11 +242,19 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordUpdateRequest("summit_logs").BindFunc(hooks.UpdateSummitLogHandler())
 	app.OnRecordAfterDeleteSuccess("summit_logs").BindFunc(hooks.DeleteSummitLogHandler(client))
 
+	for _, collection := range []string{"trails", "summit_logs"} {
+		app.OnRecordCreate(collection).BindFunc(hooks.RoutePlaceholderHandler())
+		app.OnRecordUpdate(collection).BindFunc(hooks.RoutePlaceholderHandler())
+	}
+	hooks.BindTrackHooks(app)
+
 	app.OnRecordCreateRequest("waypoints").BindFunc(hooks.CreateWaypointHandler())
 
 	app.OnRecordCreateRequest("comments").BindFunc(hooks.CreateCommentHandler())
 	app.OnRecordUpdateRequest("comments").BindFunc(hooks.UpdateCommentHandler())
 	app.OnRecordAfterDeleteSuccess("comments").BindFunc(hooks.DeleteCommentHandler(client))
+
+	app.OnFileDownloadRequest("trails", "waypoints", "summit_logs", "lists").BindFunc(hooks.AuthorizeFileDownloadHandler())
 
 	app.OnRecordCreateRequest("trail_share").BindFunc(hooks.CreateTrailShareHandler())
 	app.OnRecordUpdateRequest("trail_share").BindFunc(hooks.UpdateShareHandler("trails", "trail"))
@@ -263,7 +278,12 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 	app.OnRecordAfterDeleteSuccess("list_share").BindFunc(hooks.UpdateListShareIndexHandler(client))
 
 	app.OnRecordCreateRequest("follows").BindFunc(hooks.CreateFollowHandler())
+	app.OnRecordUpdateRequest("follows").BindFunc(hooks.UpdateFollowRequestHandler())
 	app.OnRecordDeleteRequest("follows").BindFunc(hooks.DeleteFollowHandler())
+
+	app.OnRecordAfterCreateSuccess("follows").BindFunc(hooks.InstanceFollowCreateHandler())
+	app.OnRecordAfterUpdateSuccess("follows").BindFunc(hooks.InstanceFollowUpdateHandler())
+	app.OnRecordAfterDeleteSuccess("follows").BindFunc(hooks.InstanceFollowDeleteHandler())
 
 	app.OnRecordsListRequest("plugin_instances").BindFunc(hooks.ListPluginInstanceHandler())
 	app.OnRecordViewRequest("plugin_instances").BindFunc(hooks.ViewPluginInstanceHandler())
@@ -276,6 +296,21 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 
 	app.OnRecordCreate("api_tokens").BindFunc(hooks.CreateAPITokenHandler())
 
+	// Path-based referential integrity: region_archives/region_geometry rows
+	// must reference an existing regions.path (there is no PocketBase relation
+	// between them — the join is on the stable path natural key). Model hooks
+	// (not *Request) so internal builder/geometry-fetch writes are covered too.
+	app.OnRecordCreate("region_archives", "region_geometry").BindFunc(hooks.ValidateRegionPathReferenceHandler())
+	app.OnRecordUpdate("region_archives", "region_geometry").BindFunc(hooks.ValidateRegionPathReferenceHandler())
+
+	// Cache a leaf's boundary geometry as soon as it is enabled, from whichever
+	// path did the enabling (admin picker, REST PATCH, collection editor). Runs
+	// post-commit so ResolveGeometry reads back an enabled record and takes its
+	// persist branch; the upstream fetch happens off the request goroutine.
+	app.OnRecordAfterUpdateSuccess("regions").BindFunc(hooks.CacheGeometryOnEnableHandler(app))
+
+	app.OnBackupCreate().BindFunc(hooks.ExcludeRegionArchivesFromBackupHandler())
+
 	app.OnRecordValidate().BindFunc(util.SanitizeHTML())
 
 	app.OnServe().BindFunc(onBeforeServeHandler(client))
@@ -285,13 +320,24 @@ func setupEventHandlers(app *pocketbase.PocketBase, client meilisearch.ServiceMa
 
 func setupCommands(app *pocketbase.PocketBase) {
 	app.RootCmd.AddCommand(commands.Dedup(app))
+	app.RootCmd.AddCommand(commands.SeedRegions())
 }
 
 func onBeforeServeHandler(client meilisearch.ServiceManager) func(se *core.ServeEvent) error {
 	return func(se *core.ServeEvent) error {
 		registerRoutes(se, client)
 		registerCronJobs(se.App, client)
-		initData(se.App, client)
+		if err := initData(se.App, client); err != nil {
+			se.App.Logger().Error(fmt.Sprintf("initData failed: %v", err))
+		}
+
+		// Startup GC: drop region_archives rows whose backing pmtiles files
+		// have vanished from disk (manual deletion / wiped cache volume). Never
+		// fatal — a failure here must not block serving.
+		if err := regions.ReconcileArchives(se.App); err != nil {
+			se.App.Logger().Warn("failed to reconcile region archives on startup", "error", err)
+		}
+		regions.WarnIfExtractorMissing(se.App)
 
 		return se.Next()
 	}
@@ -300,6 +346,10 @@ func onBeforeServeHandler(client meilisearch.ServiceManager) func(se *core.Serve
 
 func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	se.Router.GET("/health", routes.Health)
+	se.Router.GET("/trail/gpx-limit", routes.TrailGpxLimit)
+	routes.RegisterGpxMeasure(se.Router)
+	routes.RegisterValhalla(se.Router)
+	routes.RegisterTrackRoutes(se.Router)
 
 	se.Router.POST("/auth/token", routes.AuthToken)
 	se.Router.POST("/user/email", routes.UserEmailChange)
@@ -312,9 +362,11 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	se.Router.POST("/trail-merge", routes.TrailMerge(client))
 
 	se.Router.GET("/search/token", routes.SearchToken(client))
+	routes.RegisterGeocoding(se)
 
 	se.Router.GET("/plugins", routes.PluginSystemPluginsList)
 	se.Router.POST("/plugins/trail-send", routes.PluginSystemTrailSend)
+	se.Router.POST("/plugins/sync", routes.PluginSystemSync(client))
 	se.Router.POST("/plugins/auth/validate", routes.PluginSystemSessionAuthValidate)
 	se.Router.POST("/plugins/category-remap/preview", routes.PluginSystemCategoryRemapPreview)
 	se.Router.POST("/plugins/category-remap/apply", routes.PluginSystemCategoryRemapApply)
@@ -322,7 +374,11 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	se.Router.POST("/plugins/oauth/callback", routes.PluginSystemOAuthCallback)
 	se.Router.POST("/plugins/oauth/revoke", routes.PluginSystemOAuthRevoke)
 
+	se.Router.GET("/.well-known/nodeinfo", routes.NodeInfo)
+	se.Router.GET("/.well-known/nodeinfo/2.1", routes.NodeInfo21)
+
 	se.Router.POST("/activitypub/activity/process", routes.ActivitypubActivityProcess)
+	se.Router.POST("/activitypub/instance/inbox", federation.NewInstanceInboxHandler(routes.ResolveInboxSender))
 	se.Router.GET("/activitypub/actor", routes.ActivitypubActor)
 	se.Router.GET("/activitypub/actor/{id}/{follow}", routes.ActivitypubActorFollow)
 	se.Router.GET("/activitypub/trail/{id}", routes.ActivitypubTrail)
@@ -335,6 +391,72 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 
 	se.Router.GET("/remote/profile/{handle}/follows", routes.RemoteProfileFollowsList)
 
+	// Federation admin endpoints
+	se.Router.POST("/federation/discover", routes.FederationDiscover)
+	se.Router.POST("/federation/follow", routes.FederationFollow)
+	se.Router.POST("/federation/approve/{id}", routes.FederationApprove)
+	se.Router.POST("/federation/reject/{id}", routes.FederationReject)
+	se.Router.POST("/federation/disconnect/{id}", routes.FederationDisconnect)
+	se.Router.GET("/federation/peers", routes.FederationPeers)
+	se.Router.GET("/federation/", routes.FederationDashboard)
+	se.Router.GET("/federation/assets/{path...}", routes.FederationAssets())
+
+	// Adds a "Federation" link to the PocketBase admin header (experimental
+	// PocketBase API).
+	se.UIExtensions = append(se.UIExtensions, core.UIExtension{
+		Name: "wanderer-federation",
+		FS:   routes.FederationExtFS(),
+	})
+
+	// Custom PocketBase admin extension: a standalone, superuser-gated page
+	// at a distinct top-level path (NOT nested under /regions below, which
+	// is bound to apis.RequireAuth() for any logged-in user). Auth is enforced
+	// entirely by the page's own content: it reads the PocketBase
+	// dashboard's own superuser JWT from localStorage and talks directly
+	// to PocketBase's built-in collection REST API. regions is superuser-only;
+	// any signed-in user can read region_geometry, but only superusers write it.
+	se.Router.GET("/region-catalog/", routes.RegionsDashboard)
+
+	// Destructive, admin-only: unlike the page above (which relies on the
+	// PocketBase collection API's own superuser-only rules), this is a
+	// custom Go route with no collection rules of its own, so it must
+	// enforce superuser auth explicitly.
+	se.Router.DELETE("/region-catalog/{id}/archive", routes.RegionArchiveDelete).Bind(apis.RequireSuperuserAuth())
+
+	// "Sync now": manually trigger the same BuildAll pass the nightly cron
+	// runs, plus a status check the admin page polls. Same superuser-only
+	// posture as the delete route above, and for the same reason (custom Go
+	// routes with no collection rules of their own).
+	se.Router.POST("/region-catalog/sync", routes.RegionSyncStart).Bind(apis.RequireSuperuserAuth())
+	se.Router.GET("/region-catalog/sync", routes.RegionSyncStatus).Bind(apis.RequireSuperuserAuth())
+
+	se.UIExtensions = append(se.UIExtensions, core.UIExtension{
+		Name: "wanderer-region-catalog",
+		FS:   routes.RegionsExtFS(),
+	})
+
+	// /regions is an internal-only contract: the literal /api/v1 prefix
+	// deviates from every other unprefixed custom Go route in this file. It
+	// is reachable only from inside the docker network — a SvelteKit proxy
+	// under the same public path forwards external requests to it
+	// (web/src/routes/api/v1/regions/**). Auth is ENABLED: any logged-in user, for
+	// both the catalog listing and the archive downloads.
+	regionsGroup := se.Router.Group("/regions")
+	regionsGroup.Bind(apis.RequireAuth())
+
+	regionsGroup.GET("", routes.RegionsList)
+	regionsGroup.GET("/{id}/download", routes.RegionArchiveDownload)
+	regionsGroup.GET("/{id}/download-dem", routes.RegionArchiveDownloadDem)
+
+	// Standalone, NOT a member of regionsGroup above: this route triggers
+	// outbound third-party requests (CoMaps, via ResolveGeometry), so an
+	// authenticated-user gate would make it both an open proxy and a way to
+	// burn CoMaps' rate limit from outside. It lives under /regions
+	// only for URL coherence with its siblings — not because it belongs to
+	// the group's weaker RequireAuth() trust class. Mirrors the standalone
+	// superuser-bound registrations above (RegionArchiveDelete,
+	// RegionSyncStart, RegionSyncStatus).
+	se.Router.GET("/regions/{id}/geometry", routes.RegionGeometryGet).Bind(apis.RequireSuperuserAuth())
 }
 
 func registerCronJobs(app core.App, client meilisearch.ServiceManager) {
@@ -351,6 +473,10 @@ func registerCronJobs(app core.App, client meilisearch.ServiceManager) {
 		}
 	})
 
+	app.Cron().MustAdd("region-archive-build", regions.CronSchedule(), func() {
+		regions.BuildAll(app)
+	})
+
 	repairSchedule := os.Getenv("POCKETBASE_CRON_SEARCH_REPAIR_SCHEDULE")
 	if len(repairSchedule) == 0 {
 		repairSchedule = "0 4 * * *"
@@ -362,12 +488,23 @@ func registerCronJobs(app core.App, client meilisearch.ServiceManager) {
 }
 
 func initData(app core.App, client meilisearch.ServiceManager) error {
-	initCategories(app)
+	if err := initCategories(app); err != nil {
+		app.Logger().Error(fmt.Sprintf("initCategories failed: %v", err))
+	}
 	if err := util.SeedDefaultSubcategories(app); err != nil {
 		return err
 	}
 	initPlugins(app)
 	initMeilisearchConfig(client)
+	if err := federation.InitInstanceActor(app); err != nil {
+		app.Logger().Error(fmt.Sprintf("Failed to initialize instance actor: %v", err))
+	}
+	// The track backfill stops when the app terminates.
+	ctx, cancel := context.WithCancel(context.Background())
+	app.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
+		cancel()
+		return e.Next()
+	})
 	go func() {
 		backfilled := backfillPolylines(app)
 		rebuilt, err := initMeilisearchDocuments(app, client)
@@ -381,11 +518,29 @@ func initData(app core.App, client meilisearch.ServiceManager) error {
 		if err := repairRebuiltSearchIndexes(app, client, rebuilt); err != nil {
 			app.Logger().Error(fmt.Sprintf("Unable to repair rebuilt search indexes: %v", err))
 		}
+		// Last, so polylines and search come first. No reindex afterwards:
+		// search documents carry no track and no `updated`, the backfill keeps
+		// elevation_dem and the terrain gain and loss, and file_has_elevation
+		// matters to clients only on rows with elevation_dem, which a hooked
+		// save has already indexed.
+		backfillTracks(ctx, app)
 	}()
 	return nil
 }
 
+// backfillTracks gives records stored before the track existed their track,
+// gently and without hooks (see trackfile.Backfill).
+func backfillTracks(ctx context.Context, app core.App) {
+	log.Printf("backfill track started")
+	stats := trackfile.Backfill(ctx, app, trackfile.DefaultBackfillOptions())
+	log.Printf("backfill track completed: written=%d terminal=%d skipped=%d failed=%d deferred=%d",
+		stats.Written, stats.Terminal, stats.Skipped, stats.Failed, stats.Deferred)
+}
+
 func initPlugins(app core.App) {
+	if err := routes.ResetInterruptedPluginSyncs(app); err != nil {
+		app.Logger().Error(fmt.Sprintf("Error resetting interrupted plugin syncs: %v", err))
+	}
 	manager := pluginsystem.NewManager(app, "")
 	if err := manager.SyncInstalledPlugins(context.Background()); err != nil {
 		warning := fmt.Sprintf("Error discovering WASM plugins: %v", err)
@@ -470,18 +625,24 @@ func initCategories(app core.App) error {
 	if err := util.PrepopulateDefaultCategoryTranslations(app); err != nil {
 		return err
 	}
-	return util.PrepopulateDefaultCategoryIcons(app)
+	if err := util.PrepopulateDefaultCategoryIcons(app); err != nil {
+		return err
+	}
+	return util.PrepopulateDefaultCategoryValhallaProfiles(app)
 }
 
 // searchIndexSettings are the settings of each search index.
 func searchIndexSettings() map[string]meilisearch.Settings {
 	return map[string]meilisearch.Settings{
 		"trails": {
+			Pagination:           &meilisearch.Pagination{MaxTotalHits: 1_000},
 			SearchableAttributes: []string{"author_name", "name", "description", "location", "tags"},
+			// Documents indexed before elevation_dem existed lack the key, so
+			// only `elevation_dem = true` selects reliably.
 			FilterableAttributes: []string{
 				"id", "_geo", "author", "category_id", "subcategory_id",
 				"is_federated", "completed", "date", "difficulty", "distance",
-				"elevation_gain", "elevation_loss", "likes", "public", "shares",
+				"elevation_gain", "elevation_loss", "elevation_dem", "likes", "public", "shares",
 				"tags", "min_lat", "max_lat", "min_lon", "max_lon", "bounding_box_diagonal",
 			},
 			SortableAttributes: []string{

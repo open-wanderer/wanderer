@@ -1,5 +1,5 @@
-import type { TrailLike } from "$lib/models/trail_like";
-import { APIError } from "$lib/util/api_util";
+import type { TrailLike } from "#lib/models/trail_like.ts";
+import { APIError } from "#lib/util/api_util.ts";
 import { type ListResult } from "pocketbase";
 
 export async function trail_like_index(data: { trail?: string, actor?: string }, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
@@ -30,6 +30,7 @@ export async function trail_like_index(data: { trail?: string, actor?: string },
 export async function trail_like_create(like: TrailLike) {
     let r = await fetch('/api/v1/trail-like', {
         method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(like),
     })
 
@@ -46,6 +47,7 @@ export async function trail_like_create(like: TrailLike) {
 export async function trail_like_delete(like: TrailLike) {
     const r = await fetch('/api/v1/trail-like/delete', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(like)
     })
 

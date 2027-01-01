@@ -18,10 +18,12 @@ export class ListsPage {
   readonly confirmModal: Locator;
   readonly confirmModalConfirmButton: Locator;
 
+  // The search request of the last loaded overview.
+  private overviewSearch: unknown;
 
   constructor(page: Page) {
     this.page = page;
-    this.createListButton = page.getByLabel('New list');
+    this.createListButton = page.getByRole('link', { name: 'New List', exact: true });
     this.listForm = page.locator("#list-form");
 
     this.listFormAvatar = page.locator('#avatar')
@@ -54,12 +56,13 @@ export class ListsPage {
       this.page.goto('/lists', { waitUntil: 'domcontentloaded' }),
     ]);
     expect(searchResponse.status(), 'Overview search must succeed').toBe(200);
+    await expect(this.page.locator('.list-results')).toHaveAttribute('aria-busy', 'false');
     await expect(this.listItems.first().or(
       this.page.locator('#list-container').getByRole('img', {
         name: 'Empty State showing a wanderer going into the distance', exact: true,
       }),
     )).toBeVisible();
-    return searchResponse.request().postDataJSON();
+    this.overviewSearch = searchResponse.request().postDataJSON();
   }
 
   private async selectDropdownAction(action: string) {
@@ -83,7 +86,14 @@ export class ListsPage {
   ) {
     // Reuse the overview's actual filter and the browser's current cookies.
     // Poll only the search API: map/image traffic must not delay indexing checks.
-    const body = await this.loadOverview();
+    if (expected) {
+      await this.loadOverview();
+    } else {
+      // Don't show the overview while the deleted list is still indexed: its
+      // card would request an avatar that no longer exists.
+      await this.page.goto('about:blank');
+    }
+    const body = this.overviewSearch;
     const indexedList = expect.poll(async () => {
       const searchResponse = await this.page.request.post('/api/v1/search/lists', {
         data: body,
@@ -110,8 +120,13 @@ export class ListsPage {
     }
   }
 
-  async create(name: string = "Test List") {
+  async openCreateList() {
+    await this.page.getByRole('button', { name: 'Create', exact: true }).click();
     await this.createListButton.click();
+  }
+
+  async create(name: string = "Test List") {
+    await this.openCreateList();
     await this.listFormName.fill(name);
     await this.listFormAvatar.setInputFiles([
       "./tests/playwright/fixtures/avatar.webp"

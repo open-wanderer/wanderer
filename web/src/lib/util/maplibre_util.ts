@@ -1,15 +1,15 @@
-import emptyStateTrailDark from "$lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
-import emptyStateTrailLight from "$lib/assets/svgs/empty_states/empty_state_trail_light.svg";
-import { haversineDistance } from "$lib/models/gpx/utils";
-import type { Trail } from "$lib/models/trail";
-import type { Waypoint } from "$lib/models/waypoint";
-import { theme } from "$lib/stores/theme_store";
+import emptyStateTrailDark from "#lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
+import emptyStateTrailLight from "#lib/assets/svgs/empty_states/empty_state_trail_light.svg";
+import { haversineDistance } from "#lib/models/gpx/utils.ts";
+import type { Trail } from "#lib/models/trail.ts";
+import type { Waypoint } from "#lib/models/waypoint.ts";
+import { theme } from "#lib/stores/theme_store.ts";
 import * as M from "maplibre-gl";
 import { _ } from "svelte-i18n";
 import { get } from "svelte/store";
 import { handleFromRecordWithIRI } from "./activitypub_util";
 import { getFileURL } from "./file_util";
-import { formatDistance, formatElevation, formatTimeHHMM } from "./format_util";
+import { formatDistance, formatElevation, formatTimeHHMM, trailDisplayDuration } from "./format_util";
 import { icons } from "./icon_util";
 
 export class FontawesomeMarker extends M.Marker {
@@ -211,7 +211,7 @@ export function createPopupFromTrail(trail: Trail) {
     trailName.textContent = trail.name; // Set trail name safely
     textContainer.appendChild(trailName);
 
-    // Add location and difficulty, if available
+    // Add location and difficulty, if available.
     if (trail.location || trail.difficulty) {
         const detailsContainer = document.createElement("div");
         detailsContainer.className = "flex gap-x-4";
@@ -223,11 +223,12 @@ export function createPopupFromTrail(trail: Trail) {
             detailsContainer.appendChild(locationElement);
         }
 
-        const difficultyElement = document.createElement("h5");
-        difficultyElement.innerHTML = `<i class="fa fa-gauge mr-2"></i>`; // Safe static icon
-        difficultyElement.appendChild(document.createTextNode(get(_)(trail.difficulty as string))); // Safely append difficulty
-        detailsContainer.appendChild(difficultyElement);
-
+        if (trail.difficulty) {
+            const difficultyElement = document.createElement("h5");
+            difficultyElement.innerHTML = `<i class="fa fa-gauge mr-2"></i>`; // Safe static icon
+            difficultyElement.appendChild(document.createTextNode(get(_)(trail.difficulty)));
+            detailsContainer.appendChild(difficultyElement);
+        }
         textContainer.appendChild(detailsContainer);
     }
 
@@ -238,7 +239,7 @@ export function createPopupFromTrail(trail: Trail) {
 
     const stats = [
         { icon: "fa-left-right", value: formatDistance(trail.distance) },
-        { icon: "fa-clock", value: formatTimeHHMM(trail.duration) },
+        { icon: "fa-clock", value: formatTimeHHMM(trailDisplayDuration(trail)) },
         { icon: "fa-arrow-trend-up", value: formatElevation(trail.elevation_gain) },
         { icon: "fa-arrow-trend-down", value: formatElevation(trail.elevation_loss) },
     ];
@@ -278,7 +279,8 @@ export function createOverpassPopup(
     coordinates: GeoJSON.Position,
     action?: OverpassPopupAction,
 ) {
-    const tags: Record<string, string> = JSON.parse(feature.properties?.tags);
+    const rawTags = feature.properties?.tags;
+    const tags: Record<string, string> = typeof rawTags === "string" ? JSON.parse(rawTags) : rawTags ?? {};
     const name = tags.name ?? get(_)(feature.properties?.query) ?? "?"
 
     const popupContainer = document.createElement("div");

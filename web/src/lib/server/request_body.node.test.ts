@@ -25,9 +25,9 @@ it.each([
         socketClosed = once(req.socket, "close");
         req.on("data", (chunk: Buffer) => { if (!res.writableFinished) consumedBeforeResponse += chunk.length; });
         try {
-            const request = await getRequest({ request: req, base: "http://127.0.0.1", bodySizeLimit: 64 * 1024 * 1024 });
+            const request = getRequest({ request: req, base: "http://127.0.0.1", bodySizeLimit: 64 * 1024 * 1024 });
             const event = { request, url: new URL(request.url), platform: { req } } as unknown as RequestEvent;
-            await setResponse(res, await limitRequestBodies({ event, resolve }));
+            setResponse(res, await limitRequestBodies({ event, resolve }));
         } catch (cause) {
             res.writeHead(500).end(String(cause));
         }
@@ -63,25 +63,24 @@ it.each([
 });
 
 it.each([
-    ["/api/v1/trail/abcdefghijklmn0/file", "POST", uploadTrailFile],
-    ["/api/v1/list/abcdefghijklmn0/file", "POST", uploadListFile],
-    ["/api/v1/summit-log/abcdefghijklmn0/file", "POST", uploadLogFile],
-    ["/api/v1/trail/form/abcdefghijklmn0", "POST", updateTrail],
-    ["/api/v1/list/form/abcdefghijklmn0", "POST", updateList],
-    ["/api/v1/summit-log/form/abcdefghijklmn0", "POST", updateLog],
-    ["/api/v1/trail/upload", "PUT", uploadTrail],
-] as const)("rejects a native anonymous large upload without buffering it at %s", async (path, method, route) => {
-    const declaredBytes = 1024 ** 3;
+    ["/api/v1/trail/abcdefghijklmn0/file", "POST", uploadTrailFile, 1024 ** 3],
+    ["/api/v1/list/abcdefghijklmn0/file", "POST", uploadListFile, 1024 ** 3],
+    ["/api/v1/summit-log/abcdefghijklmn0/file", "POST", uploadLogFile, 1024 ** 3],
+    ["/api/v1/trail/form/abcdefghijklmn0", "POST", updateTrail, 1024 ** 3],
+    ["/api/v1/list/form/abcdefghijklmn0", "POST", updateList, 1024 ** 3],
+    ["/api/v1/summit-log/form/abcdefghijklmn0", "POST", updateLog, 1024 ** 3],
+    ["/api/v1/trail/upload", "PUT", uploadTrail, 4 * 1024 ** 2],
+] as const)("rejects a native anonymous large upload without buffering it at %s", async (path, method, route, declaredBytes) => {
     let receivedBeforeResponse = 0;
     const server = createServer(async (req, res) => {
         const receivedAtStart = req.socket.bytesRead;
         try {
-            const request = await getRequest({ request: req, base: "http://127.0.0.1", bodySizeLimit: Infinity });
+            const request = getRequest({ request: req, base: "http://127.0.0.1", bodySizeLimit: Infinity });
             const event = { request, url: new URL(request.url), platform: { req }, params: { id: "abcdefghijklmn0" }, locals: {} } as unknown as RequestEvent;
             const response = await limitRequestBodies({ event, resolve: (input) => route(input) });
             receivedBeforeResponse = req.socket.bytesRead - receivedAtStart;
             response.headers.set("Connection", "close");
-            await setResponse(res, response);
+            setResponse(res, response);
         } catch (cause) {
             if (isHttpError(cause)) res.writeHead(cause.status, { "Content-Type": "application/json" }).end(JSON.stringify(cause.body));
             else res.writeHead(500).end(String(cause));
@@ -102,7 +101,7 @@ it.each([
             });
             req.on("error", reject);
             req.setTimeout(2000, () => req.destroy(new Error("upload was read before authentication")));
-            // Keep a declared 1 GiB request open after its first small chunk.
+            // Keep a large declared request open after its first small chunk.
             // Authentication must respond before the remainder is available.
             req.write(Buffer.alloc(8 * 1024, 120));
         });

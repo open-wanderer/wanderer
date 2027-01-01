@@ -57,7 +57,7 @@ func setupAddressingTestApp(t *testing.T) *addressingFixture {
 		return fields
 	}
 
-	actors := add("activitypub_actors", append(text("iri", "inbox", "followers", "preferred_username", "domain", "private_key"),
+	actors := add("activitypub_actors", append(text("iri", "inbox", "followers", "preferred_username", "domain", "private_key", "actor_type"),
 		&core.BoolField{Name: "is_local"})...)
 	rel := func(name, collectionId string) core.Field {
 		return &core.RelationField{Name: name, CollectionId: collectionId, MaxSelect: 1}
@@ -203,7 +203,8 @@ func TestCreateActivitiesAddressObject(t *testing.T) {
 		if err := CreateCommentActivity(f.app, ctx, comment, pub.CreateType); err != nil {
 			t.Fatal(err)
 		}
-		assertAddressed(t, f.delivered(t, "trailauthor"), []string{publicIRI}, []string{trailAuthor.GetString("inbox")})
+		assertAddressed(t, f.delivered(t, "trailauthor"),
+			[]string{publicIRI, trailAuthor.GetString("iri")}, []string{trailAuthor.GetString("inbox")})
 	})
 
 	t.Run("summit log", func(t *testing.T) {

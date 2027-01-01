@@ -1,12 +1,12 @@
-import GPX from "$lib/models/gpx/gpx";
-import Track from "$lib/models/gpx/track";
-import TrackSegment from "$lib/models/gpx/track-segment";
-import { haversineDistance } from "$lib/models/gpx/utils";
-import Waypoint from "$lib/models/gpx/waypoint";
-import { type RoutingOptions, type ValhallaAnchor, type ValhallaHeightResponse, type ValhallaRouteResponse } from "$lib/models/valhalla";
-import { APIError } from "$lib/util/api_util";
-import { decodePolyline, encodePolyline } from "$lib/util/polyline_util";
-import { renderValhallaAnchorMarker, valhallaAnchorTitle } from "$lib/util/valhalla_anchor_util";
+import GPX from "#lib/models/gpx/gpx.ts";
+import Track from "#lib/models/gpx/track.ts";
+import TrackSegment from "#lib/models/gpx/track-segment.ts";
+import { haversineDistance } from "#lib/models/gpx/utils.ts";
+import Waypoint from "#lib/models/gpx/waypoint.ts";
+import { type RoutingOptions, type ValhallaAnchor, type ValhallaHeightResponse, type ValhallaRouteResponse } from "#lib/models/valhalla.ts";
+import { APIError } from "#lib/util/api_util.ts";
+import { decodePolyline, encodePolyline } from "#lib/util/polyline_util.ts";
+import { renderValhallaAnchorMarker, valhallaAnchorTitle } from "#lib/util/valhalla_anchor_util.ts";
 import { applyChangeset, diff, revertChangeset, type Changeset } from 'json-diff-ts';
 import type { LngLat } from "maplibre-gl";
 import { _ } from "svelte-i18n";
@@ -14,11 +14,27 @@ import { get } from "svelte/store";
 
 const emtpyTrack = new Track({ trkseg: [] })
 
+/**
+ * The instant a drawn route's point times count from. Only the differences between
+ * them mean anything, so they start in 1970 where nobody takes them for a recording.
+ * db/gpx reads no trail date from a track that starts in that year.
+ */
+export const PLANNED_ROUTE_START = Date.UTC(1970, 0, 1);
+
+type RouteHistoryEntry = {
+    delta: Changeset,
+    reverseDelta: Changeset,
+    anchorsBefore?: ValhallaAnchor[],
+    anchorsAfter?: ValhallaAnchor[],
+    reversesRoute?: boolean,
+    movingDurationBefore?: number,
+};
+
 class ValhallaStore {
     route: GPX = $state(new GPX({ trk: [emtpyTrack] }));
     anchors: ValhallaAnchor[] = $state([]);
-    undoStack: { delta: Changeset, reverseDelta: Changeset, anchorsBefore?: ValhallaAnchor[], anchorsAfter?: ValhallaAnchor[], reversesRoute?: boolean }[] = $state([]);
-    redoStack: { delta: Changeset, reverseDelta: Changeset, anchorsBefore?: ValhallaAnchor[], anchorsAfter?: ValhallaAnchor[], reversesRoute?: boolean }[] = $state([]);
+    undoStack: RouteHistoryEntry[] = $state([]);
+    redoStack: RouteHistoryEntry[] = $state([]);
 }
 
 export const valhallaStore = new ValhallaStore();
@@ -45,6 +61,17 @@ function pushToUndoStack(delta: Changeset, reverseDelta: Changeset) {
 }
 
 
+/**
+ * Notes the moving time that the latest edit is about to clear, so that undoing
+ * the edit can bring it back. A redone edit keeps the value it noted first.
+ */
+export function rememberMovingDuration(movingDuration: number) {
+    const entry = valhallaStore.undoStack.at(-1);
+    if (entry && entry.movingDurationBefore === undefined) {
+        entry.movingDurationBefore = movingDuration;
+    }
+}
+
 export function setRoute(newRoute: GPX, undoable: boolean = false) {
     const delta = diff(valhallaStore.route, newRoute);
     const reverseDelta = diff(newRoute, valhallaStore.route);
@@ -55,7 +82,17 @@ export function setRoute(newRoute: GPX, undoable: boolean = false) {
 
 }
 
+/**
+ * The longitude in [-180, 180). Clicks on a repeated copy of the world map lie outside that range,
+ * which the backend refuses.
+ */
+export function wrapLongitude(lon: number): number {
+    return ((((lon + 180) % 360) + 360) % 360) - 180;
+}
+
 export async function calculateRouteBetween(startLat: number, startLon: number, endLat: number, endLon: number, options: RoutingOptions) {
+    startLon = wrapLongitude(startLon);
+    endLon = wrapLongitude(endLon);
 
     let shape;
     let duration: number;
@@ -78,7 +115,7 @@ export async function calculateRouteBetween(startLat: number, startLon: number, 
             ...costingBody
         }
 
-        let r = await fetch("/api/v1/valhalla/route", { method: "POST", body: JSON.stringify(requestBody) })
+        let r = await fetch("/api/v1/valhalla/route", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(requestBody) })
 
         if (!r.ok) {
             const response = await r.json();
@@ -93,7 +130,7 @@ export async function calculateRouteBetween(startLat: number, startLon: number, 
         duration = 0;
     }
 
-    const r2 = await fetch("/api/v1/valhalla/height", { method: "POST", body: JSON.stringify({ encoded_polyline: shape }) })
+    const r2 = await fetch("/api/v1/valhalla/height", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ encoded_polyline: shape }) })
 
     if (!r2.ok) {
         const response = await r2.json();
@@ -102,9 +139,7 @@ export async function calculateRouteBetween(startLat: number, startLon: number, 
 
     const heightResponse: ValhallaHeightResponse = await r2.json()
     const points = decodePolyline(shape);
-    const startTime = new Date().getTime();
-
-    const waypoints = points.map((p, i) => new Waypoint({ $: { lat: p[1], lon: p[0] }, ele: heightResponse.height[i], time: new Date(startTime + (((duration * 1000) / points.length) * i)) }))
+    const waypoints = points.map((p, i) => new Waypoint({ $: { lat: p[1], lon: p[0] }, ele: heightResponse.height?.[i], time: new Date(PLANNED_ROUTE_START + (((duration * 1000) / points.length) * i)) }))
 
     return waypoints
 }
@@ -149,7 +184,13 @@ export function deleteFromRoute(index: number) {
     const snapshot = new GPX({ ...valhallaStore.route })
 
     snapshot.trk?.at(0)?.trkseg?.splice(index, 1);
-    snapshot.features = valhallaStore.route.getTotals();
+    // snapshot, not valhallaStore.route: the splice above already happened, so
+    // recomputing from the pre-splice route left features (including
+    // cumulativeDistance) describing geometry the route no longer has. Crop
+    // interpolation reads that array against a live flatten(), so a stale one
+    // silently places pins on the wrong points. Every other mutator in this
+    // file already recomputes from the object it just mutated.
+    snapshot.features = snapshot.getTotals();
 
     const delta = diff(valhallaStore.route, snapshot);
     const reverseDelta = diff(snapshot, valhallaStore.route)
@@ -217,10 +258,6 @@ export function resetRoute() {
     valhallaStore.anchors = []
 }
 
-export async function recalculateHeight() {
-    await valhallaStore.route.correctElevation();
-}
-
 export async function splitSegment(index: number, pos: LngLat) {
     let seg = valhallaStore.route.trk?.at(0)?.trkseg?.at(index);
     if (!seg || !seg.trkpt) {
@@ -250,7 +287,7 @@ export async function splitSegment(index: number, pos: LngLat) {
 }
 
 export function normalizeRouteTime() {
-    let currentTime = new Date();
+    let currentTime = new Date(PLANNED_ROUTE_START);
 
     for (const seg of valhallaStore.route.trk?.at(0)?.trkseg ?? []) {
 
@@ -260,7 +297,9 @@ export function normalizeRouteTime() {
         const baseTime = seg.trkpt[0].time?.getTime() ?? 0;
         for (let i = 0; i < seg.trkpt.length; i++) {
             const wp = seg.trkpt![i];
-            const offset = (wp.time?.getTime() ?? 0) - baseTime;
+            // A reversed leg counts down. Its times still have to run forwards, or
+            // they cancel out the legs after it and reach back before the start.
+            const offset = Math.abs((wp.time?.getTime() ?? 0) - baseTime);
             const adjustedTime = new Date(currentTime.getTime() + offset);
 
             wp.time = adjustedTime

@@ -2,7 +2,9 @@ package routes
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 
 	"pocketbase/plugins/importer"
 	"pocketbase/pluginsystem"
+	"pocketbase/services/pluginhost"
 	"pocketbase/services/trailmerge"
 	"pocketbase/util"
 )
@@ -21,6 +24,9 @@ const (
 	defaultPluginSyncBatchLimit                = 50
 	defaultPluginSyncMaxBatches                = 100
 	defaultPluginProviderCategoryBackfillLimit = 10
+	pluginSyncFailedDetailRetryLimit           = 3
+	pluginSyncDetailRecoveryAdmissionTimeout   = 30 * time.Second
+	pluginSyncTimeoutMessage                   = "the sync reached its time limit and was stopped"
 )
 
 var syncCapabilityDescriptors = []syncCapabilityDescriptor{
@@ -108,26 +114,46 @@ func PluginSystemSyncConfigured(ctx context.Context, app core.App, client meilis
 			return err
 		}
 		app.Logger().Info("plugin sync found enabled instances", "plugin", plugin.Manifest.ID, "count", len(instances))
-		for _, instance := range instances {
-			if err := ctx.Err(); err != nil {
+		if err := syncPluginInstancesOneByOne(ctx, app, client, plugin, instances); err != nil {
+			if ctx.Err() != nil {
 				return err
 			}
-			if shouldSkipPluginInstance(instance) {
-				app.Logger().Info("plugin sync skipping instance due to retry delay", "plugin", plugin.Manifest.ID, "instance", instance.Id, "retry_not_before", instance.GetString("retry_not_before"))
-				continue
-			}
-			app.Logger().Info("plugin instance sync started", "plugin", plugin.Manifest.ID, "instance", instance.Id)
-			result, err := syncPluginInstance(ctx, app, client, plugin, instance)
-			if err != nil {
-				app.Logger().Warn("plugin instance sync failed", "plugin", plugin.Manifest.ID, "instance", instance.Id, "error", err)
-				syncErr = err
-				continue
-			}
-			app.Logger().Info("plugin instance sync completed", "plugin", result.PluginID, "instance", instance.Id, "imported", result.Imported, "skipped", result.Skipped)
+			syncErr = err
 		}
 	}
 	app.Logger().Info("plugin sync cron completed")
 	return syncErr
+}
+
+// syncPluginInstancesOneByOne is the cron's loop over one plugin's instances.
+// It returns the last sync error, or the context's error once it is cancelled.
+func syncPluginInstancesOneByOne(ctx context.Context, app core.App, client meilisearch.ServiceManager, plugin pluginsystem.LocalPlugin, instances []*core.Record) error {
+	var syncErr error
+	for _, instance := range instances {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		result, skipped, err := syncPluginInstanceLocked(ctx, app, client, plugin, instance.Id)
+		if skipped || errors.Is(err, errPluginInstanceSwitchedOff) {
+			app.Logger().Info("plugin sync skipping instance that is syncing, switched off, deleted or waiting for its retry time", "plugin", plugin.Manifest.ID, "instance", instance.Id)
+			continue
+		}
+		if err != nil {
+			app.Logger().Warn("plugin instance sync failed", "plugin", plugin.Manifest.ID, "instance", instance.Id, "error", err)
+			syncErr = err
+			continue
+		}
+		app.Logger().Info("plugin instance sync completed", "plugin", result.PluginID, "instance", instance.Id, "imported", result.Imported, "skipped", result.Skipped)
+	}
+	return syncErr
+}
+
+// ResetInterruptedPluginSyncs clears the "syncing" status a restart left on
+// instances whose sync it cut off, so they do not show as syncing until their
+// next sync.
+func ResetInterruptedPluginSyncs(app core.App) error {
+	_, err := app.DB().NewQuery("UPDATE plugin_instances SET status = 'configured' WHERE status = 'syncing'").Execute()
+	return err
 }
 
 func pluginInstances(app core.App, pluginID string) ([]*core.Record, error) {
@@ -141,10 +167,85 @@ func pluginInstances(app core.App, pluginID string) ([]*core.Record, error) {
 	)
 }
 
+// runPluginInstanceSync is syncPluginInstance. Tests replace it to check the
+// status handling around a sync without a plugin runtime.
+var runPluginInstanceSync = syncPluginInstance
+
+// pluginRuntimeFor picks the runtime for a plugin. Tests replace it to run
+// syncPluginInstance without a worker process.
+var pluginRuntimeFor = func(plugin pluginsystem.LocalPlugin) (pluginsystem.Runtime, error) {
+	return pluginsystem.NewRuntimeRegistry().RuntimeFor(plugin)
+}
+
+// syncPluginInstanceLocked keeps the cron from overlapping another sync and
+// from taking the worker that manual syncs leave free. skipped also covers a
+// held instance lock; see syncFreshPluginInstance.
+func syncPluginInstanceLocked(ctx context.Context, app core.App, client meilisearch.ServiceManager, plugin pluginsystem.LocalPlugin, instanceID string) (*pluginSystemSyncResult, bool, error) {
+	release, acquired, err := pluginSyncs.startScheduled(ctx, instanceID)
+	if err != nil {
+		return nil, false, err
+	}
+	if !acquired {
+		return nil, true, nil
+	}
+	defer release()
+	return syncFreshPluginInstance(ctx, app, client, plugin, instanceID)
+}
+
+// syncFreshPluginInstance re-reads the instance before syncing it, since the
+// caller's copy may predate a change the user or another sync made. skipped is
+// true when the instance is gone, switched off or waiting for its retry time.
+// A panic during the sync becomes an error on the instance instead of taking
+// the server down.
+func syncFreshPluginInstance(ctx context.Context, app core.App, client meilisearch.ServiceManager, plugin pluginsystem.LocalPlugin, instanceID string) (result *pluginSystemSyncResult, skipped bool, err error) {
+	instance, err := app.FindRecordById("plugin_instances", instanceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if !instance.GetBool("enabled") || shouldSkipPluginInstance(instance) {
+		return nil, true, nil
+	}
+	app.Logger().Info("plugin instance sync started", "plugin", plugin.Manifest.ID, "instance", instanceID)
+	defer func() {
+		// The panic value and stack can hold plugin data, so neither is logged.
+		if recover() != nil {
+			app.Logger().Error("plugin instance sync panicked", "plugin", plugin.Manifest.ID, "instance", instanceID)
+			setPluginInstanceStatus(app, instance, "error", "internal_error", "the sync stopped on an internal error")
+			result, skipped, err = nil, false, errors.New("plugin sync panicked")
+		}
+	}()
+	result, err = runPluginInstanceSync(ctx, app, client, plugin, instance)
+	return result, false, err
+}
+
 // syncPluginInstance prepares one plugin instance for import: it resolves the
 // actor, creates the runtime, decrypts/refreshes auth, and dispatches every
 // enabled sync capability.
 func syncPluginInstance(ctx context.Context, app core.App, client meilisearch.ServiceManager, plugin pluginsystem.LocalPlugin, instance *core.Record) (*pluginSystemSyncResult, error) {
+	previousStatus := instance.GetString("status")
+	defer func() {
+		err := app.RunInTransaction(func(txApp core.App) error {
+			fresh, err := txApp.FindRecordById("plugin_instances", instance.Id)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if fresh.GetBool("enabled") || fresh.GetString("status") != "syncing" {
+				return nil
+			}
+			// A switch-off can leave the sync's temporary status on the record.
+			fresh.Set("status", previousStatus)
+			return txApp.Save(fresh)
+		})
+		if err != nil {
+			app.Logger().Warn("failed to restore plugin instance status", "instance", instance.Id, "error", err)
+		}
+	}()
 	actor, err := app.FindFirstRecordByData("activitypub_actors", "user", instance.GetString("user"))
 	if err != nil {
 		setPluginInstanceStatus(app, instance, "error", "invalid_request", "activitypub actor not found")
@@ -158,15 +259,18 @@ func syncPluginInstance(ctx context.Context, app core.App, client meilisearch.Se
 	}
 	auth, err = pluginsystem.RefreshOAuthAuthIfNeeded(ctx, app, plugin, instance, auth)
 	if err != nil {
-		setPluginInstanceStatus(app, instance, "needs_reauth", "auth_failed", err.Error())
+		// A changed connection already has the status the user's change gave it.
+		if !errors.Is(err, pluginsystem.ErrOAuthConnectionChanged) {
+			setPluginInstanceStatus(app, instance, "needs_reauth", "auth_failed", err.Error())
+		}
 		return nil, err
 	}
-	config := effectivePluginConfig(app, plugin.Manifest.ID, instance)
-	pluginConfig := pluginRuntimeConfig(config)
-	hostConfig := pluginHostConfig(config)
+	config := pluginhost.EffectiveConfig(app, plugin.Manifest.ID, instance)
+	pluginConfig := pluginhost.RuntimeConfig(config)
+	hostConfig := pluginhost.HostConfig(config)
 	defaultPublic := userDefaultPublic(app, instance.GetString("user"))
 	createSummitLog := boolOption(hostConfig, "createSummitLogForCompleted", true)
-	runtime, err := pluginsystem.NewRuntimeRegistry().RuntimeFor(plugin)
+	runtime, err := pluginRuntimeFor(plugin)
 	if err != nil {
 		setPluginInstanceStatusForError(app, instance, err)
 		return nil, err
@@ -174,18 +278,16 @@ func syncPluginInstance(ctx context.Context, app core.App, client meilisearch.Se
 	sessions := &pluginSyncRuntimeSession{
 		runtime: runtime,
 		plugin:  plugin,
-		policy:  pluginInstancePolicy(plugin, config).WithHostAuth(auth),
+		policy:  pluginhost.InstancePolicy(plugin, config).WithHostAuth(auth),
 	}
 	if err := sessions.open(ctx); err != nil {
-		setPluginInstanceStatusForError(app, instance, err)
-		return nil, err
+		return nil, setPluginInstanceStatusAfterSyncError(ctx, app, instance, err)
 	}
 	defer func() {
-		_ = sessions.close(context.Background())
+		_ = sessions.close(ctx)
 	}()
 
-	instance.Set("status", "syncing")
-	if err := app.Save(instance); err != nil {
+	if err := savePluginInstanceSyncState(app, instance, map[string]any{"status": "syncing"}); err != nil {
 		return nil, err
 	}
 
@@ -213,21 +315,35 @@ func syncPluginInstance(ctx context.Context, app core.App, client meilisearch.Se
 		}
 		app.Logger().Info("plugin capability sync started", "plugin", plugin.Manifest.ID, "instance", instance.Id, "capability", capability.Name, "version", capability.Version, "export", capability.Export)
 		capResult, err := syncPluginCapability(ctx, app, client, sessions, plugin, capability, detailCapability, instance, actor, auth, pluginConfig, hostConfig, defaultPublic, createSummitLog)
-		if err != nil {
-			setPluginInstanceStatusForError(app, instance, err)
+		if errors.Is(err, errPluginInstanceSwitchedOff) {
+			// Keep an explicit user status; the deferred cleanup clears syncing.
 			return nil, err
+		}
+		if err != nil {
+			return nil, setPluginInstanceStatusAfterSyncError(ctx, app, instance, err)
 		}
 		app.Logger().Info("plugin capability sync completed", "plugin", plugin.Manifest.ID, "instance", instance.Id, "capability", capability.Name, "imported", capResult.Imported, "skipped", capResult.Skipped)
 		result.Imported += capResult.Imported
 		result.Skipped += capResult.Skipped
 	}
 
-	instance.Set("state", map[string]any{})
-	instance.Set("last_sync_at", time.Now())
-	instance.Set("last_error", map[string]any{})
-	instance.Set("retry_not_before", "")
-	instance.Set("status", "configured")
-	if err := app.Save(instance); err != nil {
+	if len(sessions.missingImports) != 0 {
+		err := setPluginInstanceStatusAfterSyncError(ctx, app, instance, errPluginSyncIncomplete)
+		if errors.Is(err, errPluginSyncIncomplete) {
+			return result, err
+		}
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, setPluginInstanceStatusAfterSyncError(ctx, app, instance, err)
+	}
+	if err := savePluginInstanceSyncState(app, instance, map[string]any{
+		"state":            map[string]any{},
+		"last_sync_at":     time.Now(),
+		"last_error":       map[string]any{},
+		"retry_not_before": "",
+		"status":           "configured",
+	}); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -244,25 +360,104 @@ type capabilitySyncResult struct {
 	Skipped  int
 }
 
+type pluginSyncSourceKey struct {
+	provider   string
+	externalID string
+}
+
 type pluginSyncRuntimeSession struct {
-	runtime pluginsystem.Runtime
-	plugin  pluginsystem.LocalPlugin
-	policy  pluginsystem.RequestPolicyContext
-	session pluginsystem.RuntimeSession
+	runtime        pluginsystem.Runtime
+	plugin         pluginsystem.LocalPlugin
+	policy         pluginsystem.RequestPolicyContext
+	session        pluginsystem.RuntimeSession
+	openGeneration uint64
+
+	// These span all pages and capabilities, not a single worker's lifetime.
+	failedDetailRetries int
+	missingImports      map[pluginSyncSourceKey]struct{}
+
+	// Keep the last failure for lazy worker re-admission even if its source is no longer missing.
+	lastMissedFatalDetail pluginsystem.TrailImportSource
 }
 
 func (s *pluginSyncRuntimeSession) open(ctx context.Context) error {
+	ctx = pluginsystem.WithWorkerSlotAcquireTimeout(ctx, 5*time.Minute)
 	session, err := s.runtime.OpenSession(ctx, s.plugin, s.policy)
 	if err != nil {
 		return err
 	}
 	s.session = session
+	s.openGeneration++
 	return nil
 }
 
+func (s *pluginSyncRuntimeSession) ensureOpen(ctx context.Context) error {
+	if s.session == nil {
+		return s.open(ctx)
+	}
+	if renewable, ok := s.session.(pluginsystem.RuntimeSessionRenewal); ok {
+		if err := renewable.Renew(ctx); err != nil {
+			if errors.Is(err, pluginsystem.ErrRuntimeSessionRecycleRequired) || pluginsystem.IsRuntimeSessionFatalError(err) {
+				return s.reopen(ctx)
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *pluginSyncRuntimeSession) ensureOpenWhileEnabled(ctx context.Context, app core.App, instanceID string) error {
+	if s.session == nil && s.lastMissedFatalDetail.ExternalID != "" {
+		// Only replace the failed worker when another export needs it.
+		return s.reopenAfterFatalDetail(ctx, app, instanceID, s.lastMissedFatalDetail)
+	}
+	generation := s.openGeneration
+	if err := s.ensureOpen(ctx); err != nil {
+		return err
+	}
+	// Re-admission can wait minutes. Recheck only after a successful session
+	// replacement, before exporting with the credentials captured by this sync.
+	if s.openGeneration != generation && pluginInstanceSwitchedOff(app, instanceID) {
+		return errPluginInstanceSwitchedOff
+	}
+	return ctx.Err()
+}
+
 func (s *pluginSyncRuntimeSession) reopen(ctx context.Context) error {
-	_ = s.close(context.Background())
+	_ = s.close(ctx)
 	return s.open(ctx)
+}
+
+func (s *pluginSyncRuntimeSession) reopenAfterFatalDetail(ctx context.Context, app core.App, instanceID string, source pluginsystem.TrailImportSource) error {
+	if ctx.Err() != nil {
+		return errPluginSyncIncomplete
+	}
+	if pluginInstanceSwitchedOff(app, instanceID) {
+		return errPluginInstanceSwitchedOff
+	}
+	// The new recovery path must not hold a manual sync slot for the regular
+	// five-minute admission window. Exports still use the parent context.
+	admissionCtx, cancel := context.WithTimeout(ctx, pluginSyncDetailRecoveryAdmissionTimeout)
+	defer cancel()
+	openErr := s.reopen(admissionCtx)
+	// Check even on admission failure so a switch-off is not reported as a
+	// partial sync. As on the regular path, transient lookup errors are ignored.
+	if pluginInstanceSwitchedOff(app, instanceID) {
+		return errPluginInstanceSwitchedOff
+	}
+	if ctx.Err() != nil {
+		return errPluginSyncIncomplete
+	}
+	if openErr != nil {
+		reason := "worker_open_failed"
+		if errors.Is(openErr, context.DeadlineExceeded) {
+			reason = "worker_admission_timeout"
+		}
+		app.Logger().Warn("could not open replacement worker after plugin detail failure",
+			"plugin", s.plugin.Manifest.ID, "instance", instanceID, "provider", source.Provider, "external_id", source.ExternalID, "reason", reason)
+		return errPluginSyncIncomplete
+	}
+	return nil
 }
 
 func (s *pluginSyncRuntimeSession) close(ctx context.Context) error {
@@ -288,6 +483,9 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 		providerCategoryBackfillsRemaining = defaultPluginProviderCategoryBackfillLimit
 	}
 	for batch := 0; hasMore && batch < defaultPluginSyncMaxBatches; batch++ {
+		if err := sessions.ensureOpenWhileEnabled(ctx, app, instance.Id); err != nil {
+			return nil, err
+		}
 		input := pluginSystemListInput{
 			Instance: pluginsystem.InstanceRef{
 				ID:       instance.Id,
@@ -302,7 +500,18 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 		if err != nil {
 			return nil, err
 		}
-		outputBytes, err := sessions.session.Call(ctx, capability.Export, inputBytes)
+		outputBytes, err := sessions.session.Call(ctx, capability.Export, inputBytes, pluginsystem.RuntimeCallOptions{MaxHostRequests: pluginsystem.ListMaxHostRequestsPerCall})
+		if err != nil && pluginsystem.IsRuntimeSessionFatalError(err) && ctx.Err() == nil {
+			// An idle timeout or worker failure can still race with ensureOpen.
+			// Retry the list once with the same host-owned page cursor.
+			if reopenErr := sessions.reopen(ctx); reopenErr != nil {
+				return nil, reopenErr
+			}
+			if pluginInstanceSwitchedOff(app, instance.Id) {
+				return nil, errPluginInstanceSwitchedOff
+			}
+			outputBytes, err = sessions.session.Call(ctx, capability.Export, inputBytes, pluginsystem.RuntimeCallOptions{MaxHostRequests: pluginsystem.ListMaxHostRequestsPerCall})
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -315,6 +524,9 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 		}
 		if len(output.Items) > limits.MaxItems {
 			return nil, pluginsystem.SyncItemLimitError{Returned: len(output.Items), MaxItems: limits.MaxItems}
+		}
+		if pluginInstanceSwitchedOff(app, instance.Id) {
+			return nil, errPluginInstanceSwitchedOff
 		}
 		app.Logger().Info("plugin capability batch returned items", "plugin", plugin.Manifest.ID, "instance", instance.Id, "capability", capability.Name, "batch", batch, "items", len(output.Items), "has_more", output.HasMore)
 
@@ -346,11 +558,24 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 			}
 		}
 
+		// The lookup predates this batch's imports. Remember their identities so
+		// a later duplicate detail failure doesn't count as a missing import.
+		confirmedInBatch := map[pluginSyncSourceKey]struct{}{}
 		for _, summary := range summaries {
 			if summary.Source.ExternalID == "" {
 				continue
 			}
+			// A batch can take minutes, so check again before each item's calls.
+			// A sync that reaches its time limit stops here, between trails.
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if pluginInstanceSwitchedOff(app, instance.Id) {
+				return nil, errPluginInstanceSwitchedOff
+			}
+			summaryKey := pluginSyncSourceKey{provider: summary.Source.Provider, externalID: summary.Source.ExternalID}
 			if existingIDsByProvider[summary.Source.Provider][summary.Source.ExternalID] {
+				delete(sessions.missingImports, summaryKey)
 				result.Skipped++
 				if providerCategoryBackfillsRemaining > 0 {
 					ref := providerCategoryBackfillCandidatesByProvider[summary.Source.Provider][summary.Source.ExternalID]
@@ -364,18 +589,69 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 				}
 				continue
 			}
+			if err := sessions.ensureOpenWhileEnabled(ctx, app, instance.Id); err != nil {
+				return nil, err
+			}
 			item, err := pluginDetail(ctx, sessions.session, plugin, detailCapability, instance, auth, pluginConfig, summary)
+			fatal := pluginsystem.IsRuntimeSessionFatalError(err)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				if fatal {
+					return nil, errPluginSyncIncomplete
+				}
+				return nil, ctxErr
+			}
+			if fatal {
+				retryAllowed := sessions.failedDetailRetries < pluginSyncFailedDetailRetryLimit
+				if retryAllowed {
+					if reopenErr := sessions.reopenAfterFatalDetail(ctx, app, instance.Id, summary.Source); reopenErr != nil {
+						return nil, reopenErr
+					}
+					item, err = pluginDetail(ctx, sessions.session, plugin, detailCapability, instance, auth, pluginConfig, summary)
+					if pluginInstanceSwitchedOff(app, instance.Id) {
+						return nil, errPluginInstanceSwitchedOff
+					}
+					if ctx.Err() != nil {
+						return nil, errPluginSyncIncomplete
+					}
+					if err != nil {
+						sessions.failedDetailRetries++
+					} else {
+						app.Logger().Warn("plugin detail recovered after worker failure", "plugin", plugin.Manifest.ID, "instance", instance.Id,
+							"capability", capability.Name, "provider", summary.Source.Provider, "external_id", summary.Source.ExternalID, "reason", "worker_fatal_recovered")
+					}
+				}
+				if err != nil {
+					sessions.lastMissedFatalDetail = summary.Source
+					if _, confirmed := confirmedInBatch[summaryKey]; !confirmed {
+						if sessions.missingImports == nil {
+							sessions.missingImports = make(map[pluginSyncSourceKey]struct{})
+						}
+						sessions.missingImports[summaryKey] = struct{}{}
+					}
+					fatal = pluginsystem.IsRuntimeSessionFatalError(err)
+					reason := "retry_budget_exhausted"
+					if retryAllowed {
+						reason = "retry_detail_failed"
+						if fatal {
+							reason = "retry_worker_fatal"
+						}
+					}
+					if fatal {
+						_ = sessions.close(ctx)
+					}
+					result.Skipped++
+					app.Logger().Warn("skipping plugin item after worker failure", "plugin", plugin.Manifest.ID, "instance", instance.Id,
+						"capability", capability.Name, "provider", summary.Source.Provider, "external_id", summary.Source.ExternalID, "reason", reason)
+					continue
+				}
+			}
 			if err != nil {
 				result.Skipped++
 				app.Logger().Warn("skipping plugin item after detail fetch failed", "plugin", plugin.Manifest.ID, "instance", instance.Id, "capability", capability.Name, "provider", summary.Source.Provider, "external_id", summary.Source.ExternalID, "error", err)
-				if pluginsystem.IsRuntimeSessionFatalError(err) {
-					if reopenErr := sessions.reopen(ctx); reopenErr != nil {
-						return nil, reopenErr
-					}
-				}
 				continue
 			}
 			applyHostPolicy(&item, hostConfig)
+			movePhotosToWaypoints(app, &item, categoryMapping(hostConfig))
 			imported, err := importer.ImportTrail(ctx, app, item, importer.Options{
 				UserID:                      instance.GetString("user"),
 				ActorID:                     actor.Id,
@@ -387,7 +663,20 @@ func syncPluginCapability(ctx context.Context, app core.App, client meilisearch.
 				Auth:                        auth,
 			})
 			if err != nil {
+				// Unusable track content skips only this item. Nothing was saved, so
+				// the next sync tries it again. App failures abort the sync.
+				if errors.Is(err, importer.ErrUnusableTrack) {
+					result.Skipped++
+					app.Logger().Warn("skipping plugin item with unusable track", "plugin", plugin.Manifest.ID, "instance", instance.Id, "capability", capability.Name, "provider", item.Source.Provider, "external_id", item.Source.ExternalID, "error", err)
+					continue
+				}
 				return nil, err
+			}
+			if imported.Created || imported.Skipped {
+				// ImportTrail saves or deduplicates the detail source, not the summary source.
+				itemKey := pluginSyncSourceKey{provider: item.Source.Provider, externalID: item.Source.ExternalID}
+				delete(sessions.missingImports, itemKey)
+				confirmedInBatch[itemKey] = struct{}{}
 			}
 			if imported.Created {
 				result.Imported++
@@ -445,7 +734,13 @@ func backfillProviderCategoryDuringSync(ctx context.Context, app core.App, sessi
 		return false, nil
 	}
 
+	if err := sessions.ensureOpenWhileEnabled(ctx, app, instance.Id); err != nil {
+		return false, err
+	}
 	item, err := pluginDetail(ctx, sessions.session, plugin, detailCapability, instance, auth, pluginConfig, summary)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return true, ctxErr
+	}
 	if err != nil {
 		app.Logger().Warn("skipping provider category backfill after detail fetch failed", "plugin", plugin.Manifest.ID, "instance", instance.Id, "provider", summary.Source.Provider, "external_id", summary.Source.ExternalID, "error", err)
 		if pluginsystem.IsRuntimeSessionFatalError(err) {
@@ -478,7 +773,7 @@ func pluginDetail(ctx context.Context, session pluginsystem.RuntimeSession, plug
 	if err != nil {
 		return pluginsystem.TrailImport{}, err
 	}
-	outputBytes, err := session.Call(ctx, capability.Export, inputBytes)
+	outputBytes, err := session.Call(ctx, capability.Export, inputBytes, pluginsystem.RuntimeCallOptions{MaxHostRequests: pluginsystem.DetailMaxHostRequestsPerCall})
 	if err != nil {
 		return pluginsystem.TrailImport{}, err
 	}
@@ -510,33 +805,127 @@ func pluginHasAnySyncCapability(plugin pluginsystem.LocalPlugin) bool {
 	return false
 }
 
+var (
+	errPluginInstanceSwitchedOff = errors.New("plugin instance was switched off or deleted during the sync")
+	// The recovery path returns this candidate outcome until the sync checks
+	// the deadline and the instance's activity in the status transaction.
+	errPluginSyncIncomplete = errors.New("some trails could not be imported; the next sync can retry them")
+)
+
+// pluginInstanceSwitchedOff reports whether the user switched the instance off
+// or deleted it since the sync started. A failed lookup for any other reason
+// lets the sync go on.
+func pluginInstanceSwitchedOff(app core.App, instanceID string) bool {
+	fresh, err := app.FindRecordById("plugin_instances", instanceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true
+	}
+	return err == nil && !fresh.GetBool("enabled")
+}
+
+// savePluginInstanceSyncState writes the fields a sync owns onto a fresh copy
+// of the instance. A sync can run for many minutes, and saving the copy it
+// started with would write back every other field too, undoing changes the
+// user made in the meantime, such as switching the plugin off or disconnecting
+// it. When the user has switched the plugin off, their status is kept.
+func savePluginInstanceSyncState(app core.App, instance *core.Record, fields map[string]any) error {
+	fresh, err := app.FindRecordById("plugin_instances", instance.Id)
+	if err != nil {
+		return err
+	}
+	for key, value := range fields {
+		if key == "status" && !fresh.GetBool("enabled") {
+			continue
+		}
+		fresh.Set(key, value)
+	}
+	return app.Save(fresh)
+}
+
 func setPluginInstanceStatus(app core.App, instance *core.Record, status string, code string, message string) {
-	instance.Set("status", status)
-	instance.Set("last_error", map[string]any{
-		"code":    code,
-		"message": message,
+	err := savePluginInstanceSyncState(app, instance, map[string]any{
+		"status":     status,
+		"last_error": map[string]any{"code": code, "message": message},
 	})
-	if err := app.Save(instance); err != nil {
+	if err != nil {
 		app.Logger().Warn("failed to update plugin instance status", "instance", instance.Id, "error", err)
 	}
 }
 
 func setPluginInstanceStatusForError(app core.App, instance *core.Record, err error) {
 	update := pluginsystem.InstanceStatusForError(err, time.Now())
-
-	instance.Set("status", update.Status)
-	instance.Set("last_error", map[string]any{
-		"code":    update.Code,
-		"message": update.Message,
-	})
-	if update.RetryNotBefore != nil {
-		instance.Set("retry_not_before", *update.RetryNotBefore)
-	} else {
-		instance.Set("retry_not_before", "")
+	fields := map[string]any{
+		"status":           update.Status,
+		"last_error":       map[string]any{"code": update.Code, "message": update.Message},
+		"retry_not_before": "",
 	}
-	if saveErr := app.Save(instance); saveErr != nil {
+	if update.RetryNotBefore != nil {
+		fields["retry_not_before"] = *update.RetryNotBefore
+	}
+	if saveErr := savePluginInstanceSyncState(app, instance, fields); saveErr != nil {
 		app.Logger().Warn("failed to update plugin instance status", "instance", instance.Id, "error", saveErr)
 	}
+}
+
+// setPluginInstanceStatusAfterSyncError checks the sync deadline itself rather
+// than mistaking a worker's own timeout for the sync time limit.
+func setPluginInstanceStatusAfterSyncError(ctx context.Context, app core.App, instance *core.Record, err error) error {
+	if errors.Is(err, errPluginSyncIncomplete) {
+		return saveIncompletePluginSync(ctx, app, instance.Id)
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		if errors.Is(ctxErr, context.DeadlineExceeded) {
+			setPluginInstanceStatus(app, instance, "configured", "sync_timeout", pluginSyncTimeoutMessage)
+			return ctxErr
+		}
+		err = ctxErr
+	}
+	setPluginInstanceStatusForError(app, instance, err)
+	return err
+}
+
+// The new recovery outcome must not update a switched-off instance. Keep the
+// check and the whole-record Save in one transaction, and choose the outcome
+// after admission to that transaction so an expired sync cannot look partial.
+func saveIncompletePluginSync(ctx context.Context, app core.App, instanceID string) error {
+	outcome := errPluginSyncIncomplete
+	err := app.RunInTransaction(func(txApp core.App) error {
+		fresh, err := txApp.FindRecordById("plugin_instances", instanceID)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !fresh.GetBool("enabled")) {
+			return errPluginInstanceSwitchedOff
+		}
+		if err != nil {
+			return err
+		}
+
+		status, code, message := "configured", "sync_incomplete", outcome.Error()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			outcome = ctxErr
+			if errors.Is(ctxErr, context.DeadlineExceeded) {
+				code, message = "sync_timeout", pluginSyncTimeoutMessage
+			} else {
+				update := pluginsystem.InstanceStatusForError(ctxErr, time.Now())
+				status, code, message = update.Status, update.Code, update.Message
+				fresh.Set("retry_not_before", "")
+			}
+		}
+		fresh.Set("status", status)
+		fresh.Set("last_error", map[string]any{"code": code, "message": message})
+		return txApp.Save(fresh)
+	})
+	if errors.Is(err, errPluginInstanceSwitchedOff) {
+		return errPluginInstanceSwitchedOff
+	}
+	if err != nil {
+		// Errors from storage/hooks are not a new source of sync diagnostics.
+		const message = "failed to save plugin detail recovery outcome"
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			app.Logger().Warn(message, "instance", instanceID)
+			return ctxErr
+		}
+		return errors.New(message)
+	}
+	return outcome
 }
 
 func applyHostPolicy(item *pluginsystem.TrailImport, config map[string]any) {

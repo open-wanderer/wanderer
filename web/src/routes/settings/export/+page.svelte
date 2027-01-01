@@ -1,17 +1,17 @@
 <script lang="ts">
-    import emptyStateUploadDark from "$lib/assets/svgs/empty_states/empty_state_upload_dark.svg";
-    import emptyStateUploadLight from "$lib/assets/svgs/empty_states/empty_state_upload_light.svg";
-    import Button from "$lib/components/base/button.svelte";
-    import { } from "$lib/components/settings/upload_dialog.svelte";
-    import TrailExportModal from "$lib/components/trail/trail_export_modal.svelte";
-    import { theme } from "$lib/stores/theme_store";
-    import { show_toast } from "$lib/stores/toast_store.svelte";
-    import { fetchGPX, trails_index, trails_upload } from "$lib/stores/trail_store";
-    import { processUploadQueue, uploadStore, type Upload } from "$lib/stores/upload_store.svelte";
-    import { currentUser } from "$lib/stores/user_store";
-    import { getFileURL, saveAs } from "$lib/util/file_util";
-    import { trail2gpx } from "$lib/util/gpx_util";
-    import { gpx } from "$lib/vendor/toGeoJSON/toGeoJSON";
+    import emptyStateUploadDark from "#lib/assets/svgs/empty_states/empty_state_upload_dark.svg";
+    import emptyStateUploadLight from "#lib/assets/svgs/empty_states/empty_state_upload_light.svg";
+    import Button from "#lib/components/base/button.svelte";
+    import TrailExportModal from "#lib/components/trail/trail_export_modal.svelte";
+    import { theme } from "#lib/stores/theme_store.ts";
+    import { show_toast } from "#lib/stores/toast_store.svelte.ts";
+    import { fetchGPX, trails_upload } from "#lib/stores/trail_store.ts";
+    import { processUploadQueue, enqueueUpload, type Upload } from "#lib/stores/upload_store.svelte.ts";
+    import { ownedTrailExportPages } from "#lib/stores/trail_export_store.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
+    import { getFileURL, saveAs } from "#lib/util/file_util.ts";
+    import { trail2gpx } from "#lib/util/gpx_util.ts";
+    import { gpx } from "#lib/vendor/toGeoJSON/toGeoJSON.js";
     import JSZip from "jszip";
     import { onMount } from "svelte";
     import { _ } from "svelte-i18n";
@@ -54,9 +54,9 @@
                 file: files[i],
                 progress: 0,
                 status: "enqueued",
-                function: trails_upload
+                function: trails_upload,
             };
-            uploadStore.enqueuedUploads.push(u);
+            enqueueUpload(u);
         }
 
         await processUploadQueue();
@@ -68,10 +68,11 @@
         summitLog: boolean;
     }) {
         try {
-            const trails = await trails_index(-1);
+            if (!$currentUser?.actor) throw new Error("Unauthenticated");
 
             const zip = new JSZip();
 
+            for await (const trails of ownedTrailExportPages($currentUser.actor, exportSettings.photos)) {
             for (const trail of trails) {
                 const gpxData: string = await fetchGPX(trail);
                 if (!trail.expand) {
@@ -115,6 +116,8 @@
                         summitLogString,
                     );
                 }
+            }
+
             }
 
             const blob = await zip.generateAsync({ type: "blob" });

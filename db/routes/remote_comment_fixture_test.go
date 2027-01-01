@@ -19,6 +19,10 @@ func newRemoteCommentFixture(t *testing.T) *remoteCommentFixture {
 	t.Helper()
 	t.Setenv("ORIGIN", "https://example.com")
 	base := newRemoteSyncFixture(t)
+	base.trails.ViewRule = types.Pointer("public = true")
+	if err := base.app.Save(base.trails); err != nil {
+		t.Fatal(err)
+	}
 	base.actors.Fields.Add(&core.TextField{Name: "preferred_username"}, &core.TextField{Name: "username"}, &core.TextField{Name: "inbox"})
 	if err := base.app.Save(base.actors); err != nil {
 		t.Fatal(err)

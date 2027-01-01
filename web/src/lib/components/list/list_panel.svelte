@@ -1,35 +1,36 @@
 <script lang="ts">
-    import { sanitizeHTML } from "$lib/util/sanitize_html";
-    import emptyStateTrailDark from "$lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
-    import emptyStateTrailLight from "$lib/assets/svgs/empty_states/empty_state_trail_light.svg";
-    import type { List } from "$lib/models/list";
-    import type { Trail } from "$lib/models/trail";
-    import { theme } from "$lib/stores/theme_store";
-    import { currentUser } from "$lib/stores/user_store";
-    import { getFileURL } from "$lib/util/file_util";
+    import { sanitizeHTML } from "#lib/util/sanitize_html.ts";
+    import emptyStateTrailDark from "#lib/assets/svgs/empty_states/empty_state_trail_dark.svg";
+    import emptyStateTrailLight from "#lib/assets/svgs/empty_states/empty_state_trail_light.svg";
+    import type { List } from "#lib/models/list.ts";
+    import type { Trail } from "#lib/models/trail.ts";
+    import { theme } from "#lib/stores/theme_store.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
+    import { getFileURL } from "#lib/util/file_util.ts";
     import {
         formatDistance,
         formatElevation,
         formatHTMLAsTextPreview,
         formatTimeHHMM,
-    } from "$lib/util/format_util";
+    } from "#lib/util/format_util.ts";
     import { _ } from "svelte-i18n";
     import Dropdown, { type DropdownItem } from "../base/dropdown.svelte";
     import ShareInfo from "../share_info.svelte";
     import TrailListItem from "../trail/trail_list_item.svelte";
-    import { handleFromRecordWithIRI } from "$lib/util/activitypub_util";
+    import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
 
     const DESCRIPTION_PREVIEW_LENGTH = 100;
 
     interface Props {
         list: List;
+        onback?: () => void;
         onclick?: (data: { trail: Trail; index: number }) => void;
         onmouseenter?: (data: { trail: Trail; index: number }) => void;
         onmouseleave?: (data: { trail: Trail; index: number }) => void;
         onchange?: (item: DropdownItem) => void;
     }
 
-    let { list, onclick, onmouseenter, onmouseleave, onchange }: Props =
+    let { list, onback, onclick, onmouseenter, onmouseleave, onchange }: Props =
         $props();
 
     let cumulativeDistance = $derived(
@@ -98,9 +99,19 @@
 </script>
 
 <div class="relative">
+    {#if onback}
+        <button
+            type="button"
+            aria-label="Back"
+            class="bg-black/40 text-white text-lg rounded-full w-10 h-10 hover:bg-black/50 transition-colors focus:ring-4 focus:ring-primary/70 top-6 left-6 absolute"
+            onclick={onback}
+        >
+            <i class="fa fa-arrow-left"></i>
+        </button>
+    {/if}
     {#if (list.public || listIsShared) && $currentUser}
         <div
-            class="flex absolute top-4 left-6 {list.public && listIsShared
+            class="flex absolute top-4 right-6 {list.public && listIsShared
                 ? 'w-16'
                 : 'w-8'} h-8 rounded-full items-center justify-center bg-white text-primary"
         >

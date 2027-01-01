@@ -76,6 +76,47 @@ func TestDocumentFromTrailRecordAuthors(t *testing.T) {
 	}
 }
 
+func TestDocumentFromTrailRecordDifficulty(t *testing.T) {
+	author := newActorRecord("actorrecord0001", "Local Hiker", true, "")
+	trail := newTrailRecord("trailrecord0001", author.Id)
+	trail.Collection().Fields.Add(&core.TextField{Name: "difficulty"})
+	for _, tc := range []struct {
+		name, difficulty string
+		want             string // JSON value (including null, not a missing field)
+	}{
+		{"easy", "easy", "0"},
+		{"moderate", "moderate", "1"},
+		{"difficult", "difficult", "2"},
+		{"empty", "", "null"},
+		{"unexpected", "n/a", "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trail.Set("difficulty", tc.difficulty)
+			doc, err := documentFromTrailRecord(trail, author, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(fields["difficulty"]); got != tc.want {
+				t.Fatalf("difficulty = %q; want %q", got, tc.want)
+			}
+			if _, exists := fields["difficulty_grade"]; exists {
+				t.Fatal("the search document must only expose difficulty")
+			}
+			if got := trail.GetString("difficulty"); got != tc.difficulty {
+				t.Fatalf("building the search document changed the stored value to %q", got)
+			}
+		})
+	}
+}
+
 func TestIndexTrailsRejectsMissingAuthorBeforeSubmit(t *testing.T) {
 	app, author := setupTrailIndexApp(t)
 	trails, err := app.FindCollectionByNameOrId("trails")
@@ -589,5 +630,40 @@ func TestListSearchTotalsIncludeOnlyTrailsReadableByTheAuthor(t *testing.T) {
 	}
 	if updated["distance"] != 303.0 || updated["trails"] != float64(3) {
 		t.Fatalf("incremental list totals differ: %#v", updated)
+	}
+}
+
+// Trail cards, lists and map popups are built from search documents and
+// prefer the moving time over the total duration when a trail has one.
+func TestDocumentFromTrailRecordIncludesMovingDuration(t *testing.T) {
+	author := newActorRecord("localauthor0001", "local", true, "example.com")
+	trail := newTrailRecord("movingtrail0001", author.Id)
+	trail.Collection().Fields.Add(&core.NumberField{Name: "duration"}, &core.NumberField{Name: "moving_duration"})
+	trail.Set("duration", 3432)
+	trail.Set("moving_duration", 1800)
+
+	document, err := documentFromTrailRecord(trail, author, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if document["moving_duration"] != 1800.0 || document["duration"] != 3432.0 {
+		t.Fatalf("document durations = %v / %v; want 3432 and a moving_duration of 1800", document["duration"], document["moving_duration"])
+	}
+}
+
+// Trail menus pick the elevation action from search documents.
+func TestDocumentFromTrailRecordIncludesElevationFlags(t *testing.T) {
+	author := newActorRecord("localauthor0001", "local", true, "example.com")
+	trail := newTrailRecord("terraintrail001", author.Id)
+	trail.Collection().Fields.Add(&core.BoolField{Name: "elevation_dem"}, &core.BoolField{Name: "file_has_elevation"})
+	trail.Set("elevation_dem", true)
+	trail.Set("file_has_elevation", true)
+
+	document, err := documentFromTrailRecord(trail, author, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if document["elevation_dem"] != true || document["file_has_elevation"] != true {
+		t.Fatalf("document elevation_dem/file_has_elevation = %v/%v; want true/true", document["elevation_dem"], document["file_has_elevation"])
 	}
 }

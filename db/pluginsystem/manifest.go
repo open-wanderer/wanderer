@@ -204,6 +204,9 @@ func validateCapabilities(capabilities []CapabilityManifest) error {
 		if strings.TrimSpace(capability.Export) == "" {
 			return fmt.Errorf("capability %s export is required", capability.Name)
 		}
+		if capability.Supports != nil && (capability.Name != "prepare_trail_send" || capability.Version != "v2") {
+			return fmt.Errorf("supports is only allowed for prepare_trail_send.v2")
+		}
 		key := capability.Name + "." + capability.Version
 		if seen[key] {
 			return fmt.Errorf("duplicate capability %s", key)

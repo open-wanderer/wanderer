@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"pocketbase/federation"
+	"pocketbase/services/routeimage"
 	"pocketbase/util"
 	"regexp"
 	"slices"
@@ -40,6 +41,16 @@ var remoteSyncThreshold = func() time.Duration {
 // trailSyncing and listSyncing track IRIs currently being synced to prevent concurrent duplicate syncs.
 var trailSyncing sync.Map
 var listSyncing sync.Map
+
+var remoteTrailSyncCoreExpandPaths = []string{
+	"author",
+	"category",
+	"subcategory",
+	"tags",
+	"waypoints_via_trail",
+	"summit_logs_via_trail",
+	"summit_logs_via_trail.author",
+}
 
 var errRemoteUnavailable = errors.New("remote instance unavailable")
 
@@ -162,6 +173,7 @@ func RemoteTrailGet(e *core.RequestEvent) error {
 					syncRecord := record.Fresh()
 					go func() {
 						defer trailSyncing.Delete(iri)
+						defer recoverBackgroundSync(e.App, "trails", iri)
 						_, err := performFullSync(e.App, bgCtx, &urlCopy, syncRecord)
 						switch {
 						case errors.Is(err, errRemoteGone):
@@ -192,7 +204,11 @@ func RemoteTrailGet(e *core.RequestEvent) error {
 		return e.ForbiddenError("forbidden", err)
 	}
 
-	return expandAndReturn(e, record)
+	if err := enrichRemoteRecords(e, record); err != nil {
+		return err
+	}
+	completeRequestedTrailChildren(e, record)
+	return e.JSON(http.StatusOK, record)
 }
 
 func findLocalTrailByRemoteInfo(e *core.RequestEvent, ctx context.Context, handle, trailID string) (*core.Record, error) {
@@ -280,24 +296,7 @@ func performFullSyncDocument(app core.App, ctx context.Context, reqURL *url.URL,
 
 	client := newRemoteSyncHTTPClient()
 	remoteUrl, _ := url.Parse(iri)
-	query := url.Values{}
-	if reqURL != nil {
-		query = reqURL.Query()
-	}
-	query.Del("handle")
-	expands := strings.Split(query.Get("expand"), ",")
-	hasAuthor := false
-	for _, path := range expands {
-		if strings.TrimSpace(path) == "author" {
-			hasAuthor = true
-			break
-		}
-	}
-	if !hasAuthor {
-		expands = append(expands, "author")
-	}
-	query.Set("expand", strings.Trim(strings.Join(expands, ","), ","))
-	remoteUrl.RawQuery = query.Encode()
+	remoteUrl.RawQuery = remoteTrailSyncQuery(reqURL).Encode()
 	origin := fmt.Sprintf("%s://%s", remoteUrl.Scheme, remoteUrl.Host)
 
 	// A save after this snapshot may contain changes the fetched document lacks.
@@ -309,6 +308,14 @@ func performFullSyncDocument(app core.App, ctx context.Context, reqURL *url.URL,
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return localTrail, err
 		}
+	}
+	storedWaypointIDs, err := storedRemoteTrailChildIDs(app, localTrail.Id, origin, "waypoints")
+	if err != nil {
+		return localTrail, err
+	}
+	storedLogIDs, err := storedRemoteTrailChildIDs(app, localTrail.Id, origin, "summit_logs")
+	if err != nil {
+		return localTrail, err
 	}
 	document, err := fetchRemoteSyncDocument(ctx, client, remoteUrl, "trail")
 	if err != nil {
@@ -329,7 +336,7 @@ func performFullSyncDocument(app core.App, ctx context.Context, reqURL *url.URL,
 	}
 	remoteMap := plan.data
 
-	canonicalLogs := fetchCanonicalRemoteSummitLogs(app, ctx, remoteMap, localTrail, origin)
+	canonicalLogs := fetchCanonicalRemoteSummitLogs(app, ctx, remoteMap, localTrail, origin, plan.completeSummitLogs)
 	ctx = prepareRemoteChildAuthors(app, ctx, remoteMap, origin, "summit_logs_via_trail", "summit-log")
 	ctx, cleanupMedia, err := prepareCollectedRemoteTrailMedia(app, ctx, plan.media, canonicalLogs)
 	if err != nil {
@@ -338,6 +345,8 @@ func performFullSyncDocument(app core.App, ctx context.Context, reqURL *url.URL,
 	defer cleanupMedia()
 	return document.process(ctx, func(remoteMap map[string]any) (*core.Record, error) {
 		remoteID, _ := remoteMap["id"].(string)
+		waypointIDs := remoteTrailChildIDs(app, remoteMap, origin, "waypoints_via_trail", "waypoints")
+		logIDs := remoteTrailChildIDs(app, remoteMap, origin, "summit_logs_via_trail", "summit_logs")
 		capRemoteSyncChildren(app, remoteMap, origin, "waypoints_via_trail", "summit_logs_via_trail")
 		ctx, err = prepareRemoteSyncTags(app, ctx, remoteMap, author, origin, "trail")
 		if err != nil {
@@ -375,6 +384,8 @@ func performFullSyncDocument(app core.App, ctx context.Context, reqURL *url.URL,
 		if newer != nil {
 			return newer, nil
 		}
+		cleanup := util.NewRemoteSummitLogCleanup(app)
+		defer cleanup.Flush()
 		expand, _ := remoteMap["expand"].(map[string]any)
 		if waypoints, ok := expand["waypoints_via_trail"].([]any); ok {
 			err = remoteSyncChildBatches(app, ctx, waypoints, func(tx core.App, batch []any) error { return syncWaypoints(tx, ctx, localTrail, origin, batch) })
@@ -382,9 +393,28 @@ func performFullSyncDocument(app core.App, ctx context.Context, reqURL *url.URL,
 				return finishRemoteTrailSync(app, ctx, localTrail, err)
 			}
 		}
+		if waypointIDs != nil {
+			err = app.RunInTransaction(func(tx core.App) error {
+				return pruneRemoteTrailChildren(tx, localTrail.Id, origin, "waypoints", waypointIDs, storedWaypointIDs, nil)
+			})
+			if err != nil {
+				return finishRemoteTrailSync(app, ctx, localTrail, err)
+			}
+		}
 		if logs, ok := expand["summit_logs_via_trail"].([]any); ok {
 			err = remoteSyncChildBatches(app, ctx, logs, func(tx core.App, batch []any) error {
-				return syncSummitLogs(tx, ctx, localTrail, origin, batch, canonicalLogs)
+				return syncSummitLogsWithCleanup(tx, ctx, localTrail, origin, batch, canonicalLogs, cleanup)
+			})
+			if err != nil {
+				return finishRemoteTrailSync(app, ctx, localTrail, err)
+			}
+		}
+		if logIDs != nil {
+			err = app.RunInTransaction(func(tx core.App) error {
+				if err := applyOmittedRemoteSummitLogs(tx, localTrail, canonicalLogs, cleanup); err != nil {
+					return err
+				}
+				return pruneRemoteTrailChildren(tx, localTrail.Id, origin, "summit_logs", logIDs, storedLogIDs, cleanup)
 			})
 			if err != nil {
 				return finishRemoteTrailSync(app, ctx, localTrail, err)
@@ -392,6 +422,56 @@ func performFullSyncDocument(app core.App, ctx context.Context, reqURL *url.URL,
 		}
 		return finishRemoteTrailSync(app, ctx, localTrail, nil)
 	})
+}
+
+func remoteTrailSyncQuery(reqURL *url.URL) url.Values {
+	query := remoteSyncQueryParameters(reqURL)
+	setMergedExpandQuery(query, remoteTrailSyncCoreExpandPaths)
+	return query
+}
+
+// A sync fetches the full server-defined record shape. Caller projections,
+// extra expands and arbitrary filler must not reach the authoritative origin.
+func remoteSyncQueryParameters(reqURL *url.URL) url.Values {
+	query := url.Values{}
+	if reqURL != nil {
+		share := reqURL.Query().Get("share")
+		if len(share) == 32 && strings.Trim(share, "abcdefghijklmnopqrstuvwxyz0123456789") == "" {
+			query.Set("share", share)
+		}
+	}
+	return query
+}
+
+func setMergedExpandQuery(query url.Values, required []string) {
+	seen := map[string]struct{}{}
+	expands := make([]string, 0, len(required))
+	add := func(value string) {
+		for _, part := range strings.Split(value, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if _, ok := seen[part]; ok {
+				continue
+			}
+			seen[part] = struct{}{}
+			expands = append(expands, part)
+		}
+	}
+
+	for _, value := range query["expand"] {
+		add(value)
+	}
+	for _, value := range required {
+		add(value)
+	}
+
+	if len(expands) == 0 {
+		query.Del("expand")
+		return
+	}
+	query.Set("expand", strings.Join(expands, ","))
 }
 
 // --- Sub-Sync Helpers ---
@@ -490,6 +570,9 @@ func syncWaypoints(txApp core.App, ctx context.Context, trail *core.Record, orig
 			continue
 		}
 		wpID, _ := raw["id"].(string)
+		if strings.TrimSpace(wpID) == "" {
+			continue
+		}
 		iri, _ := raw["iri"].(string)
 		if iri == "" {
 			iri = fmt.Sprintf("%s/api/v1/waypoint/%s", origin, wpID)
@@ -521,6 +604,14 @@ func syncWaypoints(txApp core.App, ctx context.Context, trail *core.Record, orig
 }
 
 func syncSummitLogs(txApp core.App, ctx context.Context, trail *core.Record, origin string, summitLogs []any, canonical ...map[string]canonicalRemoteSummitLog) error {
+	var confirmed map[string]canonicalRemoteSummitLog
+	if len(canonical) > 0 {
+		confirmed = canonical[0]
+	}
+	return syncSummitLogsWithCleanup(txApp, ctx, trail, origin, summitLogs, confirmed, nil)
+}
+
+func syncSummitLogsWithCleanup(txApp core.App, ctx context.Context, trail *core.Record, origin string, summitLogs []any, canonical map[string]canonicalRemoteSummitLog, cleanup *util.RemoteSummitLogCleanup) error {
 	col, _ := txApp.FindCollectionByNameOrId("summit_logs")
 
 	for _, slData := range summitLogs {
@@ -529,6 +620,9 @@ func syncSummitLogs(txApp core.App, ctx context.Context, trail *core.Record, ori
 			continue
 		}
 		slID, _ := raw["id"].(string)
+		if strings.TrimSpace(slID) == "" {
+			continue
+		}
 		iri, _ := raw["iri"].(string)
 		if iri == "" {
 			iri = fmt.Sprintf("%s/api/v1/summit-log/%s", origin, slID)
@@ -540,10 +634,7 @@ func syncSummitLogs(txApp core.App, ctx context.Context, trail *core.Record, ori
 		var author string
 		var canonicalEntry *canonicalRemoteSummitLog
 		if !remoteSyncIRIMatchesOrigin(iri, origin) {
-			if len(canonical) == 0 {
-				continue
-			}
-			confirmed, ok := canonical[0][iri]
+			confirmed, ok := canonical[iri]
 			if !ok {
 				continue
 			}
@@ -551,7 +642,7 @@ func syncSummitLogs(txApp core.App, ctx context.Context, trail *core.Record, ori
 				canonicalRemoteLogCache.invalidateAfterRollback(txApp, confirmed.cacheKey)
 				record, _ := txApp.FindFirstRecordByData("summit_logs", "iri", iri)
 				if record != nil && record.GetString("trail") == trail.Id && record.GetString("author") == confirmed.author && !util.RecordHasLocalIdentity(txApp, record) {
-					if err := txApp.Delete(record); err != nil {
+					if err := cleanup.Delete(txApp, record); err != nil {
 						return err
 					}
 				}
@@ -700,6 +791,7 @@ func syncRecordFiles(ctx context.Context, record *core.Record, collection, remot
 	}
 
 	// Keep saved files and append only remote names that have not been copied.
+	// The origin's placeholder stays behind: this instance renders its own.
 	if photos, ok := data["photos"].([]any); ok {
 		saved := record.GetStringSlice("photos")
 		limit := 1
@@ -708,7 +800,7 @@ func syncRecordFiles(ctx context.Context, record *core.Record, collection, remot
 		}
 		for _, p := range photos {
 			name, ok := p.(string)
-			if !ok || name == "" || strings.ContainsAny(name, "/\\") || remotePhotoAlreadyStored(saved, name) {
+			if !ok || name == "" || strings.ContainsAny(name, "/\\") || routeimage.IsPlaceholder(name) || remotePhotoAlreadyStored(saved, name) {
 				continue
 			}
 			if len(saved) >= limit {

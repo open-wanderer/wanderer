@@ -1,33 +1,36 @@
 <script lang="ts">
     import { page } from "$app/state";
-    import directionCaret from "$lib/assets/svgs/caret-right-solid.svg";
-    import GPX from "$lib/models/gpx/gpx";
-    import type { Trail } from "$lib/models/trail";
-    import type { Waypoint } from "$lib/models/waypoint";
-    import { theme } from "$lib/stores/theme_store";
-    import { findStartAndEndPoints } from "$lib/util/geojson_util";
+    import directionCaret from "#lib/assets/svgs/caret-right-solid.svg";
+    import GPX from "#lib/models/gpx/gpx.ts";
+    import type { Trail } from "#lib/models/trail.ts";
+    import type { Waypoint } from "#lib/models/waypoint.ts";
+    import { theme } from "#lib/stores/theme_store.ts";
+    import { findStartAndEndPoints } from "#lib/util/geojson_util.ts";
     import {
         createMarkerFromWaypoint,
         createPopupFromTrail,
         FontawesomeMarker,
-    } from "$lib/util/maplibre_util";
-    import { decodePolyline } from "$lib/util/polyline_util";
-    import type { ElevationProfileControl } from "$lib/vendor/maplibre-elevation-profile/elevationprofile-control";
-    import { FullscreenControl } from "$lib/vendor/maplibre-fullscreen/fullscreen-control";
-    import MaplibreGraticule from "$lib/vendor/maplibre-graticule/maplibre-graticule";
-    import { CaretLayer } from "$lib/vendor/maplibre-layer-manager/caret-layer";
-    import { ClusterLayer } from "$lib/vendor/maplibre-layer-manager/cluster-layer";
-    import { baseMapStyles } from "$lib/vendor/maplibre-layer-manager/layers";
-    import { LayerManager } from "$lib/vendor/maplibre-layer-manager/maplibre-layer-manager";
-    import type { OverpassPopupActionFactory } from "$lib/vendor/maplibre-layer-manager/overpass-layer";
-    import { PreviewLayer } from "$lib/vendor/maplibre-layer-manager/preview-layer";
-    import { TerrainLayer } from "$lib/vendor/maplibre-layer-manager/terrain-layer";
-    import { TrailLayer } from "$lib/vendor/maplibre-layer-manager/trail-layer";
-    import { StyleSwitcherControl } from "$lib/vendor/maplibre-style-switcher/style-switcher-control";
+    } from "#lib/util/maplibre_util.ts";
+    import { decodePolyline } from "#lib/util/polyline_util.ts";
+    import { trackShowsElevation } from "#lib/util/track_util.ts";
+    import type { ElevationProfileControl } from "#lib/vendor/maplibre-elevation-profile/elevationprofile-control.ts";
+    import { FullscreenControl } from "#lib/vendor/maplibre-fullscreen/fullscreen-control.ts";
+    import MaplibreGraticule from "#lib/vendor/maplibre-graticule/maplibre-graticule.ts";
+    import { CaretLayer } from "#lib/vendor/maplibre-layer-manager/caret-layer.ts";
+    import { ensureTrailheadImages, withTrailheadIcons } from "#lib/util/trailhead_marker.ts";
+    import { ClusterLayer } from "#lib/vendor/maplibre-layer-manager/cluster-layer.ts";
+    import { baseMapStyles } from "#lib/vendor/maplibre-layer-manager/layers.ts";
+    import { LayerManager } from "#lib/vendor/maplibre-layer-manager/maplibre-layer-manager.ts";
+    import type { OverpassPopupActionFactory } from "#lib/vendor/maplibre-layer-manager/overpass-layer.ts";
+    import { PreviewLayer } from "#lib/vendor/maplibre-layer-manager/preview-layer.ts";
+    import { TerrainLayer } from "#lib/vendor/maplibre-layer-manager/terrain-layer.ts";
+    import { TrailLayer } from "#lib/vendor/maplibre-layer-manager/trail-layer.ts";
+    import { StyleSwitcherControl } from "#lib/vendor/maplibre-style-switcher/style-switcher-control.ts";
     import type { Feature, FeatureCollection, GeoJSON } from "geojson";
     import * as M from "maplibre-gl";
     import "maplibre-gl/dist/maplibre-gl.css";
-    import "$lib/util/maplibre_worker";
+    import "#lib/util/maplibre_pmtiles.ts";
+    import "#lib/util/maplibre_worker.ts";
     import { onDestroy, onMount, untrack } from "svelte";
 
     interface Props {
@@ -40,16 +43,21 @@
         drawing?: boolean;
         displayWaypoints?: boolean;
         showElevation?: boolean;
+        shortcutsPaused?: boolean;
         showInfoPopup?: boolean;
+        showClusterPopups?: boolean;
         showGrid?: boolean;
         showStyleSwitcher?: boolean;
         showFullscreen?: boolean;
         showTerrain?: boolean;
+        scalePosition?: M.ControlPosition;
         fitBounds?: "animate" | "instant" | "off";
         onmarkerdragend?:
             | ((marker: M.Marker, wpId?: string) => void)
             | undefined;
         elevationProfileContainer?: string | HTMLDivElement | undefined;
+        printElevationProfile?: boolean;
+        showElevationWaypointMarkers?: boolean;
         mapOptions?: Partial<M.MapOptions> | undefined;
         activeTrail?: number | null;
         clusterTrails?: boolean;
@@ -86,13 +94,18 @@
         drawing = false,
         displayWaypoints = true,
         showElevation = true,
+        shortcutsPaused = false,
         showInfoPopup = false,
+        showClusterPopups = true,
         showGrid = false,
         showStyleSwitcher = true,
         showFullscreen = false,
         showTerrain = false,
+        scalePosition = "top-left",
         fitBounds = "instant",
         elevationProfileContainer = undefined,
+        printElevationProfile = false,
+        showElevationWaypointMarkers = true,
         mapOptions = undefined,
         activeTrail = $bindable(0),
         clusterTrails = false,
@@ -117,6 +130,14 @@
     let graticule: MaplibreGraticule;
 
     let layerManager: LayerManager;
+    let scale: { control: M.ScaleControl; position: M.ControlPosition } | undefined = $state.raw();
+    $effect(() => {
+        if (map && scale && scalePosition !== scale.position) {
+            map.removeControl(scale.control);
+            map.addControl(scale.control, scalePosition);
+            scale.position = scalePosition;
+        }
+    });
 
     let elevationMarker: FontawesomeMarker;
 
@@ -142,6 +163,19 @@
     ];
 
     let clusterPopup: M.Popup | null = null;
+    let clusterPopupTrail: string | undefined;
+    let clusterHighlight: M.Marker | undefined;
+
+    $effect(() => {
+        const popups = showClusterPopups;
+        untrack(() => {
+            clusterHighlight?.remove();
+            if (!popups) {
+                clusterPopup?.remove();
+                map?.off("mousemove", unHighlightClusterDistanceNotifier);
+            }
+        });
+    });
 
     let mapData = $derived(getData(trails, serverClusters));
     let gpxDataMap = $derived(mapData[0]);
@@ -170,6 +204,9 @@
         }
     });
     $effect(() => {
+        // Register the grid's styledata listener after LayerManager's so the
+        // grid still draws above the restored trail and other app layers.
+        if (!mapLoaded) return;
         if (showGrid) {
             if (!graticule) {
                 graticule = new MaplibreGraticule({
@@ -224,7 +261,17 @@
         trails.forEach((t) => {
             if (t.id) {
                 let fc: FeatureCollection | null = null;
-                if (t.expand?.gpx) {
+                if (t.expand?.track) {
+                    // The stored track lives in the trail store and the SSR data,
+                    // so copy it before adding the display property.
+                    fc = {
+                        ...t.expand.track,
+                        features: t.expand.track.features.map((f) => ({
+                            ...f,
+                            properties: { ...f.properties },
+                        })),
+                    } as FeatureCollection;
+                } else if (t.expand?.gpx) {
                     fc = t.expand.gpx.toGeoJSON();
                 } else if (t.expand?.gpx_data) {
                     fc = GPX.parse(t.expand.gpx_data).toGeoJSON();
@@ -249,6 +296,8 @@
                         properties: {
                             trail: t.id,
                             bounding_box_diagonal: t.bounding_box_diagonal,
+                            category_icon: t.expand?.category?.icon ?? "",
+                            subcategory_id: t.subcategory ?? "",
                         },
                         geometry: {
                             type: "Point",
@@ -264,6 +313,8 @@
                         properties: {
                             trail: t.id,
                             bounding_box_diagonal: t.bounding_box_diagonal,
+                            category_icon: t.expand?.category?.icon ?? "",
+                            subcategory_id: t.subcategory ?? "",
                             color: trailColors[
                                 hashStringToIndex(
                                     t.id ?? "",
@@ -354,14 +405,32 @@
         terrainEnabled = isTerrainEnabled;
     }
 
-    export function refreshElevationProfile() {
+    function activeCollection(): FeatureCollection | undefined {
         const activeId = activeTrail !== null ? trails[activeTrail]?.id : null;
-        if (activeId && gpxDataMap[activeId]) {
-            epc?.setData(gpxDataMap[activeId]!, waypoints);
+        return activeId ? gpxDataMap[activeId] : undefined;
+    }
+
+    // A track that carries no elevation has nothing to chart.
+    function activeShowsElevation(): boolean {
+        const active = activeCollection();
+        return !active || trackShowsElevation(active);
+    }
+
+    export function refreshElevationProfile() {
+        const active = activeCollection();
+        if (active && trackShowsElevation(active)) {
+            epc?.setData(active, waypoints);
         }
     }
 
     function syncElevationProfileVisibility() {
+        if (!activeShowsElevation()) {
+            epc?.hideProfile();
+            epc?.setToggleVisible(false);
+            return;
+        }
+        epc?.setToggleVisible(true);
+
         if (
             showElevation &&
             Object.keys(gpxDataMap).length &&
@@ -433,6 +502,7 @@
     }
 
     function removeTrailLayer(id: string) {
+        removeStartEndMarkers(id);
         layerManager.removeLayer(id);
     }
 
@@ -445,6 +515,7 @@
         if (!geojson || !map) {
             return;
         }
+        removeStartEndMarkers(id);
         const trailLayer = new TrailLayer(
             id,
             geojson,
@@ -475,48 +546,66 @@
         }
     }
 
-    function addClusterLayer(geojson: FeatureCollection) {
+    let clusterLayerRequest = 0;
+    async function addClusterLayer(geojson: FeatureCollection) {
         if (!geojson || !map || !map.style) {
             return;
         }
+        const request = ++clusterLayerRequest;
+        const target = map, style = map.style;
+        const markers = withTrailheadIcons(geojson, page.data.subcategories);
+        await ensureTrailheadImages(target, markers);
+        if (request !== clusterLayerRequest || map !== target || map.style !== style || !clusterTrails) return;
         layerManager.addLayer(
             "clusters",
-            new ClusterLayer(map, geojson, {
+            new ClusterLayer(target, markers, {
                 "unclustered-point": {
                     onEnter: (e) => {
+                        if (!window.matchMedia("(hover: hover)").matches) return;
                         if (map) map.getCanvas().style.cursor = "pointer";
                         const id = (e as any).features[0].properties.id;
                         const trail = trails.find((t) => t.id === id);
                         if (!hasTrailDetails(trail)) return;
                         highlightCluster(trail, e.lngLat);
                     },
+                    onLeave: () => {
+                        if (map) map.getCanvas().style.cursor = "";
+                        if (!showClusterPopups) unHighlightCluster();
+                    },
                 },
             }),
         );
     }
 
-    function addPreviewLayer(geojson: FeatureCollection) {
+    let previewLayerRequest = 0;
+    async function addPreviewLayer(geojson: FeatureCollection) {
         if (!geojson || !map || !map.style) {
             return;
         }
+        const request = ++previewLayerRequest;
+        const target = map, style = map.style;
+        const showStartMarker = page.data.settings?.behavior?.showTrailStartMarker ?? false;
+        const lines = withTrailheadIcons(geojson, page.data.subcategories);
+        if (showStartMarker) await ensureTrailheadImages(target, lines);
+        if (request !== previewLayerRequest || map !== target || map.style !== style || !clusterTrails) return;
+        const listener = {
+            onEnter: (e: M.MapMouseEvent) => {
+                if (!window.matchMedia("(hover: hover)").matches) return;
+                if (map) map.getCanvas().style.cursor = "pointer";
+                const trail = trails.find((t) => t.id === (e as any).features[0].properties.trail);
+                if (!hasTrailDetails(trail)) return;
+                highlightCluster(trail, e.lngLat);
+            },
+            onLeave: () => {
+                if (map) map.getCanvas().style.cursor = "";
+                if (!showClusterPopups) unHighlightCluster();
+            },
+        };
         layerManager.addLayer(
             "preview",
-            new PreviewLayer(map, geojson, {
-                showStartMarker: page.data.settings?.behavior?.showTrailStartMarker ?? false,
-                listeners: {
-                    preview: {
-                        onEnter: (e) => {
-                            if (map) map.getCanvas().style.cursor = "pointer";
-                            const trail = trails.find(
-                                (t) =>
-                                    t.id ===
-                                    (e as any).features[0].properties.trail,
-                            );
-                            if (!hasTrailDetails(trail)) return;
-                            highlightCluster(trail, e.lngLat);
-                        },
-                    },
-                },
+            new PreviewLayer(target, lines, {
+                showStartMarker,
+                listeners: { preview: listener, "preview-start-points": listener },
             }),
         );
     }
@@ -626,9 +715,22 @@
         if (!map || !map.style || !hasTrailDetails(trail)) {
             return;
         }
+        // Re-entering the same thin preview line keeps its popup at the opening position.
+        if (showClusterPopups && clusterPopup?.isOpen() && clusterPopupTrail === trail.id) return;
         clusterPopup?.remove();
+        clusterHighlight?.remove();
+        if (!lnglat && (!Number.isFinite(trail.lon) || !Number.isFinite(trail.lat))) return;
+        const position = lnglat ?? [trail.lon!, trail.lat!] as M.LngLatLike;
+        if (!showClusterPopups) {
+            const element = document.createElement("div");
+            element.className = "trail-hover-marker";
+            element.style.cssText = "width:20px;height:20px;border:3px solid white;border-radius:50%;box-shadow:0 0 0 3px #3549bb;pointer-events:none";
+            clusterHighlight = new M.Marker({ element }).setLngLat(position).addTo(map);
+            return;
+        }
         clusterPopup = createPopupFromTrail(trail);
-        clusterPopup.setLngLat(lnglat ?? [trail.lon!, trail.lat!]).addTo(map);
+        clusterPopupTrail = trail.id;
+        clusterPopup.setLngLat(position).addTo(map);
         clusterPopup.on("close", () => {
             unHighlightCluster(false);
         });
@@ -639,7 +741,11 @@
         if (!clusterPopup || !map) {
             return;
         }
+        const trailLayers = ["unclustered-point", "preview", "preview-start-points"].filter((id) => map!.getLayer(id));
+        const onTrail = map.queryRenderedFeatures(e.point, { layers: trailLayers })
+            .some((feature) => (feature.properties.trail ?? feature.properties.id) === clusterPopupTrail);
         if (
+            !onTrail &&
             map.project(clusterPopup.getLngLat()).dist(map.project(e.lngLat)) >
             60
         ) {
@@ -653,6 +759,7 @@
             return;
         }
         layerManager.removeLayer("cluster-highlight");
+        clusterHighlight?.remove();
         if (closePopup) {
             clusterPopup?.remove();
         }
@@ -746,20 +853,18 @@
         id: string | undefined,
         geojson: GeoJSON | null | undefined,
     ) {
-        if (
-            !map ||
-            !trail ||
-            !id ||
-            !(layerManager.layers[id] instanceof TrailLayer)
-        ) {
+        const layer = trailLayer(id);
+        if (!map || !trail || !layer) {
             return;
         }
+
+        removeStartEndMarkers(id);
 
         const startMarker = new FontawesomeMarker(
             { icon: "fa fa-bullseye" },
             {},
         );
-        layerManager.layers[id].markers.start = startMarker;
+        layer.markers.start = startMarker;
 
         if (!geojson) {
             if (trail.lon && trail.lat) {
@@ -778,7 +883,7 @@
             { icon: "fa fa-flag-checkered" },
             {},
         );
-        layerManager.layers[id].markers.end = endMarker;
+        layer.markers.end = endMarker;
 
         startMarker.setLngLat(startEndPoint[0] as M.LngLatLike);
         endMarker.setLngLat(
@@ -798,11 +903,22 @@
     }
 
     function removeStartEndMarkers(id: string | undefined) {
-        if (!id) {
+        const layer = trailLayer(id);
+        if (!layer) {
             return;
         }
-        layerManager.layers[id].markers?.start?.remove();
-        layerManager.layers[id].markers?.end?.remove();
+        layer.markers.start?.remove();
+        layer.markers.end?.remove();
+        delete layer.markers.start;
+        delete layer.markers.end;
+    }
+
+    function trailLayer(id: string | undefined): TrailLayer | undefined {
+        if (!id || !layerManager) {
+            return undefined;
+        }
+        const layer = layerManager.layers[id];
+        return layer instanceof TrailLayer ? layer : undefined;
     }
 
     function showWaypoints() {
@@ -849,6 +965,9 @@
     }
 
     function toggleEpcTheme() {
+        // The print palette is fixed when the control is created.
+        if (printElevationProfile) return;
+
         if ($theme == "dark") {
             epc?.toggleTheme({
                 profileBackgroundColor: "#191b24",
@@ -880,7 +999,7 @@
         };
         const ElevationProfileControl = (
             await import(
-                "$lib/vendor/maplibre-elevation-profile/elevationprofile-control"
+                "#lib/vendor/maplibre-elevation-profile/elevationprofile-control.ts"
             )
         ).ElevationProfileControl;
 
@@ -933,13 +1052,8 @@
         map.addControl(
             new M.NavigationControl({ visualizePitch: showTerrain }),
         );
-        map.addControl(
-            new M.ScaleControl({
-                maxWidth: 120,
-                unit: page.data.settings?.unit ?? "metric",
-            }),
-            "top-left",
-        );
+        scale = { control: new M.ScaleControl({ maxWidth: 120, unit: page.data.settings?.unit ?? "metric" }), position: scalePosition };
+        map.addControl(scale.control, scalePosition);
 
         geolocateControl = new M.GeolocateControl({
             positionOptions: {
@@ -959,15 +1073,29 @@
         if (showElevation) {
             epc = new ElevationProfileControl({
                 visible: false,
-                profileBackgroundColor:
-                    $theme == "light" ? "#242734" : "#191b24",
+                ...(printElevationProfile
+                    ? {
+                          profileFillFollowsLine: true,
+                          profileLineHighContrast: true,
+                          labelColor: "#000c",
+                          elevationGridColor: "#0002",
+                          crosshairColor: "#0005",
+                          tooltipBackgroundColor: "#fff",
+                          tooltipTextColor: "#000",
+                      }
+                    : {
+                          profileBackgroundColor:
+                              $theme == "light" ? "#242734" : "#191b24",
+                          tooltipBackgroundColor:
+                              $theme == "light" ? "#fff" : "#242734",
+                          tooltipTextColor: $theme == "light" ? "#000" : "#fff",
+                      }),
                 backgroundColor: "bg-menu-background/90",
                 unit: page.data.settings?.unit ?? "metric",
                 profileLineWidth: 3,
                 displayDistanceGrid: true,
+                displayWaypointMarkers: showElevationWaypointMarkers,
                 tooltipDisplayDPlus: false,
-                tooltipBackgroundColor: $theme == "light" ? "#fff" : "#242734",
-                tooltipTextColor: $theme == "light" ? "#000" : "#fff",
                 zoom: false,
                 container: elevationProfileContainer,
                 onEnter: () => {
@@ -977,6 +1105,10 @@
                     elevationMarker.setOpacity("0");
                 },
                 onToggle: (visible) => {
+                    if (visible && !activeShowsElevation()) {
+                        epc?.hideProfile();
+                        return;
+                    }
                     elevationProfileVisibilityPreference = visible;
                 },
                 onMove: (data) => {
@@ -1021,6 +1153,13 @@
             }
         });
 
+        map.on("style.load", () => {
+            if (mapLoaded && clusterTrails) {
+                void addClusterLayer(clusterData);
+                void addPreviewLayer(previewData);
+            }
+        });
+
         map.on("render", () => {
             syncHillshadingVisibility();
         });
@@ -1038,6 +1177,14 @@
                 return;
             }
             onclick?.(e);
+        });
+
+        // Touch screens cannot hover, so a tap opens the trail popup without flying in.
+        map.on("click", ["unclustered-point", "preview", "preview-start-points"], (e) => {
+            if (window.matchMedia("(hover: hover)").matches) return;
+            const properties = e.features?.[0]?.properties;
+            const trail = trails.find((t) => t.id === (properties?.trail ?? properties?.id));
+            if (hasTrailDetails(trail)) highlightCluster(trail, e.lngLat);
         });
 
         map.on("contextmenu", (e) => {
@@ -1066,51 +1213,70 @@
     }
 
     onDestroy(() => {
+        ++clusterLayerRequest;
+        ++previewLayerRequest;
+        clusterHighlight?.remove();
         map?.remove();
     });
 
-    function handleKeydown(e: KeyboardEvent) {
-        const target = e.target as HTMLElement;
+    let shortcutHiddenTrail: { id: string; hadCarets: boolean } | undefined;
 
-        const isInputField =
+    $effect(() => {
+        if (shortcutsPaused) {
+            // Restore a trail already hidden by m before the capture frame.
+            untrack(restoreShortcutTrail);
+        }
+    });
+
+    function restoreShortcutTrail() {
+        const hidden = shortcutHiddenTrail;
+        shortcutHiddenTrail = undefined;
+        const trail = trails.length === 1 ? trails[0] : undefined;
+        if (!hidden || !map || trail?.id !== hidden.id) {
+            return;
+        }
+        const data = gpxDataMap[hidden.id];
+        if (!data) {
+            return;
+        }
+        if (!map.getLayer(hidden.id)) {
+            addTrailLayer(trail, hidden.id, 0, data);
+        }
+        if (hidden.hadCarets && !map.getLayer("direction-carets")) {
+            addCaretLayer(data);
+        }
+    }
+
+    function isInputField(target: EventTarget | null) {
+        return target instanceof HTMLElement && (
             target.tagName === "INPUT" ||
             target.tagName === "TEXTAREA" ||
-            target.isContentEditable;
+            target.isContentEditable
+        );
+    }
 
-        if (isInputField) {
+    function handleKeydown(e: KeyboardEvent) {
+        if (shortcutsPaused || e.key !== "m" || isInputField(e.target)) {
             return;
         }
 
-        if (e.key == "m") {
-            if (trails.length === 1) {
-                removeCaretLayer();
-                removeTrailLayer(trails[0].id!);
-            }
+        const trailId = trails.length === 1 ? trails[0].id : undefined;
+        if (trailId && trailLayer(trailId)) {
+            shortcutHiddenTrail = { id: trailId, hadCarets: !!layerManager.layers["direction-carets"] };
+            removeCaretLayer();
+            removeTrailLayer(trailId);
         }
     }
 
     function handleKeyup(e: KeyboardEvent) {
-        const target = e.target as HTMLElement;
-
-        const isInputField =
-            target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable;
-
-        if (isInputField) {
+        if (shortcutsPaused || isInputField(e.target)) {
             return;
         }
 
-        if (e.key == "m") {
-            if (trails.length === 1) {
-                const trailId = trails[0].id!;
-                addTrailLayer(trails[0], trailId, 0, gpxDataMap[trailId]);
-                addCaretLayer(gpxDataMap[trailId]);
-            }
-        } else if (e.key == "p") {
-            if (showElevation) {
-                epc?.toggleProfile();
-            }
+        if (e.key === "m") {
+            restoreShortcutTrail();
+        } else if (e.key === "p" && showElevation) {
+            epc?.toggleProfile();
         }
     }
 

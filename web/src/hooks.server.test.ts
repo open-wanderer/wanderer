@@ -1,16 +1,20 @@
 import { createServer, type Server, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Handle, RequestEvent } from "@sveltejs/kit";
+import type { RequestEvent } from "@sveltejs/kit";
+import type { Handle } from "@sveltejs/kit/hooks";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const publicEnv = vi.hoisted(() => ({ PUBLIC_POCKETBASE_URL: "", PUBLIC_PRIVATE_INSTANCE: "true" }));
-vi.mock("$env/dynamic/public", () => ({ env: publicEnv }));
-vi.mock("$env/dynamic/private", () => ({ env: { MEILI_URL: "http://127.0.0.1:7700" } }));
+const publicEnv = vi.hoisted(() => ({ PUBLIC_POCKETBASE_URL: "", PUBLIC_PRIVATE_INSTANCE: "true", PUBLIC_DISABLE_SIGNUP: undefined }));
+vi.mock("$app/env/public", () => publicEnv);
+vi.mock("$app/env/private", () => ({ MEILI_URL: "http://127.0.0.1:7700", ORIGIN: undefined }));
 vi.mock("svelte-i18n", () => ({ locale: { set: vi.fn() } }));
 // Isolate the auth hook from sequence's framework-owned request context.
 vi.mock("@sveltejs/kit/hooks", () => ({ sequence: (...handlers: Handle[]) => handlers[3] }));
 
 import { handle } from "./hooks.server";
+
+// Tests swap request-scoped functions on the event.
+type TestEvent = { -readonly [K in keyof RequestEvent]: RequestEvent[K] };
 
 describe("API token authentication", () => {
     let server: Server;
@@ -63,13 +67,13 @@ describe("API token authentication", () => {
             request: new Request(url, { headers: authorization ? { Authorization: authorization } : {} }),
             route: { id: path },
             cookies: {
-                get: vi.fn(() => `search-token|${authenticated ? user.id : "public"}|1`),
+                get: vi.fn(() => `search-token|${authenticated ? user.id : "public"}|1|${Date.now() + 3_600_000}`),
                 set: vi.fn(), delete: vi.fn(),
             },
             getClientAddress: () => "192.0.2.1",
             fetch,
             locals: {},
-        } as unknown as RequestEvent;
+        } as unknown as TestEvent;
         const resolve = vi.fn(async () => new Response("resolved"));
         return { event, resolve };
     }
@@ -95,7 +99,6 @@ describe("API token authentication", () => {
     });
 
     it.each([
-        [500, "Backend unavailable"],
         [404, "The requested resource wasn't found."],
         [400, "Failed to read request data"],
     ])("preserves server errors for backend %i: %s", async (backendStatus, backendMessage) => {
@@ -205,12 +208,52 @@ describe("API token authentication", () => {
         });
     });
 
-    it("preserves server errors when the backend cannot be reached", async () => {
+    it("answers 503 when the backend cannot be reached", async () => {
         const { event, resolve } = request();
         event.fetch = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
-        await expect(handle({ event, resolve })).rejects.toMatchObject({ status: 500 });
+        const response = await handle({ event, resolve });
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({ message: "backend_unavailable" });
         expect(resolve).not.toHaveBeenCalled();
         expect(requests).toEqual([]);
+    });
+
+    it("answers 503 when the backend fails to check the token", async () => {
+        status = 500;
+        message = "Backend unavailable";
+        const { event, resolve } = request();
+        expect((await handle({ event, resolve })).status).toBe(503);
+        expect(resolve).not.toHaveBeenCalled();
+        expect(event.locals.user).toBeUndefined();
+    });
+
+    it("answers the health probe without contacting PocketBase first", async () => {
+        // The backend answers 500 to everything but the auth routes, like a
+        // PocketBase that is down, and no search-token cookie is sent.
+        const { event, resolve } = request("/api/v1/health", false, "Bearer wanderer_key_valid");
+        event.cookies.get = vi.fn(() => undefined);
+        const response = await handle({ event, resolve });
+        expect(response.status).toBe(200);
+        expect(resolve).toHaveBeenCalledOnce();
+        expect(requests).toEqual([]);
+        expect(event.locals.pb).toBeDefined();
+    });
+
+    it.each(["/", "/login"])("keeps client-side navigation to %s public", async (path) => {
+        const { event, resolve } = request(path, false, "");
+        const dataPath = `${path === "/" ? "" : path}/__data.json`;
+        event.request = new Request(new URL(dataPath, event.url));
+        await handle({ event: event as RequestEvent, resolve });
+        expect(resolve).toHaveBeenCalledOnce();
+    });
+
+    it("sends client-side navigation to a protected page to login", async () => {
+        const { event, resolve } = request("/trails", false, "");
+        event.request = new Request(new URL("/trails/__data.json", event.url));
+        await expect(
+            (async () => handle({ event: event as RequestEvent, resolve }))(),
+        ).rejects.toMatchObject({ status: 302, location: "/login?r=/trails" });
+        expect(resolve).not.toHaveBeenCalled();
     });
 
     it("keeps public requests without a token accessible", async () => {

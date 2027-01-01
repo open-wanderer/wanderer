@@ -31,7 +31,7 @@ func TestInboundCanonicalSummitAuthorRepairsOnlyLegacyTrailAuthorFallback(t *tes
 			log := f.record(t, "summit_logs", map[string]any{"iri": "https://third.example/api/v1/summit-log/original", "author": storedAuthor, "trail": storedTrail, "text": "Original"})
 			object := pub.Object{ID: pub.IRI(log.GetString("iri")), Type: pub.NoteType, InReplyTo: pub.IRI(parent.GetString("iri")), AttributedTo: pub.IRI(contributor.GetString("iri")), Content: pub.NaturalLanguageValuesNew(pub.LangRefValueNew(pub.NilLangRef, "Updated")), Tag: pub.ItemCollection{}}
 			activity := pub.Activity{Type: pub.UpdateType, Actor: pub.IRI(contributor.GetString("iri")), Object: &object}
-			err := processCreateOrUpdateSummitLogActivity(activity, f.app, contributor)
+			err := processCreateOrUpdateSummitLogActivity(activity, f.app, contributor, nil)
 			stored, lookupErr := f.app.FindRecordById("summit_logs", log.Id)
 			if lookupErr != nil {
 				t.Fatal(lookupErr)

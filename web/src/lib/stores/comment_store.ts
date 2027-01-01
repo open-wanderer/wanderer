@@ -1,5 +1,5 @@
-import { Comment } from "$lib/models/comment";
-import { APIError } from "$lib/util/api_util";
+import { Comment } from "#lib/models/comment.ts";
+import { APIError } from "#lib/util/api_util.ts";
 import { type ListResult } from "pocketbase";
 import { get, writable, type Writable } from "svelte/store";
 import { currentUser } from "./user_store";
@@ -40,6 +40,7 @@ export async function comments_create(comment: Comment) {
         expand: "author",
     }), {
         method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(comment),
     })
 
@@ -56,6 +57,7 @@ export async function comments_create(comment: Comment) {
 export async function comments_update(comment: Comment) {
     let r = await fetch('/api/v1/comment/' + comment.id, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(comment),
     })
 

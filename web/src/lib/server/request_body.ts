@@ -1,6 +1,8 @@
-import { env } from "$env/dynamic/private";
-import { error, isHttpError, json, type Handle } from "@sveltejs/kit";
+import { BODY_SIZE_LIMIT } from "$app/env/private";
+import { error, isHttpError } from "@sveltejs/kit";
+import type { Handle } from "@sveltejs/kit/hooks";
 import type { IncomingMessage } from "node:http";
+import { gpxFieldLimit, trackBodyLimit } from "./gpx_field_limit.ts";
 import { UPLOAD_BODY_LIMIT, uploadBodyLimit } from "./upload_body_limit.js";
 
 export { UPLOAD_BODY_LIMIT };
@@ -90,16 +92,22 @@ function limitedUpload(request: Request, limit: number, cancelBody: CancelBodyRe
     return new Request(request, init);
 }
 
-function requestLimit(url: URL, request: Request): { limit: number; upload: boolean } {
+async function requestLimit(url: URL, request: Request): Promise<{ limit: number; upload: boolean }> {
     const path = url.pathname;
     if (/^\/api\/v1\/activitypub\/user\/[^/]+\/inbox\/?$/.test(path)) return { limit: INBOX_BODY_LIMIT, upload: false };
     if (path === "/api/v1/auth/login") return { limit: LOGIN_BODY_LIMIT, upload: false };
+    // Takes a raw GPX body as well as a multipart file.
+    if (request.method === "POST" && /^\/api\/v1\/trail\/convert\/?$/.test(path)) return { limit: await trackBodyLimit(), upload: true };
+    // The measure preview takes a raw GPX body; without this rule the ordinary 1 MiB limit answers 413 for a long recording.
+    if (request.method === "POST" && /^\/api\/v1\/gpx\/measure\/?$/.test(path)) return { limit: await trackBodyLimit(), upload: true };
     const multipart = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() === "multipart/form-data";
+    if (multipart && request.method === "PUT" && path === "/api/v1/trail/upload") return { limit: await trackBodyLimit(), upload: true };
+    // A gpx part is parsed here too; the body also carries photos.
+    if (multipart && /^\/api\/v1\/trail\/form(?:\/[^/]+)?\/?$/.test(path)) await gpxFieldLimit();
     if (multipart && (request.method === "POST" || request.method === "PUT") && (
-        path === "/api/v1/trail/upload" ||
         /^\/api\/v1\/(trail|list|summit-log)\/form(?:\/[^/]+)?\/?$/.test(path) ||
         /^\/api\/v1\/(trail|list|summit-log|waypoint|user)\/[^/]+\/file\/?$/.test(path)
-    )) return { limit: uploadBodyLimit(env.BODY_SIZE_LIMIT), upload: true };
+    )) return { limit: uploadBodyLimit(BODY_SIZE_LIMIT), upload: true };
     return { limit: REQUEST_BODY_LIMIT, upload: false };
 }
 
@@ -109,7 +117,7 @@ function requestLimit(url: URL, request: Request): { limit: number; upload: bool
 export const limitRequestBodies: Handle = async ({ event, resolve }) => {
     // Internal event.fetch requests carry server-generated bodies.
     if (!event.request.body || event.isSubRequest) return resolve(event);
-    const { limit, upload } = requestLimit(event.url, event.request);
+    const { limit, upload } = await requestLimit(event.url, event.request);
     const nodeRequest = (event.platform as { req?: IncomingMessage } | undefined)?.req;
     let cancellationDeferred = false;
     const cancelBody: CancelBodyReader = (reader) => {
@@ -122,14 +130,14 @@ export const limitRequestBodies: Handle = async ({ event, resolve }) => {
     };
     try {
         checkDeclaredLength(event.request, limit);
-        event.request = upload ? limitedUpload(event.request, limit, cancelBody) : new Request(event.request, {
+        const request = upload ? limitedUpload(event.request, limit, cancelBody) : new Request(event.request, {
             body: (await readBoundedRequestBody(event.request, limit, cancelBody)).buffer,
         });
-        const response = await resolve(event);
+        const response = await resolve({ ...event, request });
         if (cancellationDeferred) response.headers.set("Connection", "close");
         return response;
     } catch (cause) {
-        if (isHttpError(cause, 413) || isHttpError(cause, 400)) return json({ message: cause.body.message }, {
+        if (isHttpError(cause, 413) || isHttpError(cause, 400)) return Response.json({ message: cause.body.message }, {
             status: cause.status,
             headers: nodeRequest ? { Connection: "close" } : undefined,
         });

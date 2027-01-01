@@ -1,0 +1,109 @@
+name: App Auto Approve
+
+# Approves the maintainer's PRs that change nothing outside app/ and the app
+# docs (docs/src/content/docs/app/), once the App workflow has passed on their
+# head commit. Anything else keeps the normal review. The ruleset dismisses this
+# approval on every push, so each new commit has to pass again.
+#
+# Crowdin's PR (branch l10n_dev, opened from the maintainer's account) may also
+# change the web translations, but not the English source strings. It then needs
+# Web CI to pass as well, where src/lib/i18n/locales.test.ts checks the
+# translations. Whichever workflow finishes last approves the PR.
+#
+# A PR that only changes the app docs never starts the App workflow, so it is
+# never approved here. No workflow builds the docs, so a broken page in an
+# approved PR only shows up when the docs are built.
+#
+# Runs from the default branch's copy of this file and never checks out PR
+# code. A rename counts for both of its paths, so moving a file out of web/
+# into app/ is not app-only.
+
+on:
+  workflow_run:
+    workflows: [App, Web CI]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: write
+
+jobs:
+  approve:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.path == '.github/workflows/app_ci.yaml' ||
+       github.event.workflow_run.path == '.github/workflows/web.yaml') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Approve app-only and Crowdin PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          ALLOWED_AUTHOR: Flomp
+          CROWDIN_BRANCH: l10n_dev
+        run: |
+          set -euo pipefail
+
+          app_paths='^(app|docs/src/content/docs/app)/'
+          locale_paths='^web/src/lib/i18n/locales/[a-z]{2}\.json$'
+          source_strings='^web/src/lib/i18n/locales/en\.json$'
+
+          # The latest run of a workflow on this commit has to be a success.
+          passed() {
+            [ "$(gh api "repos/$REPO/actions/workflows/$1/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=1" \
+              --jq '.workflow_runs[0].conclusion')" = success ]
+          }
+
+          for number in $(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '.[].number'); do
+            pr=$(gh api "repos/$REPO/pulls/$number")
+            field() { jq -r "$1" <<<"$pr"; }
+
+            if [ "$(field .state)" != open ] ||
+               [ "$(field .base.ref)" != dev ] ||
+               [ "$(field .user.login)" != "$ALLOWED_AUTHOR" ] ||
+               [ "$(field .head.repo.full_name)" != "$REPO" ] ||
+               [ "$(field .head.sha)" != "$HEAD_SHA" ]; then
+              echo "#$number: not eligible"
+              continue
+            fi
+
+            files=$(gh api --paginate "repos/$REPO/pulls/$number/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)')
+            listed=$(gh api --paginate "repos/$REPO/pulls/$number/files" --jq '.[].filename' | wc -l)
+
+            # The files API stops at 3000 entries; a short list proves nothing.
+            if [ "$listed" -eq 0 ] || [ "$listed" -ne "$(field .changed_files)" ]; then
+              echo "#$number: file list incomplete"
+              continue
+            fi
+
+            other=$(grep -vE "$app_paths" <<<"$files" || true)
+            if [ -n "$other" ]; then
+              if [ "$(field .head.ref)" != "$CROWDIN_BRANCH" ] ||
+                 grep -qvE "$locale_paths" <<<"$other" ||
+                 grep -qE "$source_strings" <<<"$other"; then
+                echo "#$number: changes files that need a review"
+                continue
+              fi
+              if ! passed web.yaml; then
+                echo "#$number: Web CI has not passed on this commit"
+                continue
+              fi
+            fi
+
+            if grep -qE '^app/' <<<"$files" && ! passed app_ci.yaml; then
+              echo "#$number: the App workflow has not passed on this commit"
+              continue
+            fi
+
+            gh api --method POST "repos/$REPO/pulls/$number/reviews" \
+              -f commit_id="$HEAD_SHA" \
+              -f event=APPROVE \
+              -f body="Only app files, app docs or Crowdin translations changed, and their checks passed on this commit." >/dev/null
+            echo "#$number: approved"
+          done

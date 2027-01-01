@@ -1,5 +1,5 @@
-import type { UserSubcategoryPreference } from "$lib/models/subcategory_preference";
-import { APIError } from "$lib/util/api_util";
+import type { UserSubcategoryPreference } from "#lib/models/subcategory_preference.ts";
+import { APIError } from "#lib/util/api_util.ts";
 import { writable, type Writable } from "svelte/store";
 
 export const subcategoryPreferences: Writable<UserSubcategoryPreference[]> =
@@ -27,6 +27,7 @@ export async function subcategory_preferences_save(
 ) {
     const r = await fetch("/api/v1/user-subcategory-preference", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(preference),
     });
     if (!r.ok) {
@@ -49,6 +50,7 @@ export async function subcategory_preferences_reorder(
 ) {
     const r = await fetch("/api/v1/user-subcategory-preference/reorder", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ category, subcategories }),
     });
     if (!r.ok) {

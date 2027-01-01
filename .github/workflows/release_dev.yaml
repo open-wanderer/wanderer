@@ -22,6 +22,7 @@ jobs:
           node-version: '22'
 
       - name: Bump versions
+        id: bump_versions
         run: |
           LAST_TAG=$(git tag --merged HEAD --list 'v*' --sort=-version:refname | head -n1)
           if [ -z "$LAST_TAG" ]; then
@@ -31,6 +32,7 @@ jobs:
           BASE_VERSION=${LAST_TAG#v}
           FULL_SHA=$(git rev-parse HEAD)
           VERSION="${BASE_VERSION}-dev+${FULL_SHA}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           cd web && npm version $VERSION --no-git-tag-version && cd ..
           cd docs && npm version $VERSION --no-git-tag-version && cd ..
 
@@ -45,6 +47,8 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Build Docker Images
+        env:
+          VERSION: ${{ steps.bump_versions.outputs.version }}
         run: |
-          docker buildx build db/ --no-cache -t ghcr.io/open-wanderer/wanderer-db:dev --push
+          docker buildx build db/ --no-cache --build-arg "WANDERER_VERSION=$VERSION" -t ghcr.io/open-wanderer/wanderer-db:dev --push
           docker buildx build web/ --no-cache -t ghcr.io/open-wanderer/wanderer-web:dev --push
