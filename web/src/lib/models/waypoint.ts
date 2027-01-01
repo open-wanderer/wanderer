@@ -15,6 +15,7 @@ class Waypoint {
     _time?: Date;
     author: string;
     trail?: string;
+    expand?: { share?: string };
 
     constructor(lat: number, lon: number, params?: {
         id?: string, name?: string, description?: string, icon?: typeof icons[number], marker?: M.Marker, photos?: string[], trail?: string

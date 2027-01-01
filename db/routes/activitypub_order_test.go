@@ -91,7 +91,7 @@ func TestInboxOriginalAndRetractionShareReload(t *testing.T) {
 					object, collection = pub.IRI(w.recipient.GetString("iri")), "follows"
 				}
 				if kind == pub.LikeType {
-					w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id})
+					w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id, "public": true})
 				}
 				if kind == pub.CreateType {
 					object, collection = orderTrail(iri, actor.GetString("iri")), "trails"
@@ -213,7 +213,7 @@ func TestInboxUndoLeavesLaterActionsAndOtherActors(t *testing.T) {
 	actor := w.sender(t, "sender", "remote.example", true)
 	other := w.sender(t, "another", "remote.example", true)
 	iri := "https://example.com/api/v1/trail/morningwalk0001"
-	w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id})
+	w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id, "public": true})
 	like := pub.Activity{ID: "https://remote.example/activities/like", Type: pub.LikeType, Object: pub.IRI(iri)}
 	undo := pub.Activity{ID: "https://remote.example/activities/undo", Type: pub.UndoType, Object: &like}
 	for index, step := range []struct {
@@ -568,7 +568,7 @@ func TestInboxUndoSecondPassRemovesEarlierLike(t *testing.T) {
 	handler := knownKeyInboxRouter(t, w)
 	actor := w.sender(t, "sender", "remote.example", true)
 	iri := "https://example.com/api/v1/trail/morningwalk0001"
-	w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id})
+	w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id, "public": true})
 	like := pub.Activity{ID: "https://remote.example/activities/like", Type: pub.LikeType, Object: pub.IRI(iri)}
 	undo := pub.Activity{ID: "https://remote.example/activities/undo", Type: pub.UndoType, Object: &like}
 	warmup := pub.Activity{ID: "https://remote.example/activities/follow", Type: pub.FollowType, Object: pub.IRI(w.recipient.GetString("iri"))}
@@ -648,7 +648,7 @@ func TestInboxUndoSecondPassKeepsLaterLike(t *testing.T) {
 	handler := knownKeyInboxRouter(t, w)
 	actor := w.sender(t, "sender", "remote.example", true)
 	iri := "https://example.com/api/v1/trail/morningwalk0001"
-	w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id})
+	w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id, "public": true})
 	like := pub.Activity{ID: "https://remote.example/activities/like", Type: pub.LikeType, Object: pub.IRI(iri)}
 	undo := pub.Activity{ID: "https://remote.example/activities/undo", Type: pub.UndoType, Object: &like}
 	missing, resume := make(chan struct{}), make(chan struct{})
@@ -705,7 +705,7 @@ func TestInboxActionsAfterUndoApplyInArrivalOrder(t *testing.T) {
 				if kind == pub.FollowType {
 					object, collection, field = pub.IRI(w.recipient.GetString("iri")), "follows", "follower"
 				} else {
-					w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id})
+					w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id, "public": true})
 				}
 				first := pub.Activity{ID: "https://remote.example/activities/first", Type: kind, Object: object}
 				undo := pub.Activity{ID: "https://remote.example/activities/undo", Type: pub.UndoType, Object: &first}
@@ -774,7 +774,7 @@ func TestInboxLaterActionsShareUndoReload(t *testing.T) {
 				if kind == pub.FollowType {
 					object, collection, field = pub.IRI(w.recipient.GetString("iri")), "follows", "follower"
 				} else {
-					w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id})
+					w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id, "public": true})
 				}
 				original := pub.Activity{ID: pub.IRI(fmt.Sprintf("https://remote.example/activities/first-%d", round)), Type: kind, Actor: pub.IRI(actor.GetString("iri")), Object: object}
 				undo := pub.Activity{ID: pub.IRI(fmt.Sprintf("https://remote.example/activities/undo-%d", round)), Type: pub.UndoType, Object: &original}
@@ -829,7 +829,7 @@ func TestInboxOverlappingUndosKeepLatestArrival(t *testing.T) {
 	handler := knownKeyInboxRouter(t, w)
 	actor := w.sender(t, "sender", "remote.example", true)
 	iri := "https://example.com/api/v1/trail/morningwalk0001"
-	w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id})
+	w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id, "public": true})
 	like := pub.Activity{ID: "https://remote.example/activities/like", Type: pub.LikeType, Object: pub.IRI(iri)}
 	first := pub.Activity{ID: "https://remote.example/activities/first-undo", Type: pub.UndoType, Object: &like}
 	second := pub.Activity{ID: "https://remote.example/activities/second-undo", Type: pub.UndoType, Object: &like}

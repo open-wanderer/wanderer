@@ -21,6 +21,11 @@ export class DownloadError extends Error {
     }
 }
 
+// Transport errors name the resolved address and port, which must not reach the caller.
+function asDownloadError(e: unknown): DownloadError {
+    return e instanceof DownloadError ? e : new DownloadError("download_failed", 502);
+}
+
 // ---------------------------------------------------------------------------
 // IP range validation (SSRF — GHSA-7vqq-mjjr-h9j5)
 // ---------------------------------------------------------------------------
@@ -255,12 +260,17 @@ function fetchSingleHop(target: ValidatedTarget, options: HopOptions = {}): Prom
                 // what closes the DNS-rebinding TOCTOU window. Node's connect path
                 // may call lookup with `{ all: true }` (expecting an address array)
                 // or the classic 3-arg form — support both.
+                // The callback must not run synchronously: a connect() that fails
+                // at once (no route to host) would emit the socket error before
+                // the request listens for it, and the error would crash the process.
                 lookup: (_hostname: string, options: { all?: boolean }, cb: (err: NodeJS.ErrnoException | null, address: string | { address: string; family: number }[], family?: number) => void) => {
-                    if (options && options.all) {
-                        cb(null, [{ address: ip, family }]);
-                    } else {
-                        cb(null, ip, family);
-                    }
+                    process.nextTick(() => {
+                        if (options && options.all) {
+                            cb(null, [{ address: ip, family }]);
+                        } else {
+                            cb(null, ip, family);
+                        }
+                    });
                 },
                 headers: { host: parsed.host, accept: "*/*", "user-agent": "wanderer", ...options.headers },
             },
@@ -303,7 +313,7 @@ function fetchSingleHop(target: ValidatedTarget, options: HopOptions = {}): Prom
                         }),
                     ),
                 );
-                res.on("error", (e) => finish(() => reject(e)));
+                res.on("error", (e) => finish(() => reject(asDownloadError(e))));
             },
         );
 
@@ -316,7 +326,7 @@ function fetchSingleHop(target: ValidatedTarget, options: HopOptions = {}): Prom
                 req.destroy();
             }, options.deadlineMs);
         }
-        req.on("error", (e) => finish(() => reject(e)));
+        req.on("error", (e) => finish(() => reject(asDownloadError(e))));
         req.end(options.body);
     });
 }

@@ -29,6 +29,7 @@ class SummitLog {
     track?: TrackCollection;
     trail?: Trail;
     author?: Actor
+    share?: string
   }
 
   constructor(date: string, params?: { id?: string, text?: string, distance?: number, elevation_loss?: number, elevation_gain?: number, duration?: number, photos?: string[] }) {

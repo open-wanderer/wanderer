@@ -5,17 +5,10 @@ description: How to set up a development environment for the wanderer mobile app
 
 The <span class="-tracking-[0.075em]">wanderer</span> mobile app is a [Flutter](https://flutter.dev) application located in the `app/` folder of the repository. This guide walks you through setting up a development environment for it.
 
-:::caution
-The app has not been merged into the main release line yet. Two consequences:
-
-- The `app/` folder only exists on the `feature/app` branch. Check that branch out.
-- The backend the app talks to needs endpoints (region catalogue, health probe, navigation, and more) that are only in the **`-app` Docker images**: `flomp/wanderer-db:<version>-app` and `flomp/wanderer-web:<version>-app`, e.g. `v0.21.0-app`. Both images must carry the same tag, because the web image hosts the `/api/v1/regions` proxy the app relies on.
-:::
-
 ## Prerequisites
 
-- [Flutter SDK](https://docs.flutter.dev/get-started/install) with Dart `^3.11.5`
-- A running <span class="-tracking-[0.075em]">wanderer</span> backend that supports the app: either a [local development setup](/develop/local-development) from the `feature/app` branch, or a self-hosted instance running the `-app` images (see above)
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) 3.47 or newer, stable channel (Dart `^3.13.0`)
+- A running <span class="-tracking-[0.075em]">wanderer</span> backend that supports the app: either a [local development setup](/develop/local-development) from the same checkout, or an instance running v0.22.0 or newer (see [Mobile app support](/run/backend-configuration/mobile-app))
 - For Android: Android Studio / SDK with a JDK 17, `compileSdk` 37 and `minSdk` 26 (Android 8.0)
 - For iOS: Xcode with CocoaPods; an Apple development certificate for running on a physical device (the simulator needs none)
 

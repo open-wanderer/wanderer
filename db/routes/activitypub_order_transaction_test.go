@@ -37,7 +37,7 @@ func newInboxActionCase(t *testing.T, w *knownKeyWorld, kind pub.ActivityVocabul
 		}}
 	}
 	iri := "https://example.com/api/v1/trail/morningwalk0001"
-	w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id})
+	w.save(t, "trails", map[string]any{"iri": iri, "name": "Morning walk", "author": w.recipient.Id, "public": true})
 	return inboxActionCase{pub.IRI(iri), "trail_like", "actor", func(query string) bool {
 		return strings.HasPrefix(query, "SELECT") && strings.Contains(query, "FROM `trails` WHERE `iri`='"+iri+"' ")
 	}}

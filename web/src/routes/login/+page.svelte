@@ -10,6 +10,7 @@
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { login } from "#lib/stores/user_store.ts";
     import { APIError } from "#lib/util/api_util.ts";
+    import { loginRedirectTarget } from "#lib/util/login_redirect_util.ts";
     import { validator } from "#lib/vendor/felte-validator-zod/index.ts";
     import { createForm } from "felte";
     import { type AuthProviderInfo } from "pocketbase";
@@ -50,7 +51,10 @@
 
             try {
                 await login(newUser);
-                window.location.href = page.url.searchParams.get("r") ?? "/";
+                window.location.href = loginRedirectTarget(
+                    page.url.searchParams.get("r"),
+                    window.location.origin,
+                );
             } catch (e) {
                 if (
                     e instanceof APIError &&

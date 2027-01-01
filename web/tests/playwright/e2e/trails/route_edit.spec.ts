@@ -62,6 +62,9 @@ for (const selectedGrade of [undefined, 'difficult']) {
             expect(after.gpx).not.toBe(before.gpx);
             expect(after.difficulty).toBe(selectedGrade ?? 'moderate');
         } finally {
+            // Leave the editor first: after saving it loads the new preview image,
+            // which is gone once the trail is deleted.
+            await page.goto('about:blank');
             await expect.soft(await page.request.delete(`/api/v1/trail/${id}`)).toBeOK();
         }
     });

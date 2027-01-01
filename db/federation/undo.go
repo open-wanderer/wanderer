@@ -117,6 +117,7 @@ func CreateUnlikeActivity(app core.App, like *core.Record) error {
 	record.Set("object", likeActivity)
 	record.Set("actor", actor.GetString("iri"))
 	record.Set("published", time.Now())
+	record.Set("hidden", true)
 
 	err = app.Save(record)
 	if err != nil {
