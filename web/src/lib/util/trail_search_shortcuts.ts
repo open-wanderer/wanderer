@@ -1,4 +1,4 @@
-import type { ActorSearchResult } from "#lib/models/activitypub/actor.ts";
+import type { ActorSearchResult, AuthorSelection } from "#lib/models/activitypub/actor.ts";
 import type { Tag } from "#lib/models/tag.ts";
 
 export type TrailSearchShortcut = {
@@ -40,6 +40,6 @@ export function consumeTrailSearchShortcut(value: string, shortcut: TrailSearchS
     };
 }
 
-export function trailSearchAuthorHandle(author: ActorSearchResult) {
+export function trailSearchAuthorHandle(author: AuthorSelection) {
     return `@${author.preferred_username}${!author.is_local && author.domain ? `@${author.domain}` : ""}`;
 }

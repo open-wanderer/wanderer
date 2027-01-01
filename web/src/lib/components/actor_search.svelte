@@ -1,6 +1,7 @@
 <script lang="ts">
-    import type { Actor, ActorSearchResult } from "#lib/models/activitypub/actor.ts";
+    import type { ActorSearchResult, AuthorSelection } from "#lib/models/activitypub/actor.ts";
     import { searchActors } from "#lib/stores/search_store.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
     import { show_toast } from "#lib/stores/toast_store.svelte.ts";
     import { _ } from "svelte-i18n";
     import Search, { type SearchItem } from "./base/search.svelte";
@@ -28,8 +29,21 @@
     }: Props = $props();
 
     let searchItems: SearchItem[] = $state([]);
+    let searchRevision = 0;
+    let shortcut = $derived(includeSelf && $currentUser?.actor && $currentUser.username
+        ? {
+            text: $_("author-me"),
+            icon: "user-check",
+            value: {
+                id: $currentUser.actor,
+                preferred_username: $currentUser.username.toLowerCase(),
+                is_local: true,
+            } satisfies AuthorSelection,
+        }
+        : undefined);
 
     async function updateActors(q: string) {
+        const revision = ++searchRevision;
         if (!q.length) {
             searchItems = [];
             onclear?.();
@@ -37,6 +51,7 @@
         }
         try {
             const actors: ActorSearchResult[] = await searchActors(q, includeSelf);
+            if (revision !== searchRevision || q !== value) return;
             searchItems = actors.map((a) => ({
                 text: a.username,
                 description: `@${a.preferred_username}${a.is_local ? "" : "@" + a.domain}`,
@@ -44,6 +59,7 @@
                 icon: "user",
             }));
         } catch (e) {
+            if (revision !== searchRevision || q !== value) return;
             console.error(e);
             show_toast({
                 type: "error",
@@ -54,6 +70,7 @@
     }
 
     function onClick(item: SearchItem) {
+        searchRevision++;
         value = item.value.preferred_username ?? value;
 
         onclick?.(item);
@@ -62,13 +79,15 @@
 </script>
 
 <Search
-    onupdate={(q) => updateActors(q)}
-    onclick={(item) => onClick(item)}
+    onupdate={updateActors}
+    onclick={onClick}
     placeholder={placeholder ?? `${$_("username")}...`}
     items={searchItems}
+    {shortcut}
     {clearAfterSelect}
     {dismissOnEscape}
     {label}
+    ariaLabel={label || undefined}
     bind:value
 >
     {#snippet prepend({ item })}

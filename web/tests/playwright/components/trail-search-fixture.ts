@@ -44,7 +44,7 @@ export async function buildTrailSearchFixture(dev: boolean) {
                 `;
                 if (id === resolve(root, 'src/lib/stores/category_preference_store.ts')) return `import { writable } from 'svelte/store'; export const categoryPreferences = writable([]);`;
                 if (id === resolve(root, 'src/lib/stores/subcategory_preference_store.ts')) return `import { writable } from 'svelte/store'; export const subcategoryPreferences = writable([]);`;
-                if (id === resolve(root, 'src/lib/stores/user_store.ts')) return `import { writable } from 'svelte/store'; export const currentUser = writable(window.searchFixtureAnonymous ? null : { id: 'tester', actor: 'tester' });`;
+                if (id === resolve(root, 'src/lib/stores/user_store.ts')) return `import { writable } from 'svelte/store'; export const currentUser = writable(window.searchFixtureAnonymous ? null : { id: 'tester', actor: 'tester-actor', username: 'Tester' });`;
                 if (id === resolve(root, 'src/lib/stores/trail_store.ts')) return 'export function buildFilterText(_user, filter) { return "fixture-visibility" + (filter.category?.length ? " categories:" + filter.category.join(",") : ""); }';
                 if (id === resolve(root, 'src/lib/stores/tag_store.ts')) return `
                     export async function tags_index(q, fetcher = fetch) {

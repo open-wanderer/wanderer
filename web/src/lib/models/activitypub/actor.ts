@@ -33,3 +33,7 @@ export interface ActorSearchResult {
     iri: string;
     icon?: string;
 }
+
+export type AuthorSelection = Pick<ActorSearchResult, "id" | "preferred_username" | "is_local"> & {
+    domain?: string;
+};
