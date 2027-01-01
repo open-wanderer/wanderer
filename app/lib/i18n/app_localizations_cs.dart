@@ -1878,7 +1878,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get navigation => 'Navigation';
 
   @override
-  String get off_route_title => 'You\'ve left the trail';
+  String get off_route_title => 'Opustili jste trasu';
 
   @override
   String off_route_distance(String distance) {
@@ -1979,22 +1979,22 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String spoken_turn_meters(int count, String instruction) {
-    return 'In $count metres: $instruction';
+    return 'Za $count metrů: $instruction';
   }
 
   @override
   String spoken_turn_feet(int count, String instruction) {
-    return 'In $count feet: $instruction';
+    return 'Za $count stop: $instruction';
   }
 
   @override
   String spoken_then_meters(int count, String instruction) {
-    return 'Then, after $count metres: $instruction';
+    return 'Potom po $count metrech: $instruction';
   }
 
   @override
   String spoken_then_feet(int count, String instruction) {
-    return 'Then, after $count feet: $instruction';
+    return 'Potom po $count stopách: $instruction';
   }
 
   @override
@@ -2093,8 +2093,8 @@ class AppLocalizationsCs extends AppLocalizations {
   String get statistics_no_category => 'No category';
 
   @override
-  String get spoken_start => 'Let\'s go';
+  String get spoken_start => 'Vyrážíme';
 
   @override
-  String get spoken_arrival => 'Trail completed';
+  String get spoken_arrival => 'Trasa dokončena';
 }
