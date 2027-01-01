@@ -63,4 +63,4 @@ body:
     attributes:
       label: Instance version
       description: The wanderer version of the instance the app is connected to. Ask your instance administrator if you don't know it.
-      placeholder: ex. v0.21.0-app
+      placeholder: ex. v0.22.0
