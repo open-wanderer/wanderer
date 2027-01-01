@@ -98,7 +98,7 @@ void main() {
     expect(field.controller!.text, isEmpty);
   });
 
-  testWidgets('the prefill seeds the list filter as well as the field', (
+  testWidgets('the prefilled URL does not filter the list, typing does', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -110,11 +110,80 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Wanderer'), findsOneWidget);
 
-    // The "no servers match" branch is gated on a non-empty search query, so
-    // reaching it proves the prefilled URL was applied as the filter — and it
-    // is the branch offering the custom-URL button.
+    await tester.enterText(find.byType(TextField), 'https://other.example');
+    await tester.pumpAndSettle();
+    expect(find.text('Wanderer'), findsNothing);
     expect(find.textContaining('No servers match'), findsOneWidget);
+  });
+
+  const closed = ServerInstance(
+    name: 'Closed',
+    url: 'https://closed.example',
+    description: 'A small server',
+    region: ['Germany'],
+    language: ['German', 'English'],
+    category: ['Biking', 'Hiking'],
+    online: false,
+    signupOpen: false,
+    users: 1,
+    publicTrails: 2373,
+    demo: true,
+  );
+
+  testWidgets('a listed server shows its details and status', (tester) async {
+    await tester.pumpWidget(_harness(null, available: const [closed]));
+    await tester.pumpAndSettle();
+
+    expect(find.text('A small server'), findsOneWidget);
+    expect(find.text('For Germany · German, English'), findsOneWidget);
+    expect(
+      find.text('Mostly Biking, Hiking · 2,373 public trails · 1 user'),
+      findsOneWidget,
+    );
+    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text('Signup closed'), findsOneWidget);
+    expect(find.textContaining('For testing'), findsOneWidget);
+    expect(find.text('Add your server'), findsOneWidget);
+  });
+
+  testWidgets('a server for the whole world is for everyone', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        null,
+        available: const [
+          ServerInstance(
+            url: 'https://open.example',
+            region: ['World'],
+            language: ['English'],
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('For everyone · English'), findsOneWidget);
+  });
+
+  testWidgets('a Last used server leaves out what may be outdated', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_harness(null, recent: const [closed]));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Closed'), findsOneWidget);
+    expect(find.text('Offline'), findsNothing);
+    expect(find.text('Signup closed'), findsNothing);
+    expect(find.textContaining('public trails'), findsNothing);
+    expect(find.textContaining('For testing'), findsOneWidget);
+  });
+
+  test('a list entry without the newer fields still parses', () {
+    final server = ServerInstance.fromJson({'url': 'https://old.example'});
+    expect(server.signupOpen, isNull);
+    expect(server.online, isNull);
+    expect(server.demo, isFalse);
   });
 
   testWidgets('with no recorded servers, no Last used text is rendered', (

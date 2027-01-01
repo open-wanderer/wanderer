@@ -1235,6 +1235,61 @@ class AppLocalizationsEu extends AppLocalizations {
   String get community_instances => 'Community instances';
 
   @override
+  String get server_for_everyone => 'For everyone';
+
+  @override
+  String server_for_countries(String countries) {
+    return 'For $countries';
+  }
+
+  @override
+  String server_mostly(String activities) {
+    return 'Mostly $activities';
+  }
+
+  @override
+  String get server_signup_closed => 'Signup closed';
+
+  @override
+  String get server_offline => 'Offline';
+
+  @override
+  String get server_demo => 'For testing. Data is reset regularly.';
+
+  @override
+  String server_public_trails(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString public trails',
+      one: '1 public trail',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String server_users(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString users',
+      one: '1 user',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get add_your_server => 'Add your server';
+
+  @override
   String get search_library => 'Search library…';
 
   @override

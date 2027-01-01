@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:wanderer/components/base/wanderer_error.dart';
 import 'package:wanderer/i18n/app_localizations.dart';
 import 'package:wanderer/models/server_instance.dart';
@@ -10,6 +11,14 @@ import 'package:wanderer/provider/welcome/recent_servers_provider.dart';
 import 'package:wanderer/provider/welcome/server_selection_provider.dart';
 import 'package:wanderer/util/image_cache.dart';
 import 'package:wanderer/util/server_url.dart';
+
+/// The form for adding a server to the public list.
+final _addServerUrl = Uri.parse(
+  'https://github.com/open-wanderer/servers/issues/new?template=add_server.yml',
+);
+
+/// The region of a server that is not meant for particular countries.
+const _everyone = 'World';
 
 class ServerSelectionScreen extends ConsumerStatefulWidget {
   const ServerSelectionScreen({super.key});
@@ -31,7 +40,6 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
 
     _prefillFromSelection(
       ref.read(serverSelectionProvider).value?.selectedServer,
-      notify: false,
     );
   }
 
@@ -41,7 +49,9 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
     super.dispose();
   }
 
-  void _prefillFromSelection(ServerInstance? selected, {required bool notify}) {
+  /// Shows the current selection in the field. The list stays unfiltered until
+  /// the user types, so the other servers remain visible.
+  void _prefillFromSelection(ServerInstance? selected) {
     if (_prefilled || selected == null) return;
     final url = selected.url;
     if (url.isEmpty) return;
@@ -51,8 +61,6 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
       text: url,
       selection: TextSelection.collapsed(offset: url.length),
     );
-    _searchQuery = url;
-    if (notify) setState(() {});
   }
 
   /// Applies [server] as the selected instance and closes the picker.
@@ -107,7 +115,8 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
   /// safely, with no request to `https://wanderer.to/null`.
   ///
   /// [onRemove], when given, adds a trailing X button — used only by the
-  /// "Last used" section.
+  /// "Last used" section. Those entries are stored on the device, so their
+  /// status and counts may be outdated and are left out.
   Widget _buildServerTile(
     BuildContext context,
     ServerInstance server, {
@@ -116,6 +125,27 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     final hasImage = server.image != null && server.image!.isNotEmpty;
+    final isListed = onRemove == null;
+    final description = server.description ?? '';
+    final details = [
+      if (server.region.contains(_everyone))
+        l10n.server_for_everyone
+      else if (server.region.isNotEmpty)
+        l10n.server_for_countries(server.region.join(', ')),
+      if (server.language.isNotEmpty) server.language.join(', '),
+    ].join(' · ');
+    final counts = [
+      if (server.category.isNotEmpty)
+        l10n.server_mostly(server.category.join(', ')),
+      if (server.publicTrails case final count?)
+        l10n.server_public_trails(count),
+      if (server.users case final count?) l10n.server_users(count),
+    ].join(' · ');
+    final notices = [
+      if (server.demo) l10n.server_demo,
+      if (isListed && server.online == false) l10n.server_offline,
+      if (isListed && server.signupOpen == false) l10n.server_signup_closed,
+    ];
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -141,13 +171,27 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(server.url, style: theme.textTheme.bodySmall),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 4,
-            children: server.category
-                .map((c) => _buildTinyTag(context, c))
-                .toList(),
-          ),
+          if (isListed && description.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          if (isListed && details.isNotEmpty)
+            Text(details, style: theme.textTheme.bodySmall),
+          if (isListed && counts.isNotEmpty)
+            Text(counts, style: theme.textTheme.bodySmall),
+          for (final notice in notices)
+            Text(
+              notice,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
         ],
       ),
       trailing: onRemove == null
@@ -171,7 +215,7 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
     // Late-resolution fallback for the initState prefill. Listener callbacks
     // run after the frame, so touching the controller here is safe.
     ref.listen(serverSelectionProvider, (_, next) {
-      _prefillFromSelection(next.value?.selectedServer, notify: true);
+      _prefillFromSelection(next.value?.selectedServer);
     });
 
     return Scaffold(
@@ -219,9 +263,7 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
             child: CustomScrollView(
               slivers: [
                 // The "Last used" section is intentionally NOT filtered by
-                // _searchQuery (the field is prefilled with the current
-                // selection's URL, which would routinely hide it) and does
-                // not depend on the servers.json AsyncValue, so it renders
+                // _searchQuery and does not depend on the servers.json AsyncValue, so it renders
                 // even while that fetch is loading or has failed.
                 if (recentServers.isNotEmpty) ...[
                   _buildSectionHeader(context, l10n.last_used),
@@ -294,6 +336,27 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
                         itemBuilder: (context, index) =>
                             _buildServerTile(context, filteredServers[index]),
                       ),
+                      SliverToBoxAdapter(
+                        child: SafeArea(
+                          top: false,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Center(
+                              child: TextButton.icon(
+                                icon: const FaIcon(
+                                  FontAwesomeIcons.plus,
+                                  size: 14,
+                                ),
+                                label: Text(l10n.add_your_server),
+                                onPressed: () => launchUrl(
+                                  _addServerUrl,
+                                  mode: LaunchMode.externalApplication,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ];
                   },
                   loading: () => [
@@ -327,23 +390,6 @@ class _ServerSelectionScreenState extends ConsumerState<ServerSelectionScreen> {
           style: theme.textTheme.labelLarge?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTinyTag(BuildContext context, String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: Theme.of(context).colorScheme.onSurface,
-          fontSize: 10,
         ),
       ),
     );

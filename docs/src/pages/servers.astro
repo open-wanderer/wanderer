@@ -2,13 +2,14 @@
 import PageNav from "../components/page_nav.astro";
 import PageFooter from "../components/page_footer.astro";
 import ServerList from "../components/server_list.svelte";
-import servers from "../../public/server/servers.json";
+import { ADD_SERVER_URL, getServers } from "../lib/servers";
 
 import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-sans/700.css";
 import "@fontsource/ibm-plex-mono/400.css";
 
+const servers = await getServers();
 ---
 
 <!doctype html>
@@ -39,11 +40,13 @@ import "@fontsource/ibm-plex-mono/400.css";
           </p>
         </div>
         <div class="page-header-meta">
-          <span class="server-count">
-            <strong>{servers.length}</strong> servers listed
-          </span>
+          {servers && (
+            <span class="server-count">
+              <strong>{servers.length}</strong> {servers.length === 1 ? "server" : "servers"} listed
+            </span>
+          )}
           <a
-            href="https://github.com/open-wanderer/wanderer/discussions/361"
+            href={ADD_SERVER_URL}
             class="add-server-link"
             target="_blank"
             rel="noopener noreferrer"
@@ -51,13 +54,20 @@ import "@fontsource/ibm-plex-mono/400.css";
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             Add your server
           </a>
+          <span class="server-requirement">Requires wanderer 0.22.0 or newer</span>
         </div>
       </div>
     </header>
 
     <!-- ─── SERVER LIST ───────────────────────────────────────────────────── -->
     <main class="main" id="main-content">
-      <ServerList {servers} client:load />
+      {servers ? (
+        <ServerList {servers} />
+      ) : (
+        <p class="load-error" role="status">
+          The server list can't be loaded right now. Please try again in a few minutes.
+        </p>
+      )}
     </main>
 
     <PageFooter />
@@ -175,6 +185,17 @@ import "@fontsource/ibm-plex-mono/400.css";
     font-size: 0.875rem;
     color: var(--summit-fog);
   }
+  .server-requirement {
+    font-size: 0.8125rem;
+    color: var(--summit-fog);
+  }
+
+  .load-error {
+    padding: 5rem 1rem;
+    text-align: center;
+    color: var(--summit-fog);
+  }
+
   .server-count strong {
     color: var(--white);
     font-weight: 600;

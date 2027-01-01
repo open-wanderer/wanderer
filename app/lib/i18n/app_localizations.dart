@@ -2188,6 +2188,60 @@ abstract class AppLocalizations {
   /// **'Community instances'**
   String get community_instances;
 
+  /// List of wanderer servers: this server is for people from any country. Shown instead of 'For {countries}'.
+  ///
+  /// In en, this message translates to:
+  /// **'For everyone'**
+  String get server_for_everyone;
+
+  /// List of wanderer servers: who a server is for. {countries} is one or more country names, separated by commas.
+  ///
+  /// In en, this message translates to:
+  /// **'For {countries}'**
+  String server_for_countries(String countries);
+
+  /// List of wanderer servers: what most trails on a server are. {activities} is one or more activities, separated by commas, such as 'Hiking, Biking'.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly {activities}'**
+  String server_mostly(String activities);
+
+  /// List of wanderer servers: label on a server where new accounts cannot be created.
+  ///
+  /// In en, this message translates to:
+  /// **'Signup closed'**
+  String get server_signup_closed;
+
+  /// List of wanderer servers: label on a server that cannot be reached at the moment.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get server_offline;
+
+  /// List of wanderer servers: note on the demo server, which is only for trying out wanderer.
+  ///
+  /// In en, this message translates to:
+  /// **'For testing. Data is reset regularly.'**
+  String get server_demo;
+
+  /// List of wanderer servers: number of public trails on a server.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 public trail} other{{count} public trails}}'**
+  String server_public_trails(int count);
+
+  /// List of wanderer servers: number of users on a server.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 user} other{{count} users}}'**
+  String server_users(int count);
+
+  /// Link at the end of the list of wanderer servers. Opens a form for operators who want their server to be listed. Verb.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your server'**
+  String get add_your_server;
+
   /// Hint in the search field of the library, the place for downloaded trails. Verb.
   ///
   /// In en, this message translates to:
