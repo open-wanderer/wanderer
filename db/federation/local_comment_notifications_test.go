@@ -131,3 +131,46 @@ func TestLocalCommentAndSummitLogNotifyLocalAccounts(t *testing.T) {
 		})
 	}
 }
+
+// Most inboxes belong to followers, who must not cost a lookup each: with a
+// trail that cannot be found, only a delivery that looks it up fails.
+func TestLocalCommentAndSummitLogOnlyLoadTrailForNotifiedAccounts(t *testing.T) {
+	f := newLocalNotificationFixture(t)
+	follower := f.localActor(t, "follower")
+	mention := pub.MentionNew(pub.IRI(f.mentioned.GetString("iri")))
+	mention.Href = pub.IRI(f.mentioned.GetString("iri"))
+
+	for kind, process := range map[string]func(pub.Activity, core.App, *core.Record, *core.Record) error{
+		"comment":    processCreateOrUpdateCommentActivity,
+		"summit-log": processCreateOrUpdateSummitLogActivity,
+	} {
+		for _, c := range []struct {
+			name      string
+			typ       pub.ActivityVocabularyType
+			recipient *core.Record
+			loads     bool
+		}{
+			{"created, follower", pub.CreateType, follower, false},
+			{"edited, follower", pub.UpdateType, follower, false},
+			{"edited, trail author", pub.UpdateType, f.trailAuthor, false},
+			{"created, trail author", pub.CreateType, f.trailAuthor, true},
+			{"edited, mentioned account", pub.UpdateType, f.mentioned, true},
+		} {
+			t.Run(kind+" "+c.name, func(t *testing.T) {
+				to := pub.ItemCollection{pub.PublicNS, pub.IRI(f.trailAuthor.GetString("iri"))}
+				object := &pub.Object{
+					ID:        pub.IRI("https://local.example/api/v1/" + kind + "/entry"),
+					Type:      pub.NoteType,
+					To:        to,
+					InReplyTo: pub.IRI("https://local.example/api/v1/trail/missing"),
+					Content:   pub.NaturalLanguageValuesNew(pub.LangRefValueNew(pub.NilLangRef, "text")),
+					Tag:       pub.ItemCollection{mention},
+				}
+				err := process(pub.Activity{Type: c.typ, To: to, Object: object}, f.app, f.writer, c.recipient)
+				if loaded := err != nil; loaded != c.loads {
+					t.Errorf("trail loaded = %v, want %v (error: %v)", loaded, c.loads, err)
+				}
+			})
+		}
+	}
+}

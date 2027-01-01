@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -138,7 +139,12 @@ func CreateCommentActivity(app core.App, ctx context.Context, comment *core.Reco
 	activityRecordId := security.RandomStringWithAlphabet(core.DefaultIdLength, core.DefaultIdAlphabet)
 
 	id := fmt.Sprintf("%s/api/v1/activitypub/activity/%s", origin, activityRecordId)
-	to := "https://www.w3.org/ns/activitystreams#Public"
+	to := pub.ItemCollection{pub.IRI("https://www.w3.org/ns/activitystreams#Public")}
+
+	// someone else commented on the trail -> inform the trail's author
+	if commentAuthor.Id != commentTrailAuthor.Id {
+		to.Append(pub.IRI(commentTrailAuthor.GetString("iri")))
+	}
 
 	mentionedActors, err := ActorsFromMentions(app, ctx, comment.GetString("text"))
 	if err != nil {
@@ -180,7 +186,7 @@ func CreateCommentActivity(app core.App, ctx context.Context, comment *core.Reco
 
 	activity := pub.ActivityNew(pub.IRI(id), typ, commentObject)
 	activity.Actor = pub.IRI(author)
-	activity.To = pub.ItemCollection{pub.IRI(to)}
+	activity.To = to
 	activity.CC = cc
 	// GoToSocial reads visibility from the object's to/cc.
 	commentObject.To = activity.To
@@ -196,7 +202,7 @@ func CreateCommentActivity(app core.App, ctx context.Context, comment *core.Reco
 	record := core.NewRecord(collection)
 	record.Set("id", activityRecordId)
 	record.Set("iri", id)
-	record.Set("to", []string{to})
+	record.Set("to", to)
 	record.Set("cc", recipients)
 	record.Set("type", string(typ))
 	record.Set("object", commentObject)
@@ -215,8 +221,7 @@ func CreateCommentActivity(app core.App, ctx context.Context, comment *core.Reco
 	}
 	recipients = append(recipients, instanceInboxes...)
 
-	// A local trail author is not addressed, but the in-process delivery is
-	// what notifies them.
+	// The in-process delivery is what notifies a local trail author.
 	if commentTrailAuthor.GetBool("is_local") && commentTrailAuthor.Id != commentAuthor.Id {
 		recipients = append(recipients, commentTrailAuthor.GetString("inbox"))
 	}
@@ -689,9 +694,22 @@ func processCreateOrUpdateCommentActivity(activity pub.Activity, app core.App, a
 // notifyLocalRecipient notifies the account whose inbox a local author's
 // comment or summit log reached, if the object mentions them or was created on
 // their trail. The activity is delivered to each inbox once, so every account
-// is only told about itself.
+// is only told about itself. Most inboxes belong to followers who are not
+// notified, so the trail is only loaded once the activity itself shows that
+// the recipient is.
 func notifyLocalRecipient(app core.App, actor, recipient *core.Record, activity pub.Activity, object *pub.Object, mentionType, createType util.NotificationType, metadata map[string]string) error {
 	if recipient == nil || recipient.Id == actor.Id || isLocalInstanceRecipient(recipient) || object.InReplyTo == nil {
+		return nil
+	}
+
+	iri := recipient.GetString("iri")
+	mentioned := slices.ContainsFunc(object.Tag, func(t pub.Item) bool {
+		mention, ok := t.(*pub.Mention)
+		return ok && mention.Href.String() == iri
+	})
+	// Besides the public, only the trail author is addressed in "to".
+	createdOnTrail := activity.Type == pub.CreateType && activity.To.Contains(pub.IRI(iri))
+	if !mentioned && !createdOnTrail {
 		return nil
 	}
 
@@ -712,14 +730,10 @@ func notifyLocalRecipient(app core.App, actor, recipient *core.Record, activity 
 	}
 
 	var mentionErr, createErr error
-	for _, t := range object.Tag {
-		mention, ok := t.(*pub.Mention)
-		if ok && mention.Href.String() == recipient.GetString("iri") {
-			mentionErr = send(mentionType)
-			break
-		}
+	if mentioned {
+		mentionErr = send(mentionType)
 	}
-	if activity.Type == pub.CreateType && trailAuthor.Id == recipient.Id {
+	if createdOnTrail && trailAuthor.Id == recipient.Id {
 		createErr = send(createType)
 	}
 	return errors.Join(mentionErr, createErr)

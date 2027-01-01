@@ -203,7 +203,8 @@ func TestCreateActivitiesAddressObject(t *testing.T) {
 		if err := CreateCommentActivity(f.app, ctx, comment, pub.CreateType); err != nil {
 			t.Fatal(err)
 		}
-		assertAddressed(t, f.delivered(t, "trailauthor"), []string{publicIRI}, []string{trailAuthor.GetString("inbox")})
+		assertAddressed(t, f.delivered(t, "trailauthor"),
+			[]string{publicIRI, trailAuthor.GetString("iri")}, []string{trailAuthor.GetString("inbox")})
 	})
 
 	t.Run("summit log", func(t *testing.T) {
