@@ -1,4 +1,5 @@
 import { List, type ListFilter } from "#lib/models/list.ts";
+import type { ListMapPreview } from "#lib/models/list_map.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import type { Hits } from "meilisearch";
@@ -101,8 +102,19 @@ export async function lists_search_filter(filter: ListFilter, page: number = 1, 
     return { items: result, ...fetchedLists };
 }
 
-export async function lists_show(id: string, handle?: string, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
+export async function lists_map_preview(ids: string[], signal: AbortSignal): Promise<ListMapPreview> {
+    const response = await fetch("/api/v1/list/map-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ list_ids: ids }),
+        signal,
+    });
+    if (!response.ok) throw new Error("List preview unavailable");
+    return response.json();
+}
 
+export async function lists_show(id: string, handle?: string, fetcher: typeof fetch = fetch, signal?: AbortSignal) {
+    const f: typeof fetch = signal ? (url, options) => fetcher(url, { ...options, signal }) : fetcher;
     const r = await f(`/api/v1/list/${id}?` + new URLSearchParams({
         expand: "author,trails,trails.author,trails.category,trails.subcategory,trails.subcategory.category,trails.tags,list_share_via_list.actor",
         ...(handle ? { handle } : {})
@@ -118,9 +130,11 @@ export async function lists_show(id: string, handle?: string, f: (url: RequestIn
     const response = await r.json()
 
     for (const trail of response.expand?.trails ?? []) {
+        signal?.throwIfAborted();
         trail.expand = { ...(trail.expand ?? {}), ...(await fetchDisplayRoute(trail, "trails", f)) };
     }
 
+    signal?.throwIfAborted();
     list.set(response);
 
     return response;

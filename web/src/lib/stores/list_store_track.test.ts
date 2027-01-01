@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lists_show } from "./list_store";
+import { list, lists_show } from "./list_store";
 
 const listId = "listabcde123456";
 const withGpx = "trailwithgpx001";
@@ -51,6 +51,18 @@ function fakeFetch(trackResponse: () => Response) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("lists_show track previews", () => {
+    it("never publishes a cancelled list after loading a track", async () => {
+        const publish = vi.spyOn(list, "set");
+        const controller = new AbortController();
+        const f = fakeFetch(() => {
+            controller.abort();
+            return new Response(gzipSync(JSON.stringify(track)));
+        });
+        await expect(lists_show(listId, undefined, f, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+        expect(publish).not.toHaveBeenCalled();
+        expect(f.mock.calls[1][1]?.signal).toBe(controller.signal);
+    });
+
     it("requests the track of the listed trail with a gpx, sets it, and requests no file", async () => {
         const f = fakeFetch(() => new Response(gzipSync(JSON.stringify(track))));
 

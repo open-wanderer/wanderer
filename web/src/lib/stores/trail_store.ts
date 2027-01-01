@@ -399,8 +399,13 @@ export async function trails_search_map_data(
  */
 export type TrailLoad = "none" | "gpx" | "track";
 
-export async function trails_show(id: string, handle?: string, share?: string, load: TrailLoad = "none", f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch) {
-
+export async function trails_show(
+    id: string, handle?: string, share?: string, load: TrailLoad = "none",
+    fetcher: typeof fetch = fetch, signal?: AbortSignal,
+) {
+    const f: typeof fetch = signal
+        ? (url, options) => fetcher(url, { ...options, signal })
+        : fetcher;
     const r = await f(`/api/v1/trail/${id}?` + new URLSearchParams({
         expand: "category,subcategory,subcategory.category,waypoints_via_trail,summit_logs_via_trail,summit_logs_via_trail.author,trail_share_via_trail.actor,trail_like_via_trail,tags,author",
         ...(handle ? { handle } : {}),
@@ -453,6 +458,8 @@ export async function trails_show(id: string, handle?: string, share?: string, l
     response.expand!.waypoints_via_trail = response.expand!.waypoints_via_trail || [];
     response.expand!.summit_logs_via_trail = response.expand!.summit_logs_via_trail?.sort((a: SummitLog, b: SummitLog) => Date.parse(a.date) - Date.parse(b.date)) || [];
 
+    // Display-route loading can fall back to an empty track after cancellation.
+    signal?.throwIfAborted();
     trail.set(response);
 
     return response as Trail;
