@@ -492,6 +492,23 @@ func TestInstanceInboxLikeGuards(t *testing.T) {
 		}
 	})
 
+	t.Run("private local trail answers like one not held", func(t *testing.T) {
+		shares := core.NewBaseCollection("trail_share")
+		shares.Fields.Add(&core.TextField{Name: "trail"}, &core.TextField{Name: "actor"})
+		if err := b.app.Save(shares); err != nil {
+			t.Fatalf("save trail_share: %v", err)
+		}
+		alice := createTestActor(t, b.app, likeReceiverOrigin+"/api/v1/activitypub/user/alice", "person", true)
+		saveTrail(t, b.app, likeReceiverOrigin+"/api/v1/trail/private", alice, false)
+		for _, trailIRI := range []string{likeReceiverOrigin + "/api/v1/trail/private", likeReceiverOrigin + "/api/v1/trail/missing"} {
+			like := likeActivityFor(likeBobIRI, trailIRI)
+			b.deliver(t, priv, likeBobIRI+"#main-key", marshalActivity(t, &like), 200)
+		}
+		if got := allLikes(); got != 0 {
+			t.Fatalf("trail_like rows = %d, want 0", got)
+		}
+	})
+
 	t.Run("signer is not an accepted peer", func(t *testing.T) {
 		const eveIRI = "https://stranger.example.com/api/v1/activitypub/user/eve"
 		evePriv, evePub, err := util.GenerateRSAKeyPair()

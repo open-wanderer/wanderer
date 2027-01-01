@@ -16,6 +16,7 @@ import (
 	"pocketbase/util"
 
 	pub "github.com/go-ap/activitypub"
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 	"github.com/pocketbase/pocketbase/tools/security"
@@ -602,22 +603,7 @@ func processCreateOrUpdateCommentActivity(activity pub.Activity, app core.App, a
 		return fmt.Errorf("error processing comment: InReplyTo empty")
 	}
 
-	var trail *core.Record
-	trail, err = app.FindFirstRecordByData("trails", "iri", commentObject.InReplyTo.GetLink().String())
-
-	// if the trail is not present on this instance fetch it
-	if err != nil {
-		if err == sql.ErrNoRows {
-			trail, err = fetchTrail(app, actor, commentObject.InReplyTo.GetLink().String())
-			if err != nil {
-				return err
-			}
-		} else {
-			return err
-		}
-	}
-
-	trailAuthor, err := app.FindRecordById("activitypub_actors", trail.GetString("author"))
+	trail, trailAuthor, err := inboundReplyTrail(app, actor, commentObject.InReplyTo.GetLink().String())
 	if err != nil {
 		return err
 	}
@@ -759,20 +745,7 @@ func processCreateOrUpdateSummitLogActivity(activity pub.Activity, app core.App,
 		return fmt.Errorf("error processing summit log: InReplyTo empty")
 	}
 
-	trail, err := app.FindFirstRecordByData("trails", "iri", logObject.InReplyTo.GetID().String())
-	// if the trail is not present on this instance fetch it
-	if err != nil {
-		if err == sql.ErrNoRows {
-			trail, err = fetchTrail(app, actor, logObject.InReplyTo.GetLink().String())
-			if err != nil {
-				return err
-			}
-		} else {
-			return err
-		}
-	}
-
-	trailAuthor, err := app.FindRecordById("activitypub_actors", trail.GetString("author"))
+	trail, trailAuthor, err := inboundReplyTrail(app, actor, logObject.InReplyTo.GetLink().String())
 	if err != nil {
 		return err
 	}
@@ -992,6 +965,54 @@ func processCreateOrUpdateListActivity(activity pub.Activity, app core.App, acto
 	}
 
 	return nil
+}
+
+// inboundReplyTrail returns the trail at iri that a comment or summit log by
+// sender replies to, and the trail's author. A remote trail that is not present
+// on this instance is fetched. A private trail of a local author takes replies
+// only from actors it is shared with, as the create rules of both collections
+// require of local users. A missing local trail is refused with the same error,
+// so the sender cannot tell whether a private one exists.
+func inboundReplyTrail(app core.App, sender *core.Record, iri string) (trail, author *core.Record, err error) {
+	refused := fmt.Errorf("actor %s cannot reply to trail %s", sender.GetString("iri"), iri)
+
+	trail, err = app.FindFirstRecordByData("trails", "iri", iri)
+	if err == sql.ErrNoRows {
+		if util.IsLocalIRI(iri) {
+			return nil, nil, refused
+		}
+		trail, err = fetchTrail(app, sender, iri)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+
+	author, err = app.FindRecordById("activitypub_actors", trail.GetString("author"))
+	if err != nil {
+		return nil, nil, err
+	}
+	allowed, err := canInteractWithTrail(app, sender, trail, author)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !allowed {
+		return nil, nil, refused
+	}
+	return trail, author, nil
+}
+
+// canInteractWithTrail reports whether a remote sender may comment on, log or
+// like trail. A private trail of a local author is open only to actors it is
+// shared with.
+func canInteractWithTrail(app core.App, sender, trail, author *core.Record) (bool, error) {
+	if trail.GetBool("public") || !author.GetBool("is_local") {
+		return true, nil
+	}
+	_, err := app.FindFirstRecordByFilter("trail_share", "trail={:trail} && actor={:actor}", dbx.Params{"trail": trail.Id, "actor": sender.Id})
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // fetchTrailObject is util.TrailObjectFromIRI, replaceable in tests.
