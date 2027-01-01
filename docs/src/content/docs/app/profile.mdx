@@ -6,6 +6,7 @@ description: Your profile, followers, and profile sharing in the wanderer app
 import BetaNotice from '../../../components/beta_notice.astro';
 import PhoneGrid from '../../../components/phone_grid.astro';
 import profileShot from '../../../assets/guides/wanderer_app_profile.png';
+import statisticsShot from '../../../assets/guides/wanderer_app_statistics.png';
 import shareShot from '../../../assets/guides/wanderer_app_share_profile.png';
 
 <BetaNotice />
@@ -26,6 +27,8 @@ The **Followers** and **Following** counters open the respective lists. On anoth
 
 ## Statistics
 
+<PhoneGrid src={statisticsShot} alt="The statistics with the map of your routes">
+
 **Statistics** on your own profile looks back at your activities, in two tabs:
 
 - **Statistics**: how many there were, their distance, elevation gain and duration, and two charts. One has a bar for every month, or for every year with **All time**; the other has a bar for every category. Choose above them what they show. Tap a month or year to see its value; tap it again to go back to the total.
@@ -36,6 +39,8 @@ Choose a category and a year at the top; both tabs and the map follow. The scree
 An activity is one of your [summit logs](/use/summit-logs), or a trail marked as completed that you have no summit log for. If something is missing, check whether its trail is [marked as completed](/app/edit-a-trail). Statistics need a connection. The web interface shows the same activities with [more charts](/use/statistics).
 
 The duration includes breaks, as on the web.
+
+</PhoneGrid>
 
 ### Your routes
 
