@@ -1853,7 +1853,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get navigation => 'Navigation';
 
   @override
-  String get off_route_title => 'You\'ve left the trail';
+  String get off_route_title => '您已偏离路线';
 
   @override
   String off_route_distance(String distance) {
@@ -1954,22 +1954,22 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String spoken_turn_meters(int count, String instruction) {
-    return 'In $count metres: $instruction';
+    return '$count米后：$instruction';
   }
 
   @override
   String spoken_turn_feet(int count, String instruction) {
-    return 'In $count feet: $instruction';
+    return '$count英尺后：$instruction';
   }
 
   @override
   String spoken_then_meters(int count, String instruction) {
-    return 'Then, after $count metres: $instruction';
+    return '然后，再过$count米：$instruction';
   }
 
   @override
   String spoken_then_feet(int count, String instruction) {
-    return 'Then, after $count feet: $instruction';
+    return '然后，再过$count英尺：$instruction';
   }
 
   @override
@@ -2068,8 +2068,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statistics_no_category => 'No category';
 
   @override
-  String get spoken_start => 'Let\'s go';
+  String get spoken_start => '出发';
 
   @override
-  String get spoken_arrival => 'Trail completed';
+  String get spoken_arrival => '路线已完成';
 }

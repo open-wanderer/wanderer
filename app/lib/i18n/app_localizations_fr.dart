@@ -1889,7 +1889,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get navigation => 'Navigation';
 
   @override
-  String get off_route_title => 'You\'ve left the trail';
+  String get off_route_title => 'Vous avez quitté l\'itinéraire';
 
   @override
   String off_route_distance(String distance) {
@@ -1990,22 +1990,22 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String spoken_turn_meters(int count, String instruction) {
-    return 'In $count metres: $instruction';
+    return 'Dans $count mètres : $instruction';
   }
 
   @override
   String spoken_turn_feet(int count, String instruction) {
-    return 'In $count feet: $instruction';
+    return 'Dans $count pieds : $instruction';
   }
 
   @override
   String spoken_then_meters(int count, String instruction) {
-    return 'Then, after $count metres: $instruction';
+    return 'Puis, après $count mètres : $instruction';
   }
 
   @override
   String spoken_then_feet(int count, String instruction) {
-    return 'Then, after $count feet: $instruction';
+    return 'Puis, après $count pieds : $instruction';
   }
 
   @override
@@ -2104,8 +2104,8 @@ class AppLocalizationsFr extends AppLocalizations {
   String get statistics_no_category => 'No category';
 
   @override
-  String get spoken_start => 'Let\'s go';
+  String get spoken_start => 'C\'est parti';
 
   @override
-  String get spoken_arrival => 'Trail completed';
+  String get spoken_arrival => 'Itinéraire terminé';
 }

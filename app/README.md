@@ -33,9 +33,9 @@ This README is for people working on the app itself.
 | Dart | `^3.13.0` |
 | Android | `minSdk` 26 (Android 8.0), `compileSdk` 37, JDK 17 |
 | iOS | 15.0 or newer, Xcode with CocoaPods |
-| wanderer server | 0.21.2 or newer, with NodeInfo (see below) |
+| wanderer server | 0.22.0 or newer |
 
-The app refuses servers it cannot talk to. On instance selection it reads the server's NodeInfo 2.1 document and compares `software.version` against `kMinimumServerVersion` in [`lib/util/server_compatibility.dart`](lib/util/server_compatibility.dart). A server without NodeInfo is too old regardless of its version; NodeInfo ships with the `-app` Docker images and every release from v0.22.0. An incompatible server shows **Server not supported** and keeps login and registration disabled. Raise `kMinimumServerVersion` whenever the app starts depending on a newer backend endpoint.
+The app refuses servers it cannot talk to. On instance selection it reads the server's NodeInfo 2.1 document and compares `software.version` against `kMinimumServerVersion` in [`lib/util/server_compatibility.dart`](lib/util/server_compatibility.dart). A server without NodeInfo is too old regardless of its version; the `-app` images of v0.21 have it, but are too old as well. An incompatible server shows **Server not supported** and keeps login and registration disabled. Raise `kMinimumServerVersion` whenever the app starts depending on a newer backend endpoint.
 
 Administrators find the server-side setup in [Mobile app support](https://wanderer.to/run/backend-configuration/mobile-app).
 

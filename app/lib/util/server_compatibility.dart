@@ -3,11 +3,11 @@ import 'package:dio/dio.dart';
 /// The oldest wanderer server version this app works with, as reported in
 /// `software.version` of the server's NodeInfo 2.1 document.
 ///
-/// NodeInfo itself is the first gate: it ships only with app-compatible
-/// servers (the `-app` images, then every release from v0.22.0, which merges
-/// the app branch). A server without it is too old regardless of version.
+/// NodeInfo itself is the first gate: a server without it is too old
+/// regardless of version. The `-app` images of v0.21 have it, but lack
+/// endpoints the app uses by now.
 /// Raise this when the app starts depending on a newer server.
-const List<int> kMinimumServerVersion = [0, 21, 2];
+const List<int> kMinimumServerVersion = [0, 22, 0];
 
 /// Thrown when signing in to a server whose wanderer version the app cannot
 /// talk to — the backstop for a sign-in started before

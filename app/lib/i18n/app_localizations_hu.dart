@@ -1865,7 +1865,7 @@ class AppLocalizationsHu extends AppLocalizations {
   String get navigation => 'Navigation';
 
   @override
-  String get off_route_title => 'You\'ve left the trail';
+  String get off_route_title => 'Letértél az útvonalról';
 
   @override
   String off_route_distance(String distance) {
@@ -1966,22 +1966,22 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String spoken_turn_meters(int count, String instruction) {
-    return 'In $count metres: $instruction';
+    return '$count méter múlva: $instruction';
   }
 
   @override
   String spoken_turn_feet(int count, String instruction) {
-    return 'In $count feet: $instruction';
+    return '$count láb múlva: $instruction';
   }
 
   @override
   String spoken_then_meters(int count, String instruction) {
-    return 'Then, after $count metres: $instruction';
+    return 'Majd $count méter után: $instruction';
   }
 
   @override
   String spoken_then_feet(int count, String instruction) {
-    return 'Then, after $count feet: $instruction';
+    return 'Majd $count láb után: $instruction';
   }
 
   @override
@@ -2080,8 +2080,8 @@ class AppLocalizationsHu extends AppLocalizations {
   String get statistics_no_category => 'No category';
 
   @override
-  String get spoken_start => 'Let\'s go';
+  String get spoken_start => 'Indulás';
 
   @override
-  String get spoken_arrival => 'Trail completed';
+  String get spoken_arrival => 'Útvonal teljesítve';
 }
