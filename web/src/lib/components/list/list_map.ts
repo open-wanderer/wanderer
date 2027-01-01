@@ -31,24 +31,13 @@ function route(encoded: string) {
     if (points.every(valid) && points.some(([x, y]) => x !== points[0][0] || y !== points[0][1])) return points;
 }
 
-export function overviewData(pages: ListMapPreview[], limit: number, listOrder: string[]) {
+export function overviewData(preview: ListMapPreview | undefined, limit: number, listOrder: string[]) {
     const trails = new Map<string, ListMapTrail>();
-    for (const page of pages) {
-        for (const trail of page.trails) {
-            const existing = trails.get(trail.id);
-            if (existing) {
-                existing.listIds.push(...trail.listIds);
-                existing.polyline ??= trail.polyline;
-            } else {
-                trails.set(trail.id, { ...trail, listIds: [...trail.listIds] });
-            }
-        }
-    }
-
     const data: FeatureCollection<LineString | Point, { id: string; color?: string }> = { type: "FeatureCollection", features: [] };
     const omitted = new Set<string>();
     let drawn = 0;
-    for (const { id, lat, lon, polyline, listIds } of trails.values()) {
+    for (const trail of preview?.trails ?? []) {
+        const { id, lat, lon, polyline, listIds } = trail;
         const path = polyline && drawn < limit ? route(polyline) : undefined;
         if (path) {
             drawn++;
@@ -56,15 +45,16 @@ export function overviewData(pages: ListMapPreview[], limit: number, listOrder: 
         } else if (valid([lon, lat]) && (lat || lon)) {
             data.features.push({ type: "Feature", properties: { id }, geometry: { type: "Point", coordinates: [lon, lat] } });
         } else {
-            // A malformed line or the cross-page line budget can leave a
-            // trail without geometry. Keep only complete lists selectable.
             for (const listId of listIds) omitted.add(listId);
+            continue;
         }
+        trails.set(id, trail);
     }
     if (omitted.size) {
         for (const [id, trail] of trails) {
-            trail.listIds = trail.listIds.filter(id => !omitted.has(id));
-            if (!trail.listIds.length) trails.delete(id);
+            const listIds = trail.listIds.filter(id => !omitted.has(id));
+            if (!listIds.length) trails.delete(id);
+            else trails.set(id, { ...trail, listIds });
         }
         data.features = data.features.filter(feature => trails.has(feature.properties.id));
     }
@@ -79,7 +69,7 @@ export function overviewData(pages: ListMapPreview[], limit: number, listOrder: 
         const { listIds } = trails.get(feature.properties.id)!;
         feature.properties.color = colors.get(listIds[0]);
     }
-    return { data, trails, colors, omittedLists: omitted.size > 0 || pages.some(page => page.omittedLists) };
+    return { data, trails, colors, omittedLists: omitted.size > 0 || Boolean(preview?.omittedLists) };
 }
 
 function renderOverview(map: TrailMap, data: FeatureCollection) {

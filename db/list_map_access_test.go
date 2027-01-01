@@ -5,12 +5,15 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
+
+	"pocketbase/routes"
 
 	"github.com/pocketbase/pocketbase/apis"
 )
 
-// The web map reads ordered list relations and geometry in separate requests.
+// Check the overview against the regular records API, including revocation.
 // A visible relation alone must never grant access to the trail.
 func TestListMapRecordProjections(t *testing.T) {
 	f := newRecordHooksFixture(t)
@@ -36,6 +39,7 @@ func TestListMapRecordProjections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	router.POST("/lists/map", routes.ListMap)
 	handler, err := router.BuildMux()
 	if err != nil {
 		t.Fatal(err)
@@ -79,6 +83,45 @@ func TestListMapRecordProjections(t *testing.T) {
 			(points[private.Id].ID != "") != wantTrail || (lines[private.Id].ID != "") != wantTrail {
 			t.Fatalf("unexpected geometry: %+v %+v", points, lines)
 		}
+		for _, body := range []string{`{}`, `{"bounds":[9,48,10,49]}`, `{"ids":["` + list.Id + `","` + hidden.Id + `"]}`} {
+			req := httptest.NewRequest("POST", "/lists/map", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", auth)
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+			var data struct {
+				IDs    []string
+				Bounds []float64
+				Lists  map[string][]string
+				Points map[string]struct{ HasLine bool }
+			}
+			if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &data) != nil {
+				t.Fatal(res.Body.String())
+			}
+			want := ids[1:]
+			if wantTrail {
+				want = ids
+			}
+			if body == "{}" {
+				bounds := []float64{7, 46, 8, 47}
+				if wantTrail {
+					bounds = []float64{7, 46, 9, 48}
+				}
+				if !slices.Equal(data.Bounds, bounds) {
+					t.Fatal(res.Body.String())
+				}
+			}
+			if !strings.Contains(body, `"ids"`) {
+				match := body == "{}" || wantTrail
+				if slices.Contains(data.IDs, list.Id) != match || slices.Contains(data.IDs, hidden.Id) != (match && wantList) {
+					t.Fatal(res.Body.String())
+				}
+				continue
+			}
+			if !slices.Equal(data.Lists[list.Id], want) || (data.Lists[hidden.Id] != nil) != wantList || len(data.Points) != len(want) || !data.Points[public.Id].HasLine {
+				t.Fatal(res.Body.String())
+			}
+		}
 	}
 	check("", false, false)
 	check(token, true, true)
@@ -90,4 +133,54 @@ func TestListMapRecordProjections(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(token, false, false)
+}
+
+func TestListMapBounds(t *testing.T) {
+	f := newRecordHooksFixture(t)
+	owner := f.localActor("owner")
+	add := func(lon, lat, west, south, east, north float64) string {
+		trail := f.save("trails", map[string]any{"name": "Trail", "public": true, "author": owner.Id,
+			"lon": lon, "lat": lat, "min_lon": west, "min_lat": south, "max_lon": east, "max_lat": north})
+		return f.save("lists", map[string]any{"name": "List", "author": owner.Id, "public": true, "trails": []string{trail.Id}}).Id
+	}
+	missing := add(0, 0, 0, 0, 0, 0)
+	west := add(-170, 1, 0, 0, 0, 0)
+	east := add(170, 1, 0, 0, 0, 0)
+	crossing := add(8, 40, 8, 40, 12, 50)
+	fallback := add(175, 1, 12, 30, 8, 35)
+	f.bindHooks()
+	router, err := apis.NewRouter(f.app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router.POST("/lists/map", routes.ListMap)
+	handler, err := router.BuildMux()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for body, want := range map[string][]string{
+		`{}`:                           {missing, west, east, crossing, fallback},
+		`{"bounds":[170,-10,-170,10]}`: {west, east, fallback},
+		`{"bounds":[9,41,10,42]}`:      {crossing},
+		`{"bounds":[12,50,12,50]}`:     {crossing},
+		`{"bounds":[-1,-1,1,1]}`:       {},
+		`{"bounds":[170,20,-170,30]}`:  {},
+	} {
+		req := httptest.NewRequest("POST", "/lists/map", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		var data struct {
+			IDs    []string
+			Bounds []float64
+		}
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &data) != nil || data.IDs == nil {
+			t.Fatal(res.Body.String())
+		}
+		slices.Sort(data.IDs)
+		slices.Sort(want)
+		if !slices.Equal(data.IDs, want) || (body == "{}" && !slices.Equal(data.Bounds, []float64{-170, 1, 175, 50})) {
+			t.Errorf("%s: got %s, want lists %v", body, res.Body.String(), want)
+		}
+	}
 }

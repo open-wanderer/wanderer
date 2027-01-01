@@ -578,6 +578,31 @@ func TestRealMeiliStartupWaitsForMeilisearch(t *testing.T) {
 	}
 }
 
+func TestRealMeiliListUpgradeEnablesMapFilter(t *testing.T) {
+	client := startRealMeili(t)
+	settings := searchIndexSettings()["lists"]
+	settings.FilterableAttributes = []string{"author", "public", "shares"}
+	if err := ensureSearchIndex(client, "lists", settings); err != nil {
+		t.Fatal(err)
+	}
+	idx := client.Index("lists")
+	if _, err := idx.AddDocuments([]map[string]any{{"id": "test", "public": true}}, util.SearchWriteOptions); err != nil {
+		t.Fatal(err)
+	}
+	waitForIdleMeili(t, client)
+	if err := ensureSearchIndex(client, "lists", searchIndexSettings()["lists"]); err != nil {
+		t.Fatal(err)
+	}
+	// No extra wait: the first search after upgrading must already work.
+	result, err := idx.Search("", &meilisearch.SearchRequest{Filter: `id IN ["test"]`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Hits.Len() != 1 {
+		t.Fatalf("got %d hits after settings upgrade", result.Hits.Len())
+	}
+}
+
 // The production index keeps Meilisearch's default pagination cap, including
 // when more documents match and when the map requests a larger limit.
 func TestRealMeiliTrailSearchRespectsPaginationLimit(t *testing.T) {

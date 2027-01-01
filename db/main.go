@@ -355,6 +355,7 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	se.Router.POST("/user/email", routes.UserEmailChange)
 	se.Router.POST("/waypoint/cluster", routes.WaypointCluster)
 	se.Router.POST("/tags/lookup", routes.TagLookup)
+	se.Router.POST("/lists/map", routes.ListMap)
 	se.Router.POST("/category-preferences/reorder", routes.CategoryPreferencesReorder)
 	se.Router.POST("/subcategory-preferences/reorder", routes.SubcategoryPreferencesReorder)
 
@@ -654,7 +655,7 @@ func searchIndexSettings() map[string]meilisearch.Settings {
 		},
 		"lists": {
 			SearchableAttributes: []string{"*"},
-			FilterableAttributes: []string{"author", "public", "shares"},
+			FilterableAttributes: []string{"id", "author", "public", "shares"},
 			SortableAttributes:   []string{"created", "name"},
 			RankingRules:         []string{"words", "typo", "proximity", "attribute", "sort", "exactness"},
 		},
@@ -701,8 +702,21 @@ func ensureSearchIndex(client meilisearch.ServiceManager, indexName string, sett
 		}
 	}
 
-	if _, err := client.Index(indexName).UpdateSettings(&settings); err != nil {
+	task, err := client.Index(indexName).UpdateSettings(&settings)
+	if err != nil {
 		return fmt.Errorf("sync settings: %w", err)
+	}
+	// Existing list indexes need the id filter before the first viewport search.
+	if indexName == "lists" {
+		ctx, cancel := context.WithTimeout(context.Background(), searchIndexCreateTimeout)
+		defer cancel()
+		result, err := client.WaitForTaskWithContext(ctx, task.TaskUID, 50*time.Millisecond)
+		if err != nil {
+			return fmt.Errorf("wait for list settings: %w", err)
+		}
+		if result.Status != meilisearch.TaskStatusSucceeded {
+			return fmt.Errorf("list settings task %d %s: %s", task.TaskUID, result.Status, result.Error.Message)
+		}
 	}
 	return nil
 }

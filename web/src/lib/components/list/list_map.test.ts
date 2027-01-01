@@ -3,18 +3,17 @@ import { overviewData } from "./list_map";
 import { mapColor } from "#lib/util/map_color.ts";
 
 const trail = { id: "A", lat: 47, lon: 8, listIds: ["one"], polyline: "???_ibE" };
-const pages = [
-    { trails: [trail, { ...trail, id: "B" }], omittedLists: false },
-    { trails: [{ ...trail, listIds: ["two"] }, { ...trail, id: "C", listIds: ["two"] }], omittedLists: false },
-];
+const preview = { omittedLists: false, trails: [
+    { ...trail, listIds: ["one", "two"] }, { ...trail, id: "B" }, { ...trail, id: "C", listIds: ["two"] },
+] };
 
 it("uses the preferred list color for lines and markers when available", () => {
-    const { data, colors } = overviewData(pages, 1, ["one", "two"]);
+    const { data, colors } = overviewData(preview, 1, ["one", "two"]);
     expect(colors.get("one")).not.toBe(colors.get("two"));
     expect(data.features.map(f => f.properties.color)).toEqual([
         colors.get("one"), colors.get("one"), colors.get("two"),
     ]);
-    const filtered = overviewData([pages[1]], 1, ["two"]);
+    const filtered = overviewData({ ...preview, trails: [preview.trails[2]] }, 1, ["two"]);
     expect(filtered.colors.get("two")).toBe(colors.get("two"));
     expect(filtered.data.features[0].properties.color).toBe(mapColor("two"));
 });
@@ -22,7 +21,7 @@ it("uses the preferred list color for lines and markers when available", () => {
 it("uses all ten colors before reusing one, ignoring unmapped cards", () => {
     const ids = Array.from({ length: 21 }, (_, i) => `list-${i}`);
     const trails = ids.map(id => ({ ...trail, id, listIds: [id] }));
-    const { colors } = overviewData([{ trails, omittedLists: false }], 1, ["empty", ...ids]);
+    const { colors } = overviewData({ trails, omittedLists: false }, 1, ["empty", ...ids]);
     expect(colors.has("empty")).toBe(false);
     for (const start of [0, 10]) {
         expect(new Set(ids.slice(start, start + 10).map(id => colors.get(id))).size).toBe(10);
@@ -35,26 +34,26 @@ it("resolves collisions in card order even when a later page shares the first ro
     const first = { omittedLists: false, trails: [
         { ...trail, listIds: ["c"] }, { ...trail, id: "B", listIds: ["m"] },
     ] };
-    const later = { omittedLists: false, trails: [{ ...trail, listIds: ["w"] }] };
-    const before = overviewData([first], 1, ["c", "m"]);
-    const after = overviewData([first, later], 1, ["c", "m", "w"]);
+    const later = { omittedLists: false, trails: [{ ...trail, listIds: ["c", "w"] }, first.trails[1]] };
+    const before = overviewData(first, 1, ["c", "m"]);
+    const after = overviewData(later, 1, ["c", "m", "w"]);
     expect([...before.colors.values()]).toEqual([mapColor(9), mapColor(0)]);
     expect([...after.colors.values()]).toEqual([mapColor(9), mapColor(0), mapColor(1)]);
     expect(after.data.features.map(f => f.properties.color)).toEqual([...before.colors.values()]);
-    expect(overviewData([first], 1, ["m", "c"]).colors.get("m")).toBe(mapColor("m"));
+    expect(overviewData(first, 1, ["m", "c"]).colors.get("m")).toBe(mapColor("m"));
 });
 
 it("uses the first complete list for a shared trail's color", () => {
-    const result = overviewData([{ omittedLists: false, trails: [
+    const result = overviewData({ omittedLists: false, trails: [
         { ...trail, listIds: ["one", "two"] },
         { ...trail, id: "B", lat: 0, lon: 0, polyline: "" },
-    ] }], 1, ["one", "two"]);
+    ] }, 1, ["one", "two"]);
     expect(result.colors.has("one")).toBe(false);
     expect(result.data.features[0].properties.color).toBe(mapColor("two"));
 });
 
 it.each([0, 1, 2, 3])("applies a global limit of %i after merging memberships", (limit) => {
-    const { data, trails } = overviewData(pages, limit, ["one", "two"]);
+    const { data, trails } = overviewData(preview, limit, ["one", "two"]);
     expect(trails.get("A")?.listIds).toEqual(["one", "two"]);
     expect(data.features.map(f => f.properties?.id)).toEqual(["A", "B", "C"]);
     expect(data.features.filter(f => f.geometry.type === "LineString")).toHaveLength(limit);
@@ -63,16 +62,16 @@ it.each([0, 1, 2, 3])("applies a global limit of %i after merging memberships", 
 
 it("accepts the full polyline alphabet and six-group deltas", () => {
     const preview = { omittedLists: false, trails: [{ ...trail, polyline: "??^~____@" }] };
-    const { data } = overviewData([preview], 1, ["one"]);
+    const { data } = overviewData(preview, 1, ["one"]);
     expect(data.features[0].geometry.type).toBe("LineString");
 });
 
 it.each(["???_", "????", "??????", "??A", "??A<", "??A\u007f?", "??A______?"])("falls back to markers for unusable line %s", polyline => {
-    const { data } = overviewData([{ omittedLists: false, trails: [
+    const { data } = overviewData({ omittedLists: false, trails: [
         { ...trail, polyline },
         { ...trail, id: "B", listIds: ["other"], lat: 0, lon: 0, polyline: "" },
         { ...trail, id: "C" },
-    ] }], 1, ["one", "other"]);
+    ] }, 1, ["one", "other"]);
     expect(data.features.map(f => f.geometry)).toEqual([
         { type: "Point", coordinates: [8, 47] },
         { type: "LineString", coordinates: [[0, 0], [1, 0]] },
@@ -81,7 +80,7 @@ it.each(["???_", "????", "??????", "??A", "??A<", "??A\u007f?", "??A______?"])("
 
 it("keeps all 205 trails selectable even with only one line", () => {
     const trails = Array.from({ length: 205 }, (_, i) => ({ ...trail, id: String(i) }));
-    const overview = overviewData([{ trails, omittedLists: false }], 1, ["one"]);
+    const overview = overviewData({ trails, omittedLists: false }, 1, ["one"]);
     expect(overview.data.features).toHaveLength(205);
     expect(overview.data.features[204].geometry.type).toBe("Point");
     expect(overview.trails.get("204")?.listIds).toEqual(["one"]);
@@ -89,14 +88,12 @@ it("keeps all 205 trails selectable even with only one line", () => {
 });
 
 it("removes all click targets of an incomplete list but keeps shared routes", () => {
-    const { data, trails, omittedLists } = overviewData([
-        pages[0],
-        { omittedLists: false, trails: [
-            { ...trail, listIds: ["two"] },
-            { ...trail, id: "C", listIds: ["two"], lat: 0, lon: 0 },
-            { ...trail, id: "D", listIds: ["two"] },
-        ] },
-    ], 1, ["one", "two"]);
+    const { data, trails, omittedLists } = overviewData({ omittedLists: false, trails: [
+        preview.trails[0], preview.trails[1],
+        { ...trail, id: "C", listIds: ["two"], lat: 0, lon: 0 },
+        { ...trail, id: "D", listIds: ["two"] },
+    ] }, 1, ["one", "two"]);
+    expect(preview.trails[0].listIds).toEqual(["one", "two"]);
     expect(omittedLists).toBe(true);
     expect(data.features.map(f => f.properties?.id)).toEqual(["A", "B"]);
     expect(trails.get("A")?.listIds).toEqual(["one"]);

@@ -820,6 +820,9 @@ func (state *searchInitServer) serveTaskOrStats(w http.ResponseWriter, r *http.R
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte(`{"taskUid":0,"status":"enqueued","type":"settingsUpdate","enqueuedAt":"2026-09-19T00:00:00Z"}`))
+	case r.Method == http.MethodGet && r.URL.Path == "/tasks/0":
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"uid":0,"status":"succeeded","type":"settingsUpdate","enqueuedAt":"2026-09-19T00:00:00Z"}`))
 	case r.Method == http.MethodGet && r.URL.Path == "/tasks":
 		state.mu.Lock()
 		var pending int64
