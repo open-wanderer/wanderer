@@ -1496,6 +1496,68 @@
   "@community_instances": {
     "description": "Heading above the wanderer servers run by members of the community. 'Instances' means servers."
   },
+  "server_for_everyone": "For everyone",
+  "@server_for_everyone": {
+    "description": "List of wanderer servers: this server is for people from any country. Shown instead of 'For {countries}'."
+  },
+  "server_for_countries": "For {countries}",
+  "@server_for_countries": {
+    "description": "List of wanderer servers: who a server is for. {countries} is one or more country names, separated by commas.",
+    "placeholders": {
+      "countries": {
+        "type": "String",
+        "description": "Comma-separated names of the countries a server is for"
+      }
+    }
+  },
+  "server_mostly": "Mostly {activities}",
+  "@server_mostly": {
+    "description": "List of wanderer servers: what most trails on a server are. {activities} is one or more activities, separated by commas, such as 'Hiking, Biking'.",
+    "placeholders": {
+      "activities": {
+        "type": "String",
+        "description": "Comma-separated activities most trails on a server belong to"
+      }
+    }
+  },
+  "server_signup_closed": "Signup closed",
+  "@server_signup_closed": {
+    "description": "List of wanderer servers: label on a server where new accounts cannot be created."
+  },
+  "server_offline": "Offline",
+  "@server_offline": {
+    "description": "List of wanderer servers: label on a server that cannot be reached at the moment."
+  },
+  "server_demo": "For testing. Data is reset regularly.",
+  "@server_demo": {
+    "description": "List of wanderer servers: note on the demo server, which is only for trying out wanderer."
+  },
+  "server_public_trails": "{count, plural, =1{1 public trail} other{{count} public trails}}",
+  "@server_public_trails": {
+    "description": "List of wanderer servers: number of public trails on a server.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern",
+        "description": "Number of public trails on a server in the server list"
+      }
+    }
+  },
+  "server_users": "{count, plural, =1{1 user} other{{count} users}}",
+  "@server_users": {
+    "description": "List of wanderer servers: number of users on a server.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern",
+        "description": "Number of users on a server in the server list"
+      }
+    }
+  },
+  "add_your_server": "Add your server",
+  "@add_your_server": {
+    "description": "Link at the end of the list of wanderer servers. Opens a form for operators who want their server to be listed. Verb."
+  },
   "search_library": "Prohledat knihovnu…",
   "@search_library": {
     "description": "Hint in the search field of the library, the place for downloaded trails. Verb."
