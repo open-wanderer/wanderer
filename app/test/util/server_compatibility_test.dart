@@ -35,7 +35,7 @@ Future<ServerCompatibility> _check(int status, Object body) =>
     );
 
 Map<String, dynamic> nodeInfo({
-  Object? version = '0.21.0',
+  Object? version = '0.22.0',
   String name = 'wanderer',
 }) => {
   'version': '2.1',
@@ -55,9 +55,9 @@ void main() {
     });
 
     test('accepts newer versions', () {
-      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.22.0')), isTrue);
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.23.0')), isTrue);
       expect(isCompatibleNodeInfo(200, nodeInfo(version: '1.0.0')), isTrue);
-      expect(isCompatibleNodeInfo(200, nodeInfo(version: 'v0.21.3')), isTrue);
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: 'v0.22.1')), isTrue);
     });
 
     test('ignores a pre-release suffix', () {
@@ -68,6 +68,7 @@ void main() {
     });
 
     test('rejects an older version', () {
+      expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.21.2')), isFalse);
       expect(isCompatibleNodeInfo(200, nodeInfo(version: '0.20.9')), isFalse);
     });
 
