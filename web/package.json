@@ -84,7 +84,7 @@
     "pmtiles": "^4.5.0",
     "pocketbase": "^0.29.0",
     "qrcode": "^1.5.4",
-    "sax": "^1.6.1",
+    "sax": "^2.0.0",
     "supercluster": "^9.1.0",
     "svelte-i18n": "^4.0.1",
     "zod": "^4.6.7"
