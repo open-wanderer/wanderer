@@ -86,6 +86,8 @@ func CreateLikeActivity(app core.App, like *core.Record) error {
 	record.Set("object", object)
 	record.Set("actor", actor.GetString("iri"))
 	record.Set("published", time.Now())
+	// A like names who liked a trail, which may be private or become so.
+	record.Set("hidden", true)
 
 	return app.Save(record)
 }

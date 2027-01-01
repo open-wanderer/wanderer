@@ -73,13 +73,6 @@ func UpdateListHandler(client meilisearch.ServiceManager) func(e *core.RecordEve
 			return err
 		}
 
-		// Before the search index, as in UpdateTrailHandler.
-		if author.GetBool("is_local") {
-			if err := syncActivityVisibility(e); err != nil {
-				return err
-			}
-		}
-
 		err = util.UpdateList(e.App, record, author, client)
 		if err != nil {
 			return err

@@ -77,12 +77,7 @@ func TestVisibilityChangeHidesSnapshots(t *testing.T) {
 	for _, kind := range []struct{ collection, path string }{{"trails", "trail"}, {"lists", "list"}} {
 		t.Run(kind.collection, func(t *testing.T) {
 			app := setupSnapshotTestApp(t)
-			app.OnRecordAfterUpdateSuccess(kind.collection).BindFunc(func(e *core.RecordEvent) error {
-				if err := syncActivityVisibility(e); err != nil {
-					return err
-				}
-				return e.Next()
-			})
+			app.OnRecordUpdateExecute(kind.collection).Bind(SyncActivityVisibilityHandler())
 			_, author := newDepartingActor(t, app, newInboxCounter(t))
 
 			record := newSnapshotSubject(t, app, kind.collection, kind.path, author)
@@ -320,6 +315,7 @@ func TestVisibilityChangeSurvivesIndexFailure(t *testing.T) {
 			_, author := newDepartingActor(t, app, newInboxCounter(t))
 			record := newSnapshotSubject(t, app, kind.collection, kind.path, author)
 			create := recordSnapshot(t, app, author, "Create", map[string]any{"id": record.GetString("iri")})
+			app.OnRecordUpdateExecute(kind.collection).Bind(SyncActivityVisibilityHandler())
 			app.OnRecordAfterUpdateSuccess(kind.collection).BindFunc(kind.handler(client))
 
 			fresh, err := app.FindRecordById(kind.collection, record.Id)
