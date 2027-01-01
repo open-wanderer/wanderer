@@ -71,7 +71,7 @@ void main() {
     final lines = _trace(cone, 14, 0, 0);
 
     expect(lines.map((l) => l.ele).toList()..sort(), [
-      for (var level = 910; level <= 990; level += 10) level,
+      for (var level = 920; level <= 980; level += 20) level,
     ]);
     for (final line in lines) {
       expect(_closed(line.points), isTrue, reason: '${line.ele}');
@@ -84,7 +84,7 @@ void main() {
     }
   });
 
-  for (final (z, interval) in [(12, 100), (13, 20), (14, 10)]) {
+  for (final (z, interval) in [(12, 200), (13, 40), (14, 20)]) {
     test('tilted plane at zoom $z: straight lines every $interval m', () {
       double plane(double x, double y) => 1003 + 0.5 * x + 0.25 * y;
       final lines = _trace(_surface(plane), z, 0, 0);
@@ -152,7 +152,7 @@ void main() {
 
   test('samples exactly on levels give one line per level', () {
     final lines = _trace((gx, gy) => 1000 + 5.0 * gx, 14, 0, 0);
-    final expected = [for (var level = 1000; level <= 1630; level += 10) level];
+    final expected = [for (var level = 1000; level <= 1620; level += 20) level];
 
     expect(lines.map((l) => l.ele).toList()..sort(), expected);
     for (final line in lines) {
@@ -172,7 +172,7 @@ void main() {
     final levels = lines.map((l) => l.ele).toSet();
 
     expect(levels, isNot(contains(0)));
-    expect(levels, containsAll([-60, -10, 10, 60]));
+    expect(levels, containsAll([-60, -20, 20, 60]));
     expect(lines.where((l) => l.ele < 0).map((l) => l.rank), isNotEmpty);
   });
 
@@ -231,7 +231,7 @@ void main() {
   test('a small ring is left out at every zoom, also on a tile edge', () {
     // Four raised pixels around the edge between two zoom 14 tiles.
     double knoll(int gx, int gy) =>
-        (gx == 127 || gx == 128) && (gy == 63 || gy == 64) ? 505 : 495;
+        (gx == 127 || gx == 128) && (gy == 63 || gy == 64) ? 1005 : 995;
 
     expect(_trace(knoll, 12, 0, 0), isEmpty);
     expect(_trace(knoll, 13, 0, 0), isEmpty);
@@ -241,10 +241,10 @@ void main() {
 
   test('a ring of 3 pixels or more stays, at every zoom', () {
     double knoll(int gx, int gy) =>
-        gx >= 40 && gx < 44 && gy >= 40 && gy < 44 ? 505 : 495;
+        gx >= 40 && gx < 44 && gy >= 40 && gy < 44 ? 1005 : 995;
 
     for (final z in [12, 13, 14]) {
-      expect(_trace(knoll, z, 0, 0).map((l) => l.ele), [500], reason: '$z');
+      expect(_trace(knoll, z, 0, 0).map((l) => l.ele), [1000], reason: '$z');
     }
   });
 
@@ -257,7 +257,7 @@ void main() {
     expect(points.map((p) => p.x).reduce(max), greaterThanOrEqualTo(4096));
   });
 
-  for (final (z, interval) in [(12, 400), (13, 80), (14, 40)]) {
+  for (final (z, interval) in [(12, 800), (13, 160), (14, 80)]) {
     test('feet at zoom $z: every $interval ft', () {
       final lines = _trace(_bumpy, z, 0, 0, imperial: true);
 
@@ -271,7 +271,7 @@ void main() {
     });
   }
 
-  for (final (imperial, base) in [(false, 10), (true, 40)]) {
+  for (final (imperial, base) in [(false, 20), (true, 80)]) {
     test('each zoom keeps the lines before it (step $base)', () {
       Set<(int, int)> levels(int z) => {
         for (var x = 0; x < 1 << (z - 12); x++)
@@ -299,11 +299,10 @@ void main() {
 
   test('contourRank', () {
     final expected = {
-      0: [0, 50, -50, 100],
-      1: [10, -10, 20, 40, 60],
-      2: [2, -4, 8, 52],
-      3: [5, -5, 15, 45, 55],
-      4: [1, -1, 3, 47, 51],
+      0: [0, 10, -10, 20, 50],
+      1: [2, -2, 4, 8, 12],
+      2: [5, -5, 15, 25],
+      3: [1, -1, 3, 7, 9],
     };
     for (final MapEntry(key: rank, value: steps) in expected.entries) {
       for (final step in steps) {

@@ -84,7 +84,7 @@ Map<int, int> _firstZooms({required bool imperial}) {
   final first = <int, int>{};
   for (var z = contourMinZoom; z <= contourMaxZoom; z++) {
     final tile = contourTile(
-      contourWindow((gx, gy) => 100 + 2.0 * gx, z, 0, 0),
+      contourWindow((gx, gy) => 100 + 3.0 * gx, z, 0, 0),
       zoom: z,
       imperial: imperial,
     );
@@ -186,8 +186,9 @@ void main() {
       num label(int rank, double zoom) =>
           paint('contour_labels', 'text-opacity', rank, zoom)! as num;
 
-      // The zoom each set of labels appears at.
-      const labelled = {0: 12, 1: 13, 3: 14};
+      // The last zoom without the lines of each rank, and without the labels.
+      const hidden = {0: 12, 1: 13, 2: 14, 3: 14};
+      const labelled = {0: 12, 2: 14};
 
       for (final imperial in [false, true]) {
         test(
@@ -195,8 +196,9 @@ void main() {
           () {
             final first = _firstZooms(imperial: imperial);
 
-            expect(first.keys, unorderedEquals([0, 1, 2, 3, 4]));
-            for (final MapEntry(key: rank, value: zoom) in first.entries) {
+            expect(first.keys, unorderedEquals(hidden.keys));
+            for (final MapEntry(key: rank, value: zoom) in hidden.entries) {
+              expect(first[rank], lessThanOrEqualTo(zoom));
               expect(line(rank, zoom.toDouble()), 0, reason: 'rank $rank');
               final full = line(rank, 22);
               expect(full, greaterThan(0), reason: 'rank $rank');
@@ -214,7 +216,7 @@ void main() {
       });
 
       test('nothing fades out again on zooming in', () {
-        for (var rank = 0; rank <= 4; rank++) {
+        for (var rank = 0; rank <= 3; rank++) {
           for (var zoom = 12.0; zoom < 22; zoom += 0.25) {
             final reason = 'rank $rank at $zoom';
             final next = zoom + 0.25;
@@ -239,14 +241,10 @@ void main() {
         }
       });
 
-      test('every fifth line is thick', () {
+      test('the main lines are thick', () {
         expect(
-          [for (var r = 0; r <= 4; r++) width(r, 13)],
-          [1.1, 0.6, 0.6, 1.1, 0.6],
-        );
-        expect(
-          [for (var r = 0; r <= 4; r++) width(r, 14)],
-          [1.1, 1.1, 0.6, 1.1, 0.6],
+          [for (var r = 0; r <= 3; r++) width(r, 15)],
+          [1.1, 0.6, 1.1, 0.6],
         );
       });
 
@@ -275,9 +273,9 @@ void main() {
         }
       });
 
-      test('labels carry the height of every fifth line', () {
+      test('the main lines carry their height', () {
         final layer = _layer(style, 'contour_labels');
-        for (var rank = 0; rank <= 4; rank++) {
+        for (var rank = 0; rank <= 3; rank++) {
           expect(
             evaluate(layer['filter'], zoom: 14, properties: {'rank': rank}),
             labelled.containsKey(rank),

@@ -9,6 +9,7 @@ import 'package:wanderer/services/contour_tiles.dart';
 import 'package:wanderer/services/contour_worker.dart';
 import 'package:wanderer/services/elevation_loader.dart';
 import 'package:wanderer/services/tile_proxy_server.dart';
+import 'package:wanderer/util/map/contour_tile.dart';
 
 import '../support/elevation_fixture.dart';
 import '../support/vector_tile.dart';
@@ -184,7 +185,7 @@ void main() {
   }
 
   Future<_Reply> contour(int z, int x, int y, {String unit = 'metric'}) =>
-      get('contour/1/$unit/$z/$x/$y.pbf');
+      get('contour/$contourVersion/$unit/$z/$x/$y.pbf');
 
   String? cacheControl(_Reply reply) =>
       reply.headers.value(HttpHeaders.cacheControlHeader);
@@ -208,7 +209,7 @@ void main() {
       expect(reply.status, 200);
       expect(reply.headers.contentType?.mimeType, _protobuf);
       expect(cacheControl(reply), _week);
-      expect(levels(reply), {1100, 1200, 1300});
+      expect(levels(reply), {1200});
       expect(network.requests, isEmpty);
     });
 
@@ -218,10 +219,10 @@ void main() {
       final z14 = await contour(14, _x * 4, _y * 4);
       final feet = await contour(12, _x, _y, unit: 'imperial');
 
-      expect(levels(z13), {for (var m = 1060; m <= 1160; m += 20) m});
-      expect(levels(z14), {for (var m = 1050; m <= 1110; m += 10) m});
+      expect(levels(z13), {for (var m = 1080; m <= 1160; m += 40) m});
+      expect(levels(z14), {for (var m = 1060; m <= 1100; m += 20) m});
       expect(cacheControl(z14), _week);
-      expect(levels(feet), {3600, 4000});
+      expect(levels(feet), {4000});
       expect(network.requests, isEmpty);
     });
 
@@ -232,7 +233,7 @@ void main() {
 
       expect(reply.status, 200);
       expect(cacheControl(reply), _fiveMinutes);
-      expect(levels(reply), {800, 900, 1000});
+      expect(levels(reply), {800, 1000});
     });
 
     test('the elevation route still answers from the region', () async {
@@ -255,7 +256,8 @@ void main() {
     useRegion();
     await serve();
     final base = proxy!.baseUrl;
-    final url = '${base.substring(0, base.length - 1)}x/contour/1/metric';
+    final url =
+        '${base.substring(0, base.length - 1)}x/contour/$contourVersion/metric';
 
     expect((await get('', url: '$url/12/$_x/$_y.pbf')).status, 404);
   });
@@ -265,18 +267,18 @@ void main() {
     await serve();
 
     for (final path in [
-      'contour/1/metric/11/1070/719.pbf',
-      'contour/1/metric/15/17120/11504.pbf',
-      'contour/1/metric/12/4096/$_y.pbf',
-      'contour/1/metric/12/$_x/-1.pbf',
-      'contour/1/metric/12/a/$_y.pbf',
+      'contour/$contourVersion/metric/11/1070/719.pbf',
+      'contour/$contourVersion/metric/15/17120/11504.pbf',
+      'contour/$contourVersion/metric/12/4096/$_y.pbf',
+      'contour/$contourVersion/metric/12/$_x/-1.pbf',
+      'contour/$contourVersion/metric/12/a/$_y.pbf',
     ]) {
       expect((await get(path)).status, 400, reason: path);
     }
     for (final path in [
-      'contour/1/nautical/12/$_x/$_y.pbf',
-      'contour/2/metric/12/$_x/$_y.pbf',
-      'contour/1/12/$_x/$_y.pbf',
+      'contour/$contourVersion/nautical/12/$_x/$_y.pbf',
+      'contour/${contourVersion + 1}/metric/12/$_x/$_y.pbf',
+      'contour/$contourVersion/12/$_x/$_y.pbf',
       'contour/metric/12/$_x/$_y.pbf',
     ]) {
       expect((await get(path)).status, 404, reason: path);
@@ -323,7 +325,7 @@ void main() {
         expect(reply.status, 200);
         expect(cacheControl(reply), _week);
       }
-      expect(levels(replies[5]), {1100, 1200, 1300});
+      expect(levels(replies[5]), {1200});
       expect(network.tiles, hasLength(around.length));
       expect(network.tiles.toSet(), around);
 
@@ -383,7 +385,7 @@ void main() {
 
       final reply = await contour(12, _x, _y);
       expect(reply.status, 200);
-      expect(levels(reply), containsAll([1100, 1200, 1300]));
+      expect(levels(reply), contains(1200));
       expect(cacheControl(reply), _week);
     });
 
@@ -424,7 +426,7 @@ void main() {
         if (answer == null) await network.start();
         final again = await contour(12, _x, _y);
         expect(again.status, 200);
-        expect(levels(again), {1100, 1200, 1300});
+        expect(levels(again), {1200});
 
         // Where the user is does not belong in the log.
         expect(logged, isNotEmpty);
@@ -465,7 +467,7 @@ void main() {
 
       final early = await contour(12, _x, _y);
       expect(early.status, 200);
-      expect(levels(early), containsAll([1100, 1200]));
+      expect(levels(early), contains(1200));
       expect(cacheControl(early), _fiveMinutes);
 
       arrival.complete();
