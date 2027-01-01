@@ -65,8 +65,8 @@ func TestHasUnguardedOwnerCheck(t *testing.T) {
 		`@request.auth.id != "" && (author.user = @request.auth.id || x.user ?= @request.auth.id)`: false,
 		`(@request.auth.id != "" && a.user = @request.auth.id) || b.user = @request.auth.id`:       true,
 		`public = true || a.user ?= @request.auth.id`:                                              true,
-		`id = @request.auth.id`:                                                                    false,
-		`public = true`:                                                                            false,
+		`id = @request.auth.id`: false,
+		`public = true`:         false,
 	} {
 		groups, err := fexpr.Parse(rule)
 		if err != nil {
