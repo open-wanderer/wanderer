@@ -1,6 +1,6 @@
 <script lang="ts">
     import SearchFilterSummary, { type SearchFilterChip } from "../base/search_filter_summary.svelte";
-    import type { ActorSearchResult } from "#lib/models/activitypub/actor.ts";
+    import type { AuthorSelection } from "#lib/models/activitypub/actor.ts";
     import type { Category } from "#lib/models/category.ts";
     import type { Subcategory } from "#lib/models/subcategory.ts";
     import { searchActorById, type LocationSearchResult } from "#lib/stores/search_store.ts";
@@ -102,7 +102,7 @@
         }
     });
 
-    function rememberAuthor(author: ActorSearchResult) {
+    function rememberAuthor(author: AuthorSelection) {
         authorLabels[author.id] = trailSearchAuthorHandle(author);
     }
 

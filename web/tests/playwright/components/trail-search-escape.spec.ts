@@ -5,6 +5,18 @@ for (const dev of [true, false]) {
     test.describe(`sidebar Escape regressions (${dev ? 'development' : 'production'})`, () => {
         let bundle: string;
         test.beforeAll(async () => { bundle = await buildTrailSearchFixture(dev); });
+        test('Tab reaches the first author suggestion before the self shortcut', async ({ page }) => {
+            await mountTrailSearchFixture(page, bundle, { layout: 'sidebar', side: 'left' });
+            await page.getByRole('button', { name: 'More filters', exact: true }).click();
+            const author = page.locator('.author-control input');
+            await author.fill('anna');
+            const first = page.locator('.author-control li').first();
+            await expect(first).toBeVisible();
+            await author.press('Tab');
+            await expect(first).toBeFocused();
+            await page.keyboard.press('Enter');
+            await expect(page.locator('.author-chip')).toHaveText('@anna');
+        });
         for (const side of ['left', 'right']) {
             test(`${side}: Escape hides the whole surface and refocus, click and ArrowDown reopen it`, async ({ page }) => {
                 await mountTrailSearchFixture(page, bundle, { side: side as 'left' | 'right', layout: 'sidebar' });

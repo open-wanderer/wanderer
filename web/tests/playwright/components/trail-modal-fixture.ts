@@ -68,7 +68,7 @@ export async function buildTrailModalFixture(dev: boolean, pairSource?: string, 
                     export const trail = writable({});
                     export async function trails_show(id) { return { id, name: id }; }
                 `;
-                if (id === resolve(root, 'src/lib/stores/search_store.ts')) return 'export async function searchActors() { return []; }';
+                if (id === resolve(root, 'src/lib/stores/search_store.ts')) return 'export async function searchActors(q) { return window.searchActors?.(q) ?? []; }';
                 if (id === '\0fixture:toast') return 'export function show_toast(toast) { (window.toasts ??= []).push(toast); }';
 
                 if (id.endsWith('.svelte.ts')) return compileModule((await transformWithOxc(sourceStubs[id] ?? await readFile(id, 'utf8'), id, { lang: 'ts', target: 'esnext' })).code, { filename: id, generate: 'client', dev }).js.code;

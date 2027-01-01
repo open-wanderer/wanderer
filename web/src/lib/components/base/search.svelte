@@ -8,7 +8,8 @@
 </script>
 
 <script lang="ts">
-    import type { Snippet } from "svelte";
+    import { onDestroy, type Snippet } from "svelte";
+    import { _ } from "svelte-i18n";
     import { fade } from "svelte/transition";
     import SearchList from "./search_list.svelte";
     import TextField from "./text_field.svelte";
@@ -18,6 +19,7 @@
         timeBetweenUpdates?: number,
         value?: string;
         items?: SearchItem[];
+        shortcut?: SearchItem;
         placeholder?: string;
         large?: boolean;
         extraClasses?: string;
@@ -35,6 +37,7 @@
         timeBetweenUpdates = 500,
         value = $bindable(""),
         items = $bindable([]),
+        shortcut,
         placeholder = "Search...",
         large = false,
         extraClasses = "",
@@ -48,6 +51,7 @@
     }: Props = $props();
 
     let lastSearch: string = "";
+    let rightPadding = $derived(shortcut && value ? "pr-22" : large ? "pr-12" : "pr-10");
     let wrapper: HTMLDivElement;
     function dismissOutside(event: Event) {
         if (dismissOnEscape && dropDownOpen && event.target instanceof Node && !wrapper.contains(event.target)) searching = false;
@@ -57,7 +61,8 @@
     }
 
     let searching: boolean = $state(false);
-    let typingTimer!: any;
+    let typingTimer: ReturnType<typeof setTimeout> | undefined;
+    onDestroy(() => clearTimeout(typingTimer));
 
     let dropDownOpen = $derived(
         value.length > 0 && items.length > 0 && searching,
@@ -66,7 +71,7 @@
     function onSearchType() {
         if (dismissOnEscape) searching = true;
         clearTimeout(typingTimer);
-        if (Math.abs(value.length - lastSearch.length) > maxSearchLength) {
+        if (!value || Math.abs(value.length - lastSearch.length) > maxSearchLength) {
             update(value);
             return;
         }
@@ -82,6 +87,7 @@
 
     function handleItemClick(e: Event, item: SearchItem) {
         e.stopPropagation();
+        clearTimeout(typingTimer);
         searching = false;
         onclick?.(item);
         if (clearAfterSelect) {
@@ -90,6 +96,7 @@
     }
 
     function clear() {
+        clearTimeout(typingTimer);
         searching = false;
         value = "";
         items = [];
@@ -123,11 +130,11 @@
     </span>
     {#if value.length > 0}
         <button
-            aria-label="Clear"
+            aria-label={$_("clear")}
             type="button"
             class="btn-icon absolute {large
                 ? 'bottom-[31px]'
-                : 'bottom-[25px]'} translate-y-1/2 right-0 mr-2"
+                : 'bottom-[25px]'} translate-y-1/2 {shortcut ? 'right-12' : 'right-2'}"
             onclick={clear}
             in:fade={{ duration: 150 }}
             out:fade={{ duration: 150 }}
@@ -141,9 +148,9 @@
         autocomplete="off"
         {label}
         {ariaLabel}
-        extraClasses={large
-            ? "px-12 py-4 text-xl min-w-80 w-[33vw] max-w-[532px] rounded-xl"
-            : "px-10"}
+        extraClasses="{rightPadding} {large
+            ? 'pl-12 py-4 text-xl min-w-80 w-[33vw] max-w-[532px] rounded-xl'
+            : 'pl-10'}"
         {placeholder}
         bind:value
         oninput={onSearchType}
@@ -153,5 +160,17 @@
 
     {#if dropDownOpen}
         <SearchList {items} extraClasses="w-full" {prepend} onclick={handleItemClick}></SearchList>
+    {/if}
+    <!-- Keep the first suggestion next in the tab order while the menu is open. -->
+    {#if shortcut}
+        <button
+            type="button"
+            class="btn-icon absolute right-2 translate-y-1/2 {large ? 'bottom-[31px]' : 'bottom-[25px]'}"
+            aria-label={shortcut.text}
+            title={shortcut.text}
+            onclick={(event) => shortcut && handleItemClick(event, shortcut)}
+        >
+            <i class="fa fa-{shortcut.icon} text-sm" aria-hidden="true"></i>
+        </button>
     {/if}
 </div>

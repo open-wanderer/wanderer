@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { ActorSearchResult } from "#lib/models/activitypub/actor.ts";
+    import type { AuthorSelection } from "#lib/models/activitypub/actor.ts";
     import type { TrailSearchFilterId } from "#lib/models/trail_search_settings.ts";
     import type { TrailSearchDraft } from "#lib/util/trail_search_draft.ts";
     import { tags_index } from "#lib/stores/tag_store.ts";
@@ -19,7 +19,7 @@
         field: TrailSearchFilterId;
         authorLabel?: string;
         dismissOnEscape?: boolean;
-        onauthorselect?: (author: ActorSearchResult) => void;
+        onauthorselect?: (author: AuthorSelection) => void;
     }
 
     let { filter = $bindable(), field, authorLabel, onauthorselect, dismissOnEscape = false }: Props = $props();

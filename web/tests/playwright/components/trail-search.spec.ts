@@ -625,6 +625,21 @@ for (const dev of [true, false]) {
             await expect(dropdown.getByText('Filter difficulty...', { exact: true })).toBeVisible();
         });
 
+        test('selects my actor without looking up a name and keeps the query', async ({ page }) => {
+            const fixture = await mountTrailSearchFixture(page, bundle);
+            await input(page).fill('Grat');
+            await page.getByRole('button', { name: 'More filters', exact: true }).click();
+            await page.locator('.advanced-filters .filter-chip').filter({ hasText: 'Author' }).click();
+            const shortcut = page.getByRole('button', { name: 'Select me as author', exact: true });
+            await expect(shortcut).toHaveAttribute('title', 'Select me as author');
+            await shortcut.click();
+            await expect(page.locator('.author-chip')).toHaveText('@tester');
+            await page.getByRole('button', { name: 'Close search', exact: true }).click();
+            expect((await applications(page)).at(-1).filter).toMatchObject({ author: 'tester-actor', q: 'Grat' });
+            expect(fixture.authorRequests).toEqual([]);
+            expect(fixture.authorLookups).toEqual([]);
+        });
+
         test('finds and applies an author by plain name in the author editor', async ({ page }) => {
             const fixture = await mountTrailSearchFixture(page, bundle);
             await input(page).click();

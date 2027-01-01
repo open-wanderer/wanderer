@@ -5,7 +5,7 @@ const source = `
     <script>
         import ListSearchBar from '#lib/components/list/list_search_bar.svelte';
         import { currentUser } from '#lib/stores/user_store.ts';
-        currentUser.set(window.listSearchAnonymous ? null : { id: 'tester', actor: 'tester' });
+        currentUser.set(window.listSearchAnonymous ? null : { id: 'tester', actor: 'tester-actor', username: 'Tester' });
         let filter = $state({ q: '', author: '', public: true, shared: true, sort: 'created', sortOrder: '-' });
         let applications = $state(0);
     </script>
@@ -22,12 +22,70 @@ const input = (page: Page) => page.getByRole('searchbox', { name: 'search-list',
 const panel = (page: Page) => page.getByRole('region', { name: 'trail-search-filter-by', exact: true });
 const reset = (page: Page) => page.getByRole('button', { name: 'trail-search-reset', exact: true });
 const toggle = (page: Page) => page.locator('.search-heading button[aria-expanded]');
+const author = (page: Page) => panel(page).getByRole('searchbox', { name: 'author', exact: true });
+const selectMe = (page: Page) => page.getByRole('button', { name: 'author-me' });
 const filter = async (page: Page) => JSON.parse((await page.getByTestId('filter').textContent())!);
 
 for (const dev of [true, false]) {
     test.describe(`list search in ${dev ? 'development' : 'production'}`, () => {
         let bundle: string;
         test.beforeAll(async () => { bundle = await buildTrailModalFixture(dev, source); });
+
+        test('selects and clears my author without submitting the form', async ({ page }) => {
+            await mountTrailModalFixture(page, bundle);
+            await input(page).fill('Bern');
+            await selectMe(page).press('Enter');
+            await expect.poll(() => filter(page)).toMatchObject({ q: 'Bern', author: 'tester-actor' });
+            await expect(author(page)).toHaveValue('tester');
+            await panel(page).getByRole('button', { name: 'clear', exact: true }).click();
+            await expect.poll(() => filter(page)).toMatchObject({ q: 'Bern', author: '' });
+        });
+
+        test('clearing the author by keyboard takes effect before Escape', async ({ page }) => {
+            await mountTrailModalFixture(page, bundle);
+            await toggle(page).click();
+            await selectMe(page).click();
+            await expect.poll(() => filter(page)).toMatchObject({ author: 'tester-actor' });
+            await author(page).selectText();
+            await page.keyboard.press('Backspace');
+            await page.keyboard.press('Escape');
+            await expect(panel(page)).toHaveCount(0);
+            expect(await filter(page)).toMatchObject({ author: '' });
+        });
+
+        test('switching editors and selecting myself cancels pending author searches', async ({ page }) => {
+            const requests: string[] = [];
+            await page.exposeFunction('searchActors', (q: string) => { requests.push(q); return []; });
+            await page.clock.install({ time: new Date('2026-01-01T12:00:00Z') });
+            await mountTrailModalFixture(page, bundle);
+            await toggle(page).click();
+            await page.clock.pauseAt(new Date('2026-01-01T12:01:00Z'));
+            await author(page).fill('ann');
+            await page.locator('.filter-chips').getByRole('button', { name: 'visibilty-status' }).click();
+            await page.locator('.filter-chips').getByRole('button', { name: 'author' }).click();
+            await author(page).fill('bob');
+            await selectMe(page).click();
+            await page.clock.runFor(600);
+            expect(await filter(page)).toMatchObject({ author: 'tester-actor' });
+            expect(requests).toEqual([]);
+        });
+
+        test('a late result for the same username stays dismissed after self-selection', async ({ page }) => {
+            await mountTrailModalFixture(page, bundle);
+            await page.evaluate(() => {
+                (window as any).searchActors = () => new Promise(resolve => (window as any).finishSearch = resolve);
+            });
+            await toggle(page).click();
+            await author(page).fill('tester');
+            await page.waitForFunction(() => !!(window as any).finishSearch);
+            await selectMe(page).click();
+            await page.evaluate(() => (window as any).finishSearch([
+                { id: 'remote', username: 'Tester', preferred_username: 'tester', domain: 'other.example', is_local: false },
+            ]));
+            await author(page).focus();
+            await expect.poll(() => filter(page)).toMatchObject({ author: 'tester-actor' });
+            await expect(panel(page).locator('.menu-item')).toHaveCount(0);
+        });
 
         for (const anonymous of [false, true]) {
             test(`Escape clears collapsed text without opening the panel (anonymous=${anonymous})`, async ({ page }) => {
