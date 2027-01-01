@@ -37,8 +37,8 @@ description: What changed in the last patch?
 ### Mobile App
 
 - The regular images now support the [mobile app](/app). The separate `-app` images are no longer needed: if you use them, change both `db` and `web` from `v0.21.2-app` to `v0.22.0`. Your data and built map regions are kept.
+- **To see a map in the app, set `PROTOMAPS_API_KEY` or `TILE_SERVER_URL` on `web`.** Without one of them, the app has no online base map; only downloaded regions show one. The web version is not affected. If you already set one for the `-app` images, keep it. See [custom map tiles](/run/backend-configuration/map-tiles).
 - Administrators can offer map regions for offline use in the app. Choose them on the new `/region-catalog/` page of the PocketBase dashboard; the server then builds the map and elevation files and keeps them up to date. No region is enabled by default, and large regions can take several gigabytes. See the [region catalogue](/run/backend-configuration/region-catalogue).
-- The app's online map needs `PROTOMAPS_API_KEY` or `TILE_SERVER_URL` on `web`. See [custom map tiles](/run/backend-configuration/map-tiles).
 - Trails recorded with the app show their moving time instead of the total time.
 - New versions of the app itself are released separately.
 
