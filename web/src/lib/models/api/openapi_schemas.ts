@@ -272,6 +272,50 @@
  *           type: string
  *           format: date-time
  *
+ *     TrailTableViewInput:
+ *       type: object
+ *       required: [name, layout]
+ *       properties:
+ *         name: {type: string, minLength: 1, maxLength: 100, description: Unique within the account after trimming}
+ *         is_default: {type: boolean, description: Setting true clears the previous default and increments its revision}
+ *         layout:
+ *           type: object
+ *           additionalProperties: false
+ *           required: [version, columns]
+ *           properties:
+ *             version: {type: integer, enum: [1]}
+ *             columns:
+ *               type: array
+ *               minItems: 1
+ *               description: Ordered unique columns. Name must be first and visible. Widths are integer pixels within each column's limits.
+ *               items:
+ *                 type: object
+ *                 additionalProperties: false
+ *                 required: [id, visible]
+ *                 properties:
+ *                   id:
+ *                     type: string
+ *                     enum: [name, distance, duration, difficulty, elevation_gain, like_count, created, date, elevation_loss, category, subcategory, location, author, tags, completed, visibility]
+ *                   visible: {type: boolean}
+ *                   width: {type: integer}
+ *     TrailTableViewUpdate:
+ *       allOf:
+ *         - $ref: '#/components/schemas/TrailTableViewInput'
+ *         - type: object
+ *           required: [revision, is_default]
+ *           properties:
+ *             revision: {type: integer, minimum: 1}
+ *     TrailTableView:
+ *       allOf:
+ *         - $ref: '#/components/schemas/TrailTableViewUpdate'
+ *         - type: object
+ *           required: [id, user, created, updated]
+ *           properties:
+ *             id: {type: string}
+ *             user: {type: string}
+ *             created: {type: string}
+ *             updated: {type: string}
+ *
  *     UserCategoryPreferenceUpsertInput:
  *       type: object
  *       required:
