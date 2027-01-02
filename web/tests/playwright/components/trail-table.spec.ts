@@ -239,6 +239,13 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect(await viewport.evaluate(el => el.scrollLeft)).toBe(90);
     });
 
+    test('the resize handle does not change the accessible column name', async ({ page }) => {
+        const header = page.getByRole('columnheader', { name: 'Schwierigkeit', exact: true });
+        await expect(header).toBeVisible();
+        await expect(header.getByRole('button')).toHaveAccessibleName('Schwierigkeit');
+        await expect(header.getByRole('separator')).toHaveAccessibleName('Schwierigkeit: Breite');
+    });
+
     test('drag, keyboard resizing and auto-fit do not sort or refetch', async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 700 });
         const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
