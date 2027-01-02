@@ -158,7 +158,7 @@
                     aria-expanded={open === "columns"} aria-controls={`${id}-columns`} onclick={() => toggle("columns")}>
                     <i class="fa fa-table-columns" aria-hidden="true"></i>
                     {#if columnStatus}
-                        <span class="status bg-primary" aria-hidden="true"></span>
+                        <span class="status" aria-hidden="true"></span>
                         <span id={`${id}-column-status`} class="sr-only">{columnStatus}</span>
                     {/if}
                 </button>
@@ -251,7 +251,15 @@
 
 <style>
     .column-anchor > button { position: relative; }
-    .status { position: absolute; top: .25rem; right: .25rem; width: .5rem; height: .5rem; border-radius: 50%; }
+    .status {
+        position: absolute;
+        top: .25rem;
+        right: .25rem;
+        width: .5rem;
+        height: .5rem;
+        border-radius: 50%;
+        background: rgb(var(--secondary-hover-inverse));
+    }
     .result-controls { align-items: center; display: flex; gap: 1rem; justify-content: space-between; min-height: 2.5rem; min-width: 0; }
     .result-summary { align-items: center; display: flex; flex-wrap: wrap; gap: .75rem; min-width: 0; }
     .result-buttons { align-items: center; display: flex; flex-shrink: 0; gap: .5rem; }
