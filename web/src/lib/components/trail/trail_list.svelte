@@ -102,14 +102,17 @@
         views = account;
         const sync = async (event: StorageEvent) => {
             const focused = document.activeElement;
-            const viewport = focused?.closest<HTMLElement>(".viewport");
+            const container = focused?.closest<HTMLElement>(".viewport, .column-menu");
             const before = account.layout;
             account.syncLocal(event);
-            if (account.layout === before || !viewport || !(focused instanceof HTMLElement)) return;
+            if (account.layout === before || !container || !(focused instanceof HTMLElement)) return;
             // Reordering keyed cells may detach the focused node for one update.
             await tick();
-            if (document.activeElement === document.body && viewport.isConnected) {
-                (focused.isConnected ? focused : viewport).focus({ preventScroll: true });
+            if (document.activeElement === document.body && container.isConnected) {
+                (focused.isConnected ? focused : container).focus({ preventScroll: true });
+                if (focused.isConnected && container.matches(".column-menu")) {
+                    focused.scrollIntoView({ block: "nearest", inline: "nearest" });
+                }
             }
         };
         window.addEventListener("storage", sync);

@@ -731,6 +731,7 @@
   "table-delete": "Delete this view?",
   "table-view-load": "Could not load views.",
   "table-view-account": "The account changed. Reloading will discard unsaved changes.",
+  "table-view-session": "You are signed out. Sign in again. Reloading will discard unsaved changes.",
   "table-view-target": "The selected view is no longer available. Your current view was kept.",
   "table-view-local": "The local layout changed in another tab. Save your changes as a new view or discard them.",
   "table-view-save": "Change failed. Please try again.",

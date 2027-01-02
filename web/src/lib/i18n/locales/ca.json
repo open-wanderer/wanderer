@@ -731,6 +731,7 @@
   "table-delete": "Voleu suprimir aquesta vista?",
   "table-view-load": "No s’han pogut carregar les vistes.",
   "table-view-account": "S’ha canviat de compte. Si tornes a carregar la pàgina, perdràs els canvis sense desar.",
+  "table-view-session": "La sessió ha finalitzat. Torna a iniciar sessió. Si tornes a carregar la pàgina, perdràs els canvis sense desar.",
   "table-view-target": "La vista seleccionada ja no està disponible. Es conserva la vista actual.",
   "table-view-local": "La disposició local ha canviat en una altra pestanya. Desa els canvis com a vista nova o descarta’ls.",
   "table-view-save": "No s’ha pogut fer el canvi. Torneu-ho a provar.",

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { tick } from "svelte";
+    import { onDestroy, tick } from "svelte";
     import { _ } from "svelte-i18n";
     import Select from "../base/select.svelte";
     import type { TableViews } from "#lib/stores/trail_table_views.svelte.ts";
@@ -16,7 +16,8 @@
     let reloadButton = $state<HTMLButtonElement>();
     const current = $derived(model.active);
     const recovery = $derived(model.detached || model.problem === "conflict");
-    const accountChanged = $derived(model.problem === "account");
+    const accountChanged = $derived(model.stale);
+    onDestroy(() => model.cancelSwitch());
     let selected = $derived(model.detached ? "draft" : current?.id ?? "");
     const items = $derived([
         ...(model.detached ? [{ value: "draft", text: `${current ? current.name + " · " : ""}${$_("table-unsaved")}` }] : []),
@@ -53,6 +54,7 @@
     }
 
     async function choose(value: string) {
+        model.cancelSwitch();
         target = value;
         selected = current?.id ?? "";
         if (model.dirty) edit("switch");

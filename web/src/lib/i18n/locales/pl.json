@@ -731,6 +731,7 @@
   "table-delete": "Usunąć ten widok?",
   "table-view-load": "Nie udało się wczytać widoków.",
   "table-view-account": "Konto zostało zmienione. Ponowne wczytanie strony spowoduje utratę niezapisanych zmian.",
+  "table-view-session": "Sesja wygasła. Zaloguj się ponownie. Ponowne wczytanie strony spowoduje utratę niezapisanych zmian.",
   "table-view-target": "Wybrany widok jest już niedostępny. Bieżący widok został zachowany.",
   "table-view-local": "Lokalny układ zmienił się w innej karcie. Zapisz zmiany jako nowy widok lub je odrzuć.",
   "table-view-save": "Nie udało się wprowadzić zmiany. Spróbuj ponownie.",

@@ -731,6 +731,7 @@
   "table-delete": "Törli ezt a nézetet?",
   "table-view-load": "A nézetek betöltése sikertelen.",
   "table-view-account": "A fiók megváltozott. Újratöltéskor a nem mentett módosítások elvesznek.",
+  "table-view-session": "A munkamenet lejárt. Jelentkezz be újra. Újratöltéskor a nem mentett módosítások elvesznek.",
   "table-view-target": "A kiválasztott nézet már nem érhető el. Az aktuális nézet megmaradt.",
   "table-view-local": "A helyi elrendezés egy másik lapon megváltozott. Mentsd a módosításokat új nézetként, vagy vesd el őket.",
   "table-view-save": "A módosítás sikertelen. Próbálja újra.",

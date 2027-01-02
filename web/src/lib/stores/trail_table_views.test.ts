@@ -202,6 +202,48 @@ it("keeps the active draft when the requested view disappeared", async () => {
     expect(state.views).toEqual([first]);
 });
 
+it("keeps in-memory changes when browser storage and then view creation fail", async () => {
+    const state = await open();
+    await state.select("");
+    localStorage.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };
+    state.change(layout(350));
+    send.mockRejectedValueOnce(Error());
+    expect(await state.create("Alps")).toBe(false);
+    expect(readLayout(layoutKey("a"))).toEqual(layout(202));
+    expect(state.layout).toEqual(layout(350));
+    send.mockResolvedValueOnce(Response.json(second));
+    await state.create("Winter");
+    expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).layout.columns).toEqual(layout(350));
+});
+
+it.each([401, 412])("stops persisting changes after an account error (%s)", async status => {
+    const state = new TableViews("a", send);
+    send.mockResolvedValueOnce(new Response(null, { status }));
+    await state.start();
+    state.change(layout(385));
+    expect(state.problem).toBe(status === 401 ? "session" : "account");
+    expect(state.layout).toEqual(layout(385));
+    expect(readLayout(layoutKey("a"))).toEqual(layout(202));
+    expect(localStorage.getItem("trailTableView:a")).toBe(first.id);
+    expect(await state.create("Alps")).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("does not replace another tab's selection during passive restore or failed creation", async () => {
+    const state = new TableViews("a", send);
+    send.mockResolvedValueOnce(Response.json([]));
+    const pending = state.start();
+    localStorage.setItem("trailTableView:a", second.id);
+    await pending;
+    expect(localStorage.getItem("trailTableView:a")).toBe(second.id);
+    send.mockRejectedValueOnce(Error());
+    const create = state.create("Winter");
+    state.change(layout(390));
+    await create;
+    expect(localStorage.getItem("trailTableView:a")).toBe(second.id);
+    expect(readLayout(layoutKey("a"))).toEqual(layout(390));
+});
+
 it.each([true, false])("preserves newer local changes when creation fails (edited: %s)", async edited => {
     const state = await open();
     await state.select("");

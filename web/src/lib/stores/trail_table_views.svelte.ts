@@ -3,7 +3,11 @@ import { defaultLayout, layoutKey, normalizeLayout, readLayout, saveLayout, type
 
 const endpoint = "/api/v1/trail-table-views";
 type ReadIntent = { target?: string; discard: boolean; edits: number };
-type Problem = "load" | "save" | "conflict" | "missing" | "invalid" | "account" | "target" | "local";
+type Problem = "load" | "save" | "conflict" | "missing" | "invalid" | "account" | "session" | "target" | "local";
+
+function storedValue(key: string) {
+    try { return localStorage.getItem(key); } catch { return undefined; }
+}
 
 // One instance per mounted results page and account. Only the unnamed
 // layout and the selected ID survive navigation.
@@ -13,6 +17,7 @@ export class TableViews {
     active = $state.raw<TrailTableView>();
     busy = $state(false);
     problem = $state<Problem>();
+    stale = $derived(this.problem === "account" || this.problem === "session");
     switchInterrupted = $state(false);
     // Storage events update the local layout but never count as edits in this tab.
     private edits = 0;
@@ -36,9 +41,7 @@ export class TableViews {
         this.key = layoutKey(user);
         this.selection = `trailTableView:${user}`;
         this.local = this.layout = readLayout(this.key);
-        if (user) {
-            try { this.remembered = localStorage.getItem(this.selection); } catch { /* storage unavailable */ }
-        }
+        if (user) this.remembered = storedValue(this.selection) ?? null;
     }
 
     dispose() {
@@ -46,7 +49,7 @@ export class TableViews {
     }
 
     syncLocal(event: StorageEvent) {
-        if (event.key !== this.key || event.storageArea !== localStorage) return;
+        if (this.stale || event.key !== this.key || event.storageArea !== localStorage) return;
         this.local = readLayout(this.key);
         if (!this.active && !this.creating && !this.localDraft) this.layout = this.local;
     }
@@ -61,7 +64,7 @@ export class TableViews {
         this.edits++;
         this.switchInterrupted = false;
         this.layout = layout;
-        if (!this.active && !this.creating && !this.localDraft) {
+        if (!this.active && !this.creating && !this.localDraft && !this.stale) {
             this.local = layout;
             saveLayout(this.key, layout);
             this.remember("");
@@ -74,14 +77,16 @@ export class TableViews {
         try { localStorage.setItem(this.selection, id); } catch { /* keep using memory */ }
     }
 
-    private activate(view?: TrailTableView) {
+    private activate(view?: TrailTableView, passive = false) {
         this.pendingRead = undefined;
         this.localDraft = false;
         this.switchInterrupted = false;
         this.active = view;
         this.layout = view ? normalizeLayout(view.layout) : this.local;
         this.problem = this.listComplete ? undefined : "load";
-        this.remember(view?.id ?? "");
+        // Restoring this tab must not overwrite a newer choice in another tab.
+        if (!passive || storedValue(this.selection) === this.remembered) this.remember(view?.id ?? "");
+        else this.remembered = view?.id ?? "";
     }
 
     private async request<T>(path = "", method = "GET", data?: unknown): Promise<T> {
@@ -99,7 +104,7 @@ export class TableViews {
     }
 
     private async run(action: () => Promise<void | false>, fallback: "load" | "save", existing?: TrailTableView) {
-        if (this.busy || !this.user || this.controller.signal.aborted) return false;
+        if (this.busy || this.stale || !this.user || this.controller.signal.aborted) return false;
         // A different operation ends the previous retry's discard permission.
         this.pendingRead = undefined;
         this.busy = true;
@@ -111,7 +116,7 @@ export class TableViews {
                     this.views = this.views.filter(view => view.id !== existing.id);
                     this.problem = "missing";
                 } else {
-                    this.problem = status === 412 ? "account" : status === 409 ? "conflict" :
+                    this.problem = status === 401 ? "session" : status === 412 ? "account" : status === 409 ? "conflict" :
                         status === 400 ? "invalid" : fallback;
                 }
             }
@@ -146,7 +151,9 @@ export class TableViews {
                 return;
             }
             this.pendingRead = intent;
-            this.views = await this.list();
+            const views = await this.list();
+            if (this.pendingRead !== intent) return false;
+            this.views = views;
             this.pendingRead = undefined;
             this.problem = this.detached ? (this.active ? "missing" : "local") : undefined;
             const target = this.views.find(view => view.id === (intent.target ?? this.remembered));
@@ -155,10 +162,10 @@ export class TableViews {
                 return false;
             }
             if (intent.edits !== this.edits) {
-                this.switchInterrupted = true;
+                this.switchInterrupted = intent.discard;
                 return;
             }
-            if (!this.dirty || intent.discard) this.activate(target);
+            if (!this.dirty || intent.discard) this.activate(target, intent.target === undefined);
         }, "load");
     }
 
@@ -167,29 +174,36 @@ export class TableViews {
     }
 
     cancelSwitch() {
+        if (!this.pendingRead?.discard) return;
         this.pendingRead = undefined;
+        if (this.problem === "load" && this.listComplete) this.problem = undefined;
     }
 
     async create(name: string) {
-        if (this.busy) return false;
+        if (this.busy || this.stale) return false;
         // Edits during creation belong to the new draft, unless creation fails.
         this.creating = true;
         const before = this.edits;
-        const local = this.local;
+        // A previous quota failure can leave memory ahead of localStorage.
+        // Compare persisted snapshots only, never persisted vs. displayed state.
+        const storedBefore = storedValue(this.key);
         try {
             return await this.write(name);
         } finally {
             this.creating = false;
-            if (!this.active && !this.localDraft && !this.controller.signal.aborted) {
+            if (!this.active && !this.localDraft && !this.stale && !this.controller.signal.aborted) {
                 // The storage event may still be queued when the POST settles.
-                const stored = readLayout(this.key);
-                if (JSON.stringify(stored) !== JSON.stringify(local)) this.local = stored;
-                if (this.edits === before) this.layout = this.local;
-                else if (this.local === local && this.problem !== "account") this.change(this.layout);
-                else {
-                    // Preserve both versions until the user saves a copy or discards.
-                    this.localDraft = true;
-                    if (this.problem !== "account") this.problem = "local";
+                const storedAfter = storedValue(this.key);
+                if (storedAfter !== undefined && storedAfter !== storedBefore) {
+                    this.local = readLayout(this.key);
+                    if (this.edits === before) this.layout = this.local;
+                    else {
+                        this.localDraft = true;
+                        this.problem = "local";
+                    }
+                } else if (this.edits !== before) {
+                    this.local = this.layout;
+                    saveLayout(this.key, this.layout);
                 }
             }
         }
@@ -225,7 +239,7 @@ export class TableViews {
                     this.views = await this.list();
                     this.problem = this.detached ? "missing" : undefined;
                 } catch (status) {
-                    this.problem = status === 412 ? "account" : "load";
+                    this.problem = status === 401 ? "session" : status === 412 ? "account" : "load";
                 }
             }
         }, "save", existing);

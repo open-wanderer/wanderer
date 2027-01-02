@@ -731,6 +731,7 @@
   "table-delete": "Deze weergave verwijderen?",
   "table-view-load": "Kan weergaven niet laden.",
   "table-view-account": "Het account is gewijzigd. Bij opnieuw laden gaan niet-opgeslagen wijzigingen verloren.",
+  "table-view-session": "Je bent afgemeld. Meld je opnieuw aan. Bij opnieuw laden gaan niet-opgeslagen wijzigingen verloren.",
   "table-view-target": "De gekozen weergave is niet meer beschikbaar. De huidige weergave blijft behouden.",
   "table-view-local": "De lokale indeling is op een ander tabblad gewijzigd. Sla je wijzigingen op als nieuwe weergave of verwerp ze.",
   "table-view-save": "Wijzigen mislukt. Probeer het opnieuw.",

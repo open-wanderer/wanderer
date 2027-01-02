@@ -731,6 +731,7 @@
   "table-delete": "Eliminare questa vista?",
   "table-view-load": "Impossibile caricare le viste.",
   "table-view-account": "L’account è cambiato. Ricaricando la pagina perderai le modifiche non salvate.",
+  "table-view-session": "La sessione è terminata. Accedi di nuovo. Ricaricando la pagina perderai le modifiche non salvate.",
   "table-view-target": "La vista selezionata non è più disponibile. La vista attuale è stata mantenuta.",
   "table-view-local": "La disposizione locale è cambiata in un’altra scheda. Salva le modifiche come nuova vista o scartale.",
   "table-view-save": "Modifica non riuscita. Riprova.",

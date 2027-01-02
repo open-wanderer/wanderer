@@ -731,6 +731,7 @@
   "table-delete": "¿Eliminar esta vista?",
   "table-view-load": "No se pudieron cargar las vistas.",
   "table-view-account": "La cuenta ha cambiado. Al recargar se perderán los cambios sin guardar.",
+  "table-view-session": "La sesión ha finalizado. Vuelve a iniciar sesión. Al recargar se perderán los cambios sin guardar.",
   "table-view-target": "La vista seleccionada ya no está disponible. Se conserva la vista actual.",
   "table-view-local": "El diseño local cambió en otra pestaña. Guarda los cambios como una vista nueva o descártalos.",
   "table-view-save": "No se pudo aplicar el cambio. Inténtalo de nuevo.",

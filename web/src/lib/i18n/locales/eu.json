@@ -731,6 +731,7 @@
   "table-delete": "Ikuspegi hau ezabatu?",
   "table-view-load": "Ezin izan dira ikuspegiak kargatu.",
   "table-view-account": "Kontua aldatu da. Orria berriz kargatzean gorde gabeko aldaketak galduko dira.",
+  "table-view-session": "Saioa amaitu da. Hasi saioa berriro. Orria berriz kargatzean gorde gabeko aldaketak galduko dira.",
   "table-view-target": "Hautatutako ikuspegia ez dago erabilgarri. Uneko ikuspegia mantendu da.",
   "table-view-local": "Diseinu lokala beste fitxa batean aldatu da. Gorde aldaketak ikuspegi berri gisa edo baztertu.",
   "table-view-save": "Aldaketak huts egin du. Saiatu berriro.",

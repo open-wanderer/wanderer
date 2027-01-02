@@ -731,6 +731,7 @@
   "table-delete": "删除此视图吗？",
   "table-view-load": "无法加载视图。",
   "table-view-account": "账号已切换。重新加载将丢失未保存的更改。",
+  "table-view-session": "你已退出登录。请重新登录。重新加载将丢失未保存的更改。",
   "table-view-target": "所选视图已不可用。已保留当前视图。",
   "table-view-local": "本地布局已在另一个标签页中更改。请将更改保存为新视图或放弃更改。",
   "table-view-save": "更改失败，请重试。",

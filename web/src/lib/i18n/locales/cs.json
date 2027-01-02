@@ -731,6 +731,7 @@
   "table-delete": "Smazat toto zobrazení?",
   "table-view-load": "Zobrazení se nepodařilo načíst.",
   "table-view-account": "Účet se změnil. Při opětovném načtení se neuložené změny ztratí.",
+  "table-view-session": "Byli jste odhlášeni. Přihlaste se znovu. Při opětovném načtení se neuložené změny ztratí.",
   "table-view-target": "Vybrané zobrazení již není dostupné. Aktuální zobrazení zůstalo zachováno.",
   "table-view-local": "Místní rozložení se změnilo na jiné kartě. Uložte změny jako nové zobrazení nebo je zahoďte.",
   "table-view-save": "Změna se nezdařila. Zkuste to znovu.",

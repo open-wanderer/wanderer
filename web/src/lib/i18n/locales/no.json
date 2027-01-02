@@ -731,6 +731,7 @@
   "table-delete": "Slette denne visningen?",
   "table-view-load": "Kunne ikke laste inn visninger.",
   "table-view-account": "Kontoen er endret. Ulagrede endringer går tapt hvis du laster siden på nytt.",
+  "table-view-session": "Du er logget ut. Logg inn på nytt. Ulagrede endringer går tapt hvis du laster siden på nytt.",
   "table-view-target": "Den valgte visningen er ikke lenger tilgjengelig. Gjeldende visning er beholdt.",
   "table-view-local": "Det lokale oppsettet ble endret i en annen fane. Lagre endringene som en ny visning eller forkast dem.",
   "table-view-save": "Endringen mislyktes. Prøv igjen.",

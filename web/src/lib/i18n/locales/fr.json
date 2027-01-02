@@ -731,6 +731,7 @@
   "table-delete": "Supprimer cette vue ?",
   "table-view-load": "Impossible de charger les vues.",
   "table-view-account": "Le compte a changé. Le rechargement entraînera la perte des modifications non enregistrées.",
+  "table-view-session": "Votre session a pris fin. Reconnectez-vous. Le rechargement entraînera la perte des modifications non enregistrées.",
   "table-view-target": "La vue choisie n’est plus disponible. La vue actuelle est conservée.",
   "table-view-local": "La disposition locale a changé dans un autre onglet. Enregistrez vos modifications dans une nouvelle vue ou abandonnez-les.",
   "table-view-save": "Échec de la modification. Réessayez.",
