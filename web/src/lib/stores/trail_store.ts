@@ -216,10 +216,14 @@ export async function trails_search_bounds(filter: TrailFilter, f: typeof fetch 
 
 const DETAILED_CACHE_MAX_SIZE = Math.max(200, MAP_MAX_POLYLINES * 10);
 
-const detailedCache = new Map<string, Trail>();
+let detailedCache = new Map<string, Trail>();
 let detailedCacheKey = "";
 
-function getDetailedCache(id: string): Trail | undefined {
+export function resetMapTrailCache() {
+    detailedCache = new Map();
+}
+
+function getDetailedCache(detailedCache: Map<string, Trail>, id: string): Trail | undefined {
     const cached = detailedCache.get(id);
     if (!cached) {
         return undefined;
@@ -231,7 +235,7 @@ function getDetailedCache(id: string): Trail | undefined {
     return cached;
 }
 
-function setDetailedCache(id: string, trail: Trail) {
+function setDetailedCache(detailedCache: Map<string, Trail>, id: string, trail: Trail) {
     detailedCache.delete(id);
     detailedCache.set(id, trail);
 
@@ -265,15 +269,18 @@ export async function trails_search_map_data(
     }
 
     const cacheKey = JSON.stringify({
+        viewer: user?.id,
         q: filter.q,
         filterText,
         sort: filter.sort,
         sortOrder: filter.sortOrder,
     });
     if (cacheKey !== detailedCacheKey) {
-        detailedCache.clear();
+        resetMapTrailCache();
         detailedCacheKey = cacheKey;
     }
+    // Late responses must only read and populate the cache they started with.
+    const requestCache = detailedCache;
 
     // Fetch server-side clusters and unclustered points for the map.
     let cr = await f("/api/v1/search/trails/cluster", {
@@ -304,7 +311,7 @@ export async function trails_search_map_data(
         .map((f: any) => f.properties.id);
 
     // Identify which visible trails are MISSING from the local cache
-    const missingIds = unclusteredIds.filter((id: string) => !detailedCache.has(id));
+    const missingIds = unclusteredIds.filter((id: string) => !requestCache.has(id));
 
     // Only fetch details for missing trails
     if (missingIds.length > 0) {
@@ -330,7 +337,7 @@ export async function trails_search_map_data(
                 const newTrails = await searchResultToTrailList(detailResult.results[0].hits);
                 // Populate cache
                 newTrails.forEach(t => {
-                    if (t.id) setDetailedCache(t.id, t)
+                    if (t.id) setDetailedCache(requestCache, t.id, t)
                 });
             }
         }
@@ -343,7 +350,7 @@ export async function trails_search_map_data(
         const lat = f.geometry.coordinates[1];
         const lng = f.geometry.coordinates[0];
 
-        const cached = getDetailedCache(s.id);
+        const cached = getDetailedCache(requestCache, s.id);
         if (cached) {
             return {
                 ...cached,

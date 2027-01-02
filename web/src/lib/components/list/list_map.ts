@@ -2,6 +2,7 @@ import type { ListMapPreview, ListMapTrail } from "#lib/models/list_map.ts";
 import { decodePolyline } from "#lib/util/polyline_util.ts";
 import { assignMapColors, mapColor } from "#lib/util/map_color.ts";
 import type { Trail } from "#lib/models/trail.ts";
+import type { Bounds, DetailRoute } from "#lib/util/track_refinement.ts";
 import type { FeatureCollection, LineString, Point } from "geojson";
 import type { GeoJSONSource, Map as TrailMap, MapMouseEvent } from "maplibre-gl";
 
@@ -36,8 +37,6 @@ function route(encoded: string) {
 
 type PreviewTrail = Pick<Trail, "id" | "lat" | "lon" | "polyline" | "min_lon" | "min_lat" | "max_lon" | "max_lat"
     | "gpx" | "updated" | "bounding_box_diagonal">;
-export type Bounds = [number, number, number, number];
-export type DetailRoute = { id: string; gpx: string; updated?: string; bounds: Bounds; diagonal?: number };
 
 function geometry({ polyline, lon, lat }: PreviewTrail, allowLine: boolean): LineString | Point | undefined {
     const path = polyline && allowLine ? route(polyline) : undefined;

@@ -17,7 +17,7 @@ const trail = (id: string, icon = 'fa-hiking') => ({
     distance: 2000, duration: 3600, elevation_gain: 200, elevation_loss: 200,
     expand: { category: { icon }, author: { id: 'tester', username: 'tester', actor: 'tester' } },
 });
-async function publish(page: Page, id: string, icon = 'fa-hiking') {
+async function publish(page: Page, id: string, icon = 'fa-hiking', extra = {}) {
     await page.evaluate(({ id, trail }) => {
         const fixture = (window as any).fixture;
         fixture.autoResolve = false;
@@ -26,7 +26,7 @@ async function publish(page: Page, id: string, icon = 'fa-hiking') {
         for (const request of requests) request.resolve(request.channel === 'map'
             ? { mapTrails: [trail], clusters: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { id, point_count: 1, is_large: false, category_icon: trail.expand.category.icon }, geometry: { type: 'Point', coordinates: [8, 47.04] } }] } }
             : { items: [trail], page: 1, totalPages: 1, totalHits: 1 });
-    }, { id, trail: trail(id, icon) });
+    }, { id, trail: { ...trail(id, icon), ...extra } });
 }
 async function ready(page: Page, id: string) {
     await expect.poll(() => page.evaluate(async id => {
@@ -50,6 +50,44 @@ async function point(page: Page, coordinate: number[]) {
 for (const dev of [true, false]) test.describe(`trailhead interactions (${dev ? 'development' : 'production'})`, () => {
     let bundle: string;
     test.beforeAll(async () => { bundle = await buildMapPageFixture(dev, true, true); });
+    for (const hasTouch of [false, true]) test.describe(hasTouch ? 'touch' : 'mouse', () => {
+        test.use({ hasTouch });
+        test('keeps the refined segments, start icon and popup after a style change', async ({ page }) => {
+            await checkRefinedPreview(page, bundle, hasTouch);
+        });
+    });
+    async function checkRefinedPreview(page: Page, bundle: string, hasTouch: boolean) {
+        await open(page, bundle);
+        let requests = 0;
+        await page.route('**/track/segments', route => {
+            requests++;
+            return route.fulfill({ json: { type: 'FeatureCollection', features: [
+                [[7.92, 46.98], [7.921, 46.98]], [[7.922, 46.98], [7.923, 46.98]],
+            ].map(coordinates => ({ type: 'Feature', geometry: { type: 'LineString', coordinates } })) } });
+        });
+        await page.evaluate(() => (window as any).realMap.jumpTo({ center: [7.92, 46.98], zoom: 15 }));
+        await publish(page, 'segments', 'fa-hiking', { gpx: 'segments.gpx', bounding_box_diagonal: 25000 });
+        const refined = () => expect.poll(() => page.evaluate(async () => {
+            const map = (window as any).realMap;
+            const data = await map.getSource('preview')?.getData();
+            return [data?.features.length, data?.features[0]?.geometry.type,
+                map.queryRenderedFeatures(map.project([7.92, 46.98]), { layers: ['preview-start-points'] }).length > 0, map.getZoom()];
+        })).toEqual([1, 'MultiLineString', true, 15]);
+        await refined();
+        await page.evaluate(() => {
+            const map = (window as any).realMap;
+            return new Promise<void>(resolve => {
+                map.once('style.load', () => resolve());
+                map.setStyle({ version: 8, sources: {}, layers: [{ id: 'alternate', type: 'background' }] }, { diff: false });
+            });
+        });
+        await refined();
+        const start = await point(page, lineStart);
+        if (hasTouch) await page.touchscreen.tap(start.x, start.y);
+        else await page.mouse.move(start.x, start.y);
+        await expect(page.locator('.maplibregl-popup')).toContainText('Trail segments');
+        expect(requests).toBe(1);
+    }
     test('touch opens trailhead, line and start-point popups without zoom', async ({ browser }) => {
         const context = await browser.newContext({ ...devices['Pixel 7'], viewport: { width: 390, height: 844 } });
         const touch = await context.newPage();
