@@ -65,7 +65,29 @@
 </script>
 
 <section class="views border-b border-input-border" aria-label={$_("table-views")}>
-    <Select bind:this={selector} {id} label={$_("table-views")} {items} fullWidth
+    <div class="mb-1 flex min-h-8 flex-wrap items-center justify-between gap-x-1">
+        <label for={id} class="text-sm">{$_("table-views")}</label>
+        <fieldset class="ms-auto flex" disabled={model.busy}>
+            {#if model.canSaveAs && (!mode || mode === "switch")}
+                <button type="button" class="btn-icon" title={$_("table-save-as")} aria-label={$_("table-save-as")} onclick={() => edit("create")}>
+                    <i class="fa fa-plus" aria-hidden="true"></i>
+                </button>
+            {/if}
+            {#if current && !mode}
+                <button type="button" class="btn-icon" title={$_("save")} aria-label={$_("save")}
+                    disabled={!model.dirty} onclick={event => save(event.currentTarget)}>
+                    <i class="fa fa-save" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="btn-icon" title={$_("table-rename")} aria-label={$_("table-rename")} onclick={() => edit("rename", current.name)}>
+                    <i class="fa fa-pen" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="btn-icon hover:text-red-500" title={$_("delete")} aria-label={$_("delete")} onclick={() => edit("delete")}>
+                    <i class="fa fa-trash" aria-hidden="true"></i>
+                </button>
+            {/if}
+        </fieldset>
+    </div>
+    <Select bind:this={selector} {id} {items} fullWidth
         disabled={model.busy || !!mode} bind:value={selected} onchange={choose} />
     {#if model.busy}<p role="status">{$_("loading")}</p>{/if}
     {#if model.switchInterrupted}<p role="status">{$_("table-switch-interrupted")}</p>{/if}
@@ -99,22 +121,6 @@
                 <button type="button" onclick={async () => { if (await model.remove()) edit(undefined); }}>{$_("delete")}</button>
             {/if}
             <button type="button" bind:this={cancelButton} onclick={() => edit(undefined)}>{$_("cancel")}</button>
-        {:else if current}
-            <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
-                <button type="button" class="btn-icon" title={$_("save")} aria-label={$_("save")}
-                    disabled={!model.dirty} onclick={event => save(event.currentTarget)}>
-                    <i class="fa fa-save" aria-hidden="true"></i>
-                </button>
-                <button type="button" class="btn-icon" title={$_("table-rename")} aria-label={$_("table-rename")} onclick={() => edit("rename", current.name)}>
-                    <i class="fa fa-pen" aria-hidden="true"></i>
-                </button>
-                <button type="button" class="btn-icon hover:text-red-500" title={$_("delete")} aria-label={$_("delete")} onclick={() => edit("delete")}>
-                    <i class="fa fa-trash" aria-hidden="true"></i>
-                </button>
-            </div>
-        {/if}
-        {#if model.canSaveAs && (!mode || mode === "switch")}
-            <button type="button" onclick={() => edit("create")}><i class="fa fa-plus" aria-hidden="true"></i> {$_("table-save-as")}</button>
         {/if}
     </fieldset>
 </section>
