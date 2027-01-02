@@ -722,7 +722,7 @@
   "table-columns": "Colonnes",
   "table-views": "Vues du tableau",
   "table-switch-interrupted": "Changement de vue annulé. Vos dernières modifications sont conservées.",
-  "table-unnamed": "Ce navigateur",
+  "table-unnamed": "Aucune vue enregistrée sélectionnée",
   "table-unsaved": "Modifications non enregistrées",
   "table-rename": "Renommer",
   "table-save-as": "Enregistrer comme nouvelle vue",

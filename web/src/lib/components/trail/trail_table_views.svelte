@@ -15,7 +15,7 @@
     const current = $derived(model.active);
     let selected = $derived(current?.id ?? "");
     const items = $derived([
-        { value: "", text: $_("table-unnamed") },
+        { value: "", text: "", ariaLabel: $_("table-unnamed") },
         ...model.views.map(view => ({ value: view.id, text: `${view.is_default ? "★ " : ""}${view.name}` })),
     ]);
     const nameTaken = $derived(model.views.some(v => v.name === name.trim() && (mode !== "rename" || v.id !== current?.id)));

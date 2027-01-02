@@ -722,7 +722,7 @@
   "table-columns": "列",
   "table-views": "表格视图",
   "table-switch-interrupted": "已取消切换视图，保留了最新更改。",
-  "table-unnamed": "此浏览器",
+  "table-unnamed": "未选择已保存的视图",
   "table-unsaved": "有未保存的更改",
   "table-rename": "重命名",
   "table-save-as": "另存为新视图",

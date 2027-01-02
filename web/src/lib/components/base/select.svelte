@@ -1,6 +1,7 @@
 <script module lang="ts">
     export type SelectItem = {
         text: string;
+        ariaLabel?: string;
         value: any;
     };
 </script>
@@ -63,7 +64,7 @@
         onchange={(e) => onChange(e.target)}
     >
         {#each items as item}
-            <option value={item.value}>{item.text}</option>
+            <option value={item.value} aria-label={item.ariaLabel}>{item.text}</option>
         {/each}
     </select>
 
