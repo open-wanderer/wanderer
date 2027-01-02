@@ -3,6 +3,12 @@
     import { page } from "$app/state";
     import type { DropdownItem } from "#lib/components/base/dropdown.svelte";
     import SkeletonCard from "#lib/components/base/skeleton_card.svelte";
+    import LoadMoreButton from "#lib/components/base/load_more_button.svelte";
+    import Modal from "#lib/components/base/modal.svelte";
+    import { hitLists, overviewData, watchOverview } from "#lib/components/list/list_map.ts";
+    import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
+    import type { ListMapPreview } from "#lib/models/list_map.ts";
+    import { bbox } from "#lib/util/geojson_util.ts";
     import ConfirmModal from "#lib/components/confirm_modal.svelte";
     import EmptyStateSearch from "#lib/components/empty_states/empty_state_search.svelte";
     import ListCard from "#lib/components/list/list_card.svelte";
@@ -15,6 +21,7 @@
     import type { Trail } from "#lib/models/trail.ts";
     import {
         lists_delete,
+        lists_map_preview,
         lists_search_filter,
         lists_show,
     } from "#lib/stores/list_store.ts";
@@ -54,9 +61,85 @@
 
     let loading: boolean = $state(true);
     let loadingNextPage: boolean = $state(false);
+    let nextPageFailed = $state(false);
     let refreshing = $state(false);
     let searchRevision = 0;
-    let searchController: AbortController | undefined;
+    const pageSize = 30;
+    let searchController = new AbortController();
+    let previewQueue = Promise.resolve();
+    type PreviewPage = ListMapPreview & { failed?: boolean };
+    let previews = $state.raw<PreviewPage[]>([]);
+    let selectionFailed = $state(false);
+    let trailRequest: AbortController | undefined;
+    let trailFailed = $state(false);
+    let mapStatus = $derived.by(() => {
+        if (trailFailed) return "list-trail-open-error";
+        if (selectedList) return;
+        if (selectionFailed) return "list-open-error";
+        if (previews.some(page => page.failed)) return "list-preview-error";
+        if (overview.omittedLists) return "list-preview-omitted";
+    });
+    let opening = false;
+    let overview = $derived(overviewData(previews, MAP_MAX_POLYLINES, lists.map(item => item.id!)));
+    let choices = $state<List[]>([]);
+    let chooser: Modal;
+    let overviewMap = $state<M.Map>();
+    let needsFit = true;
+    let camera: M.JumpToOptions | undefined;
+    let scrollTop = 0;
+    let windowScroll = 0;
+
+    function loadPreview(items: { id?: string }[], index: number) {
+        const ids = items.flatMap(item => item.id ? [item.id] : []);
+        if (!ids.length) return;
+        const { signal } = searchController;
+        previewQueue = previewQueue.then(async () => {
+            if (signal.aborted) return;
+            let result: PreviewPage;
+            try {
+                result = await lists_map_preview(ids, signal);
+            } catch {
+                if (signal.aborted) return;
+                const previous = previews[index] ?? { trails: [], omittedLists: false };
+                result = { ...previous, failed: true };
+            }
+            if (signal.aborted) return;
+            const next = previews.slice();
+            next.splice(index, 1, result);
+            previews = next;
+        });
+    }
+
+    $effect(() => {
+        const target = overviewMap;
+        if (!target) return;
+        const data = selectedList ? { type: "FeatureCollection" as const, features: [] } : overview.data;
+        const stopWatching = watchOverview(target, data);
+        const movement = target.on("movestart", e => {
+            if (!selectedList && (e.originalEvent || ("geolocateSource" in e && e.geolocateSource))) {
+                needsFit = false;
+            }
+        });
+        if (needsFit && data.features.length) {
+            needsFit = false;
+            target.fitBounds(bbox(data) as [number, number, number, number], { padding: 36, maxZoom: 14, animate: false });
+        }
+        return () => {
+            stopWatching();
+            movement.unsubscribe();
+        };
+    });
+
+    function selectFromMap(event: M.MapMouseEvent) {
+        if (selectedList || opening) return;
+        const ids = hitLists(event, overview.trails);
+        const matches = lists.filter(item => ids.has(item.id!));
+        if (matches.length === 1) void setCurrentList(matches[0]);
+        if (matches.length > 1) {
+            choices = matches;
+            chooser.openModal();
+        }
+    }
 
     let loadAllListsOnNextBack = false;
 
@@ -70,10 +153,11 @@
         listsFullWidth = localStorage.getItem("listsFullWidth") !== "false";
         void tick().then(() => map?.resize());
         if (page.params.handle && page.params.id) {
-            // setCurrentList(data.lists[0]);
             // only the requested list has been loaded at this point
             // load all lists the next time the user presses the back button
             loadAllListsOnNextBack = true;
+        } else {
+            loadPreview(lists, 0);
         }
         loading = false;
         resizeLayout();
@@ -84,7 +168,8 @@
         window.visualViewport?.addEventListener("resize", resizeLayout);
         return () => {
             ++searchRevision;
-            searchController?.abort();
+            trailRequest?.abort();
+            searchController.abort();
             searchSize.disconnect();
             window.removeEventListener("resize", resizeLayout);
             window.visualViewport?.removeEventListener("resize", resizeLayout);
@@ -134,43 +219,83 @@
     }
 
     async function setCurrentList(item: List) {
-        const fullList = await lists_show(
-            item.id!,
-            handleFromRecordWithIRI(item),
-            fetch,
-        );
-        selectedList = fullList;
-        document.getElementById("list-container")?.scrollTo({ top: 0 });
+        if (opening || refreshing) return;
+        opening = true;
+        selectionFailed = false;
+        const revision = searchRevision;
+        try {
+            const { signal } = searchController;
+            const fullList = await lists_show(item.id!, handleFromRecordWithIRI(item), fetch, signal);
+            if (revision !== searchRevision) return;
+            const container = document.getElementById("list-container");
+            scrollTop = container?.scrollTop ?? 0;
+            windowScroll = window.scrollY;
+            if (overviewMap && !needsFit) {
+                camera = { center: overviewMap.getCenter(), zoom: overviewMap.getZoom(),
+                    bearing: overviewMap.getBearing(), pitch: overviewMap.getPitch() };
+            }
+            selectedList = fullList;
+            container?.scrollTo({ top: 0 });
+            await tick();
+            if (selectedList && window.matchMedia("(width < 768px)").matches) {
+                resultsElement.scrollIntoView({ block: "start" });
+            }
+        } catch {
+            if (revision === searchRevision) selectionFailed = true;
+        } finally {
+            opening = false;
+        }
     }
 
     async function back() {
+        cancelTrailRequest();
         if (selectedTrail) {
             selectedTrail = null;
         } else if (selectedList) {
+            const index = lists.findIndex(item => item.id === selectedList?.id);
             selectedList = null;
-            map?.flyTo({
-                animate: true,
-                zoom: 1,
-                center: [0, 0],
-            });
+            await tick();
+            if (camera) map?.jumpTo(camera);
+            document.getElementById("list-container")?.scrollTo({ top: scrollTop });
+            if (!loadAllListsOnNextBack) window.scrollTo({ top: windowScroll });
+            if (!loadAllListsOnNextBack && index >= 0 && lists[index].iri) {
+                // Opening a remote list may have populated its local relations.
+                const pageIndex = Math.floor(index / pageSize);
+                loadPreview(lists.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize), pageIndex);
+            }
+        } else {
+            return;
         }
-        if (loadAllListsOnNextBack) {
+        if (!selectedList && loadAllListsOnNextBack) {
             await updateFilter(false);
-            loadAllListsOnNextBack = false;
         }
     }
 
-    async function selectTrail(trail: Trail) {
-        const fullTrail = await trails_show(
-            trail.iri ? trail.iri.substring(trail.iri.length - 15) : trail.id!,
-            handleFromRecordWithIRI(trail),
-            undefined,
-            "track",
-        );
-        selectedTrail = fullTrail;
+    function cancelTrailRequest() {
+        trailRequest?.abort();
+        trailFailed = false;
+    }
 
-        mapWithElevation?.unHighlightTrail(trail.id!);
-        window.scrollTo({ top: 0 });
+    async function selectTrail(trail: Trail) {
+        cancelTrailRequest();
+        trailRequest = new AbortController();
+        const { signal } = trailRequest;
+        try {
+            const fullTrail = await trails_show(
+                trail.iri ? trail.iri.substring(trail.iri.length - 15) : trail.id!,
+                handleFromRecordWithIRI(trail),
+                undefined,
+                "track",
+                fetch,
+                signal,
+            );
+            if (signal.aborted) return;
+            selectedTrail = fullTrail;
+            mapWithElevation?.unHighlightTrail(trail.id!);
+            window.scrollTo({ top: 0 });
+        } catch {
+            if (!signal.aborted) trailFailed = true;
+        }
     }
 
     function highlightTrail(trail: Trail) {
@@ -181,36 +306,45 @@
         mapWithElevation?.unHighlightTrail(trail.id!);
     }
 
-    async function onListScroll(e: Event) {
-        if (refreshing) return;
+    function onListScroll(e: Event) {
         const container = e.target as HTMLDivElement;
-        const scrollTop = container.scrollTop;
-        const scrollHeight = container.scrollHeight;
-        const clientHeight = container.clientHeight;
-
-        if (
-            scrollTop + clientHeight >= scrollHeight * 0.8 &&
-            pagination.page !== pagination.totalPages &&
-            !loadingNextPage
-        ) {
-            loadingNextPage = true;
-            await loadNextPage();
-            loadingNextPage = false;
+        if (!nextPageFailed && container.scrollTop + container.clientHeight >= container.scrollHeight * 0.8) {
+            void loadNextPage();
         }
     }
 
     async function loadNextPage() {
-        const revision = searchRevision;
-        const response = await lists_search_filter({ ...filter }, pagination.page + 1);
-        if (revision !== searchRevision) return;
-        lists = response.items;
-        pagination.page = response.page;
-        pagination.totalPages = response.totalPages;
+        if (refreshing || selectedList || loadingNextPage || pagination.page >= pagination.totalPages) return;
+        const { signal } = searchController;
+        loadingNextPage = true;
+        nextPageFailed = false;
+        try {
+            const response = await lists_search_filter({ ...filter }, pagination.page + 1, pageSize,
+                (url, options) => fetch(url, { ...options, signal }));
+            if (signal.aborted) return;
+            lists = response.items;
+            loadPreview(response.hits, response.page - 1);
+            pagination.page = response.page;
+            pagination.totalPages = response.totalPages;
+        } catch {
+            if (!signal.aborted) nextPageFailed = true;
+        } finally {
+            if (!signal.aborted) loadingNextPage = false;
+        }
     }
 
     async function updateFilter(resetMap: boolean = true) {
         const revision = ++searchRevision;
-        searchController?.abort();
+        cancelTrailRequest();
+        searchController.abort();
+        loadingNextPage = false;
+        nextPageFailed = false;
+        previewQueue = Promise.resolve();
+        previews = [];
+        selectionFailed = false;
+        needsFit = true;
+        camera = undefined;
+        if (choices.length) chooser.closeModal();
         const controller = new AbortController();
         searchController = controller;
         const fetcher: typeof fetch = (url, options) => fetch(url, { ...options, signal: controller.signal });
@@ -220,18 +354,15 @@
         if ((selectedList || selectedTrail) && resetMap) {
             selectedList = null;
             selectedTrail = null;
-            map?.flyTo({
-                animate: true,
-                zoom: 1,
-                center: [0, 0],
-            });
         }
 
         pagination.page = 1;
         try {
-            const response = await lists_search_filter({ ...filter }, 1, 30, fetcher);
+            const response = await lists_search_filter({ ...filter }, 1, pageSize, fetcher);
             if (revision !== searchRevision) return;
+            loadAllListsOnNextBack = false;
             lists = response.items;
+            loadPreview(lists, 0);
             pagination.page = response.page;
             pagination.totalPages = response.totalPages;
         } catch (error) {
@@ -266,12 +397,17 @@
                             {#each lists as item, i}
                                 <div
                                     class="list-list-item"
+                                    style:--list-color={overview.colors.get(item.id!)}
                                     onclick={() => setCurrentList(item)}
                                     role="presentation"
                                 >
                                     <ListCard list={item}></ListCard>
                                 </div>
                             {/each}
+                            {#if pagination.page < pagination.totalPages}
+                                <LoadMoreButton loading={loadingNextPage} failed={nextPageFailed} disabled={refreshing}
+                                    loadingLabel={$_("loading")} error={$_("trail-search-error")} onclick={loadNextPage} />
+                            {/if}
                         {/if}
                     </div>
                 {:else if selectedList && !selectedTrail}
@@ -300,7 +436,14 @@
             </div>
         </div>
         <div id="trail-map">
+            {#if mapStatus}
+                <div role="status" class="absolute z-10 m-2 rounded bg-white p-2 text-sm text-black">
+                    {$_(mapStatus)}
+                </div>
+            {/if}
             <MapWithElevationMaplibre
+                oninit={(instance) => overviewMap = instance}
+                onclick={selectFromMap}
                 trails={selectedTrail
                     ? [selectedTrail]
                     : (selectedList?.expand?.trails ?? [])}
@@ -311,7 +454,8 @@
                 activeTrail={selectedTrailIndex}
                 fitBounds="animate"
                 onselect={(trail) => {
-                    selectedTrail = trail;
+                    // Focusing the loaded detail also emits onselect.
+                    if (selectedList && !selectedTrail) void selectTrail(trail);
                 }}
                 showInfoPopup={true}
                 showTerrain={true}
@@ -319,6 +463,19 @@
         </div>
     </div>
 
+    <Modal bind:this={chooser} id="list-map-chooser" title={$_("select-list")} onclose={() => choices = []}>
+        {#snippet content()}
+            {#each choices as item}
+                <button class="block w-full p-2 text-left hover:underline" onclick={() => {
+                    chooser.closeModal();
+                    void setCurrentList(item);
+                }}>
+                    <span aria-hidden="true" class="inline-block size-3 rounded-full me-2" style:background-color={overview.colors.get(item.id!)}></span>
+                    {item.name} · {handleFromRecordWithIRI(item)}
+                </button>
+            {/each}
+        {/snippet}
+    </Modal>
     <ConfirmModal
         text={$_("delete-list-confirm")}
         bind:this={confirmModal}
@@ -339,8 +496,9 @@
     .selected-list { border: 1px solid rgba(var(--input-border)); border-radius: .9rem; overflow: hidden; }
     #list-container { flex: 1; min-height: 0; }
     .list-card-results { display: flex; flex-direction: column; gap: 1rem; padding-right: .25rem; }
-    .list-list-item { border: 1px solid rgba(var(--input-border)); border-radius: 1rem; overflow: hidden; }
-    #trail-map { border: 1px solid rgba(var(--input-border)); border-radius: .9rem; height: 20rem; min-height: 0; min-width: 0; overflow: hidden; }
+    .list-list-item { position: relative; border: 1px solid rgba(var(--input-border)); border-radius: 1rem; overflow: hidden; }
+    .list-list-item::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 5px; background: var(--list-color, transparent); pointer-events: none; }
+    #trail-map { position: relative; border: 1px solid rgba(var(--input-border)); border-radius: .9rem; height: 20rem; min-height: 0; min-width: 0; overflow: hidden; }
     @media (width >= 768px) {
         .list-results { grid-template-columns: clamp(360px, 32vw, 440px) minmax(0, 1fr); height: calc(100dvh - 225px); min-height: 280px; }
         #trail-map { height: 100%; }

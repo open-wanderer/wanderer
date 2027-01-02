@@ -19,6 +19,7 @@ export async function buildListsPageFixture(dev: boolean) {
                 if (id === '$app/state') return '\0fixture:state';
                 if (id === '$app/navigation') return '\0fixture:navigation';
                 if (id === '$app/env') return '\0fixture:environment';
+                if (id === '$app/env/public') return '\0fixture:public';
                 if (id === 'svelte-i18n') return '\0fixture:i18n';
                 if (id.startsWith('#lib/')) return resolve(root, 'src/lib', id.slice(5) + (extname(id) ? '' : '.ts'));
             },
@@ -27,26 +28,39 @@ export async function buildListsPageFixture(dev: boolean) {
                     import { mount } from 'svelte';
                     import Page from ${JSON.stringify(resolve(root, 'src/routes/lists/[[handle]]/[[id]]/+page.svelte'))};
                     import { page, data } from 'fixture:state';
-                    window.fixture = { requests: [] };
-                    window.fetch = (url, options) => new Promise(resolve => window.fixture.requests.push({
+                    window.fixture = { requests: [], previews: [], opened: [], items: data.lists.items };
+                    if (window.remoteList) data.lists.items[0].iri = 'https://remote.example/list/initial-0';
+                    window.fetch = (url, options) => new Promise((resolve, reject) => window.fixture.requests.push({
+                        reject,
                         body: JSON.parse(options.body), resolve: value => resolve(Response.json(value))
                     }));
                     mount(Page, { target: document.body, props: { data } });
                 `;
                 if (id === '\0fixture:state') return `
-                    export const data = { lists: { items: Array.from({ length: 30 }, (_, i) => ({ id: 'initial-' + i, name: 'Initial list ' + i })), page: 1, totalPages: 3 } };
+                    export const data = { lists: { items: Array.from({ length: 30 }, (_, i) => ({ id: 'initial-' + i, name: 'Initial list ' + i, expand: { author: { preferred_username: 'tester' } } })), page: 1, totalPages: 3 } };
                     export const page = { params: window.fixtureSelected ? { handle: "tester", id: "initial-0" } : {}, data: { filter: { q: '', author: '', public: true, private: true, shared: true, sort: 'name', sortOrder: '+' } } };
                 `;
                 if (id === '\0fixture:navigation') return 'export function goto() {}';
                 if (id === '\0fixture:environment') return 'export const browser = true;';
+                if (id === '\0fixture:public') return 'export const PUBLIC_MAP_MAX_POLYLINES = "1";';
                 if (id === '\0fixture:i18n') return `import { writable } from 'svelte/store'; export const _ = writable(key => key);`;
                 if (id === resolve(root, 'src/lib/stores/list_store.ts')) return `
                     export async function lists_search_filter(filter, page, _size, fetcher = fetch) {
                         return (await fetcher('/list-results', { method: 'POST', body: JSON.stringify({ filter, page }) })).json();
                     }
-                    export function lists_show() {} export function lists_delete() {}
+                    export function lists_map_preview(ids, signal) {
+                        return new Promise((resolve, reject) => window.fixture.previews.push({ ids, signal, resolve, reject }));
+                    }
+                    export function lists_show(id) { window.fixture.opened.push(id); return { id }; }
+                    export function lists_delete() {}
                 `;
-                if (id === resolve(root, 'src/lib/stores/trail_store.ts')) return 'export async function trails_show() { return { id: "trail", author: "tester", expand: {} }; }';
+                if (id === resolve(root, 'src/lib/stores/trail_store.ts')) return `
+                    export async function trails_show() {
+                        window.fixture.trailLoads = (window.fixture.trailLoads ?? 0) + 1;
+                        if (window.delayTrail) await new Promise(resolve => window.fixture.finishTrail = resolve);
+                        return { id: "trail", author: "tester", expand: {} };
+                    }
+                `;
                 let source: string;
                 if (id === resolve(root, 'src/lib/components/list/list_search_bar.svelte')) source = `
                     <script>
@@ -56,8 +70,29 @@ export async function buildListsPageFixture(dev: boolean) {
                     <div data-search-root style="height: 64px">Search lists</div>
                 `;
                 else if (id === resolve(root, 'src/lib/components/list/list_card.svelte')) source = '<script>let { list } = $props();</script><div data-testid="list-card" style="height: 72px">{list.name}</div>';
-                else if (id === resolve(root, 'src/lib/components/trail/map_with_elevation_maplibre.svelte')) source = '<script>let { map = $bindable() } = $props(); map = { resize() {}, flyTo() {} }; export function unHighlightTrail() {}</script><div>Map</div>';
-                else if (id === resolve(root, 'src/lib/components/list/list_panel.svelte')) source = '<script>let { onclick } = $props();</script><div data-testid="list-panel">Selected list<button onclick={() => onclick({ trail: { id: "trail", expand: { author: { preferred_username: "tester" } } } })}>Open trail</button></div>';
+                else if (id === resolve(root, 'src/lib/components/base/modal.svelte') ||
+                    id === resolve(root, 'src/lib/components/base/load_more_button.svelte')) source = await readFile(id, 'utf8');
+                else if (id === resolve(root, 'src/lib/components/trail/map_with_elevation_maplibre.svelte')) source = `
+                    <script>
+                        import { onMount } from 'svelte';
+                        import { Map, setWorkerUrl } from 'maplibre-gl';
+                        let { map = $bindable(), oninit, onclick, onselect } = $props();
+                        window.fixture.select = () => onselect({ id: "trail", expand: { author: { preferred_username: "tester" } } });
+                        let container;
+                        onMount(() => {
+                            if (!window.realMap) return;
+                            setWorkerUrl('/maplibre-gl-worker.mjs');
+                            const instance = new Map({ container, style: { version: 8, sources: {}, layers: [] } });
+                            window.fixture.map = map = instance;
+                            instance.on('load', () => oninit(instance));
+                            instance.on('click', onclick);
+                            return () => instance.remove();
+                        });
+                        export function unHighlightTrail() {}
+                    </script>
+                    <div bind:this={container} style="height: 100%; position: relative"></div>
+                `;
+                else if (id === resolve(root, 'src/lib/components/list/list_panel.svelte')) source = '<script>let { onclick, onback } = $props();</script><div data-testid="list-panel">Selected list<button onclick={onback}>Back to overview</button><button onclick={() => onclick({ trail: { id: "trail", expand: { author: { preferred_username: "tester" } } } })}>Open trail</button></div>';
                 else if (id === resolve(root, 'src/lib/components/trail/trail_info_panel.svelte')) source = '<script>let { onback } = $props();</script><button onclick={onback}>Back to list</button>';
                 else if (id.endsWith('.svelte') && !id.includes('/routes/')) source = '<div></div>';
                 else if (id.endsWith('.svelte')) source = await readFile(id, 'utf8');
@@ -77,6 +112,11 @@ export async function mountListsPageFixture(page: Page, bundle: string, selected
     await page.route('http://lists-page.test/**', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><style>
         * { box-sizing: border-box; } body { margin: 0; } main { display: grid; gap: 12px; } #list-container { overflow-y: auto; }
     </style></head><body></body></html>` }));
+    for (const name of ['maplibre-gl-worker.mjs', 'maplibre-gl-shared.mjs']) {
+        await page.route(`http://lists-page.test/${name}`, route => route.fulfill({
+            path: resolve(root, 'node_modules/maplibre-gl/dist', name), contentType: 'text/javascript',
+        }));
+    }
     await page.goto('http://lists-page.test/');
     await page.evaluate(selected => (window as any).fixtureSelected = selected, selected);
     await page.addScriptTag({ content: bundle });

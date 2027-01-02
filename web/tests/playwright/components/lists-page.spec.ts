@@ -7,6 +7,224 @@ for (const dev of [true, false]) {
         test.beforeAll(async () => { bundle = await buildListsPageFixture(dev); });
         test.beforeEach(({ page }) => { page.on("pageerror", error => { throw error; }); });
 
+        test("loads more lists on a phone and allows retry after a failed page", async ({ page }) => {
+            await page.setViewportSize({ width: 390, height: 844 });
+            await mountListsPageFixture(page, bundle);
+            const more = page.locator(".load-more-button");
+            await more.click();
+            await expect(more).toBeDisabled();
+            await page.evaluate(() => (window as any).fixture.requests[0].reject(new Error("offline")));
+            await expect(more).toHaveText("trail-search-retry");
+            await expect(page.getByTestId("list-card")).toHaveCount(30);
+            await more.click();
+            await page.evaluate(() => (window as any).fixture.requests[1].resolve({
+                items: [...(window as any).fixture.items, { id: "more", name: "More lists" }],
+                hits: [{ id: "more" }], page: 2, totalPages: 2,
+            }));
+            await expect(page.getByTestId("list-card")).toHaveCount(31);
+            await expect(more).toHaveCount(0);
+        });
+
+        test("opens long mobile details at the top and restores the previous card", async ({ page }) => {
+            await page.setViewportSize({ width: 390, height: 844 });
+            await mountListsPageFixture(page, bundle);
+            await page.addStyleTag({ content: '[data-testid=list-panel]{height:3000px}' });
+            const last = page.getByText("Initial list 29", { exact: true });
+            await last.click();
+            await expect(page.getByText("Back to overview")).toBeInViewport();
+            await page.getByText("Back to overview").click();
+            await expect(last).toBeInViewport();
+        });
+
+        test("loads full trail details once for a map selection followed by programmatic focus", async ({ page }) => {
+            await mountListsPageFixture(page, bundle, true);
+            await page.evaluate(() => (window as any).fixture.select());
+            await expect(page.getByText("Back to list")).toBeVisible();
+            await page.evaluate(() => (window as any).fixture.select());
+            expect(await page.evaluate(() => (window as any).fixture.trailLoads)).toBe(1);
+        });
+
+        test("ignores a late trail after returning to the overview and opening another list", async ({ page }) => {
+            await page.addInitScript(() => (window as any).delayTrail = true);
+            await mountListsPageFixture(page, bundle);
+            await page.getByText("Initial list 0", { exact: true }).click();
+            await page.getByText("Open trail").click();
+            await page.getByText("Back to overview").click();
+            await page.getByText("Initial list 1", { exact: true }).click();
+            await page.evaluate(() => (window as any).fixture.finishTrail());
+            await expect(page.getByTestId("list-panel")).toBeVisible();
+            await expect(page.getByText("Back to list")).toHaveCount(0);
+        });
+
+        test("retains results when returning after searching from a direct link", async ({ page }) => {
+            await mountListsPageFixture(page, bundle, true);
+            await page.evaluate(() => {
+                const fixture = (window as any).fixture;
+                fixture.apply({ q: "Found" });
+                fixture.requests[0].resolve({
+                    items: [{ id: "one", name: "Found", expand: { author: { preferred_username: "tester" } } }],
+                    page: 1, totalPages: 1,
+                });
+            });
+            await page.getByText("Found").click();
+            await page.getByText("Back to overview").click();
+            await expect(page.getByText("Found")).toBeVisible();
+            expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
+        });
+
+        test("respects geolocation while waiting for the preview", async ({ page }) => {
+            await page.addInitScript(() => (window as any).realMap = true);
+            await mountListsPageFixture(page, bundle);
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.map.loaded())).toBe(true);
+            await page.evaluate(() => {
+                const { map, previews } = (window as any).fixture;
+                // GeolocateControl tags camera changes without an originalEvent.
+                map.jumpTo({ center: [8, 47], zoom: 12 }, { geolocateSource: true });
+                previews[0].resolve({ omittedLists: false, trails: [{ id: "t", listIds: ["initial-0"], lat: 35, lon: 139 }] });
+            });
+            await expect.poll(() => page.evaluate(() => !!(window as any).fixture.map.getLayer("list-overview-markers"))).toBe(true);
+            expect(await page.evaluate(() => (window as any).fixture.map.getCenter().lng)).toBeCloseTo(8);
+        });
+
+        test("retains a page on refresh failure and clears its warning after recovery", async ({ page }) => {
+            await page.addInitScript(() => {
+                (window as any).realMap = true;
+                (window as any).remoteList = true;
+            });
+            await mountListsPageFixture(page, bundle);
+            const resolve = (index: number) => page.evaluate(i => (window as any).fixture.previews[i].resolve({
+                omittedLists: false, trails: [{ id: "t", listIds: ["initial-1"], lat: 47, lon: 8 }],
+            }), index);
+            const count = () => page.evaluate(() => (window as any).fixture.map.queryRenderedFeatures().length);
+            const refresh = async (index: number) => {
+                await page.getByText("Initial list 0", { exact: true }).click();
+                await expect.poll(count).toBe(0);
+                await page.getByText("Back to overview").click();
+                await expect.poll(() => page.evaluate(() => (window as any).fixture.previews.length)).toBe(index + 1);
+            };
+            await resolve(0);
+            await expect.poll(count).toBeGreaterThan(0);
+            await refresh(1);
+            await page.evaluate(() => (window as any).fixture.previews[1].reject(new Error("offline")));
+            await expect(page.getByRole("status")).toBeVisible();
+            await expect.poll(count).toBeGreaterThan(0);
+            await refresh(2);
+            await resolve(2);
+            await expect.poll(count).toBeGreaterThan(0);
+            await expect(page.getByRole("status")).toHaveCount(0);
+        });
+
+        test("combines a marker and line on a real map and opens just one list", async ({ page }) => {
+            await page.addInitScript(() => (window as any).realMap = true);
+            await mountListsPageFixture(page, bundle);
+            await page.evaluate(() => (window as any).fixture.previews[0].resolve({
+                omittedLists: false, trails: [
+                    { id: "a", listIds: ["initial-0"], lat: 0, lon: 0, polyline: "???_ibE" },
+                    // Both IDs prefer the same palette entry.
+                    { id: "b", listIds: ["initial-17"], lat: 0, lon: 0.5 },
+                ],
+            }));
+            await expect.poll(() => page.evaluate(() => {
+                const map = (window as any).fixture.map;
+                return map.loaded() ? map.queryRenderedFeatures(map.project([0.5, 0])).length : 0;
+            })).toBeGreaterThanOrEqual(2);
+            const colors = await page.evaluate(() => {
+                const map = (window as any).fixture.map;
+                const hits = map.queryRenderedFeatures(map.project([0.5, 0]));
+                return ["a", "b"].map(id => hits.find((f: any) => f.properties.id === id).properties.color);
+            });
+            expect(colors[0]).not.toBe(colors[1]);
+            const stripes = await page.locator(".list-list-item").evaluateAll(items =>
+                [0, 17, 1].map(i => getComputedStyle(items[i]).getPropertyValue("--list-color").trim()));
+            expect(stripes).toEqual([...colors, ""]);
+            const canvas = page.locator("canvas.maplibregl-canvas");
+            await canvas.click({ button: "right" });
+            await expect(page.getByRole("dialog")).toHaveCount(0);
+            await canvas.click();
+            await expect(page.getByRole("dialog").getByRole("button", { name: /Initial list/ })).toHaveCount(2);
+            await page.keyboard.press("Escape");
+            await canvas.click();
+            await page.getByRole("button", { name: /Initial list 17 / }).click();
+            await expect(page.getByTestId("list-panel")).toBeVisible();
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.map.queryRenderedFeatures().length)).toBe(0);
+            await page.getByText("Back to overview").click();
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.map.queryRenderedFeatures().length)).toBeGreaterThanOrEqual(2);
+            await canvas.click();
+            await expect(page.getByRole("dialog")).toBeVisible();
+            expect(await page.evaluate(() => (window as any).fixture.opened)).toEqual(["initial-17"]);
+        });
+
+        test("keeps the user's viewport while resolving a pending preview and loading more", async ({ page }) => {
+            await page.addInitScript(() => (window as any).realMap = true);
+            await mountListsPageFixture(page, bundle);
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.map.loaded())).toBe(true);
+            const canvas = page.locator("canvas.maplibregl-canvas");
+            const box = (await canvas.boundingBox())!;
+            await page.mouse.move(box.x + 120, box.y + 120);
+            await page.mouse.down();
+            await page.mouse.move(box.x + 220, box.y + 120, { steps: 5 });
+            await page.mouse.up();
+            const center = await page.evaluate(() => {
+                const { map, previews } = (window as any).fixture;
+                map.stop();
+                previews[0].resolve({ omittedLists: false, trails: [{ id: "a", listIds: ["initial-0"], lat: 47, lon: 8 }] });
+                return map.getCenter().toArray();
+            });
+            await page.locator('#list-container').evaluate(element => { element.scrollTop = element.scrollHeight; });
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
+            await page.evaluate(() => (window as any).fixture.requests[0].resolve({
+                items: [{ id: 'more', name: 'More' }], hits: [{ id: 'more' }], page: 2, totalPages: 2,
+            }));
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.previews[1]?.ids)).toEqual(["more"]);
+            await page.evaluate(() => (window as any).fixture.previews[1].resolve({
+                omittedLists: true, trails: [{ id: "b", listIds: ["more"], lat: 35, lon: 139 }],
+            }));
+            await expect(page.getByRole("status")).toBeVisible();
+            expect(await page.evaluate(() => (window as any).fixture.map.getCenter().toArray())).toEqual(center);
+        });
+
+        test("fits replacement results of the same size and clears the map on empty results", async ({ page }) => {
+            await page.addInitScript(() => (window as any).realMap = true);
+            await mountListsPageFixture(page, bundle);
+            const showPoint = (index: number, lon: number) => page.evaluate(({ index, lon }) => {
+                (window as any).fixture.previews[index].resolve({
+                    omittedLists: false, trails: [{ id: String(index), listIds: ["initial-0"], lat: 35, lon }],
+                });
+            }, { index, lon });
+            const center = () => page.evaluate(() => (window as any).fixture.map.getCenter().lng);
+            await showPoint(0, 8);
+            await expect.poll(center).toBeCloseTo(8);
+            await page.evaluate(() => {
+                const fixture = (window as any).fixture;
+                fixture.apply({ q: "Tokyo" });
+                fixture.requests[0].resolve({ items: [{ id: "tokyo", name: "Tokyo" }], page: 1, totalPages: 1 });
+            });
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.previews.length)).toBe(2);
+            await showPoint(1, 139);
+            await expect.poll(center).toBeCloseTo(139);
+            const count = () => page.evaluate(() => (window as any).fixture.map.queryRenderedFeatures().length);
+            await expect.poll(count).toBeGreaterThan(0);
+            await page.evaluate(() => {
+                const fixture = (window as any).fixture;
+                fixture.apply({ q: "nothing" });
+                fixture.requests[1].resolve({ items: [], page: 1, totalPages: 0 });
+            });
+            await expect.poll(count).toBe(0);
+        });
+
+        test("discards a late preview after a search without results", async ({ page }) => {
+            await mountListsPageFixture(page, bundle);
+            await page.evaluate(() => (window as any).fixture.apply({ q: "nothing" }));
+            await page.evaluate(() => (window as any).fixture.requests[0].resolve({ items: [], page: 1, totalPages: 0 }));
+            await expect(page.getByTestId("list-card")).toHaveCount(0);
+            expect(await page.evaluate(() => {
+                const [preview] = (window as any).fixture.previews;
+                preview.resolve({ trails: [], omittedLists: true });
+                return preview.signal.aborted;
+            })).toBe(true);
+            await expect(page.getByRole("status")).toHaveCount(0);
+        });
+
         test('dims only replacing results and leaves incremental loading undimmed', async ({ page }) => {
             await mountListsPageFixture(page, bundle);
             await page.evaluate(() => (window as any).fixture.apply({ q: 'new' }));

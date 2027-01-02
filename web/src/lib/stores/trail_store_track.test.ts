@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchDisplayRoute, fetchTrack, trails_show } from './trail_store';
+import { fetchDisplayRoute, fetchTrack, trail as currentTrail, trails_show } from './trail_store';
 
 const id = 'abcde12345fghij';
 
@@ -237,6 +237,19 @@ describe('trails_show load modes', () => {
     expect(urls(f).some((u) => u === `/api/v1/trail/${id}/track?share=s`)).toBe(true);
     expect(urls(f).some((u) => u.startsWith('/api/v1/files/'))).toBe(false);
     expect(trail.expand?.gpx_data).toBeUndefined();
+  });
+
+  it('does not publish the trail when a cancelled track request still resolves', async () => {
+    const controller = new AbortController();
+    const publish = vi.spyOn(currentTrail, 'set');
+    const f = backend();
+    const request = trails_show(id, undefined, undefined, 'track', (url, options) => {
+      if (String(url).endsWith('/track')) controller.abort();
+      return f(url, options);
+    }, controller.signal);
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(f.mock.calls.map(([, options]) => options?.signal)).toEqual([controller.signal, controller.signal]);
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('gpx mode requests the trail and every summit log GPX and no track', async () => {

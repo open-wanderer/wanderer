@@ -12,6 +12,7 @@
         FontawesomeMarker,
     } from "#lib/util/maplibre_util.ts";
     import { decodePolyline } from "#lib/util/polyline_util.ts";
+    import { mapColor } from "#lib/util/map_color.ts";
     import { trackShowsElevation } from "#lib/util/track_util.ts";
     import type { ElevationProfileControl } from "#lib/vendor/maplibre-elevation-profile/elevationprofile-control.ts";
     import { FullscreenControl } from "#lib/vendor/maplibre-fullscreen/fullscreen-control.ts";
@@ -148,19 +149,6 @@
     let mapLoaded: boolean = $state(false);
     let terrainEnabled: boolean | null = null;
     let elevationProfileVisibilityPreference: boolean | null = null;
-
-    const trailColors = [
-        "#3549bb", // blue
-        "#ff7f0e", // orange
-        "#2ca02c", // green
-        "#d62728", // red
-        "#9467bd", // purple
-        "#8c564b", // brown
-        "#e377c2", // pink
-        "#373642", // gray
-        "#fae455", // yellow
-        "#17becf", // teal
-    ];
 
     let clusterPopup: M.Popup | null = null;
     let clusterPopupTrail: string | undefined;
@@ -315,12 +303,7 @@
                             bounding_box_diagonal: t.bounding_box_diagonal,
                             category_icon: t.expand?.category?.icon ?? "",
                             subcategory_id: t.subcategory ?? "",
-                            color: trailColors[
-                                hashStringToIndex(
-                                    t.id ?? "",
-                                    trailColors.length,
-                                )
-                            ],
+                            color: mapColor(t.id ?? ""),
                         },
                         geometry: {
                             type: "LineString",
@@ -519,11 +502,7 @@
         const trailLayer = new TrailLayer(
             id,
             geojson,
-            trailColors[
-                clusterTrails
-                    ? hashStringToIndex(id ?? "", trailColors.length)
-                    : index % trailColors.length
-            ],
+            mapColor(clusterTrails ? id ?? "" : index),
             {
                 listeners: {
                     onEnter: (e) =>
@@ -1280,14 +1259,6 @@
         }
     }
 
-    function hashStringToIndex(str: string, max: number) {
-        let hash = 0;
-        for (let i = 0; i < str.length; i++) {
-            hash = (hash << 5) - hash + str.charCodeAt(i);
-            hash |= 0;
-        }
-        return Math.abs(hash) % max;
-    }
 </script>
 
 <svelte:window on:keydown={handleKeydown} on:keyup={handleKeyup} />
