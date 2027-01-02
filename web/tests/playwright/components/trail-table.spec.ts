@@ -85,6 +85,7 @@ test('compact tables used by profile and map keep their narrow layout', async ({
     await page.setViewportSize({ width: 390, height: 700 });
     await mountTrailResultControlsFixture(page, bundle, { display: 'table', items: 10, realTable: true });
     await expect(page.locator('.frame')).toHaveCount(0);
+    await expect(page.locator('button[popovertarget]')).toHaveCount(0);
     await expect(page.locator('th:visible')).toHaveCount(7);
     await expect(page.locator('tbody tr:first-child td:visible')).toHaveCount(7);
 });
@@ -239,6 +240,106 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect(await viewport.evaluate(el => el.scrollLeft)).toBe(90);
     });
 
+    test('keyboard column changes preserve selection, hidden widths and active sorting', async ({ page }) => {
+        const trigger = page.getByRole('button', { name: 'Spalten', exact: true });
+        const panel = page.getByRole('group', { name: 'Spalten' });
+        const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+        const row = page.locator('tbody tr').first();
+        const original = await row.locator('td').allTextContents();
+        await distance.press('ArrowRight');
+        await row.locator('input').check();
+        await trigger.press('Enter');
+        await expect(panel.getByLabel('Name', { exact: true })).toBeDisabled();
+        const down = panel.getByRole('button', { name: 'Distanz: Nach unten verschieben' });
+        await down.press('Enter');
+        await expect(down).toBeFocused();
+        await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+        await expect(row.locator('td').nth(2)).toHaveText(original[3]);
+        await expect(row.locator('td').nth(3)).toHaveText(original[2]);
+        await panel.getByLabel('Distanz', { exact: true }).press('Space');
+        await panel.getByText('Erstellungsdatum', { exact: true }).click();
+        await expect(page.locator('th')).toHaveCount(7);
+        await expect(page.locator('th[aria-sort]')).toHaveCount(0);
+        await expect(row.locator('input')).toBeChecked();
+        await panel.getByText('Alle Spalten an Inhalt anpassen').click();
+        await expect(trigger).toBeFocused();
+        await page.getByRole('button', { name: /^Sortieren:/ }).click();
+        await expect(page.getByRole('radio', { name: 'Erstellungsdatum' })).toBeChecked();
+        await page.keyboard.press('Escape');
+        await trigger.click();
+        await panel.getByText('Distanz', { exact: true }).click();
+        await expect(distance).toHaveAttribute('aria-valuenow', '138');
+        await expect(page.locator('th').nth(3)).toHaveText('Distanz');
+        await panel.getByText('Spaltenbreiten zurücksetzen').click();
+        await expect(distance).toHaveAttribute('aria-valuenow', '128');
+        await expect(page.locator('th').nth(3)).toHaveText('Distanz');
+        await expect(page.locator('th')).toHaveCount(8);
+        await trigger.click();
+        await panel.getByText('Standardlayout wiederherstellen').click();
+        await expect(page.locator('th')).toHaveCount(9);
+        await expect(page.locator('th').nth(2)).toHaveText('Distanz');
+        expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
+    });
+
+    test('drag order and visibility survive view changes and reload including placeholders', async ({ page }) => {
+        const trigger = page.getByRole('button', { name: 'Spalten', exact: true });
+        await trigger.click();
+        const panel = page.getByRole('group', { name: 'Spalten' });
+        const grips = panel.locator('.grip');
+        await grips.nth(1).dragTo(grips.first());
+        await panel.getByText('Schwierigkeit', { exact: true }).click();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+        await expect(page.locator('th')).toHaveCount(8);
+        const view = page.getByRole('button', { name: /^Ansicht:/ });
+        await view.click();
+        await page.getByRole('radio', { name: /Liste/ }).check();
+        await expect(trigger).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await view.click();
+        await page.getByRole('radio', { name: 'Tabelle', exact: true }).check();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+        await expect(page.locator('th')).toHaveCount(8);
+        await page.reload();
+        await page.addScriptTag({ content: app });
+        await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+        await expect(page.locator('tbody tr:first-child td')).toHaveCount(8);
+        await page.evaluate(() => (window as any).fixture.requests[0].resolve({
+            items: [{ id: 'later', name: 'Tour', duration: 12345 }], page: 1, totalPages: 1,
+        }));
+        await expect(page.locator('tbody input')).toHaveCount(1);
+        await expect(page.locator('tbody td')).toHaveCount(8);
+        await expect(page.locator('tbody td').nth(2)).toHaveText('03h 25m');
+    });
+
+    test('repairs partial layouts and resizes the correct reordered column', async ({ page }) => {
+        await page.evaluate(() => localStorage.setItem('trailTableLayout:guest', JSON.stringify({
+            version: 1, columns: [
+                { id: 'created', width: 260 }, { id: 'unknown' }, { id: 'created', visible: false },
+                { id: 'distance', visible: false, width: 195 }, { id: 'name', visible: false },
+            ],
+        })));
+        await page.reload();
+        await page.addScriptTag({ content: app });
+        await page.evaluate(() => (window as any).fixture.requests[0].resolve({
+            items: [{ id: 'first', name: 'Tour', created: '2026-03-01' }], page: 1, totalPages: 1,
+        }));
+        await expect(page.locator('th')).toHaveCount(8);
+        await expect(page.locator('th').nth(1)).toHaveText('Name');
+        const handle = page.getByRole('separator').nth(1);
+        await expect(handle).toHaveAccessibleName('Erstellungsdatum: Breite');
+        await handle.press('ArrowRight');
+        await expect(handle).toHaveAttribute('aria-valuenow', '270');
+        await handle.press('Enter');
+        const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('trailTableLayout:guest')!).columns);
+        expect(stored[1].id).toBe('created');
+        expect(stored[1].width).toBeLessThan(270);
+        expect(stored[2]).toEqual({ id: 'distance', visible: false, width: 195 });
+        expect(stored).toHaveLength(8);
+        await expect(page.locator('tbody td').nth(2)).toHaveCSS('width', `${stored[1].width}px`);
+    });
+
     test('drag, keyboard resizing and auto-fit do not sort or refetch', async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 700 });
         const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
@@ -260,7 +361,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect((await widths())[2]).toBe(fit + 10);
         await distance.press('Enter');
         expect((await widths())[2]).toBe(fit);
-        await page.getByRole('button', { name: /^Ansicht:/ }).click();
+        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
         await page.getByText('Alle Spalten an Inhalt anpassen').click();
         const fitted = await widths();
         expect(fitted[1]).toBeGreaterThan(280);
@@ -273,7 +374,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect(page.locator('tbody tr')).toHaveCount(49);
         expect(await widths()).toEqual(fitted);
         await page.evaluate(() => scrollTo(0, 0));
-        await page.getByRole('button', { name: /^Ansicht:/ }).click();
+        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
         await page.getByText('Spaltenbreiten zurücksetzen').click();
         expect((await widths()).slice(1, 4)).toEqual([280, 128, 128]);
         await page.getByRole('button', { name: 'Distanz', exact: true }).press('Enter');
@@ -358,6 +459,23 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect(await page.locator('.viewport').evaluate(el => el.clientWidth === el.querySelector('table')!.offsetWidth)).toBe(true);
     });
 
+    test('hiding and restoring columns fills the viewport without saving the expanded name', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 700 });
+        const name = page.getByRole('separator', { name: 'Name: Breite' });
+        await name.press('ArrowRight');
+        await expect(name).toHaveAttribute('aria-valuenow', '290');
+        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+        const options = page.getByRole('group', { name: 'Spalten' }).locator('input:enabled');
+        for (const option of await options.all()) await option.uncheck();
+        const available = await page.locator('.viewport').evaluate(el => el.clientWidth);
+        await expect(name).toHaveAttribute('aria-valuenow', String(available - 48));
+        await options.first().check();
+        await expect(name).toHaveAttribute('aria-valuenow', String(available - 48 - 128));
+        expect(await page.evaluate(() => JSON.parse(localStorage.getItem('trailTableLayout:guest')!).columns[0].width)).toBe(290);
+        for (const option of await options.all()) await option.check();
+        await expect(name).toHaveAttribute('aria-valuenow', '290');
+    });
+
     test('cancels a resize and synchronizes the scrollbar at the right edge', async ({ page }) => {
         const viewport = page.locator('.viewport');
         // Leave room to drag past the table edge without leaving the browser window.
@@ -427,6 +545,22 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
 
     test.describe('touch', () => {
         test.use({ hasTouch: true });
+        test('columns menu fits a small screen and can reduce the table to pinned cells', async ({ page }) => {
+            await page.setViewportSize({ width: 320, height: 480 });
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            const panel = page.getByRole('group', { name: 'Spalten' });
+            await expect(panel).toBeInViewport({ ratio: .99 });
+            await panel.getByRole('button', { name: 'Dauer: Nach oben verschieben' }).tap();
+            await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+            for (const checkbox of await panel.locator('input:enabled').all()) await checkbox.tap();
+            await expect(page.locator('th')).toHaveCount(2);
+            await expect(page.locator('tbody tr:first-child td')).toHaveCount(2);
+            await expect(page.getByRole('separator')).toHaveCount(1);
+            await panel.getByText('Standardlayout wiederherstellen').tap();
+            await expect(page.locator('th')).toHaveCount(9);
+            await expect(panel).toBeHidden();
+        });
+
         test('the visible sort arrow belongs to the sort button, not the grip', async ({ page }) => {
             const arrow = page.locator('th[aria-sort] .fa-arrow-up');
             await arrow.evaluate(el => el.scrollIntoView({ inline: 'end', block: 'nearest' }));
