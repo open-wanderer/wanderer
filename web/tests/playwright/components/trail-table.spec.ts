@@ -217,6 +217,16 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
 
     test.describe('touch selection', () => {
         test.use({ hasTouch: true });
+        test('a tap on the grip offers single-tap moves', async ({ page }) => {
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            const grips = page.locator('.column-menu .grip');
+            await grips.first().tap();
+            const row = page.locator('li:has(.grip[aria-expanded=true])');
+            await row.locator('button:has(.fa-arrow-down)').tap();
+            await expect(grips.nth(1)).toHaveAccessibleName(/^Distanz:/);
+            await row.locator('button:has(.fa-arrow-up)').tap();
+            await expect(grips.first()).toHaveAccessibleName(/^Distanz:/);
+        });
         test('frozen cells stay opaque after tapping a checkbox', async ({ page }) => {
             await page.evaluate(() => document.documentElement.classList.add('light'));
             await page.locator('.viewport').evaluate(el => el.scrollLeft = 150);

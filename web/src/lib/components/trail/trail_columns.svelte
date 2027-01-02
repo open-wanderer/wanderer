@@ -14,6 +14,8 @@
     let list: HTMLOListElement;
     let drag = $state<{ pointer: number; from: number; to: number; y: number; panel: HTMLElement }>();
     let frame: number | undefined;
+    let expanded = $state<string>();
+    let dragged = false;
 
     function cancel() {
         if (frame !== undefined) cancelAnimationFrame(frame);
@@ -40,6 +42,7 @@
 
     function start(event: PointerEvent & { currentTarget: HTMLElement }, from: number) {
         if (event.button !== 0 || !event.isPrimary || drag) return;
+        dragged = false;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         drag = { pointer: event.pointerId, from, to: from, y: event.clientY, panel: list.closest<HTMLElement>(".result-menu")! };
@@ -76,6 +79,8 @@
 
     function drop(event: PointerEvent) {
         if (event.pointerId !== drag?.pointer) return;
+        dragged = drag.from !== drag.to;
+        if (dragged) expanded = undefined;
         move(drag.from, drag.to);
         cancel();
     }
@@ -94,6 +99,10 @@
                 {#if index}
                     {const title = $derived(`${label}: ↑ ${$_("table-move-up")}, ↓ ${$_("table-move-down")}`)}
                     <button type="button" class="grip" {title} aria-label={title} aria-keyshortcuts="ArrowUp ArrowDown"
+                        aria-expanded={expanded === item.id}
+                        onclick={event => {
+                            if (!event.detail || !dragged) expanded = expanded === item.id ? undefined : item.id;
+                        }}
                         onkeydown={event => handleKey(event, index)} onpointerdown={event => start(event, index)}
                         onpointermove={preview} onpointerup={drop} onpointercancel={cancel} onlostpointercapture={cancel}>
                         <i class="fa fa-grip-vertical" aria-hidden="true"></i>
@@ -106,6 +115,16 @@
                         onchange={() => onchange(layout.map(entry => entry === item ? { ...entry, visible: !entry.visible } : entry))} />
                     {label}
                 </label>
+                {#if index && expanded === item.id}
+                    {#each [-1, 1] as step}
+                        {const action = $derived($_(step < 0 ? "table-move-up" : "table-move-down"))}
+                        <button type="button" class="btn-icon" aria-label={`${label}: ${action}`} title={action}
+                            disabled={index + step < 1 || index + step >= layout.length}
+                            onclick={event => move(index, index + step, event.currentTarget.closest("li")!.querySelector(".grip")!)}>
+                            <i class={step < 0 ? "fa fa-arrow-up" : "fa fa-arrow-down"} aria-hidden="true"></i>
+                        </button>
+                    {/each}
+                {/if}
             </li>
         {/each}
     </ol>
