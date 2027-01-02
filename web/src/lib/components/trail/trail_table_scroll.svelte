@@ -3,6 +3,7 @@
     import { _ } from "svelte-i18n";
 
     let { children }: { children: Snippet } = $props();
+    let wrapper: HTMLDivElement;
     let viewport: HTMLDivElement;
     let bar: HTMLDivElement;
     let slider: HTMLInputElement | undefined = $state();
@@ -25,7 +26,11 @@
         function pinHeader() {
             const bounds = table.getBoundingClientRect();
             const offset = Math.max(0, Math.min(-bounds.top, bounds.height - header.offsetHeight));
-            header.style.transform = `translateY(${offset}px)`;
+            // WebKit paints sticky body cells over a transformed thead.
+            // Move the header cells themselves so the pinned pair stays on top.
+            header.style.setProperty("--header-offset", `${offset}px`);
+            // Round the visible edges, including the scroll shadow and rows behind the header.
+            wrapper.style.clipPath = offset ? `inset(${offset}px 0 0 round var(--radius-xl) var(--radius-xl) 0 0)` : "";
         }
 
         // Native focus scrolling does not account for the translated header or
@@ -39,7 +44,7 @@
                 if (document.activeElement !== target) return;
                 pinHeader();
                 const bounds = target.getBoundingClientRect();
-                const top = header.getBoundingClientRect().bottom + 4;
+                const top = header.rows[0].cells[0].getBoundingClientRect().bottom + 4;
                 const bottom = (slider ?? bar).getBoundingClientRect().top - 4;
                 if (bounds.top < top) window.scrollBy(0, bounds.top - top);
                 else if (bounds.bottom > bottom) window.scrollBy(0, bounds.bottom - bottom);
@@ -78,7 +83,7 @@
     });
 </script>
 
-<div class={["frame border border-input-border rounded-xl", { left: position > 0, right: position < overflow - 1 }]}>
+<div bind:this={wrapper} class={["frame border border-input-border rounded-xl", { left: position > 0, right: position < overflow - 1 }]}>
     <!-- Overlay scrollbars reserve no height. Keep the alternative before the rows in tab order. -->
     {#if overflow > 0 && barHeight <= 1}
         <input bind:this={slider} class="slider accent-primary" type="range" aria-label={$_("table-scroll-horizontal")}
@@ -125,6 +130,8 @@
     @media (pointer: coarse) { .slider { height: 2.75rem; } }
     .viewport :global(table) { border-collapse: separate; border-spacing: 0; width: 100%; }
     .viewport :global(thead) { position: relative; z-index: 2; }
+    .viewport :global(th) { transform: translateY(var(--header-offset, 0px)); background: inherit; }
+    .viewport :global(thead th:nth-child(-n+2)) { z-index: 2; }
     .viewport :global(tbody td) { border-top: 1px solid rgb(var(--input-border)); }
     .viewport :global(tbody tr:not(.animate-pulse):not(:hover)) { background: rgb(var(--background)); }
     .viewport :global(tr > :is(:first-child, :nth-child(2))) {

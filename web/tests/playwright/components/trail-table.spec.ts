@@ -21,7 +21,7 @@ for (const width of [390, 1280]) {
         ` });
         const viewport = page.locator('.viewport');
         const bar = page.locator('.bar');
-        const header = page.locator('thead');
+        const header = page.locator('thead th').first();
         const more = page.getByRole('button', { name: 'Load more' });
         await expect(page.locator('th:visible')).toHaveCount(9);
         await expect(page.locator('tbody tr:first-child td:visible')).toHaveCount(9);
@@ -92,6 +92,23 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         });
         await expect(page.locator('tbody input')).toHaveCount(48);
         await page.evaluate(() => document.fonts.ready);
+    });
+
+    test('pinned header keeps both top corners rounded at the visible table edges', async ({ page }) => {
+        await page.evaluate(() => window.scrollTo(0, 400));
+        const viewport = page.locator('.viewport');
+        for (const x of [0, 160, 10000]) {
+            await viewport.evaluate((el, x) => el.scrollLeft = x, x);
+            await expect.poll(() => viewport.evaluate(el => {
+                const { left, right } = el.getBoundingClientRect();
+                const hit = (x: number, y: number) => document.elementFromPoint(x, y);
+                return [left + 2, right - 2].every(x =>
+                    !el.contains(hit(x, 1)) && hit(x, 16)?.closest('th') != null
+                ) && hit(left + 65, 24)?.closest('th') === el.querySelector('th:nth-child(2)');
+            })).toBe(true);
+        }
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await expect(page.locator('.frame')).toHaveCSS('clip-path', 'none');
     });
 
     test('keyboard focus stays between header and scroll control in both directions', async ({ page }) => {
