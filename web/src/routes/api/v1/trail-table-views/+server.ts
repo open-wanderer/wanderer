@@ -1,10 +1,13 @@
 import { createView, type TrailTableView } from "#lib/models/api/trail_table_view_schema.ts";
 import { handleError } from "#lib/util/api_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
+import { checkAccount } from "./account";
 
 /**
  * @swagger
  * /api/v1/trail-table-views:
+ *   parameters:
+ *     - {in: header, name: X-Expected-User, description: Expected account ID, schema: {type: string}}
  *   get:
  *     summary: List the current user's private trail table views
  *     tags: [Trails]
@@ -17,14 +20,10 @@ import type { RequestEvent } from "@sveltejs/kit";
  *               type: array
  *               items: {$ref: '#/components/schemas/TrailTableView'}
  *       401: {description: Unauthorized}
+ *       412: {description: Signed-in account changed}
  *   post:
  *     summary: Save a new private table view
  *     tags: [Trails]
- *     parameters:
- *       - in: header
- *         name: X-Expected-User
- *         description: Reject creation if the signed-in account has changed.
- *         schema: {type: string}
  *     requestBody:
  *       required: true
  *       content:
@@ -40,9 +39,12 @@ import type { RequestEvent } from "@sveltejs/kit";
  *       401: {description: Unauthorized}
  *       412: {description: Signed-in account changed}
  *       415: {description: JSON required}
+ *       500: {description: Unable to save view}
  */
-export async function GET({ locals: { pb, user }, fetch }: RequestEvent) {
+export async function GET({ locals: { pb, user }, request, fetch }: RequestEvent) {
     if (!user) return Response.json({ message: "Unauthorized" }, { status: 401 });
+    const mismatch = checkAccount(request, user.id);
+    if (mismatch) return mismatch;
     try {
         const views = await pb.collection("trail_table_views").getFullList<TrailTableView>({
             filter: pb.filter("user = {:user}", { user: user.id }),
@@ -56,10 +58,8 @@ export async function GET({ locals: { pb, user }, fetch }: RequestEvent) {
 
 export async function POST({ locals: { pb, user }, request, fetch }: RequestEvent) {
     if (!user) return Response.json({ message: "Unauthorized" }, { status: 401 });
-    const expected = request.headers.get("X-Expected-User");
-    if (expected !== null && expected !== user.id) {
-        return Response.json({ message: "Account changed" }, { status: 412 });
-    }
+    const mismatch = checkAccount(request, user.id);
+    if (mismatch) return mismatch;
     if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
         return Response.json({ message: "JSON required" }, { status: 415 });
     }

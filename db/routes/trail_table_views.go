@@ -143,7 +143,8 @@ func writeTableView(e *core.RequestEvent) error {
 		view.Set("revision", input.revision+1)
 		if err := tx.Save(view); err != nil {
 			var invalid validation.Errors
-			if errors.As(err, &invalid) {
+			// Only the name and layout are supplied by the client.
+			if errors.As(err, &invalid) && (invalid["name"] != nil || invalid["layout"] != nil) {
 				return apis.NewBadRequestError("Cannot save table view", err)
 			}
 			return apis.NewInternalServerError("Cannot save table view", err)

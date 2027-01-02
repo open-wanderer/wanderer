@@ -10,7 +10,7 @@ const id = "view00000000001";
 const layout = { version: 1, columns: defaultLayout() };
 const input = { name: "Alps", layout };
 const update = { ...input, revision: 1 };
-const view = { ...update, id, user: "alice" };
+const view = { ...update, id, user: "alice", created: "2026-03-01", updated: "2026-03-01" };
 
 function fixture(method: string, body?: unknown, response = Response.json(view)) {
     const pb = new PocketBase("https://pb.test");
@@ -50,6 +50,15 @@ it("reads private records with the current account and ignores caller filters", 
     const one = fixture("GET");
     expect(await (await GET(one.event)).json()).toEqual(view);
     expect(String(one.fetch.mock.calls[0][0])).toContain(`/records/${id}`);
+});
+
+it("rejects stale requests even when the new account has no views", async () => {
+    const { event, fetch } = fixture("GET", undefined, Response.json({ items: [], totalPages: 1 }));
+    event.request.headers.set("X-Expected-User", "bob");
+    for (const handler of [list, GET, PUT, DELETE]) {
+        expect((await handler(event)).status).toBe(412);
+    }
+    expect(fetch).not.toHaveBeenCalled();
 });
 
 it("rejects a stale page's create request before writing to the new account", async () => {

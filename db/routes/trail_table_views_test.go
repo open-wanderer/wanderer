@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -104,10 +105,14 @@ func (api viewAPI) expect(t *testing.T, token, method, path, body string, status
 func TestTrailTableViewsUnexpectedSaveFailure(t *testing.T) {
 	app := newRemoteRealSchemaApp(t)
 	_, token := viewUser(t, app, "alice")
+	var failure error = fmt.Errorf("storage unavailable")
 	app.OnRecordCreate(tableViews).BindFunc(func(*core.RecordEvent) error {
-		return fmt.Errorf("storage unavailable")
+		return failure
 	})
-	newViewAPI(t, app).expect(t, token, "POST", viewWrites, viewBody("Alps", 0), 500)
+	api := newViewAPI(t, app)
+	api.expect(t, token, "POST", viewWrites, viewBody("Alps", 0), 500)
+	failure = validation.Errors{"user": validation.NewError("validation_missing_rel_records", "missing user")}
+	api.expect(t, token, "POST", viewWrites, viewBody("Alps", 0), 500)
 }
 
 func TestTrailTableViewsPrivacyAndPersistence(t *testing.T) {
