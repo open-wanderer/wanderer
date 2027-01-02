@@ -258,6 +258,36 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect(await viewport.evaluate(el => el.scrollLeft)).toBe(90);
     });
 
+    test('share focus survives scrolling both axes but closes when resized out of view', async ({ page }) => {
+        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+        await page.locator('.column-menu').getByRole('checkbox', { name: 'Sichtbarkeit' }).check();
+        await page.keyboard.press('Escape');
+        const trigger = page.locator('.trail-share-info button').first();
+        const settle = () => page.evaluate(async () => {
+            for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+        });
+        for (const top of [15, 670]) {
+            await page.locator('tbody input').nth(16).focus();
+            await settle();
+            await trigger.evaluate((el, y) => {
+                document.querySelector('.viewport')!.scrollLeft = 0;
+                window.scrollBy(0, el.getBoundingClientRect().top - y);
+            }, top);
+            await settle();
+            await page.keyboard.press('Shift+Tab');
+            await expect(trigger).toBeFocused();
+            await settle();
+            await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        }
+        await page.setViewportSize({ width: 1900, height: 700 });
+        await page.locator('.viewport').evaluate(el => el.scrollLeft = el.scrollWidth);
+        await trigger.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'end' }));
+        await trigger.click();
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        await page.setViewportSize({ width: 390, height: 700 });
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    });
+
     test('scrolling the visibility column away dismisses its share information', async ({ page }) => {
         await page.getByRole('button', { name: 'Spalten', exact: true }).click();
         await page.locator('.column-menu').getByRole('checkbox', { name: 'Sichtbarkeit' }).check();
