@@ -125,3 +125,58 @@ it("does not relay upstream errors", async () => {
     expect(response.status).toBe(503);
     expect(await response.text()).not.toContain("internal details");
 });
+
+function overviewFixture() {
+    const { pb, calls } = fixture();
+    const send = vi.fn().mockResolvedValueOnce({ bounds: [7, 46, 9, 48], ids: [one, two] }).mockResolvedValue({
+        lists: { [one]: [a], [two]: [b, a] },
+        points: { [a]: { lat: 47, lon: 8, hasLine: true }, [b]: { lat: 46, lon: 7, hasLine: false } },
+    });
+    const search = vi.fn().mockResolvedValue({ hits: [{ id: two }, { id: one }] });
+    const post = (viewport?: unknown) => POST({
+        request: new Request("http://localhost/", { method: "POST", body: JSON.stringify({
+            q: "Alps", filter: "public = true", sort: ["name:asc"], viewport,
+        }) }),
+        locals: { pb: { ...pb, send }, ms: { index: () => ({ search }) } },
+    } as unknown as RequestEvent);
+    return { post, send, search, calls };
+}
+
+it("filters authorized candidates before ranking and projects only ranked lists", async () => {
+    const { post, send, search, calls } = overviewFixture();
+    const data = await (await post({ southWest: { lat: -20, lng: 170 }, northEast: { lat: 20, lng: -170 } })).json();
+    expect(send.mock.calls[0][1].body).toEqual({ bounds: [170, -20, -170, 20] });
+    expect(send.mock.calls[1][1].body).toEqual({ ids: [two, one] });
+    expect(search).toHaveBeenCalledWith("Alps", expect.objectContaining({
+        filter: ["public = true", `id IN ${JSON.stringify([one, two])}`], sort: ["name:asc"], limit: 1000,
+    }));
+    expect(data.hits).toEqual([{ id: two }, { id: one }]);
+    expect(data.trails).toEqual([
+        { id: b, lat: 46, lon: 7, listIds: [two] },
+        { id: a, lat: 47, lon: 8, listIds: [two, one], polyline: "abcd" },
+    ]);
+    expect(calls).toEqual([[a]]);
+});
+
+it("drops a list revoked between ranking and projection", async () => {
+    const { send, post } = overviewFixture();
+    send.mockResolvedValue({ lists: { [one]: [] }, points: {} });
+    expect((await (await post()).json()).hits).toEqual([{ id: one }]);
+});
+
+it("does not fetch unranked memberships or geometry", async () => {
+    const { send, search, post, calls } = overviewFixture();
+    search.mockResolvedValue({ hits: [] });
+    expect(await (await post()).json()).toEqual({ bounds: [7, 46, 9, 48], hits: [], trails: [], omittedLists: false });
+    expect(send).toHaveBeenCalledOnce();
+    expect(calls).toEqual([]);
+});
+
+it("preserves initial bounds independently of hits and never searches without candidates", async () => {
+    const { send, post, search } = overviewFixture();
+    send.mockReset().mockResolvedValue({ bounds: [7, 46, 9, 48], ids: [] });
+    expect(await (await post()).json()).toEqual({ bounds: [7, 46, 9, 48], hits: [], trails: [], omittedLists: false });
+    expect(search).not.toHaveBeenCalled();
+    expect((await post({ southWest: { lat: 50, lng: 0 }, northEast: { lat: 30, lng: 1 } })).status).toBe(400);
+    expect(send).toHaveBeenCalledOnce();
+});

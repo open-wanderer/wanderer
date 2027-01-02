@@ -45,11 +45,20 @@ export async function buildListsPageFixture(dev: boolean) {
                 if (id === '\0fixture:public') return 'export const PUBLIC_MAP_MAX_POLYLINES = "1";';
                 if (id === '\0fixture:i18n') return `import { writable } from 'svelte/store'; export const _ = writable(key => key);`;
                 if (id === resolve(root, 'src/lib/stores/list_store.ts')) return `
-                    export async function lists_search_filter(filter, page, _size, fetcher = fetch) {
-                        return (await fetcher('/list-results', { method: 'POST', body: JSON.stringify({ filter, page }) })).json();
+                    export async function lists_search_page(filter, page, _size, fetcher = fetch, ids) {
+                        return (await fetcher('/list-results', { method: 'POST', body: JSON.stringify({ filter, page, ids }) })).json();
                     }
-                    export function lists_map_preview(ids, signal) {
-                        return new Promise((resolve, reject) => window.fixture.previews.push({ ids, signal, resolve, reject }));
+                    export function lists_map_preview(filter, signal, viewport) {
+                        return new Promise((resolve, reject) => window.fixture.previews.push({ filter, viewport, signal, reject,
+                            resolve: result => {
+                                const { lon, lat } = result.trails[0] ?? {};
+                                resolve({
+                                    hits: window.fixture.items.map(({ id, name, iri }) => ({ id, name, iri, author_name: 'tester' })),
+                                    bounds: lon === undefined ? null : [lon,lat,lon,lat],
+                                    ...result
+                                });
+                            }
+                        }));
                     }
                     export function lists_show(id) { window.fixture.opened.push(id); return { id }; }
                     export function lists_delete() {}

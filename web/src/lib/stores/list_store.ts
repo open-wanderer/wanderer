@@ -1,5 +1,6 @@
 import { List, type ListFilter } from "#lib/models/list.ts";
-import type { ListMapPreview } from "#lib/models/list_map.ts";
+import type { ListMapOverview } from "#lib/models/list_map.ts";
+import type { TrailSearchBounds } from "#lib/util/trail_search_util.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import type { Hits } from "meilisearch";
@@ -11,7 +12,6 @@ import { currentUser } from "./user_store";
 import { objectToFormData } from "#lib/util/file_util.ts";
 
 let lists: List[] = []
-let listSearchRevision = 0;
 export const list: Writable<List | null> = writable(null)
 export const listTrail: Writable<Trail | null> = writable(null);
 
@@ -60,11 +60,15 @@ export async function lists_recent(author: string, size: number, f: (url: Reques
     return response.items;
 }
 
-async function searchLists(filter: ListFilter, page: number, perPage: number,
-    f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response>, user?: AuthRecord) {
-    user ??= get(currentUser)
+function searchOptions(filter: ListFilter) {
+    return {
+        filter: buildSearchFilterText(get(currentUser), filter),
+        sort: filter.sort && filter.sortOrder ? [`${filter.sort}:${filter.sortOrder === "+" ? "asc" : "desc"}`] : [],
+    };
+}
 
-    const filterText = buildSearchFilterText(user, filter)
+async function searchLists(filter: ListFilter, page: number, perPage: number, f: typeof fetch, ids?: string[]) {
+    const options = searchOptions(filter);
 
     let r = await f("/api/v1/search/lists", {
         method: "POST",
@@ -72,7 +76,8 @@ async function searchLists(filter: ListFilter, page: number, perPage: number,
         body: JSON.stringify({
             q: filter.q,
             options: {
-                filter: filterText, sort: filter.sort && filter.sortOrder ? [`${filter.sort}:${filter.sortOrder == "+" ? "asc" : "desc"}`] : [],
+                ...options,
+                filter: ids ? [options.filter, `id IN ${JSON.stringify(ids)}`].filter(Boolean) : options.filter,
                 hitsPerPage: perPage,
                 page: page
             }
@@ -88,25 +93,26 @@ async function searchLists(filter: ListFilter, page: number, perPage: number,
 
 }
 
-export async function lists_search_filter(filter: ListFilter, page: number = 1, perPage: number = 30, f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch, user?: AuthRecord) {
-    const revision = page === 1 ? ++listSearchRevision : listSearchRevision;
-    const fetchedLists = await searchLists(filter, page, perPage, f, user);
-
-    const resultLists: List[] = await searchResultToLists(fetchedLists.hits)
-    if (revision !== listSearchRevision) return { items: resultLists, ...fetchedLists };
-
-    const result = page > 1 ? [...lists, ...resultLists] : resultLists
-
-    lists = result;
-
-    return { items: result, ...fetchedLists };
+// The overview owns its pages. A viewport search already ranked all matching
+// IDs, so only fetch the card fields for the requested slice.
+export async function lists_search_page(filter: ListFilter, page: number, size: number, f: typeof fetch, ids?: string[]) {
+    if (!ids) {
+        const result = await searchLists(filter, page, size, f);
+        return { ...result, items: await searchResultToLists(result.hits), incomplete: false };
+    }
+    const slice = ids.slice((page - 1) * size, page * size);
+    const hits = slice.length ? (await searchLists(filter, 1, size, f, slice)).hits : [];
+    const order = new Map(slice.map((id, index) => [id, index]));
+    hits.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+    return { items: await searchResultToLists(hits), page, totalPages: Math.ceil(ids.length / size),
+        hits, totalHits: ids.length, incomplete: hits.length !== slice.length };
 }
 
-export async function lists_map_preview(ids: string[], signal: AbortSignal): Promise<ListMapPreview> {
+export async function lists_map_preview(filter: ListFilter, signal: AbortSignal, viewport?: TrailSearchBounds): Promise<ListMapOverview> {
     const response = await fetch("/api/v1/list/map-preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ list_ids: ids }),
+        body: JSON.stringify({ q: filter.q, ...searchOptions(filter), viewport }),
         signal,
     });
     if (!response.ok) throw new Error("List preview unavailable");

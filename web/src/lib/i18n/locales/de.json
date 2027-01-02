@@ -582,6 +582,7 @@
   "select-list": "Liste auswählen",
   "list-open-error": "Die Liste konnte nicht geöffnet werden. Bitte erneut versuchen.",
   "list-trail-open-error": "Die Tour konnte nicht geöffnet werden. Bitte erneut versuchen.",
+  "list-area-empty": "Keine Listen in diesem Kartenausschnitt.",
   "list-preview-error": "Einige Listenvorschauen konnten nicht geladen werden.",
   "list-preview-omitted": "Einige Listen fehlen auf der Karte, weil sich nicht alle Touren darstellen lassen.",
   "select-category": "Kategorie auswählen",

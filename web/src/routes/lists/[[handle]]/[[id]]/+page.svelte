@@ -7,8 +7,8 @@
     import Modal from "#lib/components/base/modal.svelte";
     import { hitLists, overviewData, watchOverview } from "#lib/components/list/list_map.ts";
     import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
-    import type { ListMapPreview } from "#lib/models/list_map.ts";
-    import { bbox } from "#lib/util/geojson_util.ts";
+    import type { ListMapOverview } from "#lib/models/list_map.ts";
+    import type { TrailSearchBounds } from "#lib/util/trail_search_util.ts";
     import ConfirmModal from "#lib/components/confirm_modal.svelte";
     import EmptyStateSearch from "#lib/components/empty_states/empty_state_search.svelte";
     import ListCard from "#lib/components/list/list_card.svelte";
@@ -22,7 +22,7 @@
     import {
         lists_delete,
         lists_map_preview,
-        lists_search_filter,
+        lists_search_page,
         lists_show,
     } from "#lib/stores/list_store.ts";
     import { trails_show } from "#lib/stores/trail_store.ts";
@@ -63,12 +63,17 @@
     let loadingNextPage: boolean = $state(false);
     let nextPageFailed = $state(false);
     let refreshing = $state(false);
-    let searchRevision = 0;
     const pageSize = 30;
     let searchController = new AbortController();
-    let previewQueue = Promise.resolve();
-    type PreviewPage = ListMapPreview & { failed?: boolean };
-    let previews = $state.raw<PreviewPage[]>([]);
+    let preview = $state.raw<ListMapOverview>();
+    let previewFailed = $state(false);
+    let searchFailed = $state(false);
+    let viewport = $state.raw<TrailSearchBounds>();
+    let scheduled: ReturnType<typeof setTimeout> | undefined;
+    let resumeSearch = false;
+    let previewRevision = 0;
+    let lastArea = "";
+    let restoring = false;
     let selectionFailed = $state(false);
     let trailRequest: AbortController | undefined;
     let trailFailed = $state(false);
@@ -76,12 +81,15 @@
         if (trailFailed) return "list-trail-open-error";
         if (selectedList) return;
         if (selectionFailed) return "list-open-error";
-        if (previews.some(page => page.failed)) return "list-preview-error";
+        if (searchFailed) return "trail-search-error";
+        if (previewFailed) return "list-preview-error";
         if (overview.omittedLists) return "list-preview-omitted";
     });
     let opening = false;
-    let overview = $derived(overviewData(previews, MAP_MAX_POLYLINES, lists.map(item => item.id!)));
-    let choices = $state<List[]>([]);
+    let overview = $derived(overviewData(preview, MAP_MAX_POLYLINES, preview?.hits.map(hit => hit.id) ?? []));
+    type Summary = ListMapOverview["hits"][number];
+    let choices = $state<Summary[]>([]);
+    let remoteSelection = false;
     let chooser: Modal;
     let overviewMap = $state<M.Map>();
     let needsFit = true;
@@ -89,43 +97,83 @@
     let scrollTop = 0;
     let windowScroll = 0;
 
-    function loadPreview(items: { id?: string }[], index: number) {
-        const ids = items.flatMap(item => item.id ? [item.id] : []);
-        if (!ids.length) return;
+    async function loadPreview() {
         const { signal } = searchController;
-        previewQueue = previewQueue.then(async () => {
-            if (signal.aborted) return;
-            let result: PreviewPage;
-            try {
-                result = await lists_map_preview(ids, signal);
-            } catch {
-                if (signal.aborted) return;
-                const previous = previews[index] ?? { trails: [], omittedLists: false };
-                result = { ...previous, failed: true };
+        const revision = ++previewRevision;
+        try {
+            const result = await lists_map_preview(filter, signal, viewport);
+            if (signal.aborted || revision !== previewRevision) return;
+            if (viewport && (result.hits.length !== preview?.hits.length ||
+                result.hits.some((hit, i) => hit.id !== preview?.hits[i].id))) {
+                // Remote synchronization changed the ranking. Restore the loaded prefix.
+                await updateFilter(true, result);
+                return;
             }
-            if (signal.aborted) return;
-            const next = previews.slice();
-            next.splice(index, 1, result);
-            previews = next;
-        });
+            preview = result;
+            previewFailed = false;
+        } catch {
+            if (!signal.aborted && revision === previewRevision) previewFailed = true;
+        }
+    }
+
+    function updateArea(target: M.Map, initial = false) {
+        const container = target.getContainer();
+        if (!container.clientWidth || !container.clientHeight) return;
+        const bounds = target.getBounds();
+        const global = bounds.getEast() - bounds.getWest() >= 360;
+        const next = {
+            northEast: { lat: bounds.getNorth(), lng: global ? 180 : bounds.getNorthEast().wrap().lng },
+            southWest: { lat: bounds.getSouth(), lng: global ? -180 : bounds.getSouthWest().wrap().lng },
+        };
+        const key = [next.northEast.lat, next.northEast.lng, next.southWest.lat, next.southWest.lng]
+            .map(n => n.toFixed(7)).join(",");
+        if (lastArea === key) return;
+        lastArea = key;
+        if (initial) return;
+        needsFit = false;
+        viewport = next;
+        clearTimeout(scheduled);
+        searchController.abort();
+        scheduled = setTimeout(() => void updateFilter(), 200);
     }
 
     $effect(() => {
         const target = overviewMap;
         if (!target) return;
         const data = selectedList ? { type: "FeatureCollection" as const, features: [] } : overview.data;
-        const stopWatching = watchOverview(target, data);
-        const movement = target.on("movestart", e => {
-            if (!selectedList && (e.originalEvent || ("geolocateSource" in e && e.geolocateSource))) {
-                needsFit = false;
-            }
-        });
-        if (needsFit && data.features.length) {
+        return watchOverview(target, data);
+    });
+
+    $effect(() => {
+        const target = overviewMap;
+        if (!target || selectedList || !preview || !needsFit) return;
+        const bounds = preview.bounds;
+        const fit = () => {
+            if (!needsFit || !target.getContainer().clientWidth || !target.getContainer().clientHeight) return;
             needsFit = false;
-            target.fitBounds(bbox(data) as [number, number, number, number], { padding: 36, maxZoom: 14, animate: false });
+            target.fitBounds(bounds ?? [-180, -85, 180, 85],
+                { padding: 36, maxZoom: 14, animate: false }, { initialListFit: true });
+        };
+        fit();
+        if (needsFit) {
+            const resize = target.on("resize", fit);
+            return () => resize.unsubscribe();
         }
+    });
+
+    $effect(() => {
+        const target = overviewMap;
+        if (!target) return;
+        const movement = target.on("movestart", e => {
+            if (!selectedList && (e.originalEvent || "geolocateSource" in e)) needsFit = false;
+        });
+        const end = target.on("moveend", e => {
+            if (selectedList || restoring || document.body.style.position === "fixed") return;
+            if (needsFit && !e.originalEvent && !("geolocateSource" in e)) return;
+            updateArea(target, "initialListFit" in e);
+        });
         return () => {
-            stopWatching();
+            end.unsubscribe();
             movement.unsubscribe();
         };
     });
@@ -133,9 +181,10 @@
     function selectFromMap(event: M.MapMouseEvent) {
         if (selectedList || opening) return;
         const ids = hitLists(event, overview.trails);
-        const matches = lists.filter(item => ids.has(item.id!));
+        const matches = preview?.hits.filter(item => ids.has(item.id)) ?? [];
         if (matches.length === 1) void setCurrentList(matches[0]);
         if (matches.length > 1) {
+            pauseSearch();
             choices = matches;
             chooser.openModal();
         }
@@ -157,7 +206,7 @@
             // load all lists the next time the user presses the back button
             loadAllListsOnNextBack = true;
         } else {
-            loadPreview(lists, 0);
+            void loadPreview();
         }
         loading = false;
         resizeLayout();
@@ -167,7 +216,7 @@
         window.addEventListener("resize", resizeLayout);
         window.visualViewport?.addEventListener("resize", resizeLayout);
         return () => {
-            ++searchRevision;
+            clearTimeout(scheduled);
             trailRequest?.abort();
             searchController.abort();
             searchSize.disconnect();
@@ -218,15 +267,36 @@
         selectedList = null;
     }
 
-    async function setCurrentList(item: List) {
-        if (opening || refreshing) return;
+    function listHandle(item: List | Summary) {
+        return handleFromRecordWithIRI("author_name" in item
+            ? { iri: item.iri, expand: { author: { preferred_username: item.author_name } } } : item);
+    }
+
+    function pauseSearch() {
+        if (!scheduled && !refreshing) return;
+        clearTimeout(scheduled);
+        scheduled = undefined;
+        searchController.abort();
+        searchController = new AbortController();
+        resumeSearch = true;
+        refreshing = false;
+        loadingNextPage = false;
+    }
+
+    function closeChooser() {
+        choices = [];
+        if (resumeSearch && !opening && !selectedList) void updateFilter();
+    }
+
+    async function setCurrentList(item: List | Summary) {
+        if (opening) return;
+        pauseSearch();
         opening = true;
         selectionFailed = false;
-        const revision = searchRevision;
+        const { signal } = searchController;
         try {
-            const { signal } = searchController;
-            const fullList = await lists_show(item.id!, handleFromRecordWithIRI(item), fetch, signal);
-            if (revision !== searchRevision) return;
+            const fullList = await lists_show(item.id!, listHandle(item), fetch, signal);
+            if (signal.aborted) return;
             const container = document.getElementById("list-container");
             scrollTop = container?.scrollTop ?? 0;
             windowScroll = window.scrollY;
@@ -234,6 +304,7 @@
                 camera = { center: overviewMap.getCenter(), zoom: overviewMap.getZoom(),
                     bearing: overviewMap.getBearing(), pitch: overviewMap.getPitch() };
             }
+            remoteSelection = Boolean(item.iri);
             selectedList = fullList;
             container?.scrollTo({ top: 0 });
             await tick();
@@ -241,7 +312,10 @@
                 resultsElement.scrollIntoView({ block: "start" });
             }
         } catch {
-            if (revision === searchRevision) selectionFailed = true;
+            if (!signal.aborted) {
+                selectionFailed = true;
+                if (resumeSearch) void updateFilter();
+            }
         } finally {
             opening = false;
         }
@@ -252,22 +326,25 @@
         if (selectedTrail) {
             selectedTrail = null;
         } else if (selectedList) {
-            const index = lists.findIndex(item => item.id === selectedList?.id);
+            restoring = true;
+            map?.stop();
             selectedList = null;
             await tick();
             if (camera) map?.jumpTo(camera);
+            restoring = false;
             document.getElementById("list-container")?.scrollTo({ top: scrollTop });
             if (!loadAllListsOnNextBack) window.scrollTo({ top: windowScroll });
-            if (!loadAllListsOnNextBack && index >= 0 && lists[index].iri) {
-                // Opening a remote list may have populated its local relations.
-                const pageIndex = Math.floor(index / pageSize);
-                loadPreview(lists.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize), pageIndex);
+            if (viewport && overviewMap) updateArea(overviewMap);
+            if (resumeSearch || scheduled) {
+                await updateFilter();
+            } else if (!loadAllListsOnNextBack && remoteSelection) {
+                void loadPreview();
             }
         } else {
             return;
         }
         if (!selectedList && loadAllListsOnNextBack) {
-            await updateFilter(false);
+            await updateFilter();
         }
     }
 
@@ -314,16 +391,20 @@
     }
 
     async function loadNextPage() {
-        if (refreshing || selectedList || loadingNextPage || pagination.page >= pagination.totalPages) return;
+        if (searchFailed || scheduled || resumeSearch || refreshing || selectedList || loadingNextPage || pagination.page >= pagination.totalPages) return;
         const { signal } = searchController;
         loadingNextPage = true;
         nextPageFailed = false;
         try {
-            const response = await lists_search_filter({ ...filter }, pagination.page + 1, pageSize,
-                (url, options) => fetch(url, { ...options, signal }));
+            const response = await lists_search_page({ ...filter }, pagination.page + 1, pageSize,
+                (url, options) => fetch(url, { ...options, signal }), viewport ? preview?.hits.map(hit => hit.id) : undefined);
             if (signal.aborted) return;
-            lists = response.items;
-            loadPreview(response.hits, response.page - 1);
+            if (response.incomplete) {
+                await updateFilter(true);
+                return;
+            }
+            const seen = new Set(lists.map(item => item.id));
+            lists = [...lists, ...response.items.filter(item => !seen.has(item.id))];
             pagination.page = response.page;
             pagination.totalPages = response.totalPages;
         } catch {
@@ -333,17 +414,17 @@
         }
     }
 
-    async function updateFilter(resetMap: boolean = true) {
-        const revision = ++searchRevision;
+    async function updateFilter(keepPages = false, ranked?: ListMapOverview) {
+        resumeSearch = false;
         cancelTrailRequest();
         searchController.abort();
         loadingNextPage = false;
         nextPageFailed = false;
-        previewQueue = Promise.resolve();
-        previews = [];
+        clearTimeout(scheduled);
+        scheduled = undefined;
+        previewFailed = false;
+        searchFailed = false;
         selectionFailed = false;
-        needsFit = true;
-        camera = undefined;
         if (choices.length) chooser.closeModal();
         const controller = new AbortController();
         searchController = controller;
@@ -351,24 +432,40 @@
         loading = lists.length === 0;
         refreshing = true;
 
-        if ((selectedList || selectedTrail) && resetMap) {
+        if (selectedList || selectedTrail) {
+            restoring = true;
+            map?.stop();
             selectedList = null;
             selectedTrail = null;
+            if (camera) map?.jumpTo(camera);
+            restoring = false;
         }
+        camera = undefined;
 
-        pagination.page = 1;
         try {
-            const response = await lists_search_filter({ ...filter }, 1, pageSize, fetcher);
-            if (revision !== searchRevision) return;
+            const result = ranked ?? (viewport ? await lists_map_preview(filter, controller.signal, viewport) : undefined);
+            if (controller.signal.aborted) return;
+            const size = keepPages ? pageSize * pagination.page : pageSize;
+            const response = await lists_search_page({ ...filter }, 1, size, fetcher, result?.hits.map(hit => hit.id));
+            if (controller.signal.aborted) return;
+            // A record may have disappeared between ranking and card lookup.
+            // Recompute once; never present a missing page as an empty search.
+            if (response.incomplete) {
+                if (keepPages) throw new Error("List results changed");
+                await updateFilter(true);
+                return;
+            }
             loadAllListsOnNextBack = false;
             lists = response.items;
-            loadPreview(lists, 0);
-            pagination.page = response.page;
-            pagination.totalPages = response.totalPages;
-        } catch (error) {
-            if (!controller.signal.aborted) throw error;
+            preview = result;
+            if (!result && (lists.length || needsFit)) void loadPreview();
+            if (!keepPages) document.getElementById("list-container")?.scrollTo({ top: 0 });
+            pagination.page = keepPages ? Math.max(1, Math.ceil(lists.length / pageSize)) : response.page;
+            pagination.totalPages = keepPages ? Math.ceil(response.totalHits / pageSize) : response.totalPages;
+        } catch {
+            if (!controller.signal.aborted) searchFailed = true;
         } finally {
-            if (revision === searchRevision) { loading = false; refreshing = false; }
+            if (!controller.signal.aborted) { loading = false; refreshing = false; }
         }
     }
 </script>
@@ -392,7 +489,11 @@
                                 <SkeletonCard></SkeletonCard>
                             {/each}
                         {:else if lists.length == 0}
-                            <EmptyStateSearch width={356}></EmptyStateSearch>
+                            {#if viewport}
+                                <p class="p-4">{$_("list-area-empty")}</p>
+                            {:else}
+                                <EmptyStateSearch width={356}></EmptyStateSearch>
+                            {/if}
                         {:else}
                             {#each lists as item, i}
                                 <div
@@ -404,7 +505,7 @@
                                     <ListCard list={item}></ListCard>
                                 </div>
                             {/each}
-                            {#if pagination.page < pagination.totalPages}
+                            {#if !searchFailed && pagination.page < pagination.totalPages}
                                 <LoadMoreButton loading={loadingNextPage} failed={nextPageFailed} disabled={refreshing}
                                     loadingLabel={$_("loading")} error={$_("trail-search-error")} onclick={loadNextPage} />
                             {/if}
@@ -439,6 +540,9 @@
             {#if mapStatus}
                 <div role="status" class="absolute z-10 m-2 rounded bg-white p-2 text-sm text-black">
                     {$_(mapStatus)}
+                    {#if searchFailed || previewFailed}
+                        <button class="underline" onclick={() => searchFailed ? updateFilter() : loadPreview()}>{$_("trail-search-retry")}</button>
+                    {/if}
                 </div>
             {/if}
             <MapWithElevationMaplibre
@@ -452,7 +556,7 @@
                 bind:this={mapWithElevation}
                 bind:markers
                 activeTrail={selectedTrailIndex}
-                fitBounds="animate"
+                fitBounds={selectedList ? "animate" : "off"}
                 onselect={(trail) => {
                     // Focusing the loaded detail also emits onselect.
                     if (selectedList && !selectedTrail) void selectTrail(trail);
@@ -463,7 +567,7 @@
         </div>
     </div>
 
-    <Modal bind:this={chooser} id="list-map-chooser" title={$_("select-list")} onclose={() => choices = []}>
+    <Modal bind:this={chooser} id="list-map-chooser" title={$_("select-list")} onclose={closeChooser}>
         {#snippet content()}
             {#each choices as item}
                 <button class="block w-full p-2 text-left hover:underline" onclick={() => {
@@ -471,7 +575,7 @@
                     void setCurrentList(item);
                 }}>
                     <span aria-hidden="true" class="inline-block size-3 rounded-full me-2" style:background-color={overview.colors.get(item.id!)}></span>
-                    {item.name} · {handleFromRecordWithIRI(item)}
+                    {item.name} · {listHandle(item)}
                 </button>
             {/each}
         {/snippet}

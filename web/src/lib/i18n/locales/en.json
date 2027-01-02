@@ -582,6 +582,7 @@
   "select-list": "Select List",
   "list-open-error": "Could not open this list. Please try again.",
   "list-trail-open-error": "Could not open this trail. Please try again.",
+  "list-area-empty": "No lists in this map area.",
   "list-preview-error": "Some list previews could not be loaded.",
   "list-preview-omitted": "Some lists are hidden on the map because not all their trails can be displayed.",
   "select-category": "Select category",

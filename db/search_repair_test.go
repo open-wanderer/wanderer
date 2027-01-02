@@ -783,7 +783,10 @@ func (search *memorySearch) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/tasks/"):
 		var uid int64
 		fmt.Sscan(strings.TrimPrefix(path, "/tasks/"), &uid)
-		search.waited = append(search.waited, uid)
+		// The fake reserves task zero for settings, outside the document batches.
+		if uid != 0 {
+			search.waited = append(search.waited, uid)
+		}
 		if search.stuck[search.taskIndex[uid]] {
 			_, _ = fmt.Fprintf(w, `{"uid":%d,"status":"processing","type":"documentAdditionOrUpdate","enqueuedAt":"2026-10-06T00:00:00Z"}`, uid)
 			return
