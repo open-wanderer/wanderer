@@ -90,6 +90,131 @@ test('compact tables used by profile and map keep their narrow layout', async ({
     await expect(page.locator('tbody tr:first-child td:visible')).toHaveCount(7);
 });
 
+test('named layouts preserve sorting and local visibility, prompt before switching and recover conflicts', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    await page.setViewportSize({ width: 390, height: 800 });
+    const saved: any[] = [];
+    await page.route('**/api/v1/trail-table-views**', route => {
+        const request = route.request();
+        const method = request.method();
+        if (method === 'GET') return route.fulfill({ json: saved });
+        const body = request.postDataJSON();
+        if (method === 'POST') {
+            const item = { ...body, user: 'alice', id: `view${saved.length}`, revision: 1 };
+            saved.push(item);
+            return route.fulfill({ json: item, status: 201 });
+        }
+        const index = saved.findIndex(item => request.url().endsWith('/' + item.id));
+        if (saved[index].revision !== body.revision) return route.fulfill({ status: 409 });
+        Object.assign(saved[index], body, { revision: body.revision + 1 });
+        return route.fulfill({ json: saved[index] });
+    });
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    const resolve = () => page.evaluate(() => (window as any).fixture.requests.at(-1).resolve({
+        items: [{ id: 'one', name: 'Alps' }], page: 1, totalPages: 1,
+    }));
+    await resolve();
+    const sort = async (label: string, key: string) => {
+        await page.locator('th').getByRole('button', { name: label, exact: true }).press('Enter');
+        await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.at(-1).body.filter.sort)).toBe(key);
+        await resolve();
+        await expect(page.locator('tbody input')).toHaveCount(1);
+    };
+    await sort('Distanz', 'distance');
+    const toggle = page.getByRole('button', { name: 'Spalten', exact: true });
+    await toggle.click();
+    const menu = page.locator('.column-menu');
+    const select = menu.getByRole('combobox');
+    const column = (name: string) => menu.getByRole('checkbox', { name, exact: true });
+    const action = (name: string) => menu.getByRole('button', { name, exact: true }).click();
+    const create = async (name: string) => {
+        await action('Als neue Ansicht speichern');
+        await menu.getByRole('textbox').fill(name);
+        await action('Speichern');
+        await expect(menu.getByRole('textbox')).toHaveCount(0);
+    };
+    await column('Datum').uncheck();
+    await create('Alpen');
+    await expect(select).toHaveValue('view0');
+    expect(saved[0].layout).not.toHaveProperty('sort');
+    await action('Standardansicht');
+    await expect(menu.getByRole('button', { name: 'Standardansicht' })).toHaveAttribute('aria-pressed', 'true');
+    await column('Datum').check();
+    await select.selectOption('');
+    await action('Abbrechen');
+    await expect(column('Datum')).toBeChecked();
+    await select.selectOption('');
+    await action('Verwerfen');
+    await expect(column('Datum')).not.toBeChecked();
+    await column('Datum').check();
+    await page.keyboard.press('Escape');
+    await sort('Datum', 'date');
+    const direction = await page.locator('th[aria-sort]').getAttribute('aria-sort');
+    const last = await page.evaluate(() => (window as any).fixture.requests.length);
+    await toggle.click();
+    await select.selectOption('view0');
+    await expect(column('Datum')).not.toBeChecked();
+    await column('Tags').check();
+    await select.selectOption('');
+    await action('Speichern');
+    await expect(select).toHaveValue('');
+    await expect(column('Tags')).not.toBeChecked();
+    await select.selectOption('view0');
+    await expect(column('Tags')).toBeChecked();
+    await column('Tags').uncheck();
+    saved[0].revision++;
+    await action('Speichern');
+    await expect(menu.getByRole('alert')).toContainText('wurde geändert');
+    await expect(column('Tags')).not.toBeChecked();
+    await create('Kopie');
+    await expect(select).toHaveValue('view1');
+    expect(saved[1].is_default).toBe(false);
+    await select.selectOption('');
+    await expect(page.locator('th[aria-sort]')).toContainText('Datum');
+    await expect(page.locator('th[aria-sort]')).toHaveAttribute('aria-sort', direction!);
+    expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(last);
+    expect(await page.evaluate(() => JSON.stringify((window as any).fixture.capture()))).not.toContain('Kopie');
+});
+
+test.describe('named layouts on touch screens', () => {
+    test.use({ hasTouch: true });
+    test('a fresh browser loads the default; reload discards edits and a deleted view falls back locally', async ({ page }) => {
+        const app = await buildTrailsPageFixture(false, true);
+        await page.setViewportSize({ width: 390, height: 700 });
+        const saved = [{
+            id: 'one', name: 'Alpen', user: 'alice', revision: 1, is_default: true,
+            layout: { version: 1, columns: [{ id: 'name', visible: true }, { id: 'distance', width: 190, visible: true }] },
+        }];
+        await page.route('**/api/v1/trail-table-views**', route => route.fulfill({ json: saved }));
+        await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+        const open = async () => {
+            await page.evaluate(() => {
+                document.documentElement.classList.add('dark');
+                (window as any).fixture.requests[0].resolve({ items: [{ id: '1', name: 'Tour' }], page: 1, totalPages: 1 });
+            });
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            await expect(page.getByRole('combobox')).toBeEnabled();
+        };
+        await open();
+        await expect(page.getByRole('separator', { name: 'Distanz: Breite' })).toHaveAttribute('aria-valuenow', '190');
+        const distance = page.getByRole('checkbox', { name: 'Distanz', exact: true });
+        await distance.tap();
+        await expect(page.getByText('Ungespeicherte Änderungen')).toBeVisible();
+        const reload = async () => {
+            await page.reload();
+            await page.addScriptTag({ content: app });
+            await open();
+        };
+        await reload();
+        await expect(distance).toBeChecked();
+        await expect(page.getByRole('combobox')).toHaveValue('one');
+        saved.pop();
+        await reload();
+        await expect(page.getByRole('combobox')).toHaveValue('');
+        await expect(page.getByRole('separator', { name: 'Distanz: Breite' })).toHaveAttribute('aria-valuenow', '128');
+    });
+});
+
 test.describe('real trails page with search, table, shares and Tailwind', () => {
     let app: string;
     test.beforeAll(async () => { app = await buildTrailsPageFixture(false, true); });

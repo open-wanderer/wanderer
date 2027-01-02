@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile, compileModule } from 'svelte/compiler';
-import { build } from 'vite';
+import { build, transformWithOxc } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { expect, type Page } from '@playwright/test';
 
@@ -34,7 +34,8 @@ export async function buildTrailsPageFixture(dev: boolean, table = false) {
                     import { mount, unmount } from 'svelte';
                     import Page from ${JSON.stringify(resolve(root, 'src/routes/trails/+page.svelte'))};
                     window.fixture = { requests: [], navigation: [] };
-                    window.fetch = (url, options) => new Promise((resolve, reject) => {
+                    const nativeFetch = window.fetch.bind(window);
+                    window.fetch = (url, options) => url.startsWith('/api/v1/trail-table-views') ? nativeFetch(url, options) : new Promise((resolve, reject) => {
                         window.fixture.requests.push({ channel: url, body: JSON.parse(options.body), signal: options.signal,
                             resolve: data => resolve(Response.json(data)), reject });
                     });
@@ -47,7 +48,7 @@ export async function buildTrailsPageFixture(dev: boolean, table = false) {
                 if (id === '\0fixture:state.svelte.js') return compileModule(`
                     const params = new URL(location.href).searchParams;
                     export const page = $state({ url: new URL(location.href), state: {}, data: {
-                        categories: [], subcategories: [], settings: {},
+                        categories: [], subcategories: [], settings: {}, user: params.has('account') ? { id: params.get('account') } : undefined,
                         filter: { q: '', category: params.has('category') ? [params.get('category')] : [],
                             subcategory: params.has('subcategory') ? [params.get('subcategory')] : [], tags: [], difficulty: [0, 1, 2],
                             author: params.get('author') ?? '', public: true, private: true, shared: params.has('author') ? undefined : true,
@@ -74,6 +75,10 @@ export async function buildTrailsPageFixture(dev: boolean, table = false) {
                     if (id.endsWith('/tag_store.ts')) return 'export const tags_index = async () => [];';
                     if (id.endsWith('/search_store.ts')) return 'export const searchActorById = async () => null, searchLocations = async () => [], searchTrails = searchLocations, searchLists = searchLocations, searchActors = searchLocations;';
                     if (id.endsWith('/toast_store.svelte.ts')) return 'export function show_toast() {}';
+                    if (id.endsWith('/trail_table_views.svelte.ts')) {
+                        const source = await transformWithOxc(await readFile(id, 'utf8'), id, { lang: 'ts', target: 'esnext' });
+                        return compileModule(source.code, { filename: id, generate: 'client', dev }).js.code;
+                    }
                     if (id.endsWith('/trail_dropdown.svelte')) return compile(`
                         <script>let { onUpdate } = $props(); $effect(() => { window.fixture.updateTrails = onUpdate; });</script>
                     `, { generate: 'client', dev }).js.code;
@@ -139,6 +144,7 @@ export async function buildTrailsPageFixture(dev: boolean, table = false) {
 export async function mountTrailsPageFixture(page: Page, bundle: string, options: { query?: string; storage?: Record<string, unknown> } = {}) {
     await page.route('http://trails-page.test/**', route => {
         const path = new URL(route.request().url()).pathname;
+        if (path.startsWith('/api/v1/trail-table-views')) return route.fallback();
         if (path.startsWith('/fonts/')) return route.fulfill({ path: resolve(root, 'static', path.slice(1)) });
         return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
     });

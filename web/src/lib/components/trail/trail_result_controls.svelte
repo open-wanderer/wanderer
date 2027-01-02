@@ -22,6 +22,7 @@
         buttonsOnly?: boolean;
         actions?: Snippet;
         columnOptions?: Snippet;
+        columnStatus?: string;
         afterView?: Snippet;
         showResultOptions?: boolean;
         viewActions?: Snippet<[{ close: () => void }]>;
@@ -30,7 +31,7 @@
         onsearchposition?: (position: SearchPosition) => void;
         onsearchexpansion?: (expansion: SearchExpansion) => void;
     }
-    let { sort, order = "+", sortOptions, columnOptions, display = "cards", displayOptions = [],
+    let { sort, order = "+", sortOptions, columnOptions, columnStatus, display = "cards", displayOptions = [],
         pageSize = 25, pageSizes = [], wide = false, onsort, ondisplay, onpagesize, onwidthtoggle, selectionActions, buttonsOnly = false, actions, afterView, showResultOptions = true, viewActions, searchPosition = "top", searchExpansion = "overlay", onsearchposition, onsearchexpansion }: Props = $props();
     const id = $props.id();
     let root: HTMLDivElement;
@@ -152,9 +153,10 @@
         {#if columnOptions}
             <div class="menu-anchor column-anchor">
                 <button type="button" class="btn-icon control-button" bind:this={columnButton}
-                    aria-label={$_("table-columns")} title={$_("table-columns")}
+                    aria-label={$_("table-columns")} title={columnStatus ?? $_("table-columns")}
                     aria-expanded={open === "columns"} aria-controls={`${id}-columns`} onclick={() => toggle("columns")}>
                     <i class="fa fa-table-columns" aria-hidden="true"></i>
+                    {#if columnStatus}<span class="status bg-primary" aria-hidden="true"></span>{/if}
                 </button>
                 {#if open === "columns"}
                     <div id={`${id}-columns`} class={["result-menu column-menu", { above }]} role="group"
@@ -244,6 +246,8 @@
 </div>
 
 <style>
+    .column-anchor > button { position: relative; }
+    .status { position: absolute; top: .25rem; right: .25rem; width: .5rem; height: .5rem; border-radius: 50%; }
     .result-controls { align-items: center; display: flex; gap: 1rem; justify-content: space-between; min-height: 2.5rem; min-width: 0; }
     .result-summary { align-items: center; display: flex; flex-wrap: wrap; gap: .75rem; min-width: 0; }
     .result-buttons { align-items: center; display: flex; flex-shrink: 0; gap: .5rem; }

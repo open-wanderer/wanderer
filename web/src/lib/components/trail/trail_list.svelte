@@ -11,10 +11,12 @@
     import TrailListItem from "./trail_list_item.svelte";
     import TrailTable from "./trail_table.svelte";
     import TrailColumns from "./trail_columns.svelte";
-    import { defaultLayout, layoutKey, readLayout, saveLayout, visibleColumns, type TableLayout, type ColumnWidths } from "#lib/models/trail_table.ts";
+    import TrailTableViews from "./trail_table_views.svelte";
+    import { TableViews } from "#lib/stores/trail_table_views.svelte.ts";
+    import { defaultLayout, visibleColumns, type TableLayout, type ColumnWidths } from "#lib/models/trail_table.ts";
     import SkeletonCard from "../base/skeleton_card.svelte";
     import SkeletonListItem from "../base/skeleton_list_item.svelte";
-    import { onMount, tick } from "svelte";
+    import { onMount, tick, untrack } from "svelte";
     import type { Snippet } from "svelte";
     import TrailDropdown from "#lib/components/trail/trail_dropdown.svelte";
     import TrailResultControls from "./trail_result_controls.svelte";
@@ -90,17 +92,23 @@
 
     const effectiveSort = $derived(filter?.sort === "relevance" && !filter.q.trim() ? "created" : filter?.sort);
     let activeTable = $state<TrailTable>();
-    let layout = $state.raw(defaultLayout());
+    let views = $state.raw<TableViews>();
+    const layout = $derived(views?.layout ?? defaultLayout());
     const columns = $derived(visibleColumns(layout));
     const widths: ColumnWidths = $derived(Object.fromEntries(layout.map(item => [item.id, item.width])));
-    const storageKey = $derived(layoutKey(tableUserId));
     $effect(() => {
-        if (managed) layout = readLayout(storageKey);
+        if (!managed) return;
+        const account = new TableViews(tableUserId);
+        views = account;
+        return () => account.dispose();
+    });
+    $effect(() => {
+        const account = views;
+        if (display === "table" && account) untrack(() => account.start());
     });
 
     function updateLayout(next: TableLayout) {
-        layout = next;
-        saveLayout(storageKey, next);
+        views?.change(next);
     }
 
     function updateWidths(next: ColumnWidths) {
@@ -411,6 +419,7 @@
                 <TrailResultControls
                     actions={resultActions} viewActions={resultViewActions}
                     columnOptions={managed && display === "table" ? columnOptions : undefined}
+                    columnStatus={views?.dirty ? $_("table-unsaved") : views?.problem ? $_(`table-view-${views.problem}`) : undefined}
                     buttonsOnly={inlineControls}
                     sort={effectiveSort}
                     order={filter?.sortOrder}
@@ -590,6 +599,9 @@
 <MergeDialog />
 
 {#snippet columnOptions()}
+    {#if views?.user}
+        {#key views}<TrailTableViews model={views} />{/key}
+    {/if}
     <TrailColumns {layout} onchange={updateLayout} canFit={!!activeTable && !!trails.length}
         fit={() => activeTable?.fitColumns()} resetWidths={() => updateWidths({})} />
 {/snippet}
