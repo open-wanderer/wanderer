@@ -52,8 +52,13 @@ for (const width of [390, 1280]) {
         await expect(selected).toBeChecked();
         expect(await viewport.evaluate(el => el.scrollLeft)).toBe(70);
         expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+        const oldWidth = await viewport.evaluate(el => el.scrollWidth);
         await page.locator('main').evaluate(el => el.style.maxWidth = '320px');
-        await expect.poll(() => bar.evaluate(el => el.scrollWidth)).toBe(await viewport.evaluate(el => el.scrollWidth));
+        // The name cap and scrollbar proxy update in consecutive layout passes.
+        await expect.poll(() => page.evaluate(previous => {
+            const width = document.querySelector('.viewport')!.scrollWidth;
+            return width < previous && width === document.querySelector('.bar')!.scrollWidth;
+        }, oldWidth)).toBe(true);
         await page.setViewportSize({ width: 1800, height: 700 });
         await page.locator('main').evaluate(el => el.style.maxWidth = 'none');
         await expect(page.locator('.frame.left, .frame.right, .slider')).toHaveCount(0);
@@ -91,6 +96,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await page.setViewportSize({ width: 390, height: 700 });
         await mountTrailsPageFixture(page, app, { storage: { displayOption: 'table', searchLayout: { position: 'left' } } });
         await page.evaluate(() => {
+            document.documentElement.classList.add('light');
             const actor = { username: 'wanderer', preferred_username: 'wanderer', is_local: true, icon: 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=' };
             const items = Array.from({ length: 48 }, (_, id) => ({
                 id: `${id}`, name: `Lange Bergwanderung über den Herzogstand und Heimgarten ${id}`,
@@ -231,5 +237,109 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         }));
         await expect(page.locator('tbody tr')).toHaveCount(49);
         expect(await viewport.evaluate(el => el.scrollLeft)).toBe(90);
+    });
+
+    test('drag, keyboard resizing and auto-fit do not sort or refetch', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 700 });
+        const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+        const duration = page.getByRole('separator', { name: 'Dauer: Breite' });
+        const widths = () => page.locator('th').evaluateAll(cells => cells.map(c => c.getBoundingClientRect().width));
+        await expect(distance).toHaveAttribute('aria-valuenow', '128');
+        const grip = (await distance.boundingBox())!;
+        await page.mouse.move(grip.x + 5, grip.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(grip.x + 65, grip.y + 10, { steps: 4 });
+        await page.mouse.up();
+        await expect(distance).toHaveAttribute('aria-valuenow', '188');
+        await duration.press('ArrowRight');
+        expect((await widths()).slice(2, 4)).toEqual([188, 138]);
+        await distance.dblclick();
+        const fit = (await widths())[2];
+        expect(fit).toBeLessThan(188);
+        await distance.press('ArrowRight');
+        expect((await widths())[2]).toBe(fit + 10);
+        await distance.press('Enter');
+        expect((await widths())[2]).toBe(fit);
+        await page.getByRole('button', { name: /^Ansicht:/ }).click();
+        await page.getByText('Alle Spalten an Inhalt anpassen').click();
+        const fitted = await widths();
+        expect(fitted[1]).toBeGreaterThan(280);
+        expect(fitted[3]).toBeLessThan(138);
+        expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
+        await page.getByRole('button', { name: 'Mehr laden' }).click();
+        await page.evaluate(() => (window as any).fixture.requests[1].resolve({
+            items: [{ id: 'later', name: 'Lange Tour '.repeat(50) }], page: 2, totalPages: 2,
+        }));
+        await expect(page.locator('tbody tr')).toHaveCount(49);
+        expect(await widths()).toEqual(fitted);
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.getByRole('button', { name: /^Ansicht:/ }).click();
+        await page.getByText('Spaltenbreiten zurücksetzen').click();
+        expect((await widths()).slice(1, 4)).toEqual([280, 128, 128]);
+        await page.getByRole('button', { name: 'Distanz', exact: true }).press('Enter');
+        await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.at(-1).body.filter.sort)).toBe('distance');
+    });
+
+    test('restores a manual width after remount and clamps only the visible name on mobile', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 700 });
+        const name = page.getByRole('separator', { name: 'Name: Breite' });
+        await name.press('ArrowRight');
+        await expect(name).toHaveAttribute('aria-valuenow', '290');
+        await page.setViewportSize({ width: 390, height: 700 });
+        await expect.poll(() => name.evaluate(el => Number(el.getAttribute('aria-valuenow')))).toBeLessThan(180);
+        const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+        await distance.press('ArrowLeft');
+        const layout = await page.evaluate(() => localStorage.getItem('trailTableLayout:guest'));
+        expect(JSON.parse(layout!).columns[0]).toMatchObject({ id: 'name', width: 290 });
+        expect(JSON.parse(layout!).columns[1]).toMatchObject({ id: 'distance', width: 118 });
+        await page.reload();
+        await page.addScriptTag({ content: app });
+        await expect.poll(() => page.locator('th').nth(2).evaluate(el => el.getBoundingClientRect().width)).toBe(118);
+    });
+
+    test('cancels a resize and synchronizes the scrollbar at the right edge', async ({ page }) => {
+        const viewport = page.locator('.viewport');
+        await viewport.evaluate(el => el.scrollLeft = el.scrollWidth);
+        const last = page.getByRole('separator').last();
+        const grip = (await last.boundingBox())!;
+        await page.mouse.move(grip.x + 5, grip.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(grip.x - 19, grip.y + 10);
+        await expect(last).toHaveAttribute('aria-valuenow', '116');
+        await page.mouse.up();
+        await expect.poll(() => page.locator('.bar').evaluate(el => el.scrollLeft)).toBe(await viewport.evaluate(el => el.scrollLeft));
+        const next = (await last.boundingBox())!;
+        await page.mouse.move(next.x + 5, next.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(next.x + 12, next.y + 10);
+        await expect(last).toHaveAttribute('aria-valuenow', '123');
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+        await expect(last).toHaveAttribute('aria-valuenow', '116');
+        expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
+    });
+
+    test('keyboard resizing keeps the active divider reachable on a narrow screen', async ({ page }) => {
+        const last = page.getByRole('separator').last();
+        await last.press('ArrowRight');
+        await expect(last).toBeInViewport({ ratio: 0.9 });
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Shift+Tab');
+        const previous = page.getByRole('separator').nth(6);
+        await expect(previous).toBeFocused();
+        await expect.poll(() => previous.evaluate(el => {
+            const box = el.getBoundingClientRect();
+            return document.elementFromPoint(box.left + 5, box.top + 10) === el;
+        })).toBe(true);
+    });
+
+    test.describe('touch', () => {
+        test.use({ hasTouch: true });
+        test('tap fits the column without invoking the sort button', async ({ page }) => {
+            const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+            await distance.tap();
+            await expect(distance).not.toHaveAttribute('aria-valuenow', '128');
+            expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
+        });
     });
 });

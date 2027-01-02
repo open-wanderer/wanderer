@@ -10,6 +10,7 @@
     import TrailCard from "./trail_card.svelte";
     import TrailListItem from "./trail_list_item.svelte";
     import TrailTable from "./trail_table.svelte";
+    import { layoutKey, readWidths, saveWidths, trailColumns, type ColumnWidths } from "#lib/models/trail_table.ts";
     import SkeletonCard from "../base/skeleton_card.svelte";
     import SkeletonListItem from "../base/skeleton_list_item.svelte";
     import { onMount, tick } from "svelte";
@@ -38,6 +39,7 @@
         onwidthtoggle?: () => void;
         display?: string;
         managed?: boolean;
+        tableUserId?: string;
         incremental?: boolean;
         searchBar?: Snippet;
         resultActions?: Snippet;
@@ -72,6 +74,7 @@
         onwidthtoggle,
         display = $bindable("cards"),
         managed = false,
+        tableUserId,
         incremental = false,
         searchBar,
         resultActions,
@@ -85,6 +88,17 @@
     }: Props = $props();
 
     const effectiveSort = $derived(filter?.sort === "relevance" && !filter.q.trim() ? "created" : filter?.sort);
+    let activeTable = $state<TrailTable>();
+    let widths = $state.raw<ColumnWidths>({});
+    const storageKey = $derived(layoutKey(tableUserId));
+    $effect(() => {
+        if (managed) widths = readWidths(storageKey);
+    });
+
+    function updateWidths(next: ColumnWidths) {
+        widths = next;
+        saveWidths(storageKey, next);
+    }
 
     const displayOptions: SelectItem[] = $derived([
         { text: $_("card", { values: { n: 2 } }), value: "cards" },
@@ -139,6 +153,10 @@
         { text: $_("creation-date"), value: "created" },
         { text: $_("date"), value: "date" },
     ]);
+
+    const tableHeader = $derived(managed
+        ? trailColumns.map(column => ({ value: column.id, text: $_(column.label) }))
+        : sortOptions.filter(option => option.value !== "elevation_loss" && option.value !== "relevance"));
 
     onMount(() => {
         if (managed) return;
@@ -373,7 +391,7 @@
             <div class:search-field={Boolean(searchBar)}>
                 {#if searchBar}{@render searchBar()}{/if}
                 <TrailResultControls
-                    actions={resultActions} viewActions={resultViewActions}
+                    actions={resultActions} viewActions={managed && display === "table" ? tableActions : resultViewActions}
                     buttonsOnly={inlineControls}
                     sort={effectiveSort}
                     order={filter?.sortOrder}
@@ -467,7 +485,7 @@
                     pageScroll={managed}
                     trails={null}
                     selection={new Set<Trail>()}
-                    tableHeader={sortOptions.filter(option => option.value !== "elevation_loss" && option.value !== "relevance")}
+                    {tableHeader} {widths}
                     items={pagination.items}
                 ></TrailTable>
             {:else}
@@ -489,12 +507,11 @@
             {/if}
             {#if display === "table"}
                 <TrailTable
+                    bind:this={activeTable}
                     pageScroll={managed}
                     {trails}
                     {selection}
-                    tableHeader={sortOptions.filter(
-                        (option) => option.value !== "elevation_loss" && option.value !== "relevance",
-                    )}
+                    {tableHeader} {widths} onwidths={updateWidths}
                     filter={filter ? { ...filter, sort: effectiveSort! } : filter}
                     items={pagination.items}
                     onsort={handleSortUpdate}
@@ -553,7 +570,21 @@
 
 <MergeDialog />
 
+{#snippet tableActions({ close }: { close: () => void })}
+    <button class="table-action" type="button" disabled={!activeTable || !trails.length}
+        onclick={() => { activeTable?.fitColumns(); close(); }}>
+        <i class="fa fa-arrows-left-right" aria-hidden="true"></i>{$_("table-fit-all")}
+    </button>
+    <button class="table-action" type="button" onclick={() => { updateWidths({}); close(); }}>
+        <i class="fa fa-rotate-left" aria-hidden="true"></i>{$_("table-reset-widths")}
+    </button>
+    {@render resultViewActions?.({ close })}
+{/snippet}
+
 <style>
+    .table-action { display: flex; align-items: center; gap: .65rem; width: 100%; padding: .5rem .55rem; font-size: .8rem; text-align: left; border-radius: .45rem; }
+    .table-action:hover { background: rgb(var(--secondary-hover)); }
+    .table-action:disabled { opacity: .5; }
     .result-content { min-width: 0; }
     .result-content[aria-busy="true"] { opacity: .55; }
     .search-side { display: grid; grid-template-columns: clamp(18rem, 26vw, 23rem) minmax(0, 1fr); align-items: start; gap: 1rem; }

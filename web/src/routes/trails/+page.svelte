@@ -215,7 +215,7 @@
 <main class="trail-search-layout grid grid-cols-1 items-start gap-3 max-w-7xl" class:full-width={trailsFullWidth}>
     <TrailList bind:filter bind:trails bind:pagination bind:display={currentDisplayMode} {loading}
         onupdate={() => searchResults()} onresultsupdate={() => searchResults(true, true)} busy={loading || refreshing} ondisplaychange={selectDisplay}
-        managed incremental compactControls inlineControls fullWidthCards
+        managed incremental compactControls inlineControls fullWidthCards tableUserId={page.data.user?.id}
         fullWidth={trailsFullWidth} onwidthtoggle={toggleWidth} {moreResults} {resultActions} {resultViewActions}
         bind:filterPanelTarget {searchPosition} searchExpansion={$searchLayout.expansion}
         onsearchposition={wideSearchLayout ? position => updateSearchLayout({ position }) : undefined}

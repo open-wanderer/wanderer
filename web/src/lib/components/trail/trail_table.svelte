@@ -11,9 +11,16 @@
     import type { SelectItem } from "../base/select.svelte";
     import ShareInfo from "../share_info.svelte";
     import TrailTableScroll from "./trail_table_scroll.svelte";
+    import TrailColumnResize from "./trail_column_resize.svelte";
+    import {
+        clampWidth, renderedWidths, selectionWidth, trailColumns,
+        type ColumnId, type ColumnWidths,
+    } from "#lib/models/trail_table.ts";
 
     interface Props {
         pageScroll?: boolean;
+        widths?: ColumnWidths;
+        onwidths?: (next: ColumnWidths) => void;
         tableHeader: SelectItem[];
         trails?: Trail[] | null;
         selection: Set<Trail> | undefined;
@@ -27,6 +34,8 @@
 
     let {
         pageScroll = false,
+        widths = {},
+        onwidths,
         tableHeader,
         trails = null,
         selection,
@@ -37,6 +46,58 @@
         trailHref,
         onhover,
     }: Props = $props();
+
+    let element: HTMLTableElement;
+    let available = $state(0);
+    let preview = $state<ColumnWidths>({});
+    const sizes = $derived(renderedWidths({ ...widths, ...preview }, available));
+    const total = $derived(sizes.reduce((a, b) => a + b, selectionWidth));
+    const dataColumns = $derived(tableHeader.slice(1));
+
+    function cellText(trail: Trail, id: Exclude<ColumnId, "name">) {
+        switch (id) {
+            case "distance": return formatDistance(trail.distance);
+            case "duration": return formatTimeHHMM(trailDisplayDuration(trail));
+            case "difficulty": return trail.difficulty ? $_(trail.difficulty) : "";
+            case "elevation_gain": return formatElevation(trail.elevation_gain);
+            case "like_count": return String(trail.like_count ?? "");
+            case "date":
+            case "created": {
+                const date = trail[id];
+                return date ? new Date(date).toLocaleDateString(undefined, {
+                    month: "2-digit", day: "2-digit", year: "numeric", timeZone: "UTC",
+                }) : "";
+            }
+        }
+    }
+
+    function resize(id: ColumnId, width?: number, commit = false) {
+        preview = width !== undefined && !commit ? { [id]: width } : {};
+        if (commit && width !== undefined) onwidths?.({ ...widths, [id]: width });
+    }
+
+    export function fitColumns(only?: ColumnId) {
+        if (!pageScroll || !trails?.length) return;
+        // Let the browser measure the loaded cells, including localized text,
+        // icons and padding, in one layout pass. Restore the scroll offset if
+        // the intrinsic table was narrower than the current viewport.
+        const viewport = element.parentElement!;
+        const left = viewport.scrollLeft;
+        const next = { ...widths };
+        element.classList.add("measuring");
+        try {
+            const cells = element.tHead!.rows[0].cells;
+            trailColumns.forEach((column, i) => {
+                if (!only || column.id === only) {
+                    next[column.id] = clampWidth(column, Math.ceil(cells[i + 1].getBoundingClientRect().width));
+                }
+            });
+        } finally {
+            element.classList.remove("measuring");
+            viewport.scrollLeft = left;
+        }
+        onwidths?.(next);
+    }
 
     function getColumnWidth(columnValue: string): string {
         if (pageScroll) return "";
@@ -114,7 +175,7 @@
 </script>
 
 {#if pageScroll}
-    <TrailTableScroll>{@render table()}</TrailTableScroll>
+    <TrailTableScroll bind:available pinnedWidth={selectionWidth + sizes[0]}>{@render table()}</TrailTableScroll>
 {:else}
     <div class="table-container w-full border border-input-border rounded-xl overflow-x-auto overflow-y-clip">
         {@render table()}
@@ -122,7 +183,14 @@
 {/if}
 
 {#snippet table()}
-    <table class="w-full">
+    <table bind:this={element} class="w-full" style:--selection-width="{selectionWidth}px"
+        style:width={pageScroll ? `${total}px` : undefined}>
+        {#if pageScroll}
+            <colgroup>
+                <col style="width: var(--selection-width)" />
+                {#each sizes as width}<col style:width="{width}px" />{/each}
+            </colgroup>
+        {/if}
         <thead>
             <tr class="bg-secondary-hover">
                 <th
@@ -140,17 +208,16 @@
                         />
                     </div>
                 </th>
-                {#each tableHeader as column}
+                {#each tableHeader as column, index}
                     <th
-                        class="p-4 text-left text-sm font-medium {getColumnWidth(
+                        aria-sort={filter?.sort === column.value ? (filter?.sortOrder === "-" ? "descending" : "ascending") : undefined}
+                        class="relative text-left text-sm font-medium {getColumnWidth(
                             column.value,
                         )}"
-                        onclick={() => onsort?.(column.value)}
                     >
-                        <div
-                            class="flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                            class:justify-center={column.value === "elevation_gain"}
-                            title={column.value === "elevation_gain" ? column.text : undefined}
+                        <button type="button" disabled={!onsort} onclick={() => onsort?.(column.value)}
+                            class="flex items-center gap-1 whitespace-nowrap w-full p-4"
+                            title={column.text}
                         >
                             {#if column.value === "elevation_gain"}
                                 <i
@@ -159,16 +226,21 @@
                                 ></i>
                                 <span class="sr-only">{column.text}</span>
                             {:else}
-                                {column.text}
+                                <span class="truncate">{column.text}</span>
                             {/if}
-                            {#if filter && filter.sort === column.value}
+                            {#if pageScroll || filter?.sort === column.value}
                                 <i
-                                    id="sort-order-btn"
-                                    class="fa fa-arrow-up shrink-0"
-                                    class:rotated={filter.sortOrder == "-"}
+                                    aria-hidden="true"
+                                    class={["fa fa-arrow-up shrink-0", { invisible: filter?.sort !== column.value, rotated: filter?.sortOrder === "-" }]}
                                 ></i>
                             {/if}
-                        </div>
+                        </button>
+                        {#if pageScroll && onwidths}
+                            <TrailColumnResize column={trailColumns[index]} width={sizes[index]}
+                                limit={index === 0 && available ? Math.min(trailColumns[index].max, Math.floor(available * .45)) : trailColumns[index].max}
+                                resize={(width, commit) => resize(column.value, width, commit)}
+                                fit={() => fitColumns(column.value)} />
+                        {/if}
                     </th>
                 {/each}
             </tr>
@@ -200,7 +272,7 @@
                         <td>
                           <div class="flex justify-between items-center text-sm relative">
                             <div
-                                class="p-4 w-[75%] line-clamp-2 wrap-anywhere"
+                                class="p-4 flex-1 min-w-0 line-clamp-2 wrap-anywhere name-text"
                                 title={trail.name}
                             >
                                 {trail.name}
@@ -234,47 +306,11 @@
                             </div>
                           </div>
                         </td>
-                        <td class="p-4 text-sm">
-                            {formatDistance(trail.distance)}
-                        </td>
-                        <td class="p-4 text-sm">
-                            {formatTimeHHMM(trailDisplayDuration(trail))}
-                        </td>
-                        <td class="p-4 text-sm">
-                            {#if trail.difficulty}{$_(trail.difficulty)}{/if}
-                        </td>
-                        <td class="p-4 text-sm whitespace-nowrap">
-                            {formatElevation(trail.elevation_gain)}
-                        </td>
-                        <td class="p-4 text-sm">
-                            {trail.like_count}
-                        </td>
-                        <td class="p-4 text-sm">
-                            {#if trail.created}
-                                {new Date(trail.created).toLocaleDateString(
-                                    undefined,
-                                    {
-                                        month: "2-digit",
-                                        day: "2-digit",
-                                        year: "numeric",
-                                        timeZone: "UTC",
-                                    },
-                                )}
-                            {/if}
-                        </td>
-                        <td class="p-4 text-sm">
-                            {#if trail.date}
-                                {new Date(trail.date).toLocaleDateString(
-                                    undefined,
-                                    {
-                                        month: "2-digit",
-                                        day: "2-digit",
-                                        year: "numeric",
-                                        timeZone: "UTC",
-                                    },
-                                )}
-                            {/if}
-                        </td>
+                        {#each dataColumns as column (column.value)}
+                            {const text = $derived(cellText(trail, column.value))}
+                            <td class={["p-4 text-sm", { "whitespace-nowrap": column.value === "elevation_gain" }]}
+                                title={pageScroll ? text : undefined}>{text}</td>
+                        {/each}
                     </tr>
                 {/each}
             {:else}
@@ -297,6 +333,10 @@
 {/snippet}
 
 <style>
+    table:global(.measuring) { table-layout: auto !important; width: max-content !important; }
+    table:global(.measuring) col { width: auto !important; }
+    table:global(.measuring) .name-text { flex: none; white-space: nowrap; }
+    table:global(.measuring) th button { width: max-content; }
     .rotated { transform: rotate(180deg); }
     .table-container {
         container-type: inline-size;

@@ -2,7 +2,11 @@
     import { onMount, tick, type Snippet } from "svelte";
     import { _ } from "svelte-i18n";
 
-    let { children }: { children: Snippet } = $props();
+    let { children, pinnedWidth, available = $bindable(0) }: {
+        children: Snippet;
+        pinnedWidth: number;
+        available?: number;
+    } = $props();
     let viewport: HTMLDivElement;
     let bar: HTMLDivElement;
     let slider: HTMLInputElement | undefined = $state();
@@ -14,6 +18,9 @@
     let fallback = $state(false);
 
     function sync(source: HTMLElement, target: HTMLElement) {
+        // A resize can change the table's scroll range one frame before the
+        // proxy catches up. Don't feed its old right edge back to the table.
+        if (source === bar && bar.scrollWidth !== viewport.scrollWidth) return;
         position = source.scrollLeft;
         if (target.scrollLeft !== position) target.scrollLeft = position;
     }
@@ -38,12 +45,23 @@
         let focusFrame: number;
         function revealFocus(event: FocusEvent) {
             const target = event.target;
-            if (!(target instanceof HTMLElement) || !target.closest("tbody")) return;
+            if (!(target instanceof HTMLElement) || target === viewport) return;
             cancelAnimationFrame(focusFrame);
             focusFrame = requestAnimationFrame(() => {
                 if (document.activeElement !== target) return;
                 if (fallback) pinHeader();
                 const bounds = target.getBoundingClientRect();
+                if (header.contains(target)) {
+                    // A header control may already be inside the scrollport but
+                    // hidden behind the pinned cells after backwards tabbing.
+                    if (target.matches(":focus-visible") && target.closest("th:nth-child(n+3)")) {
+                        const frame = viewport.getBoundingClientRect();
+                        const left = frame.left + pinnedWidth;
+                        if (bounds.left < left) viewport.scrollLeft += bounds.left - left;
+                        else if (bounds.right > frame.right) viewport.scrollLeft += bounds.right - frame.right;
+                    }
+                    return;
+                }
                 const top = header.rows[0].cells[0].getBoundingClientRect().bottom + 4;
                 const bottom = (slider ?? bar).getBoundingClientRect().top - 4;
                 if (bounds.top < top) window.scrollBy(0, bounds.top - top);
@@ -100,7 +118,8 @@
     {/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard scrolling) -->
     <div class={["viewport", { fits: overflow === 0, fallback }]} role="region" aria-label={$_("table")} tabindex="0"
-        bind:this={viewport} onscroll={() => sync(viewport, bar)}>
+        style:scroll-padding-left="{pinnedWidth}px"
+        bind:this={viewport} bind:clientWidth={available} onscroll={() => sync(viewport, bar)}>
         {@render children()}
     </div>
     <div class="bar" aria-hidden="true" tabindex="-1" bind:this={bar}
@@ -154,7 +173,7 @@
     .bar div { height: 1px; }
     .slider { order: 1; height: 2rem; }
     @media (pointer: coarse) { .slider { height: 2.75rem; } }
-    .viewport :global(table) { border-collapse: separate; border-spacing: 0; width: 100%; }
+    .viewport :global(table) { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
     .viewport :global(thead) { position: sticky; top: 0; z-index: 2; }
     .fallback :global(thead) { position: relative; }
     .fallback :global(th) { transform: translateY(var(--header-offset, 0px)); background: inherit; }
@@ -170,14 +189,8 @@
         z-index: 1;
         background: inherit;
     }
-    .viewport :global(th:first-child) { width: 3rem; }
-    .viewport :global(tr > :nth-child(2)) {
-        left: 3rem;
-        width: min(25%, 45cqw);
-        min-width: min(16rem, 45cqw);
-        max-width: 45cqw;
-    }
-    .viewport :global(tr > :nth-child(n+3)) { white-space: nowrap; min-width: 6rem; }
+    .viewport :global(tr > :nth-child(2)) { left: var(--selection-width); }
+    .viewport :global(tr > td:nth-child(n+3)) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .left :global(tr > :nth-child(2)) { box-shadow: 6px 0 7px -5px rgb(0 0 0 / 35%); }
     .right::after {
         content: "";
