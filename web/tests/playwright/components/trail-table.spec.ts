@@ -368,9 +368,13 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await page.mouse.move(grip.x + 5, grip.y + 10);
         await page.mouse.down();
         await page.mouse.move(grip.x + 65, grip.y + 10, { steps: 4 });
+        await expect(distance).toHaveCSS('outline-style', 'none');
+        expect(await distance.evaluate(el => getComputedStyle(el, '::after').width)).toBe('2px');
         await page.mouse.up();
         await expect(distance).toHaveAttribute('aria-valuenow', '188');
         await duration.press('ArrowRight');
+        await expect(duration).toBeFocused();
+        expect(await duration.evaluate(el => getComputedStyle(el, '::after').width)).toBe('2px');
         expect((await widths()).slice(2, 4)).toEqual([188, 138]);
         await distance.dblclick();
         const fit = (await widths())[2];
@@ -433,8 +437,9 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
         for (let i = 0; i < 28; i++) await distance.press('ArrowRight');
         await page.locator('.viewport').evaluate(el => el.scrollLeft = 280);
+        // Wait for the grip to settle after keyboard resizing and scrolling.
+        await distance.hover({ position: { x: 5, y: 10 } });
         const box = (await distance.boundingBox())!;
-        await page.mouse.move(box.x + 5, box.y + 10);
         await page.mouse.down();
         await page.mouse.move(box.x - 155, box.y + 10);
         await page.mouse.up();
