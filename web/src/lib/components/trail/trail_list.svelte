@@ -591,7 +591,7 @@
 
 {#snippet columnOptions()}
     <TrailColumns {layout} onchange={updateLayout} canFit={!!activeTable && !!trails.length}
-        fit={() => activeTable?.fitColumns()} resetWidths={() => updateWidths({})} />
+        fit={() => activeTable?.fitColumns()} />
 {/snippet}
 
 <style>
