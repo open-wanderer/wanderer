@@ -1,0 +1,18 @@
+{
+  "name": [128, 640],
+  "distance": [96, 400],
+  "duration": [96, 400],
+  "difficulty": [96, 400],
+  "elevation_gain": [80, 400],
+  "like_count": [72, 400],
+  "created": [112, 400],
+  "date": [112, 400],
+  "elevation_loss": [80, 400],
+  "category": [100, 400],
+  "subcategory": [100, 400],
+  "location": [110, 560],
+  "author": [110, 480],
+  "tags": [108, 480],
+  "completed": [88, 400],
+  "visibility": [80, 400]
+}

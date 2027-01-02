@@ -272,6 +272,53 @@
  *           type: string
  *           format: date-time
  *
+ *     TrailTableViewInput:
+ *       type: object
+ *       additionalProperties: false
+ *       required: [name, layout]
+ *       properties:
+ *         name: {type: string, minLength: 1, maxLength: 100, description: Unique within the account after trimming}
+ *         layout:
+ *           type: object
+ *           additionalProperties: false
+ *           required: [version, columns]
+ *           properties:
+ *             version: {type: integer, enum: [1]}
+ *             columns:
+ *               type: array
+ *               minItems: 1
+ *               maxItems: 16
+ *               description: Ordered unique columns. Name must be first and visible. Widths are integer pixels within each column's limits.
+ *               items:
+ *                 type: object
+ *                 additionalProperties: false
+ *                 required: [id, visible]
+ *                 properties:
+ *                   id:
+ *                     type: string
+ *                     enum: [name, distance, duration, difficulty, elevation_gain, like_count, created, date, elevation_loss, category, subcategory, location, author, tags, completed, visibility]
+ *                   visible: {type: boolean}
+ *                   width: {type: integer}
+ *     TrailTableViewUpdate:
+ *       type: object
+ *       additionalProperties: false
+ *       required: [name, layout, revision]
+ *       properties:
+ *         name: {$ref: '#/components/schemas/TrailTableViewInput/properties/name'}
+ *         layout: {$ref: '#/components/schemas/TrailTableViewInput/properties/layout'}
+ *         revision: {type: integer, minimum: 1}
+ *     TrailTableView:
+ *       type: object
+ *       required: [id, user, created, updated, name, layout, revision]
+ *       properties:
+ *         id: {type: string}
+ *         user: {type: string}
+ *         created: {type: string}
+ *         updated: {type: string}
+ *         name: {$ref: '#/components/schemas/TrailTableViewInput/properties/name'}
+ *         layout: {$ref: '#/components/schemas/TrailTableViewInput/properties/layout'}
+ *         revision: {$ref: '#/components/schemas/TrailTableViewUpdate/properties/revision'}
+ *
  *     UserCategoryPreferenceUpsertInput:
  *       type: object
  *       required:

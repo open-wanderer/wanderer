@@ -350,6 +350,7 @@ func registerRoutes(se *core.ServeEvent, client meilisearch.ServiceManager) {
 	routes.RegisterGpxMeasure(se.Router)
 	routes.RegisterValhalla(se.Router)
 	routes.RegisterTrackRoutes(se.Router)
+	routes.RegisterTrailTableViews(se.Router)
 
 	se.Router.POST("/auth/token", routes.AuthToken)
 	se.Router.POST("/user/email", routes.UserEmailChange)
