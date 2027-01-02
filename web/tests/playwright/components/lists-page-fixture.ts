@@ -68,10 +68,18 @@ export async function buildListsPageFixture(dev: boolean) {
                     export function lists_delete() {}
                 `;
                 if (id === resolve(root, 'src/lib/stores/trail_store.ts')) return `
+                    export async function fetchTrackWithSize(record) {
+                        window.fixture.tracks ??= [];
+                        window.fixture.tracks.push(record.id);
+                        return { bytes: 500, track: { features: [
+                            { geometry: { type: 'LineString', coordinates: [[8,47],[8.0005,47.0001],[8.001,47]] } }
+                        ] } };
+                    }
+                    export async function fetchDisplayGPX() { return {}; }
                     export async function trails_show() {
                         window.fixture.trailLoads = (window.fixture.trailLoads ?? 0) + 1;
                         if (window.delayTrail) await new Promise(resolve => window.fixture.finishTrail = resolve);
-                        return { id: "trail", author: "tester", expand: {} };
+                        return { id: "trail", author: "tester", gpx: window.missingRoute ? "missing.gpx" : "", expand: {} };
                     }
                 `;
                 let source: string;

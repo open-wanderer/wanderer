@@ -10,6 +10,7 @@
         overviewData, watchPreview, watchTrailHover,
     } from "#lib/components/list/list_map.ts";
     import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
+    import { ListTracks, prepareListRoute } from "#lib/components/list/list_tracks.ts";
     import type { ListMapOverview } from "#lib/models/list_map.ts";
     import type { TrailSearchBounds } from "#lib/util/trail_search_util.ts";
     import ConfirmModal from "#lib/components/confirm_modal.svelte";
@@ -140,12 +141,13 @@
     }
 
     const detail = $derived(detailData(selectedList?.expand?.trails ?? [], MAP_MAX_POLYLINES));
+    const tracks = $derived(selectedList ? new ListTracks() : undefined);
     $effect(() => {
         const target = overviewMap;
         if (!target) return;
-        const data = selectedTrail ? { type: "FeatureCollection" as const, features: [] }
-            : selectedList ? detail.data : overview.data;
-        return watchPreview(target, data);
+        if (selectedTrail) return watchPreview(target, { type: "FeatureCollection", features: [] });
+        if (tracks) return tracks.watch(target, detail);
+        return watchPreview(target, overview.data);
     });
 
     $effect(() => {
@@ -375,21 +377,26 @@
         cancelTrailRequest();
         trailRequest = new AbortController();
         const { signal } = trailRequest;
+        const loader = tracks;
         try {
             const fullTrail = await trails_show(
                 trail.iri ? trail.iri.substring(trail.iri.length - 15) : trail.id!,
                 handleFromRecordWithIRI(trail),
                 undefined,
-                "track",
+                loader ? loader.selectionLoader(trail, signal) : "track",
                 fetch,
                 signal,
             );
             if (signal.aborted) return;
+            if (fullTrail.gpx) prepareListRoute(fullTrail.expand);
             selectedTrail = fullTrail;
             highlightPreview(overviewMap);
             window.scrollTo({ top: 0 });
         } catch {
-            if (!signal.aborted) trailFailed = true;
+            if (!signal.aborted) {
+                trailRequest.abort();
+                trailFailed = true;
+            }
         }
     }
 

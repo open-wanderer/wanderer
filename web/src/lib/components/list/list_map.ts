@@ -33,8 +33,10 @@ function route(encoded: string) {
     if (points.every(valid) && points.some(([x, y]) => x !== points[0][0] || y !== points[0][1])) return points;
 }
 
-type PreviewTrail = Pick<Trail, "id" | "lat" | "lon" | "polyline" | "min_lon" | "min_lat" | "max_lon" | "max_lat">;
-type Bounds = [number, number, number, number];
+type PreviewTrail = Pick<Trail, "id" | "lat" | "lon" | "polyline" | "min_lon" | "min_lat" | "max_lon" | "max_lat"
+    | "gpx" | "updated" | "bounding_box_diagonal">;
+export type Bounds = [number, number, number, number];
+export type DetailRoute = { id: string; gpx: string; updated?: string; bounds: Bounds; diagonal?: number };
 
 function geometry({ polyline, lon, lat }: PreviewTrail, allowLine: boolean): LineString | Point | undefined {
     const path = polyline && allowLine ? route(polyline) : undefined;
@@ -47,14 +49,8 @@ function geometry({ polyline, lon, lat }: PreviewTrail, allowLine: boolean): Lin
 // Unlike the overview, a missing position only hides that one member.
 export function detailData(trails: PreviewTrail[], limit: number) {
     const data: FeatureCollection<LineString | Point> = { type: "FeatureCollection", features: [] };
+    const routes: DetailRoute[] = [];
     let bounds: Bounds | undefined;
-    function extend([x, y]: number[]) {
-        if (!bounds) bounds = [x, y, x, y];
-        bounds[0] = Math.min(bounds[0], x);
-        bounds[1] = Math.min(bounds[1], y);
-        bounds[2] = Math.max(bounds[2], x);
-        bounds[3] = Math.max(bounds[3], y);
-    }
     let drawn = 0;
     for (const trail of trails) {
         const { id, min_lon: west, min_lat: south, max_lon: east, max_lat: north } = trail;
@@ -63,15 +59,29 @@ export function detailData(trails: PreviewTrail[], limit: number) {
         if (!shape) continue;
         if (shape.type === "LineString") drawn++;
         data.features.push({ type: "Feature", properties: { id, color: mapColor(id) }, geometry: shape });
+        let box: Bounds;
         if (west != null && south != null && east != null && north != null &&
             west <= east && south <= north && (west || south || east || north) &&
             valid([west, south]) && valid([east, north])) {
-            extend([west, south]);
-            extend([east, north]);
-        } else if (shape.type === "Point") extend(shape.coordinates);
-        else shape.coordinates.forEach(extend);
+            box = [west, south, east, north];
+        } else {
+            const points = shape.type === "Point" ? [shape.coordinates] : shape.coordinates;
+            box = [Infinity, Infinity, -Infinity, -Infinity];
+            for (const [x, y] of points) {
+                box[0] = Math.min(box[0], x);
+                box[1] = Math.min(box[1], y);
+                box[2] = Math.max(box[2], x);
+                box[3] = Math.max(box[3], y);
+            }
+        }
+        bounds = bounds ? [
+            Math.min(bounds[0], box[0]), Math.min(bounds[1], box[1]),
+            Math.max(bounds[2], box[2]), Math.max(bounds[3], box[3]),
+        ] : box;
+        if (trail.gpx) routes.push({ id, gpx: trail.gpx, updated: trail.updated,
+            bounds: box, diagonal: trail.bounding_box_diagonal });
     }
-    return { data, bounds };
+    return { data, bounds, routes };
 }
 
 export function fitDetail(map: TrailMap, bounds: Bounds) {
