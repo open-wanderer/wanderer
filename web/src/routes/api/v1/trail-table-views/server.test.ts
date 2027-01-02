@@ -52,6 +52,15 @@ it("reads private records with the current account and ignores caller filters", 
     expect(String(one.fetch.mock.calls[0][0])).toContain(`/records/${id}`);
 });
 
+it("rejects a stale page's create request before writing to the new account", async () => {
+    const { event, fetch } = fixture("POST", input);
+    event.request.headers.set("X-Expected-User", "bob");
+    expect((await POST(event)).status).toBe(412);
+    expect(fetch).not.toHaveBeenCalled();
+    event.request.headers.set("X-Expected-User", "alice");
+    expect((await POST(event)).status).toBe(201);
+});
+
 it("sends a trimmed name, full layout and user token to the transactional route", async () => {
     const { event, fetch } = fixture("POST", { ...input, name: " Alps " });
     expect((await POST(event)).status).toBe(201);

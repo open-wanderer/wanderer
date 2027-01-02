@@ -101,6 +101,15 @@ func (api viewAPI) expect(t *testing.T, token, method, path, body string, status
 	return result
 }
 
+func TestTrailTableViewsUnexpectedSaveFailure(t *testing.T) {
+	app := newRemoteRealSchemaApp(t)
+	_, token := viewUser(t, app, "alice")
+	app.OnRecordCreate(tableViews).BindFunc(func(*core.RecordEvent) error {
+		return fmt.Errorf("storage unavailable")
+	})
+	newViewAPI(t, app).expect(t, token, "POST", viewWrites, viewBody("Alps", 0), 500)
+}
+
 func TestTrailTableViewsPrivacyAndPersistence(t *testing.T) {
 	app := newRemoteRealSchemaApp(t)
 	api := newViewAPI(t, app)

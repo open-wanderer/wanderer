@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/router"
@@ -141,7 +142,11 @@ func writeTableView(e *core.RequestEvent) error {
 		view.Set("layout", input.layout)
 		view.Set("revision", input.revision+1)
 		if err := tx.Save(view); err != nil {
-			return apis.NewBadRequestError("Cannot save table view", err)
+			var invalid validation.Errors
+			if errors.As(err, &invalid) {
+				return apis.NewBadRequestError("Cannot save table view", err)
+			}
+			return apis.NewInternalServerError("Cannot save table view", err)
 		}
 		return nil
 	})

@@ -17,7 +17,7 @@ func createTrailTableViews(app core.App) error {
 	}
 	c := core.NewBaseCollection("trail_table_views")
 	// All writes go through the transactional routes.
-	c.ListRule = types.Pointer(`@request.auth.collectionName = "users" && user = @request.auth.id`)
+	c.ListRule = types.Pointer(`@request.auth.id != "" && @request.auth.collectionName = "users" && user = @request.auth.id`)
 	c.ViewRule = c.ListRule
 	c.Fields.Add(
 		&core.RelationField{Name: "user", CollectionId: users.Id, Required: true, MaxSelect: 1, CascadeDelete: true},

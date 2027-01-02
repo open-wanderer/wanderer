@@ -20,6 +20,11 @@ import type { RequestEvent } from "@sveltejs/kit";
  *   post:
  *     summary: Save a new private table view
  *     tags: [Trails]
+ *     parameters:
+ *       - in: header
+ *         name: X-Expected-User
+ *         description: Reject creation if the signed-in account has changed.
+ *         schema: {type: string}
  *     requestBody:
  *       required: true
  *       content:
@@ -33,6 +38,7 @@ import type { RequestEvent } from "@sveltejs/kit";
  *             schema: {$ref: '#/components/schemas/TrailTableView'}
  *       400: {description: Invalid input or duplicate name}
  *       401: {description: Unauthorized}
+ *       412: {description: Signed-in account changed}
  *       415: {description: JSON required}
  */
 export async function GET({ locals: { pb, user }, fetch }: RequestEvent) {
@@ -50,6 +56,10 @@ export async function GET({ locals: { pb, user }, fetch }: RequestEvent) {
 
 export async function POST({ locals: { pb, user }, request, fetch }: RequestEvent) {
     if (!user) return Response.json({ message: "Unauthorized" }, { status: 401 });
+    const expected = request.headers.get("X-Expected-User");
+    if (expected !== null && expected !== user.id) {
+        return Response.json({ message: "Account changed" }, { status: 412 });
+    }
     if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
         return Response.json({ message: "JSON required" }, { status: 415 });
     }
