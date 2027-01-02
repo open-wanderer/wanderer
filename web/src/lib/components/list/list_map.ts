@@ -8,6 +8,7 @@ import type { GeoJSONSource, Map as TrailMap, MapMouseEvent } from "maplibre-gl"
 const source = "list-overview";
 const lines = "list-overview-lines";
 const markers = "list-overview-markers";
+const clusters = "list-overview-clusters";
 const highlighted = new WeakMap<TrailMap, string>();
 
 function valid([lon, lat]: number[]) {
@@ -97,7 +98,7 @@ export function fitDetail(map: TrailMap, bounds: Bounds) {
 
 export function overviewData(preview: ListMapPreview | undefined, limit: number, listOrder: string[]) {
     const trails = new Map<string, ListMapTrail>();
-    const data: FeatureCollection<LineString | Point, { id: string; color?: string }> = { type: "FeatureCollection", features: [] };
+    const data: FeatureCollection<LineString | Point, { id: string; color?: string; count?: number; expansionZoom?: number }> = { type: "FeatureCollection", features: [] };
     const omitted = new Set<string>();
     let drawn = 0;
     for (const trail of preview?.trails ?? []) {
@@ -121,7 +122,7 @@ export function overviewData(preview: ListMapPreview | undefined, limit: number,
     }
     // Shared trails can introduce later lists early. Allocate in card order
     // so appending a page never changes the colors of preceding results.
-    const mapped = new Set<string>();
+    const mapped = new Set(preview?.mappedListIds?.filter(id => !omitted.has(id)));
     for (const { listIds } of trails.values()) {
         for (const id of listIds) mapped.add(id);
     }
@@ -130,6 +131,10 @@ export function overviewData(preview: ListMapPreview | undefined, limit: number,
         const { listIds } = trails.get(feature.properties.id)!;
         feature.properties.color = colors.get(listIds[0]);
     }
+    preview?.clusters?.forEach(({ lon, lat, count, expansionZoom }, i) => {
+        data.features.push({ type: "Feature", properties: { id: `cluster-${i}`, count, expansionZoom },
+            geometry: { type: "Point", coordinates: [lon, lat] } });
+    });
     return { data, trails, colors, omittedLists: omitted.size > 0 || Boolean(preview?.omittedLists) };
 }
 
@@ -151,11 +156,26 @@ function renderPreview(map: TrailMap, data: FeatureCollection) {
         },
     });
     map.addLayer({
-        id: markers, type: "circle", source, filter: ["==", "$type", "Point"],
+        id: markers, type: "circle", source, filter: ["all", ["==", "$type", "Point"], ["!has", "count"]],
         paint: {
             "circle-radius": ["case", ["boolean", ["feature-state", "highlight"], false], 10, 6],
             "circle-color": ["get", "color"], "circle-stroke-width": 2, "circle-stroke-color": "white",
         },
+    });
+    map.addLayer({
+        id: clusters, type: "circle", source, filter: ["has", "count"],
+        paint: {
+            "circle-radius": ["step", ["get", "count"], 16, 100, 20, 1000, 25],
+            "circle-color": "#334155", "circle-stroke-width": 2, "circle-stroke-color": "white",
+        },
+    });
+    map.addLayer({
+        id: `${clusters}-count`, type: "symbol", source, filter: ["has", "count"],
+        layout: {
+            "text-field": ["to-string", ["get", "count"]], "text-size": 13,
+            "text-font": ["Noto Sans Regular"], "text-allow-overlap": true,
+        },
+        paint: { "text-color": "white" },
     });
     const id = highlighted.get(map);
     if (id) map.setFeatureState({ source, id }, { highlight: true });
@@ -214,4 +234,14 @@ export function hitLists(e: MapMouseEvent, trails: Map<string, ListMapTrail>) {
         for (const id of trails.get(trail)?.listIds ?? []) ids.add(id);
     }
     return ids;
+}
+
+export function expandCluster(e: MapMouseEvent) {
+    if (e.originalEvent.button !== 0 || !e.target.getLayer(clusters)) return false;
+    const [hit] = e.target.queryRenderedFeatures(e.point, { layers: [clusters] });
+    if (hit?.geometry.type !== "Point") return false;
+    const [lon, lat] = hit.geometry.coordinates;
+    const wrapped = lon + 360 * Math.round((e.lngLat.lng - lon) / 360);
+    e.target.easeTo({ center: [wrapped, lat], zoom: Math.max(e.target.getZoom(), hit.properties.expansionZoom) });
+    return true;
 }

@@ -6,12 +6,12 @@
     import LoadMoreButton from "#lib/components/base/load_more_button.svelte";
     import Modal from "#lib/components/base/modal.svelte";
     import {
-        detailData, fitDetail, highlightPreview, hitLists, hitTrails,
+        detailData, expandCluster, fitDetail, highlightPreview, hitLists, hitTrails,
         overviewData, watchPreview, watchTrailHover,
     } from "#lib/components/list/list_map.ts";
     import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
     import { ListTracks, prepareListRoute } from "#lib/components/list/list_tracks.ts";
-    import type { ListMapOverview } from "#lib/models/list_map.ts";
+    import { initialListFit, type ListMapOverview, type ListMapView } from "#lib/models/list_map.ts";
     import type { TrailSearchBounds } from "#lib/util/trail_search_util.ts";
     import ConfirmModal from "#lib/components/confirm_modal.svelte";
     import EmptyStateSearch from "#lib/components/empty_states/empty_state_search.svelte";
@@ -100,11 +100,17 @@
     let scrollTop = 0;
     let windowScroll = 0;
 
+    function previewView(): ListMapView {
+        if (!needsFit && overviewMap) return { zoom: overviewMap.getZoom() };
+        const container = document.getElementById("trail-map");
+        return { fit: [container?.clientWidth || 1, container?.clientHeight || 1] };
+    }
+
     async function loadPreview() {
         const { signal } = searchController;
         const revision = ++previewRevision;
         try {
-            const result = await lists_map_preview(filter, signal, viewport);
+            const result = await lists_map_preview(filter, signal, viewport, previewView());
             if (signal.aborted || revision !== previewRevision) return;
             if (viewport && (result.hits.length !== preview?.hits.length ||
                 result.hits.some((hit, i) => hit.id !== preview?.hits[i].id))) {
@@ -130,9 +136,13 @@
         };
         const key = [next.northEast.lat, next.northEast.lng, next.southWest.lat, next.southWest.lng]
             .map(n => n.toFixed(7)).join(",");
-        if (lastArea === key) return;
+        const level = Math.max(0, Math.floor(target.getZoom()));
+        if (initial || lastArea === key) {
+            lastArea = key;
+            if (preview?.clusterZoom !== undefined && preview.clusterZoom !== level) void loadPreview();
+            return;
+        }
         lastArea = key;
-        if (initial) return;
         needsFit = false;
         viewport = next;
         clearTimeout(scheduled);
@@ -166,7 +176,7 @@
             if (!needsFit || !target.getContainer().clientWidth || !target.getContainer().clientHeight) return;
             needsFit = false;
             target.fitBounds(bounds ?? [-180, -85, 180, 85],
-                { padding: 36, maxZoom: 14, animate: false }, { initialListFit: true });
+                { ...initialListFit, animate: false }, { initialListFit: true });
         };
         fit();
         if (needsFit) {
@@ -200,6 +210,7 @@
             if (trail) void selectTrail(trail);
             return;
         }
+        if (expandCluster(event)) return;
         const ids = hitLists(event, overview.trails);
         const matches = preview?.hits.filter(item => ids.has(item.id)) ?? [];
         if (matches.length === 1) void setCurrentList(matches[0]);
@@ -460,7 +471,7 @@
         camera = undefined;
 
         try {
-            const result = ranked ?? (viewport ? await lists_map_preview(filter, controller.signal, viewport) : undefined);
+            const result = ranked ?? (viewport ? await lists_map_preview(filter, controller.signal, viewport, previewView()) : undefined);
             if (controller.signal.aborted) return;
             const size = keepPages ? pageSize * pagination.page : pageSize;
             const response = await lists_search_page({ ...filter }, 1, size, fetcher, result?.hits.map(hit => hit.id));

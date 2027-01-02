@@ -1,5 +1,5 @@
 import { List, type ListFilter } from "#lib/models/list.ts";
-import type { ListMapOverview } from "#lib/models/list_map.ts";
+import type { ListMapOverview, ListMapView } from "#lib/models/list_map.ts";
 import type { TrailSearchBounds } from "#lib/util/trail_search_util.ts";
 import type { Trail } from "#lib/models/trail.ts";
 import { APIError } from "#lib/util/api_util.ts";
@@ -107,11 +107,12 @@ export async function lists_search_page(filter: ListFilter, page: number, size: 
         hits, totalHits: ids.length, incomplete: hits.length !== slice.length };
 }
 
-export async function lists_map_preview(filter: ListFilter, signal: AbortSignal, viewport?: TrailSearchBounds): Promise<ListMapOverview> {
+export async function lists_map_preview(filter: ListFilter, signal: AbortSignal, viewport?: TrailSearchBounds,
+    view?: ListMapView): Promise<ListMapOverview> {
     const response = await fetch("/api/v1/list/map-preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ q: filter.q, ...searchOptions(filter), viewport }),
+        body: JSON.stringify({ q: filter.q, ...searchOptions(filter), viewport, ...view }),
         signal,
     });
     if (!response.ok) throw new Error("List preview unavailable");

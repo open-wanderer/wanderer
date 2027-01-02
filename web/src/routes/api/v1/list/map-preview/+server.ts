@@ -1,4 +1,5 @@
 import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
+import { clusterMarkers, fitZoom } from "#lib/server/list_clusters.ts";
 import type { ListMapOverview, ListMapPreview, ListMapTrail } from "#lib/models/list_map.ts";
 import { Collection } from "#lib/util/api_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
@@ -12,6 +13,8 @@ const searchInput = z.object({
     filter: z.string(),
     sort: z.array(z.string().regex(/^(created|name):(asc|desc)$/)).max(1),
     viewport: z.custom<TrailSearchBounds>(isTrailSearchBounds).optional(),
+    zoom: z.number().min(-2).max(30).optional(),
+    fit: z.tuple([z.number().positive(), z.number().positive()]).optional(),
 });
 const input = z.union([z.object({ list_ids: z.array(id).max(30) }).strict(), searchInput.strict()]);
 type Candidates = {
@@ -145,7 +148,9 @@ async function overview({ locals, request }: RequestEvent, search: z.infer<typeo
     });
     const readable = hits.filter(hit => Object.hasOwn(projection.lists, hit.id));
     const data = await preview(locals.pb, readable.map(hit => hit.id), signal, projection);
-    return { ...data, hits: readable, bounds };
+    const zoom = search.zoom ?? (search.fit && fitZoom(bounds, search.fit));
+    const result = zoom === undefined ? data : clusterMarkers(data, zoom, viewport);
+    return { ...result, hits: readable, bounds };
 }
 
 /**
@@ -165,6 +170,8 @@ async function overview({ locals, request }: RequestEvent, search: z.infer<typeo
  *               - required: [q, filter, sort]
  *             properties:
  *               q: { type: string }
+ *               zoom: { type: number, minimum: -2, maximum: 30, description: Group remaining markers at this map zoom }
+ *               fit: { type: array, minItems: 2, maxItems: 2, items: { type: number }, description: Initial map width and height in CSS pixels if zoom is unknown }
  *               filter: { type: string }
  *               sort: { type: array, items: { type: string } }
  *               viewport:
@@ -187,6 +194,17 @@ async function overview({ locals, request }: RequestEvent, search: z.infer<typeo
  *               required: [trails, omittedLists]
  *               properties:
  *                 omittedLists: { type: boolean, description: One or more lists could not be mapped in full }
+ *                 clusterZoom: { type: integer, description: Zoom level used for marker clustering }
+ *                 mappedListIds: { type: array, items: { type: string }, description: Lists represented before marker aggregation }
+ *                 clusters:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       lat: { type: number }
+ *                       lon: { type: number }
+ *                       count: { type: integer }
+ *                       expansionZoom: { type: integer }
  *                 bounds: { type: array, nullable: true, description: "Initial west, south, east and north for search previews", items: { type: number } }
  *                 hits:
  *                   type: array

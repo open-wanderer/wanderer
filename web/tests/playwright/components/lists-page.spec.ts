@@ -63,6 +63,41 @@ for (const dev of [true, false]) {
             await expect.poll(count).toBeGreaterThan(0);
         });
 
+        test("expands clusters before selecting overlapping lists and keeps card colors", async ({ page }) => {
+            await page.emulateMedia({ reducedMotion: "reduce" });
+            await page.addInitScript(() => (window as any).realMap = true);
+            await mountListsPageFixture(page, bundle);
+            await page.evaluate(() => (window as any).fixture.previews[0].resolve({
+                bounds: [8, 47, 8, 47], trails: [], mappedListIds: ["initial-0", "initial-1"],
+                clusters: [{ lon: 8, lat: 47, count: 2, expansionZoom: 17 }], clusterZoom: 14,
+            }));
+            const count = (layer: string) => page.evaluate(layer => {
+                const m = (window as any).fixture.map;
+                return m.loaded() && m.getLayer(layer) ? m.queryRenderedFeatures(undefined, { layers: [layer] }).length : 0;
+            }, layer);
+            await expect.poll(() => count("list-overview-clusters")).toBeGreaterThan(0);
+            await expect.poll(() => count("list-overview-clusters-count")).toBeGreaterThan(0);
+            const color = () => page.locator(".list-list-item").first().evaluate(el => el.style.getPropertyValue("--list-color"));
+            const before = await color();
+            expect(before).toBeTruthy();
+            const canvas = page.locator("canvas.maplibregl-canvas");
+            await canvas.click();
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.previews[1]?.view.zoom)).toBeCloseTo(17);
+            expect(await page.evaluate(() => (window as any).fixture.opened)).toEqual([]);
+            await page.evaluate(() => (window as any).fixture.previews[1].resolve({
+                trails: [0, 1].map(i => ({ id: `t${i}`, lon: 8, lat: 47, listIds: [`initial-${i}`] })),
+            }));
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
+            await page.evaluate(() => {
+                const f = (window as any).fixture;
+                f.requests[0].resolve({ items: f.items, page: 1, totalPages: 1 });
+            });
+            await expect.poll(() => count("list-overview-markers")).toBeGreaterThan(0);
+            expect(await color()).toBe(before);
+            await canvas.click();
+            await expect(page.locator("#list-map-chooser")).toBeVisible();
+        });
+
         test("refines short routes after fitting the list, but never on the overview", async ({ page }) => {
             await page.addInitScript(() => {
                 (window as any).realMap = true;
