@@ -109,6 +109,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
                 created: '2026-03-01', date: '2026-04-04', author: 'tester',
                 expand: { author: id === 0 ? { ...actor, is_local: false, domain: 'remote.example' } : actor,
                     ...(id === 0 ? { searchLabels: { category: 'Hiking', subcategory: 'Winter', tags: ['Berg', 'See', 'Gipfel', 'Wald', 'Schnee'] } } : {}),
+                    ...(id === 15 ? { searchLabels: { tags: Array.from({ length: 80 }, (_, i) => `Tag ${i}`) } } : {}),
                     trail_share_via_trail: [15, 47].includes(id)
                     ? [{ permission: 'view', expand: { actor } }, { permission: 'edit', expand: { actor } }] : [] },
             }));
@@ -255,6 +256,35 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         }));
         await expect(page.locator('tbody tr')).toHaveCount(49);
         expect(await viewport.evaluate(el => el.scrollLeft)).toBe(90);
+    });
+
+    test('leaving a long tag popover keeps keyboard focus visible in both directions', async ({ page }) => {
+        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+        for (const name of ['Tags', 'Sichtbarkeit']) {
+            await page.locator('.column-menu').getByRole('checkbox', { name, exact: true }).check();
+        }
+        await page.keyboard.press('Escape');
+        const row = page.locator('tbody tr').nth(15);
+        const tags = row.getByRole('button', { name: /^Tags:/ });
+        const detail = row.locator('.detail:popover-open');
+        for (const reverse of [false, true]) {
+            await tags.press('Enter');
+            await expect(detail).toContainText('Tag 79');
+            if (!reverse) {
+                await page.keyboard.press('Tab');
+                // Firefox also tabs to the scrollable popover itself.
+                if (await detail.evaluate(el => el === document.activeElement)) await page.keyboard.press('Tab');
+                await expect(detail.getByRole('button')).toBeFocused();
+            }
+            await page.keyboard.press(reverse ? 'Shift+Tab' : 'Tab');
+            const target = reverse ? row.locator('input') : row.getByRole('button', { name: 'Geteilt' });
+            await expect(target).toBeFocused();
+            await expect(detail).toHaveCount(0);
+            await expect.poll(() => target.evaluate(el => {
+                const box = el.getBoundingClientRect();
+                return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+            })).toBe(true);
+        }
     });
 
     test('optional properties use loaded data, preserve zeroes and only sort by descent', async ({ page }) => {

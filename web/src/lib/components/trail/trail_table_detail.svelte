@@ -3,14 +3,23 @@
 
     let { label, values }: { label: string; values: string[] } = $props();
     const id = $props.id();
+    let detail: HTMLDivElement;
+
+    function closeOnFocusLeave(event: FocusEvent) {
+        const next = event.relatedTarget;
+        if (next instanceof Node && !detail.contains(next) && detail.matches(":popover-open")) {
+            detail.hidePopover();
+        }
+    }
 </script>
 
-<button type="button" class="summary" popovertarget={id} title={values.join(", ")}
+<button type="button" class="summary" popovertarget={id} title={values.join(", ")} onfocusout={closeOnFocusLeave}
     aria-label={`${label}: ${values.join(", ")}`}>
     <span class="truncate">{values.slice(0, 2).join(", ")}</span>
     {#if values.length > 2}<span class="shrink-0">+{values.length - 2}</span>{/if}
 </button>
-<div popover="auto" {id} class="detail bg-menu-background text-content border border-input-border rounded-xl shadow-lg">
+<div popover="auto" {id} bind:this={detail} onfocusout={closeOnFocusLeave}
+    class="detail bg-menu-background text-content border border-input-border rounded-xl shadow-lg">
     <div class="flex items-center justify-between gap-4 mb-2 font-medium">
         {label}
         <button type="button" class="btn-icon" aria-label={$_("close")} popovertarget={id} popovertargetaction="hide">
