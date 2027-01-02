@@ -774,9 +774,12 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         const trigger = page.locator('.trail-share-info button').first();
         await trigger.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'end' }));
         await trigger.focus();
+        // Let the table finish revealing the focused button before scrolling it away.
+        await page.evaluate(() => new Promise(requestAnimationFrame));
         await expect(trigger).toBeInViewport();
         await expect(page.locator('ul:popover-open')).toBeVisible();
         await page.locator('.viewport').evaluate(el => el.scrollLeft = 0);
+        await expect(trigger).not.toBeInViewport();
         await expect(page.locator('ul:popover-open')).toHaveCount(0);
     });
 
