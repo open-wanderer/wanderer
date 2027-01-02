@@ -251,6 +251,7 @@
                         class="relative text-left text-sm font-medium {pageScroll ? 'resizable' : ''} {getColumnWidth(
                             column.value,
                         )}"
+                        aria-label={pageScroll ? column.text : undefined}
                     >
                         {#if sortable}
                             <button type="button" disabled={!onsort} onclick={() => onsort?.(column.value)}
