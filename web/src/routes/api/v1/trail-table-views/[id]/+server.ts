@@ -1,4 +1,4 @@
-import { replaceView, revision, viewId, type TrailTableView } from "#lib/models/api/trail_table_view_schema.ts";
+import { replaceView, revisionQuery, viewId, type TrailTableView } from "#lib/models/api/trail_table_view_schema.ts";
 import { handleError } from "#lib/util/api_util.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 
@@ -6,7 +6,7 @@ import type { RequestEvent } from "@sveltejs/kit";
  * @swagger
  * /api/v1/trail-table-views/{id}:
  *   parameters:
- *     - {in: path, name: id, required: true, schema: {type: string}}
+ *     - {in: path, name: id, required: true, schema: {type: string, pattern: '^[a-z0-9]{15}$'}}
  *   get:
  *     summary: Read a private table view
  *     tags: [Trails]
@@ -16,6 +16,7 @@ import type { RequestEvent } from "@sveltejs/kit";
  *         content:
  *           application/json:
  *             schema: {$ref: '#/components/schemas/TrailTableView'}
+ *       400: {description: Invalid view ID}
  *       401: {description: Unauthorized}
  *       404: {description: View not found}
  *   put:
@@ -44,7 +45,7 @@ import type { RequestEvent } from "@sveltejs/kit";
  *       - {in: query, name: revision, required: true, schema: {type: integer, minimum: 1}}
  *     responses:
  *       204: {description: Deleted}
- *       400: {description: Invalid revision}
+ *       400: {description: Invalid view ID or revision}
  *       401: {description: Unauthorized}
  *       404: {description: View not found}
  *       409: {description: Stale revision}
@@ -82,7 +83,7 @@ export async function DELETE({ locals: { pb, user }, params, url, fetch }: Reque
     if (!user) return Response.json({ message: "Unauthorized" }, { status: 401 });
     try {
         const id = viewId.parse(params.id);
-        const expected = revision.parse(Number(url.searchParams.get("revision")));
+        const expected = revisionQuery.parse(url.searchParams.get("revision"));
         await pb.send(`/trail-table-views/${id}`, {
             method: "DELETE", query: { revision: expected }, fetch, requestKey: null,
         });

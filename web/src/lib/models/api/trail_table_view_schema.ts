@@ -12,6 +12,7 @@ const column = z.strictObject({
 
 export const viewId = z.string().regex(/^[a-z0-9]{15}$/);
 export const revision = z.int().positive();
+export const revisionQuery = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(revision);
 export const createView = z.strictObject({
     name: z.string().trim().refine(name => name.length > 0 && [...name].length <= 100),
     layout: z.strictObject({

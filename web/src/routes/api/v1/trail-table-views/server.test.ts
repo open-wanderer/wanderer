@@ -1,7 +1,8 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import PocketBase from "pocketbase";
 import { expect, it, vi } from "vitest";
-import { defaultLayout } from "#lib/models/trail_table.ts";
+import { readFileSync } from "node:fs";
+import { defaultLayout, trailColumns } from "#lib/models/trail_table.ts";
 import { GET as list, POST } from "./+server";
 import { GET, PUT, DELETE } from "./[id]/+server";
 
@@ -22,6 +23,11 @@ function fixture(method: string, body?: unknown, response = Response.json(view))
     } as unknown as RequestEvent;
     return { event, fetch };
 }
+
+it("matches the column bounds tested by PocketBase", () => {
+    const bounds = JSON.parse(readFileSync("../db/routes/testdata/trail_table_widths.json", "utf8"));
+    expect(Object.fromEntries(trailColumns.map(c => [c.id, [c.min, c.max]]))).toEqual(bounds);
+});
 
 it("requires a user on every route", async () => {
     const { event, fetch } = fixture("POST", input);
@@ -67,6 +73,14 @@ it("passes the revision on replacement and deletion and preserves conflicts", as
 });
 
 it("rejects malformed or out-of-scope data before contacting PocketBase", async () => {
+    const invalid = fixture("DELETE");
+    for (const value of ["0x1", "1.00000000000000001", "1e0", "0", "-1", "9007199254740992"]) {
+        invalid.event.url.searchParams.set("revision", value);
+        expect((await DELETE(invalid.event)).status).toBe(400);
+    }
+    invalid.event.params.id = "abc";
+    expect((await GET(invalid.event)).status).toBe(400);
+    expect(invalid.fetch).not.toHaveBeenCalled();
     const form = fixture("POST", input);
     form.event.request.headers.set("content-type", "text/plain");
     expect((await POST(form.event)).status).toBe(415);

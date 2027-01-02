@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -15,6 +16,22 @@ import (
 const viewRecords = "/api/collections/trail_table_views/records"
 const viewWrites = "/trail-table-views"
 const viewLayout = `{"version":1,"columns":[{"id":"name","visible":true,"width":280},{"id":"distance","visible":false}]}`
+
+func TestTrailTableViewsWidths(t *testing.T) {
+	raw, err := os.ReadFile("testdata/trail_table_widths.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bounds map[string][2]float64
+	if err := json.Unmarshal(raw, &bounds); err != nil || len(bounds) != len(tableWidths) {
+		t.Fatalf("unexpected column set: %v, %v", bounds, err)
+	}
+	for id, width := range tableWidths {
+		if bounds[id] != [2]float64{width.min, width.max} {
+			t.Errorf("unexpected limits for %s: %v", id, width)
+		}
+	}
+}
 
 func viewBody(name string, isDefault bool, revision int) string {
 	extra := ""
@@ -101,7 +118,18 @@ func TestTrailTableViewsPrivacyAndPersistence(t *testing.T) {
 	if updated["revision"] != float64(2) || updated["is_default"] != false {
 		t.Fatal("clearing the default must advance the revision")
 	}
-	api.expect(t, b, "POST", viewWrites, body, 200)
+	other := api.expect(t, b, "POST", viewWrites, body, 200)
+	api.expect(t, a, "POST", viewWrites, viewBody("Summer", true, 0), 200)
+	api.expect(t, a, "POST", viewWrites, viewBody("Autumn", true, 0), 200)
+	defaults, err := app.FindRecordsByFilter(tableViews, "is_default = true", "", 0, 0)
+	if err != nil || len(defaults) != 2 {
+		t.Fatalf("defaults: %v, %v", defaults, err)
+	}
+	for _, d := range defaults {
+		if d.Id != other["id"] && (d.GetString("name") != "Autumn" || d.GetString("user") != alice.Id) {
+			t.Fatalf("unexpected default: %s", d.Id)
+		}
+	}
 	for _, token := range []string{"", b} {
 		list := api.expect(t, token, "GET", viewRecords, "", 200)
 		items := list["items"].([]any)
