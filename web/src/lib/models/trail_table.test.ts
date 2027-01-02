@@ -65,9 +65,9 @@ it("keeps the first known occurrence, pins name and appends missing defaults", (
     expect(normalizeLayout({ version: 1, columns: [] })).toEqual(defaultLayout());
 });
 
-it("adds ten opt-in properties to old layouts and only allows sorting by descent among them", () => {
+it("adds eight opt-in properties to old layouts and only allows sorting by descent among them", () => {
     const layout = normalizeLayout({ version: 1, columns: defaultLayout().slice(0, 8) });
-    expect(layout).toHaveLength(18);
+    expect(layout).toHaveLength(16);
     expect(layout.slice(8).every(entry => !entry.visible)).toBe(true);
     const custom = normalizeLayout({ version: 1, columns: [{ id: "tags", visible: "false" }, { id: "location", visible: true }] });
     expect(visibleColumns(custom).map(c => c.id)).not.toContain("tags");

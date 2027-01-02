@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onDestroy, tick } from "svelte";
     import { _ } from "svelte-i18n";
-    import { defaultLayout, timeHint, trailColumns, type TableLayout } from "#lib/models/trail_table.ts";
+    import { defaultLayout, trailColumns, type TableLayout } from "#lib/models/trail_table.ts";
 
     let { layout, onchange, canFit, fit, resetWidths }: {
         layout: TableLayout;
@@ -12,7 +12,6 @@
     } = $props();
 
     let list: HTMLOListElement;
-    const id = $props.id();
     let drag = $state<{ pointer: number; from: number; to: number; y: number; panel: HTMLElement }>();
     let frame: number | undefined;
     let expanded = $state<string>();
@@ -96,7 +95,6 @@
     <ol bind:this={list}>
         {#each layout as item, index (item.id)}
             {const label = $derived($_(trailColumns.find(column => column.id === item.id)!.label))}
-            {const hint = $derived(timeHint(item.id))}
             <li class={{
                 dragging: drag?.from === index,
                 before: drag?.to === index && drag.from > index,
@@ -118,11 +116,8 @@
                 {/if}
                 <label>
                     <input type="checkbox" class="accent-primary" checked={item.visible} disabled={!index}
-                        aria-label={label} aria-describedby={hint ? `${id}-${hint}` : undefined}
                         onchange={() => onchange(layout.map(entry => entry === item ? { ...entry, visible: !entry.visible } : entry))} />
-                    <span>{label}
-                        {#if hint}<small class="block opacity-75" id={`${id}-${hint}`}>{$_(hint)}</small>{/if}
-                    </span>
+                    {label}
                 </label>
                 {#if index && expanded === item.id}
                     {#each [-1, 1] as step}

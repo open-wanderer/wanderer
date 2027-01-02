@@ -21,8 +21,6 @@ export const trailColumns = [
     { id: "tags", label: "tags", width: 210, min: 108, max: 480, visible: false, sortable: false },
     { id: "completed", label: "completed", width: 168, min: 88, max: 400, visible: false, sortable: false },
     { id: "visibility", label: "visibilty", width: 128, min: 80, max: 400, visible: false, sortable: false },
-    { id: "moving_duration", label: "table-moving-time", width: 166, min: 108, max: 400, visible: false, sortable: false },
-    { id: "elapsed_duration", label: "table-elapsed-time", width: 146, min: 108, max: 400, visible: false, sortable: false },
 ] as const satisfies readonly ColumnDefinition[];
 
 export const defaultColumns = trailColumns.filter(column => column.visible);
@@ -32,12 +30,6 @@ export type ColumnId = TrailColumn["id"];
 export type ColumnWidths = Partial<Record<ColumnId, number>>;
 export type TableLayout = { id: ColumnId; visible: boolean; width?: number }[];
 export const selectionWidth = 48;
-
-export function timeHint(id: ColumnId) {
-    if (id === "duration") return "table-duration-hint";
-    if (id === "moving_duration") return "table-moving-hint";
-    if (id === "elapsed_duration") return "table-elapsed-hint";
-}
 
 export function defaultLayout(): TableLayout {
     return trailColumns.map(({ id, visible }) => ({ id, visible }));

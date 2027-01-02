@@ -261,13 +261,13 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await page.setViewportSize({ width: 1280, height: 700 });
         await page.getByRole('button', { name: 'Spalten', exact: true }).click();
         const optional = page.locator('.column-menu li:nth-child(n+9) input');
-        await expect(optional).toHaveCount(10);
+        await expect(optional).toHaveCount(8);
         for (const checkbox of await optional.all()) {
             await expect(checkbox).not.toBeChecked();
             await checkbox.check();
         }
         await page.keyboard.press('Escape');
-        await expect(page.locator('th')).toHaveCount(19);
+        await expect(page.locator('th')).toHaveCount(17);
         await expect(page.locator('th:nth-child(n+10) button')).toHaveCount(1);
         const row = page.locator('tbody tr').first();
         const cells = row.locator('td');
@@ -280,11 +280,8 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect(cells.nth(14).getByRole('button')).toContainText('+3');
         await expect(cells.nth(15)).toHaveText('Abgeschlossen');
         await expect(cells.nth(16).getByRole('img')).toHaveAccessibleName('Öffentlich');
-        await expect(cells.nth(17)).toHaveText('01h 01m');
-        await expect(cells.nth(18)).toHaveText('03h 25m');
         const second = page.locator('tbody tr').nth(1).locator('td');
-        for (const index of [9, 10, 11, 12, 14, 17]) await expect(second.nth(index)).toHaveText('–');
-        await expect(second.nth(18)).toHaveText('00h 00m');
+        for (const index of [9, 10, 11, 12, 14]) await expect(second.nth(index)).toHaveText('–');
         await expect(second.nth(3)).toHaveText('00h 00m');
         await expect(second.nth(15)).toHaveText('Nicht abgeschlossen');
         await expect(second.nth(16).getByRole('img')).toHaveAccessibleName('Privat');
@@ -411,7 +408,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect(stored[1].id).toBe('created');
         expect(stored[1].width).toBeLessThan(270);
         expect(stored[2]).toEqual({ id: 'distance', visible: false, width: 195 });
-        expect(stored).toHaveLength(18);
+        expect(stored).toHaveLength(16);
         expect(stored.slice(8).every((item: any) => !item.visible)).toBe(true);
         await expect(page.locator('tbody td').nth(2)).toHaveCSS('width', `${stored[1].width}px`);
     });

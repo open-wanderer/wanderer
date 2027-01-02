@@ -15,7 +15,7 @@
     import TrailTableScroll from "./trail_table_scroll.svelte";
     import TrailColumnResize from "./trail_column_resize.svelte";
     import {
-        clampWidth, renderedWidths, selectionWidth, timeHint, trailColumns, defaultColumns,
+        clampWidth, renderedWidths, selectionWidth, trailColumns, defaultColumns,
         type ColumnId, type ColumnWidths, type TrailColumn,
     } from "#lib/models/trail_table.ts";
 
@@ -82,8 +82,6 @@
         switch (id) {
             case "distance": return formatDistance(trail.distance ?? undefined);
             case "duration": return formatTimeHHMM(trailDisplayDuration(trail));
-            case "moving_duration": return (trail.moving_duration ?? 0) > 0 ? formatTimeHHMM(trail.moving_duration) : "";
-            case "elapsed_duration": return formatTimeHHMM(trail.duration);
             case "difficulty": return trail.difficulty ? $_(trail.difficulty) : "";
             case "elevation_gain":
             case "elevation_loss": return formatElevation(trail[id] ?? undefined);
@@ -248,7 +246,6 @@
                 </th>
                 {#each tableHeader as column, index (column.value)}
                     {const sortable = $derived(!pageScroll || columns[index].sortable)}
-                    {const hint = $derived(pageScroll && timeHint(columns[index].id))}
                     <th
                         aria-sort={sortable && filter?.sort === column.value ? (filter?.sortOrder === "-" ? "descending" : "ascending") : undefined}
                         class="relative text-left text-sm font-medium {pageScroll ? 'resizable' : ''} {getColumnWidth(
@@ -258,7 +255,7 @@
                         {#if sortable}
                             <button type="button" disabled={!onsort} onclick={() => onsort?.(column.value)}
                                 class="flex items-center gap-1 whitespace-nowrap w-full p-4"
-                                title={hint ? $_(hint) : column.text} aria-label={column.text}>
+                                title={column.text} aria-label={column.text}>
                                 {#if column.value === "elevation_gain" || column.value === "elevation_loss"}
                                     <i class="fa {column.value === 'elevation_gain' ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down'} text-base"
                                         aria-hidden="true"></i>
@@ -271,7 +268,7 @@
                                 {/if}
                             </button>
                         {:else}
-                            <span class="static-label block truncate p-4" title={hint ? $_(hint) : column.text}>{column.text}</span>
+                            <span class="static-label block truncate p-4" title={column.text}>{column.text}</span>
                         {/if}
                         {#if pageScroll && onwidths}
                             <TrailColumnResize column={columns[index]} width={sizes[index]}
