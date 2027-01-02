@@ -68,11 +68,14 @@
                 frame = requestAnimationFrame(checkVisibility);
             });
         }
+        const viewport = menu.closest(".viewport");
+        viewport?.addEventListener("scroll", followTrigger);
         window.addEventListener("scroll", followTrigger);
         window.addEventListener("resize", followTrigger);
         window.addEventListener("keydown", escape);
         return () => {
             if (frame !== undefined) cancelAnimationFrame(frame);
+            viewport?.removeEventListener("scroll", followTrigger);
             window.removeEventListener("scroll", followTrigger);
             window.removeEventListener("resize", followTrigger);
             window.removeEventListener("keydown", escape);

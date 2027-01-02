@@ -258,6 +258,19 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect(await viewport.evaluate(el => el.scrollLeft)).toBe(90);
     });
 
+    test('scrolling the visibility column away dismisses its share information', async ({ page }) => {
+        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+        await page.locator('.column-menu').getByRole('checkbox', { name: 'Sichtbarkeit' }).check();
+        await page.keyboard.press('Escape');
+        const trigger = page.locator('.trail-share-info button').first();
+        await trigger.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'end' }));
+        await trigger.focus();
+        await expect(trigger).toBeInViewport();
+        await expect(page.locator('ul:popover-open')).toBeVisible();
+        await page.locator('.viewport').evaluate(el => el.scrollLeft = 0);
+        await expect(page.locator('ul:popover-open')).toHaveCount(0);
+    });
+
     test('leaving a long tag popover keeps keyboard focus visible in both directions', async ({ page }) => {
         await page.getByRole('button', { name: 'Spalten', exact: true }).click();
         for (const name of ['Tags', 'Sichtbarkeit']) {

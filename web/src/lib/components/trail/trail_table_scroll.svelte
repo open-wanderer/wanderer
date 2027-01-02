@@ -188,6 +188,7 @@
         background: inherit;
     }
     .viewport :global(tr > :nth-child(2)) { left: var(--selection-width); }
+    .viewport :global(td:nth-child(n+3) button) { scroll-margin-left: var(--pinned-width); }
     .viewport :global(tr > td:nth-child(n+3)) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .left :global(tr > :nth-child(2)) { box-shadow: 6px 0 7px -5px rgb(0 0 0 / 35%); }
     .right::after {
