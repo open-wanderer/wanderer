@@ -15,7 +15,10 @@ export class TableViews {
     switchInterrupted = $state(false);
     private retrySelection?: { id: string; before: TableLayout };
     private listComplete = false;
-    dirty = $derived(!!this.active && JSON.stringify(this.layout) !== JSON.stringify(normalizeLayout(this.active.layout)));
+    canSaveAs = $derived(JSON.stringify(this.layout) !== JSON.stringify(
+        this.active ? normalizeLayout(this.active.layout) : defaultLayout(),
+    ));
+    dirty = $derived(!!this.active && this.canSaveAs);
     private local = defaultLayout();
     private started = false;
     private controller = new AbortController();

@@ -24,6 +24,20 @@ async function open() {
     return state;
 }
 
+it("offers save as for local customizations or changes to a named view", async () => {
+    const state = await open();
+    expect(state.canSaveAs).toBe(false);
+    state.change(layout(320));
+    expect(state.canSaveAs).toBe(true);
+    state.change(layout(310));
+    expect(state.canSaveAs).toBe(false);
+    await state.select("");
+    expect(state.canSaveAs).toBe(true);
+    expect(state.dirty).toBe(false);
+    state.change(defaultLayout());
+    expect(state.canSaveAs).toBe(false);
+});
+
 it("keeps drafts in memory and remembers an explicit unnamed selection over the default", async () => {
     const state = await open();
     expect(state.layout).toEqual(layout(310));
