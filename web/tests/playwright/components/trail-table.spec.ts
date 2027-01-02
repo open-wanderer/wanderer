@@ -391,9 +391,18 @@ test('a missing switch target keeps the active draft and a deleted active view o
 test('a failed POST with full browser storage preserves the layout for a retry', async ({ page }) => {
     const app = await buildTrailsPageFixture(false, true);
     let attempts = 0;
-    await page.route('**/api/v1/trail-table-views**', route => {
+    const other = await page.context().newPage();
+    await other.route('http://trails-page.test/**', route => route.fulfill({ contentType: 'text/html', body: '<body></body>' }));
+    await other.goto('http://trails-page.test/');
+    await page.bringToFront();
+    await page.route('**/api/v1/trail-table-views**', async route => {
         if (route.request().method() === 'GET') return route.fulfill({ json: [] });
-        if (++attempts === 1) return route.fulfill({ status: 503 });
+        if (++attempts === 1) {
+            await other.evaluate(() => localStorage.setItem('trailTableLayout:user:alice', JSON.stringify({
+                version: 1, columns: [{ id: 'duration', visible: false }],
+            })));
+            return route.fulfill({ status: 503 });
+        }
         return route.fulfill({ json: { ...route.request().postDataJSON(), user: 'alice', id: 'A', revision: 1 } });
     });
     await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
@@ -409,11 +418,15 @@ test('a failed POST with full browser storage preserves the layout for a retry',
     await menu.getByRole('textbox').fill('Alpen');
     const save = menu.getByRole('button', { name: 'Speichern', exact: true });
     await save.click();
-    await expect(menu.getByRole('alert')).toBeVisible();
+    await expect(menu.getByRole('alert')).toContainText('anderen Tab');
     await expect(distance).not.toBeChecked();
     await save.click();
     await expect(menu.getByRole('combobox')).toHaveValue('A');
     await expect(distance).not.toBeChecked();
+    await menu.getByRole('combobox').selectOption('');
+    await expect(distance).toBeChecked();
+    await expect(menu.getByRole('checkbox', { name: 'Dauer', exact: true })).not.toBeChecked();
+    await other.close();
 });
 
 test('a failed creation keeps an in-flight draft separate from another tab’s newer layout', async ({ page }) => {

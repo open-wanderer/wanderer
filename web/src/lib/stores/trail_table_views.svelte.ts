@@ -31,6 +31,7 @@ export class TableViews {
     ));
     dirty = $derived(this.detached || (!!this.active && this.canSaveAs));
     private local = defaultLayout();
+    private localWriteFailed = false;
     private started = false;
     private controller = new AbortController();
     private readonly key: string;
@@ -50,8 +51,22 @@ export class TableViews {
 
     syncLocal(event: StorageEvent) {
         if (this.stale || event.key !== this.key || event.storageArea !== localStorage) return;
+        this.receiveLocal(this.localWriteFailed);
+    }
+
+    private receiveLocal(keepDraft: boolean) {
         this.local = readLayout(this.key);
-        if (!this.active && !this.creating && !this.localDraft) this.layout = this.local;
+        this.localWriteFailed = false;
+        if (this.creating || this.active || this.localDraft) return;
+        if (keepDraft && this.user) {
+            this.localDraft = true;
+            this.problem = "local";
+        } else this.layout = this.local;
+    }
+
+    private persistLocal() {
+        this.local = this.layout;
+        this.localWriteFailed = !saveLayout(this.key, this.layout);
     }
 
     start() {
@@ -65,8 +80,7 @@ export class TableViews {
         this.switchInterrupted = false;
         this.layout = layout;
         if (!this.active && !this.creating && !this.localDraft && !this.stale) {
-            this.local = layout;
-            saveLayout(this.key, layout);
+            this.persistLocal();
             this.remember("");
         }
     }
@@ -184,6 +198,7 @@ export class TableViews {
         // Edits during creation belong to the new draft, unless creation fails.
         this.creating = true;
         const before = this.edits;
+        const unsavedBefore = this.localWriteFailed;
         // A previous quota failure can leave memory ahead of localStorage.
         // Compare persisted snapshots only, never persisted vs. displayed state.
         const storedBefore = storedValue(this.key);
@@ -195,15 +210,9 @@ export class TableViews {
                 // The storage event may still be queued when the POST settles.
                 const storedAfter = storedValue(this.key);
                 if (storedAfter !== undefined && storedAfter !== storedBefore) {
-                    this.local = readLayout(this.key);
-                    if (this.edits === before) this.layout = this.local;
-                    else {
-                        this.localDraft = true;
-                        this.problem = "local";
-                    }
+                    this.receiveLocal(unsavedBefore || this.edits !== before);
                 } else if (this.edits !== before) {
-                    this.local = this.layout;
-                    saveLayout(this.key, this.layout);
+                    this.persistLocal();
                 }
             }
         }

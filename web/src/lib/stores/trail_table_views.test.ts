@@ -216,6 +216,32 @@ it("keeps in-memory changes when browser storage and then view creation fail", a
     expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).layout.columns).toEqual(layout(350));
 });
 
+it.each(["before", "during", "queued"])("protects a quota-blocked edit from another tab (%s POST)", async timing => {
+    const state = await open();
+    await state.select("");
+    const key = layoutKey("a");
+    const write = localStorage.setItem;
+    localStorage.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };
+    state.change(layout(350));
+    localStorage.setItem = write;
+    const sync = () => state.syncLocal({ key, storageArea: localStorage } as StorageEvent);
+    if (timing === "before") {
+        saveLayout(key, layout(440));
+        sync();
+    }
+    send.mockRejectedValueOnce(Error());
+    const pending = state.create("Alps");
+    if (timing !== "before") saveLayout(key, layout(440));
+    if (timing === "during") sync();
+    expect(await pending).toBe(false);
+    if (timing === "queued") sync();
+    expect(state.layout).toEqual(layout(350));
+    expect(state.detached).toBe(true);
+    expect(readLayout(key)).toEqual(layout(440));
+    await state.select("");
+    expect(state.layout).toEqual(layout(440));
+});
+
 it.each([401, 412])("stops persisting changes after an account error (%s)", async status => {
     const state = new TableViews("a", send);
     send.mockResolvedValueOnce(new Response(null, { status }));

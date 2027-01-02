@@ -92,5 +92,6 @@ export function readLayout(key: string): TableLayout {
 export function saveLayout(key: string, columns: TableLayout) {
     try {
         localStorage.setItem(key, JSON.stringify({ version: 1, columns }));
-    } catch { /* The in-memory layout is still usable. */ }
+        return true;
+    } catch { return false; }
 }
