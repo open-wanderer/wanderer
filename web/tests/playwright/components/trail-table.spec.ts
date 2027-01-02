@@ -85,6 +85,7 @@ test('compact tables used by profile and map keep their narrow layout', async ({
     await page.setViewportSize({ width: 390, height: 700 });
     await mountTrailResultControlsFixture(page, bundle, { display: 'table', items: 10, realTable: true });
     await expect(page.locator('.frame')).toHaveCount(0);
+    await expect(page.locator('.fa-table-columns')).toHaveCount(0);
     await expect(page.locator('th:visible')).toHaveCount(7);
     await expect(page.locator('tbody tr:first-child td:visible')).toHaveCount(7);
 });
@@ -216,6 +217,17 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
 
     test.describe('touch selection', () => {
         test.use({ hasTouch: true });
+        test('a tap on the grip offers single-tap moves', async ({ page }) => {
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            const grips = page.locator('.column-menu .grip');
+            await grips.first().tap();
+            const row = page.locator('li:has(.grip[aria-expanded=true])');
+            await row.locator('button:has(.fa-arrow-down)').tap();
+            await expect(grips.nth(1)).toHaveAccessibleName(/^Distanz:/);
+            await expect(page.locator('.column-menu [role=status]')).toHaveText(/^Distanz: 3 \//);
+            await row.locator('button:has(.fa-arrow-up)').tap();
+            await expect(grips.first()).toHaveAccessibleName(/^Distanz:/);
+        });
         test('frozen cells stay opaque after tapping a checkbox', async ({ page }) => {
             await page.evaluate(() => document.documentElement.classList.add('light'));
             await page.locator('.viewport').evaluate(el => el.scrollLeft = 150);
@@ -237,6 +249,111 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         }));
         await expect(page.locator('tbody tr')).toHaveCount(49);
         expect(await viewport.evaluate(el => el.scrollLeft)).toBe(90);
+    });
+
+    test('keyboard column changes preserve selection, hidden widths and active sorting', async ({ page }) => {
+        const trigger = page.getByRole('button', { name: 'Spalten', exact: true });
+        const panel = page.getByRole('group', { name: 'Spalten' });
+        const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+        const row = page.locator('tbody tr').first();
+        const original = await row.locator('td').allTextContents();
+        await distance.press('ArrowRight');
+        await row.locator('input').check();
+        await trigger.press('ArrowDown');
+        await expect(panel.getByLabel('Distanz', { exact: true })).toBeFocused();
+        await expect(panel.getByLabel('Name', { exact: true })).toBeDisabled();
+        const handle = panel.getByRole('button', { name: /^Distanz:/ });
+        await handle.press('ArrowDown');
+        await expect(handle).toBeFocused();
+        await handle.press('ArrowUp');
+        await expect(page.locator('th').nth(2)).toHaveText('Distanz');
+        await handle.press('ArrowDown');
+        await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+        await expect(row.locator('td').nth(2)).toHaveText(original[3]);
+        await expect(row.locator('td').nth(3)).toHaveText(original[2]);
+        await panel.getByLabel('Distanz', { exact: true }).press('Space');
+        await panel.getByText('Erstellungsdatum', { exact: true }).click();
+        await expect(page.locator('th')).toHaveCount(7);
+        await expect(page.locator('th[aria-sort]')).toHaveCount(0);
+        await expect(row.locator('input')).toBeChecked();
+        await panel.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' }).press('Enter');
+        await expect(panel).toBeVisible();
+        await page.getByRole('button', { name: /^Sortieren:/ }).click();
+        await expect(panel).toBeHidden();
+        await expect(page.getByRole('radio', { name: 'Erstellungsdatum' })).toBeChecked();
+        await page.keyboard.press('Escape');
+        await trigger.click();
+        await panel.getByText('Distanz', { exact: true }).click();
+        await expect(distance).toHaveAttribute('aria-valuenow', '138');
+        await expect(page.locator('th').nth(3)).toHaveText('Distanz');
+        await expect(page.locator('th')).toHaveCount(8);
+        await panel.getByText('Erstellungsdatum', { exact: true }).click();
+        await handle.press('ArrowUp');
+        await expect(panel).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(trigger).toBeFocused();
+        await expect(page.locator('th')).toHaveCount(9);
+        await expect(page.locator('th').nth(2)).toHaveText('Distanz');
+        expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
+    });
+
+    test('drag order and visibility survive view changes and reload including placeholders', async ({ page }) => {
+        const trigger = page.getByRole('button', { name: 'Spalten', exact: true });
+        await trigger.click();
+        const panel = page.getByRole('group', { name: 'Spalten' });
+        const grips = panel.locator('.grip');
+        await grips.nth(1).dragTo(grips.first());
+        await panel.getByText('Schwierigkeit', { exact: true }).click();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+        await expect(page.locator('th')).toHaveCount(8);
+        const view = page.getByRole('button', { name: /^Ansicht:/ });
+        await view.click();
+        await page.getByRole('radio', { name: /Liste/ }).check();
+        await expect(trigger).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await view.click();
+        await page.getByRole('radio', { name: 'Tabelle', exact: true }).check();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+        await expect(page.locator('th')).toHaveCount(8);
+        await page.reload();
+        await page.addScriptTag({ content: app });
+        await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+        await expect(page.locator('tbody tr:first-child td')).toHaveCount(8);
+        await page.evaluate(() => (window as any).fixture.requests[0].resolve({
+            items: [{ id: 'later', name: 'Tour', duration: 12345 }], page: 1, totalPages: 1,
+        }));
+        await expect(page.locator('tbody input')).toHaveCount(1);
+        await expect(page.locator('tbody td')).toHaveCount(8);
+        await expect(page.locator('tbody td').nth(2)).toHaveText('03h 25m');
+    });
+
+    test('repairs partial layouts and resizes the correct reordered column', async ({ page }) => {
+        await page.evaluate(() => localStorage.setItem('trailTableLayout:guest', JSON.stringify({
+            version: 1, columns: [
+                { id: 'created', width: 260 }, { id: 'unknown' }, { id: 'created', visible: false },
+                { id: 'distance', visible: false, width: 195 }, { id: 'name', visible: false },
+            ],
+        })));
+        await page.reload();
+        await page.addScriptTag({ content: app });
+        await page.evaluate(() => (window as any).fixture.requests[0].resolve({
+            items: [{ id: 'first', name: 'Tour', created: '2026-03-01' }], page: 1, totalPages: 1,
+        }));
+        await expect(page.locator('th')).toHaveCount(8);
+        await expect(page.locator('th').nth(1)).toHaveText('Name');
+        const handle = page.getByRole('separator').nth(1);
+        await expect(handle).toHaveAccessibleName('Erstellungsdatum: Breite');
+        await handle.press('ArrowRight');
+        await expect(handle).toHaveAttribute('aria-valuenow', '270');
+        await handle.press('Enter');
+        const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('trailTableLayout:guest')!).columns);
+        expect(stored[1].id).toBe('created');
+        expect(stored[1].width).toBeLessThan(270);
+        expect(stored[2]).toEqual({ id: 'distance', visible: false, width: 195 });
+        expect(stored).toHaveLength(8);
+        await expect(page.locator('tbody td').nth(2)).toHaveCSS('width', `${stored[1].width}px`);
     });
 
     test('the resize handle does not change the accessible column name', async ({ page }) => {
@@ -271,8 +388,9 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect((await widths())[2]).toBe(fit + 10);
         await distance.press('Enter');
         expect((await widths())[2]).toBe(fit);
-        await page.getByRole('separator', { name: 'Name: Breite' }).press('Enter');
-        await duration.press('Enter');
+        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+        await page.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' }).click();
+        await page.keyboard.press('Escape');
         const fitted = await widths();
         expect(fitted[1]).toBeGreaterThan(280);
         expect(fitted[3]).toBeLessThan(138);
@@ -291,6 +409,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
     test('restores a manual width after remount and clamps only the visible name on mobile', async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 700 });
         const name = page.getByRole('separator', { name: 'Name: Breite' });
+        await expect(name).toHaveAttribute('aria-valuenow', '280');
         await name.press('ArrowRight');
         await expect(name).toHaveAttribute('aria-valuenow', '290');
         await page.setViewportSize({ width: 390, height: 700 });
@@ -367,6 +486,24 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect(await page.locator('.viewport').evaluate(el => el.clientWidth === el.querySelector('table')!.offsetWidth)).toBe(true);
     });
 
+    test('hiding and restoring columns fills the viewport without saving the expanded name', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 700 });
+        const name = page.getByRole('separator', { name: 'Name: Breite' });
+        await expect(name).toHaveAttribute('aria-valuenow', '280');
+        await name.press('ArrowRight');
+        await expect(name).toHaveAttribute('aria-valuenow', '290');
+        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+        const options = page.getByRole('group', { name: 'Spalten' }).locator('input:enabled');
+        for (const option of await options.all()) await option.uncheck();
+        const available = await page.locator('.viewport').evaluate(el => el.clientWidth);
+        await expect(name).toHaveAttribute('aria-valuenow', String(available - 48));
+        await options.first().check();
+        await expect(name).toHaveAttribute('aria-valuenow', String(available - 48 - 128));
+        expect(await page.evaluate(() => JSON.parse(localStorage.getItem('trailTableLayout:guest')!).columns[0].width)).toBe(290);
+        for (const option of await options.all()) await option.check();
+        await expect(name).toHaveAttribute('aria-valuenow', '290');
+    });
+
     test('cancels a resize and synchronizes the scrollbar at the right edge', async ({ page }) => {
         const viewport = page.locator('.viewport');
         // Leave room to drag past the table edge without leaving the browser window.
@@ -436,6 +573,64 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
 
     test.describe('touch', () => {
         test.use({ hasTouch: true });
+        test('holding a column at the menu edge scrolls to the last row and back', async ({ page, browserName }) => {
+            test.skip(browserName !== 'chromium', 'Touch drag synthesis uses Chromium DevTools');
+            await page.setViewportSize({ width: 480, height: 260 });
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            const menu = page.locator('.column-menu');
+            const box = (await menu.boundingBox())!;
+            const handle = menu.getByRole('button', { name: /^Distanz:/ });
+            const client = await page.context().newCDPSession(page);
+            for (const down of [true, false]) {
+                await handle.scrollIntoViewIfNeeded();
+                const grip = (await handle.boundingBox())!;
+                const x = grip.x + grip.width / 2;
+                await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: grip.y + grip.height / 2 }] });
+                await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: box.y + (down ? box.height - 5 : 5) }] });
+                await expect(menu.locator(down ? 'li:last-child.after' : 'li:nth-child(2).before')).toBeInViewport({ ratio: .99 });
+                await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                await expect(page.locator('th').nth(down ? 8 : 2)).toHaveText('Distanz');
+            }
+        });
+
+        test('the inline columns button opens a menu with touch drag handles', async ({ page, browserName }) => {
+            test.skip(browserName !== 'chromium', 'Touch drag synthesis uses Chromium DevTools');
+            const trigger = page.getByRole('button', { name: 'Spalten', exact: true });
+            const heading = (await page.locator('.search-heading').boundingBox())!;
+            const icon = (await trigger.boundingBox())!;
+            expect(icon.y).toBeGreaterThanOrEqual(heading.y);
+            expect(icon.y + icon.height).toBeLessThanOrEqual(heading.y + heading.height);
+            expect(await trigger.innerText()).toBe('');
+            await trigger.tap();
+            const handles = page.locator('.column-menu .grip');
+            const first = (await handles.first().boundingBox())!;
+            const second = (await handles.nth(1).boundingBox())!;
+            const client = await page.context().newCDPSession(page);
+            const x = first.x + first.width / 2;
+            await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: first.y + 10 }] });
+            await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: second.y + 10 }] });
+            await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+            await expect(handles.first()).toBeVisible();
+        });
+
+        test('columns menu fits a small screen and can reduce the table to pinned cells', async ({ page }) => {
+            await page.setViewportSize({ width: 320, height: 480 });
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            const panel = page.getByRole('group', { name: 'Spalten' });
+            await expect(panel).toBeInViewport({ ratio: .99 });
+            await expect(panel.locator('.fa-arrow-up, .fa-arrow-down')).toHaveCount(0);
+            for (const checkbox of await panel.locator('input:enabled').all()) await checkbox.tap();
+            await expect(page.locator('th')).toHaveCount(2);
+            await expect(page.locator('tbody tr:first-child td')).toHaveCount(2);
+            await expect(page.getByRole('separator')).toHaveCount(1);
+            await panel.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' }).tap();
+            await expect(page.locator('th')).toHaveCount(2);
+            await expect(panel).toBeVisible();
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            await expect(panel).toBeHidden();
+        });
+
         test('the visible sort arrow belongs to the sort button, not the grip', async ({ page }) => {
             const arrow = page.locator('th[aria-sort] .fa-arrow-up');
             await arrow.evaluate(el => el.scrollIntoView({ inline: 'end', block: 'nearest' }));

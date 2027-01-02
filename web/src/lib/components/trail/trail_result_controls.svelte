@@ -21,6 +21,7 @@
         selectionActions?: Snippet;
         buttonsOnly?: boolean;
         actions?: Snippet;
+        columnOptions?: Snippet;
         afterView?: Snippet;
         showResultOptions?: boolean;
         viewActions?: Snippet<[{ close: () => void }]>;
@@ -29,17 +30,23 @@
         onsearchposition?: (position: SearchPosition) => void;
         onsearchexpansion?: (expansion: SearchExpansion) => void;
     }
-    let { sort, order = "+", sortOptions, display = "cards", displayOptions = [],
+    let { sort, order = "+", sortOptions, columnOptions, display = "cards", displayOptions = [],
         pageSize = 25, pageSizes = [], wide = false, onsort, ondisplay, onpagesize, onwidthtoggle, selectionActions, buttonsOnly = false, actions, afterView, showResultOptions = true, viewActions, searchPosition = "top", searchExpansion = "overlay", onsearchposition, onsearchexpansion }: Props = $props();
     const id = $props.id();
     let root: HTMLDivElement;
     let sortButton = $state<HTMLButtonElement>();
     let viewButton = $state<HTMLButtonElement>();
-    let open = $state<"sort" | "view" | null>(null);
+    let columnButton = $state<HTMLButtonElement>();
+    type Menu = "sort" | "view" | "columns";
+    let open = $state<Menu | null>(null);
+    function trigger(menu: Menu) {
+        return menu === "columns" ? columnButton : menu === "sort" ? sortButton : viewButton;
+    }
     const mobile = new MediaQuery("(width < 768px)", false);
     $effect(() => { if (!showResultOptions && mobile.current) open = null; });
     let above = $state(false);
     let maxHeight = $state(500);
+    let columnMenuWidth = $state(0);
 
     function measureInlineControls(node: HTMLDivElement, enabled: boolean) {
         let parent: HTMLElement | undefined;
@@ -86,9 +93,12 @@
 
     function positionMenu() {
         if (!open) return;
-        const button = open === "sort" ? sortButton : viewButton;
+        const button = trigger(open);
         if (!button) return;
         const bounds = button.getBoundingClientRect();
+        if (open === "columns") {
+            columnMenuWidth = (viewButton ?? button).getBoundingClientRect().right - 8;
+        }
         const viewport = window.visualViewport;
         const top = viewport?.offsetTop ?? 0;
         const below = top + (viewport?.height ?? window.innerHeight) - bounds.bottom - 12;
@@ -96,7 +106,7 @@
         above = below < 330 && over > below;
         maxHeight = Math.max(0, above ? over : below);
     }
-    async function toggle(menu: "sort" | "view", focusOption = false) {
+    async function toggle(menu: Menu, focusOption = false) {
         open = open === menu ? null : menu;
         positionMenu();
         if (open && focusOption) {
@@ -106,12 +116,12 @@
     }
     function focusSelectedOption() {
         const menu = root.querySelector(".result-menu");
-        (menu?.querySelector<HTMLInputElement>("input:checked") ?? menu?.querySelector<HTMLInputElement>("input"))?.focus();
+        (menu?.querySelector<HTMLInputElement>("input:enabled:checked") ?? menu?.querySelector<HTMLInputElement>("input:enabled"))?.focus();
     }
     function close(restoreFocus = false) {
         const previous = open;
         open = null;
-        if (restoreFocus) (previous === "sort" ? sortButton : viewButton)?.focus();
+        if (restoreFocus && previous) trigger(previous)?.focus();
     }
     function outside(event: PointerEvent) {
         if (open && event.target instanceof Node && !root.contains(event.target)) close();
@@ -122,9 +132,9 @@
     function keydown(event: KeyboardEvent) {
         if (!(event.target instanceof Node) || !root?.contains(event.target)) return;
         if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); close(true); }
-        else if (event.key === "ArrowDown" && (event.target === sortButton || event.target === viewButton)) {
+        else if (event.key === "ArrowDown" && (event.target === sortButton || event.target === viewButton || event.target === columnButton)) {
             event.preventDefault();
-            const menu = event.target === sortButton ? "sort" : "view";
+            const menu = event.target === columnButton ? "columns" : event.target === sortButton ? "sort" : "view";
             if (open !== menu) toggle(menu, true);
             else focusSelectedOption();
         }
@@ -139,6 +149,21 @@
     </div>
     <div class="result-buttons" use:measureInlineControls={buttonsOnly}>
         {#if actions}{@render actions()}{/if}
+        {#if columnOptions}
+            <div class="menu-anchor column-anchor">
+                <button type="button" class="btn-icon control-button" bind:this={columnButton}
+                    aria-label={$_("table-columns")} title={$_("table-columns")}
+                    aria-expanded={open === "columns"} aria-controls={`${id}-columns`} onclick={() => toggle("columns")}>
+                    <i class="fa fa-table-columns" aria-hidden="true"></i>
+                </button>
+                {#if open === "columns"}
+                    <div id={`${id}-columns`} class={["result-menu column-menu", { above, "scroll-columns": maxHeight >= 360 }]} role="group"
+                        aria-label={$_("table-columns")} style:max-height="{maxHeight}px" style:max-width="{columnMenuWidth}px">
+                        {@render columnOptions()}
+                    </div>
+                {/if}
+            </div>
+        {/if}
         {#if onsort && sort}
         <div class="menu-anchor">
             <button type="button" class="btn-icon control-button" bind:this={sortButton} aria-label={`${$_("sort")}: ${sortLabel()}`} title={`${$_("sort")}: ${sortLabel()}`} aria-expanded={open === "sort"} aria-controls={`${id}-sort`} onclick={() => toggle("sort")}>
@@ -228,6 +253,9 @@
     .buttons-only .control-copy, .buttons-only .chevron { display: none; }
     .buttons-only :global(.control-button) { border-radius: 50%; justify-content: center; padding: .5rem; width: 2.5rem; }
     .buttons-only .result-menu:not(.view-menu) { right: var(--result-sort-menu-offset, -3rem); }
+    .buttons-only .column-anchor { position: static; }
+    .buttons-only .result-menu.column-menu { right: 0; overscroll-behavior: contain; }
+    .column-menu.scroll-columns { display: flex; flex-direction: column; }
     .menu-anchor { position: relative; }
     button { cursor: pointer; font: inherit; }
     .result-controls :global(:where(.control-button)) { align-items: center; aspect-ratio: auto; border-radius: .5rem; display: inline-flex; height: auto; font-size: .8rem; gap: .55rem; min-height: 2.5rem; padding: .5rem .7rem; }
@@ -270,5 +298,9 @@
         .result-controls { gap: .5rem; }
         .result-buttons { gap: .15rem; }
         .result-menu:not(.view-menu) { right: var(--result-sort-menu-offset, -2.65rem); }
+    }
+    @media (max-width: 390px) {
+        .buttons-only .result-buttons:has(.column-anchor) { gap: .25rem; --result-sort-menu-offset: -2.25rem; }
+        .buttons-only .result-buttons:has(.column-anchor) .control-button { width: 2rem; }
     }
 </style>

@@ -14,14 +14,15 @@
     import TrailColumnResize from "./trail_column_resize.svelte";
     import {
         clampWidth, renderedWidths, selectionWidth, trailColumns,
-        type ColumnId, type ColumnWidths,
+        type ColumnId, type ColumnWidths, type TrailColumn,
     } from "#lib/models/trail_table.ts";
 
     interface Props {
         pageScroll?: boolean;
+        columns?: readonly TrailColumn[];
         widths?: ColumnWidths;
         onwidths?: (next: ColumnWidths) => void;
-        tableHeader: SelectItem[];
+        tableHeader?: SelectItem[];
         trails?: Trail[] | null;
         selection: Set<Trail> | undefined;
         filter?: TrailFilter | null;
@@ -34,9 +35,10 @@
 
     let {
         pageScroll = false,
+        columns = trailColumns,
         widths = {},
         onwidths,
-        tableHeader,
+        tableHeader: compactHeader = [],
         trails = null,
         selection,
         filter = null,
@@ -51,11 +53,14 @@
     let available = $state(0);
     let preview = $state<ColumnWidths>({});
     // Apply drag previews after distributing space so the grabbed edge follows the pointer.
-    const settled = $derived(renderedWidths(widths, available));
-    const sizes = $derived(trailColumns.map(({ id }, index) => preview[id] ?? settled[index]));
+    const settled = $derived(renderedWidths(widths, available, columns));
+    const sizes = $derived(columns.map(({ id }, index) => preview[id] ?? settled[index]));
     const nameLimit = $derived(Math.max(settled[0], Math.min(trailColumns[0].max, Math.floor(available * .45))));
     const nameFill = $derived(available - settled.slice(1).reduce((sum, width) => sum + width, selectionWidth));
     const total = $derived(sizes.reduce((a, b) => a + b, selectionWidth));
+    const tableHeader = $derived(pageScroll
+        ? columns.map(column => ({ value: column.id, text: $_(column.label) }))
+        : compactHeader);
     const dataColumns = $derived(tableHeader.slice(1));
 
     function cellText(trail: Trail, id: Exclude<ColumnId, "name">) {
@@ -83,7 +88,7 @@
         }
     }
 
-    function fitColumns(only: ColumnId) {
+    export function fitColumns(only?: ColumnId) {
         if (!pageScroll || !trails?.length) return;
         // Let the browser measure the loaded cells, including localized text,
         // icons and padding, in one layout pass. Restore the scroll offset if
@@ -94,8 +99,8 @@
         element.classList.add("measuring");
         try {
             const cells = element.tHead!.rows[0].cells;
-            trailColumns.forEach((column, i) => {
-                if (column.id === only) {
+            columns.forEach((column, i) => {
+                if (!only || column.id === only) {
                     next[column.id] = clampWidth(column, Math.ceil(cells[i + 1].getBoundingClientRect().width));
                 }
             });
@@ -215,7 +220,7 @@
                         />
                     </div>
                 </th>
-                {#each tableHeader as column, index}
+                {#each tableHeader as column, index (column.value)}
                     <th
                         aria-sort={filter?.sort === column.value ? (filter?.sortOrder === "-" ? "descending" : "ascending") : undefined}
                         class="relative text-left text-sm font-medium {pageScroll ? 'resizable' : ''} {getColumnWidth(
@@ -244,8 +249,8 @@
                             {/if}
                         </button>
                         {#if pageScroll && onwidths}
-                            <TrailColumnResize column={trailColumns[index]} width={sizes[index]}
-                                limit={index === 0 ? nameLimit : trailColumns[index].max}
+                            <TrailColumnResize column={columns[index]} width={sizes[index]}
+                                limit={index === 0 ? nameLimit : columns[index].max}
                                 fill={index === 0 ? nameFill : 0}
                                 resize={(width, commit) => resize(column.value, width, commit)}
                                 fit={() => fitColumns(column.value)} />

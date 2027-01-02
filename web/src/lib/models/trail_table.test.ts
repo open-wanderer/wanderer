@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { layoutKey, readWidths, renderedWidths, saveWidths, trailColumns } from "./trail_table";
+import { defaultLayout, layoutKey, normalizeLayout, readLayout, renderedWidths, saveLayout, visibleColumns } from "./trail_table";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -15,14 +15,19 @@ it("keeps the name preference when a narrow viewport caps its rendered width", (
 it("persists the versioned layout separately for guests and each account", () => {
     const storage = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) });
-    saveWidths(layoutKey("a"), { name: 300 });
-    saveWidths(layoutKey(), { duration: 130 });
-    expect(readWidths(layoutKey("a"))).toEqual({ name: 300 });
-    expect(readWidths(layoutKey("b"))).toEqual({});
-    expect(readWidths(layoutKey())).toEqual({ duration: 130 });
+    const user = defaultLayout();
+    user[0].width = 300;
+    user[1].visible = false;
+    const guest = defaultLayout();
+    guest[2].width = 130;
+    saveLayout(layoutKey("a"), user);
+    saveLayout(layoutKey(), guest);
+    expect(readLayout(layoutKey("a"))).toEqual(user);
+    expect(readLayout(layoutKey("b"))).toEqual(defaultLayout());
+    expect(readLayout(layoutKey())).toEqual(guest);
     expect(JSON.parse(storage.get(layoutKey("a"))!)).toEqual({
         version: 1,
-        columns: trailColumns.map(({ id }) => ({ id, visible: true, ...(id === "name" && { width: 300 }) })),
+        columns: user,
     });
 });
 
@@ -31,14 +36,31 @@ it("ignores invalid storage and limits saved widths", () => {
     vi.stubGlobal("localStorage", { getItem });
     for (const raw of ["{", "null", '{"version":2,"columns":[{"id":"name","width":234}]}']) {
         getItem.mockReturnValue(raw);
-        expect(readWidths("test")).toEqual({});
+        expect(readLayout("test")).toEqual(defaultLayout());
     }
     getItem.mockReturnValue(JSON.stringify({ version: 1, columns: [
         null, { id: "removed", width: 123 }, { id: "duration", width: "100" },
         { id: "distance", width: 1 }, { id: "name", width: 9999 },
     ] }));
-    expect(readWidths("test")).toEqual({ distance: 96, name: 640 });
+    expect(readLayout("test").slice(0, 3)).toEqual([
+        { id: "name", visible: true, width: 640 },
+        { id: "duration", visible: true },
+        { id: "distance", visible: true, width: 96 },
+    ]);
     getItem.mockImplementation(() => { throw Error("blocked"); });
-    expect(readWidths("test")).toEqual({});
-    expect(() => saveWidths("test", {})).not.toThrow();
+    expect(readLayout("test")).toEqual(defaultLayout());
+    expect(() => saveLayout("test", defaultLayout())).not.toThrow();
+});
+
+it("keeps the first known occurrence, pins name and appends missing defaults", () => {
+    const layout = normalizeLayout({ version: 1, columns: [
+        { id: "date", width: 225 }, { id: "removed" }, { id: "name", visible: false },
+        { id: "distance", visible: false, width: 190 }, { id: "distance", visible: true },
+    ] });
+    expect(layout.map(item => item.id)).toEqual(["name", "date", "distance", "duration", "difficulty", "elevation_gain", "like_count", "created"]);
+    expect(layout[2]).toEqual({ id: "distance", visible: false, width: 190 });
+    const columns = visibleColumns(layout);
+    expect(columns.map(column => column.id)).toEqual(["name", "date", "duration", "difficulty", "elevation_gain", "like_count", "created"]);
+    expect(renderedWidths({ date: 225, distance: 190 }, 800, columns)).toEqual([280, 225, 128, 168, 112, 100, 160]);
+    expect(normalizeLayout({ version: 1, columns: [] })).toEqual(defaultLayout());
 });

@@ -10,7 +10,8 @@
     import TrailCard from "./trail_card.svelte";
     import TrailListItem from "./trail_list_item.svelte";
     import TrailTable from "./trail_table.svelte";
-    import { layoutKey, readWidths, saveWidths, trailColumns, type ColumnWidths } from "#lib/models/trail_table.ts";
+    import TrailColumns from "./trail_columns.svelte";
+    import { defaultLayout, layoutKey, readLayout, saveLayout, visibleColumns, type TableLayout, type ColumnWidths } from "#lib/models/trail_table.ts";
     import SkeletonCard from "../base/skeleton_card.svelte";
     import SkeletonListItem from "../base/skeleton_list_item.svelte";
     import { onMount, tick } from "svelte";
@@ -88,15 +89,22 @@
     }: Props = $props();
 
     const effectiveSort = $derived(filter?.sort === "relevance" && !filter.q.trim() ? "created" : filter?.sort);
-    let widths = $state.raw<ColumnWidths>({});
+    let activeTable = $state<TrailTable>();
+    let layout = $state.raw(defaultLayout());
+    const columns = $derived(visibleColumns(layout));
+    const widths: ColumnWidths = $derived(Object.fromEntries(layout.map(item => [item.id, item.width])));
     const storageKey = $derived(layoutKey(tableUserId));
     $effect(() => {
-        if (managed) widths = readWidths(storageKey);
+        if (managed) layout = readLayout(storageKey);
     });
 
+    function updateLayout(next: TableLayout) {
+        layout = next;
+        saveLayout(storageKey, next);
+    }
+
     function updateWidths(next: ColumnWidths) {
-        widths = next;
-        saveWidths(storageKey, next);
+        updateLayout(layout.map(item => ({ ...item, width: next[item.id] })));
     }
 
     const displayOptions: SelectItem[] = $derived([
@@ -153,9 +161,8 @@
         { text: $_("date"), value: "date" },
     ]);
 
-    const tableHeader = $derived(managed
-        ? trailColumns.map(column => ({ value: column.id, text: $_(column.label) }))
-        : sortOptions.filter(option => option.value !== "elevation_loss" && option.value !== "relevance"));
+    const tableHeader = $derived(managed ? undefined :
+        sortOptions.filter(option => option.value !== "elevation_loss" && option.value !== "relevance"));
 
     onMount(() => {
         if (managed) return;
@@ -391,6 +398,7 @@
                 {#if searchBar}{@render searchBar()}{/if}
                 <TrailResultControls
                     actions={resultActions} viewActions={resultViewActions}
+                    columnOptions={managed && display === "table" ? columnOptions : undefined}
                     buttonsOnly={inlineControls}
                     sort={effectiveSort}
                     order={filter?.sortOrder}
@@ -484,7 +492,7 @@
                     pageScroll={managed}
                     trails={null}
                     selection={new Set<Trail>()}
-                    {tableHeader} {widths}
+                    {tableHeader} {columns} {widths}
                     items={pagination.items}
                 ></TrailTable>
             {:else}
@@ -506,10 +514,11 @@
             {/if}
             {#if display === "table"}
                 <TrailTable
+                    bind:this={activeTable}
                     pageScroll={managed}
                     {trails}
                     {selection}
-                    {tableHeader} {widths} onwidths={updateWidths}
+                    {tableHeader} {columns} {widths} onwidths={updateWidths}
                     filter={filter ? { ...filter, sort: effectiveSort! } : filter}
                     items={pagination.items}
                     onsort={handleSortUpdate}
@@ -567,6 +576,11 @@
 </div>
 
 <MergeDialog />
+
+{#snippet columnOptions()}
+    <TrailColumns {layout} onchange={updateLayout} canFit={!!activeTable && !!trails.length}
+        fit={() => activeTable?.fitColumns()} />
+{/snippet}
 
 <style>
     .result-content { min-width: 0; }
