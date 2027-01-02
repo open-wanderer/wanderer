@@ -54,6 +54,7 @@
     const settled = $derived(renderedWidths(widths, available));
     const sizes = $derived(trailColumns.map(({ id }, index) => preview[id] ?? settled[index]));
     const nameLimit = $derived(Math.max(settled[0], Math.min(trailColumns[0].max, Math.floor(available * .45))));
+    const nameFill = $derived(available - settled.slice(1).reduce((sum, width) => sum + width, selectionWidth));
     const total = $derived(sizes.reduce((a, b) => a + b, selectionWidth));
     const dataColumns = $derived(tableHeader.slice(1));
 
@@ -244,6 +245,7 @@
                         {#if pageScroll && onwidths}
                             <TrailColumnResize column={trailColumns[index]} width={sizes[index]}
                                 limit={index === 0 ? nameLimit : trailColumns[index].max}
+                                fill={index === 0 ? nameFill : 0}
                                 resize={(width, commit) => resize(column.value, width, commit)}
                                 fit={() => fitColumns(column.value)} />
                         {/if}

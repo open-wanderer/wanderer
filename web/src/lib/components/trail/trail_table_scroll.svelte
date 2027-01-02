@@ -57,7 +57,7 @@
                     if (target.matches(":focus-visible") && target.closest("th:nth-child(n+3)")) {
                         const frame = viewport.getBoundingClientRect();
                         const left = frame.left + pinnedWidth;
-                        if (bounds.left < left) viewport.scrollLeft += bounds.left - left;
+                        if (bounds.left < left || bounds.width > frame.right - left) viewport.scrollLeft += bounds.left - left;
                         else if (bounds.right > frame.right) viewport.scrollLeft += bounds.right - frame.right;
                     }
                     return;
@@ -118,7 +118,7 @@
     {/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard scrolling) -->
     <div class={["viewport", { fits: overflow === 0, fallback }]} role="region" aria-label={$_("table")} tabindex="0"
-        style:scroll-padding-left="{pinnedWidth}px"
+        style:--pinned-width="{pinnedWidth}px"
         bind:this={viewport} bind:clientWidth={available} onscroll={() => sync(viewport, bar)}>
         {@render children()}
     </div>

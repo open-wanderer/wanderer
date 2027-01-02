@@ -3,10 +3,11 @@
     import { tick } from "svelte";
     import type { TrailColumn } from "#lib/models/trail_table.ts";
 
-    let { column, width, limit, resize, fit }: {
+    let { column, width, limit, fill = 0, resize, fit }: {
         column: TrailColumn;
         width: number;
         limit: number;
+        fill?: number;
         resize: (width?: number, commit?: boolean) => void;
         fit: () => void;
     } = $props();
@@ -17,7 +18,7 @@
     }>();
     let clickType = "";
     let firstClick = false;
-    let minimum = $derived(Math.min(column.min, limit));
+    let minimum = $derived(Math.min(Math.max(column.min, fill), limit));
     let label = $derived(`${$_(column.label)}: ${$_("width")}`);
 
     function start(event: PointerEvent & { currentTarget: HTMLElement }) {
@@ -58,10 +59,18 @@
         drag = undefined;
     }
 
-    function click(event: MouseEvent) {
+    async function reveal(handle: HTMLElement) {
+        await tick();
+        handle.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+
+    function click(event: MouseEvent & { currentTarget: HTMLElement }) {
         // Browsers can synthesize dblclick after two short touch drags.
         // Only accept two completed mouse clicks or a single stationary tap.
-        if (clickType === "touch" || (clickType === "mouse" && firstClick && event.detail === 2)) fit();
+        if (clickType === "touch" || (clickType === "mouse" && firstClick && event.detail === 2)) {
+            fit();
+            void reveal(event.currentTarget);
+        }
         firstClick = clickType === "mouse" && event.detail === 1;
     }
 
@@ -87,9 +96,7 @@
         else return;
         event.preventDefault();
         event.stopPropagation();
-        const handle = event.currentTarget;
-        await tick();
-        handle.scrollIntoView({ block: "nearest", inline: "nearest" });
+        await reveal(event.currentTarget);
     }
 </script>
 
@@ -104,6 +111,7 @@
 </div>
 
 <style>
+    :global(th:nth-child(n+3)) .resize { scroll-margin-left: var(--pinned-width); }
     .resize {
         position: absolute;
         inset: 0 0 0 auto;

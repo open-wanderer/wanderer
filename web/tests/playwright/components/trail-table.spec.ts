@@ -297,6 +297,28 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect.poll(() => page.locator('th').nth(2).evaluate(el => el.getBoundingClientRect().width)).toBe(118);
     });
 
+    test('tabbing between pinned checkboxes preserves horizontal position', async ({ page }) => {
+        const viewport = page.locator('.viewport');
+        await page.locator('tbody input').first().focus();
+        const left = await viewport.evaluate(el => { el.scrollLeft = 750; return el.scrollLeft; });
+        expect(left).toBeGreaterThan(300);
+        await page.keyboard.press('Tab');
+        await expect(page.locator('tbody input').nth(1)).toBeFocused();
+        expect(await viewport.evaluate(el => el.scrollLeft)).toBe(left);
+    });
+
+    test('auto-fit keeps the divider clear of the frozen columns', async ({ page }) => {
+        const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+        for (let i = 0; i < 28; i++) await distance.press('ArrowRight');
+        await page.locator('.viewport').evaluate(el => el.scrollLeft = 280);
+        await distance.dblclick();
+        await expect.poll(() => distance.evaluate(el => {
+            const box = el.getBoundingClientRect();
+            return box.left >= document.querySelector('th:nth-child(2)')!.getBoundingClientRect().right &&
+                Number(el.getAttribute('aria-valuenow')) < 400;
+        })).toBe(true);
+    });
+
     test('wide tables redistribute space to the name only after releasing the grip', async ({ page }) => {
         await page.setViewportSize({ width: 1900, height: 700 });
         await page.getByRole('button', { name: /^Ansicht:/ }).click();
@@ -305,6 +327,9 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         const name = page.locator('th').nth(1);
         await expect.poll(async () => (await name.boundingBox())!.width).toBeGreaterThan(280);
         const before = (await name.boundingBox())!.width;
+        const previous = await page.evaluate(() => localStorage.getItem('trailTableLayout:guest'));
+        await name.getByRole('separator').press('ArrowLeft');
+        expect(await page.evaluate(() => localStorage.getItem('trailTableLayout:guest'))).toBe(previous);
         const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
         const grip = (await distance.boundingBox())!;
         await page.mouse.move(grip.x + 5, grip.y + 10);
