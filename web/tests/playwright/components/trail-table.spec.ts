@@ -58,6 +58,17 @@ for (const width of [390, 1280]) {
         await page.locator('main').evaluate(el => el.style.maxWidth = 'none');
         await expect(page.locator('.frame.left, .frame.right, .slider')).toHaveCount(0);
         expect(await viewport.evaluate(el => el.scrollWidth === el.clientWidth)).toBe(true);
+        await expect(page.locator('thead')).toHaveCSS('position', 'sticky');
+        await page.setViewportSize({ width: 390, height: 700 });
+        await expect(page.locator('.frame.right')).toHaveCount(1);
+        const singleAxis = await page.evaluate(() => CSS.supports('named-feature(single-axis-scroll-container)'));
+        await expect.poll(() => page.locator('thead').evaluate(head => getComputedStyle(head).position === 'sticky'))
+            .toBe(singleAxis);
+        await page.evaluate(() => window.scrollTo(0, 400));
+        await page.mouse.move(260, 300);
+        await page.mouse.wheel(0, 180);
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(450);
+        await expect.poll(async () => (await header.boundingBox())!.y).toBeCloseTo(0, 0);
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
         await expect(header).not.toBeInViewport();
         expect(requests).toHaveLength(2);
@@ -95,6 +106,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
     });
 
     test('pinned header keeps both top corners rounded at the visible table edges', async ({ page }) => {
+        await page.evaluate(() => document.documentElement.classList.add('light'));
         await page.evaluate(() => window.scrollTo(0, 400));
         const viewport = page.locator('.viewport');
         for (const x of [0, 160, 10000]) {
@@ -102,13 +114,27 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
             await expect.poll(() => viewport.evaluate(el => {
                 const { left, right } = el.getBoundingClientRect();
                 const hit = (x: number, y: number) => document.elementFromPoint(x, y);
-                return [left + 2, right - 2].every(x =>
-                    !el.contains(hit(x, 1)) && hit(x, 16)?.closest('th') != null
-                ) && hit(left + 65, 24)?.closest('th') === el.querySelector('th:nth-child(2)');
+                return [left + 2, right - 2].every(x => hit(x, 16)?.closest('th') != null)
+                    && hit(left + 65, 24)?.closest('th') === el.closest('.frame')!.querySelector('th:nth-child(2)');
             })).toBe(true);
+            // Check painted corners, since the decorative mask ignores pointer events.
+            const image = await page.screenshot({ clip: { x: 0, y: 0, width: 390, height: 24 } });
+            expect(await viewport.evaluate(async (el, png) => {
+                const { left, right } = el.getBoundingClientRect();
+                const bitmap = new Image();
+                bitmap.src = `data:image/png;base64,${png}`;
+                await bitmap.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = 390;
+                const ctx = canvas.getContext('2d')!;
+                ctx.drawImage(bitmap, 0, 0, 390, 24);
+                const pixel = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data.join();
+                // Include the one-pixel frame outside the viewport.
+                return [left - 1, left + 2, right - 2, right].every(x =>
+                    pixel(x, 1) === pixel(1, 1) && pixel(x, 17) !== pixel(1, 1)
+                );
+            }, image.toString('base64'))).toBe(true);
         }
-        await page.evaluate(() => window.scrollTo(0, 0));
-        await expect(page.locator('.frame')).toHaveCSS('clip-path', 'none');
     });
 
     test('keyboard focus stays between header and scroll control in both directions', async ({ page }) => {
