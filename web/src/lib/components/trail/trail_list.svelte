@@ -322,10 +322,22 @@
             const mergeUpdated = (trail: Trail) => {
                 const updated = updatedByID.get(trail.id);
                 if (!updated) return trail;
+                const expand = { ...trail.expand, ...updated.expand };
+                // Empty relations may be omitted from an update's expand object.
+                // Discard the old search labels when a record replaces a hit.
+                if (managed && !updated.expand?.searchLabels) {
+                    if ("tags" in updated) expand.tags = updated.expand?.tags ?? [];
+                    if (expand.searchLabels) expand.searchLabels = { ...expand.searchLabels };
+                    for (const key of ["category", "subcategory"] as const) {
+                        if (!(key in updated) || (updated[key] && updated[key] === trail[key])) continue;
+                        if (expand.searchLabels) delete expand.searchLabels[key];
+                        if (!updated.expand?.[key]) delete expand[key];
+                    }
+                }
                 return {
                     ...trail,
                     ...updated,
-                    expand: { ...trail.expand, ...updated.expand },
+                    expand,
                 };
             };
             trails = trails.map(mergeUpdated);

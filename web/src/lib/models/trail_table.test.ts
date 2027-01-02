@@ -57,10 +57,20 @@ it("keeps the first known occurrence, pins name and appends missing defaults", (
         { id: "date", width: 225 }, { id: "removed" }, { id: "name", visible: false },
         { id: "distance", visible: false, width: 190 }, { id: "distance", visible: true },
     ] });
-    expect(layout.map(item => item.id)).toEqual(["name", "date", "distance", "duration", "difficulty", "elevation_gain", "like_count", "created"]);
+    expect(layout.slice(0, 8).map(item => item.id)).toEqual(["name", "date", "distance", "duration", "difficulty", "elevation_gain", "like_count", "created"]);
     expect(layout[2]).toEqual({ id: "distance", visible: false, width: 190 });
     const columns = visibleColumns(layout);
     expect(columns.map(column => column.id)).toEqual(["name", "date", "duration", "difficulty", "elevation_gain", "like_count", "created"]);
     expect(renderedWidths({ date: 225, distance: 190 }, 800, columns)).toEqual([280, 225, 128, 168, 112, 100, 160]);
     expect(normalizeLayout({ version: 1, columns: [] })).toEqual(defaultLayout());
+});
+
+it("adds ten opt-in properties to old layouts and only allows sorting by descent among them", () => {
+    const layout = normalizeLayout({ version: 1, columns: defaultLayout().slice(0, 8) });
+    expect(layout).toHaveLength(18);
+    expect(layout.slice(8).every(entry => !entry.visible)).toBe(true);
+    const custom = normalizeLayout({ version: 1, columns: [{ id: "tags", visible: "false" }, { id: "location", visible: true }] });
+    expect(visibleColumns(custom).map(c => c.id)).not.toContain("tags");
+    expect(visibleColumns(custom)[1].id).toBe("location");
+    expect(visibleColumns(layout.map(item => ({ ...item, visible: true }))).slice(8).filter(c => c.sortable).map(c => c.id)).toEqual(["elevation_loss"]);
 });

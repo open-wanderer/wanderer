@@ -35,7 +35,7 @@ export async function buildTrailResultControlsFixture(dev: boolean, realTable = 
                         formatTimeHHMM = () => '03:30', trailDisplayDuration = () => 12600;
                 `;
                 if (id.endsWith('.svelte.ts')) return compileModule((await transformWithOxc(await readFile(id, 'utf8'), id, { lang: 'ts', target: 'esnext' })).code, { filename: id, generate: 'client', dev }).js.code;
-                if (id === '\0fixture:i18n') return `export const _ = { subscribe(fn) { fn((key, options) => key === 'trail-results-select-trail' ? 'Select ' + options.values.name : key); return () => {}; } };`;
+                if (id === '\0fixture:i18n') return `export const locale = { subscribe(fn) { fn('en'); return () => {}; } }; export const _ = { subscribe(fn) { fn((key, options) => key === 'trail-results-select-trail' ? 'Select ' + options.values.name : key); return () => {}; } };`;
                 let source: string;
                 if (id === '\0fixture:results.svelte') source = `
                     <script>

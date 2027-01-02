@@ -102,8 +102,14 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
             const items = Array.from({ length: 48 }, (_, id) => ({
                 id: `${id}`, name: `Lange Bergwanderung über den Herzogstand und Heimgarten ${id}`,
                 distance: 15300, elevation_gain: 1350, duration: 12345, difficulty: 'difficult',
+                ...(id === 0 ? { elevation_loss: 0, moving_duration: 3660, completed: true, public: true,
+                    location: 'Garmisch-Partenkirchen '.repeat(12), domain: 'remote.example' } : {}),
+                ...(id === 1 ? { duration: 0, moving_duration: 0, completed: false, public: false,
+                    category: 'category-id', subcategory: 'subcategory-id', tags: ['tag-id'] } : {}),
                 created: '2026-03-01', date: '2026-04-04', author: 'tester',
-                expand: { author: actor, trail_share_via_trail: [15, 47].includes(id)
+                expand: { author: id === 0 ? { ...actor, is_local: false, domain: 'remote.example' } : actor,
+                    ...(id === 0 ? { searchLabels: { category: 'Hiking', subcategory: 'Winter', tags: ['Berg', 'See', 'Gipfel', 'Wald', 'Schnee'] } } : {}),
+                    trail_share_via_trail: [15, 47].includes(id)
                     ? [{ permission: 'view', expand: { actor } }, { permission: 'edit', expand: { actor } }] : [] },
             }));
             (window as any).fixture.requests[0].resolve({ items, page: 1, totalPages: 2 });
@@ -251,6 +257,57 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect(await viewport.evaluate(el => el.scrollLeft)).toBe(90);
     });
 
+    test('optional properties use loaded data, preserve zeroes and only sort by descent', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 700 });
+        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+        const optional = page.locator('.column-menu li:nth-child(n+9) input');
+        await expect(optional).toHaveCount(10);
+        for (const checkbox of await optional.all()) {
+            await expect(checkbox).not.toBeChecked();
+            await checkbox.check();
+        }
+        await page.keyboard.press('Escape');
+        await expect(page.locator('th')).toHaveCount(19);
+        await expect(page.locator('th:nth-child(n+10) button')).toHaveCount(1);
+        const row = page.locator('tbody tr').first();
+        const cells = row.locator('td');
+        await expect(cells.nth(1).locator('img, .public-icon')).toHaveCount(0);
+        await expect(cells.nth(3)).toHaveText('01h 01m');
+        await expect(cells.nth(9)).toHaveText('0 m');
+        await expect(cells.nth(10)).toHaveText('Hiking');
+        await expect(cells.nth(11)).toHaveText('Winter');
+        await expect(cells.nth(13)).toContainText('@wanderer@remote.example');
+        await expect(cells.nth(14).getByRole('button')).toContainText('+3');
+        await expect(cells.nth(15)).toHaveText('Abgeschlossen');
+        await expect(cells.nth(16).getByRole('img')).toHaveAccessibleName('Öffentlich');
+        await expect(cells.nth(17)).toHaveText('01h 01m');
+        await expect(cells.nth(18)).toHaveText('03h 25m');
+        const second = page.locator('tbody tr').nth(1).locator('td');
+        for (const index of [9, 10, 11, 12, 14, 17]) await expect(second.nth(index)).toHaveText('–');
+        await expect(second.nth(18)).toHaveText('00h 00m');
+        await expect(second.nth(3)).toHaveText('00h 00m');
+        await expect(second.nth(15)).toHaveText('Nicht abgeschlossen');
+        await expect(second.nth(16).getByRole('img')).toHaveAccessibleName('Privat');
+        await expect(page.locator('tbody td:nth-child(17)').getByRole('button', { name: 'Geteilt' })).toHaveCount(2);
+        await row.locator('input').check();
+        await cells.nth(14).getByRole('button').press('Enter');
+        await expect(page.locator('[popover]:popover-open')).toContainText('Schnee');
+        await page.keyboard.press('Escape');
+        await expect(row.locator('input')).toBeChecked();
+        await page.evaluate(() => (window as any).fixture.updateTrails([{
+            id: '0', tags: ['tag-id'], category: 'cat-id', subcategory: '',
+            expand: { tags: [{ name: 'Alpin' }], category: { name: 'Run', icon: 'person-running', translations: { de: { name: 'Laufen' } } } },
+        }]));
+        await expect(cells.nth(10)).toHaveText('Laufen');
+        await expect(cells.nth(10).locator('.fa-person-running')).toHaveCount(1);
+        await expect(cells.nth(11)).toHaveText('–');
+        await expect(cells.nth(14).getByRole('button')).toHaveText('Alpin');
+        await expect(cells.nth(13)).toContainText('@wanderer@remote.example');
+        expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
+        await page.locator('th:nth-child(10) button').press('Enter');
+        await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.at(-1).body.filter.sort)).toBe('elevation_loss');
+    });
+
     test('keyboard column changes preserve selection, hidden widths and active sorting', async ({ page }) => {
         const trigger = page.getByRole('button', { name: 'Spalten', exact: true });
         const panel = page.getByRole('group', { name: 'Spalten' });
@@ -354,7 +411,8 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect(stored[1].id).toBe('created');
         expect(stored[1].width).toBeLessThan(270);
         expect(stored[2]).toEqual({ id: 'distance', visible: false, width: 195 });
-        expect(stored).toHaveLength(8);
+        expect(stored).toHaveLength(18);
+        expect(stored.slice(8).every((item: any) => !item.visible)).toBe(true);
         await expect(page.locator('tbody td').nth(2)).toHaveCSS('width', `${stored[1].width}px`);
     });
 
@@ -487,7 +545,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await name.press('ArrowRight');
         await expect(name).toHaveAttribute('aria-valuenow', '290');
         await page.getByRole('button', { name: 'Spalten', exact: true }).click();
-        const options = page.getByRole('group', { name: 'Spalten' }).locator('input:enabled');
+        const options = page.getByRole('group', { name: 'Spalten' }).locator('li:nth-child(-n+8) input:enabled');
         for (const option of await options.all()) await option.uncheck();
         const available = await page.locator('.viewport').evaluate(el => el.clientWidth);
         await expect(name).toHaveAttribute('aria-valuenow', String(available - 48));
@@ -567,6 +625,26 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
 
     test.describe('touch', () => {
         test.use({ hasTouch: true });
+        test('full locations and tags open without following the row link', async ({ page }) => {
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            const menu = page.locator('.column-menu');
+            for (const name of ['Standort', 'Tags']) await menu.getByRole('checkbox', { name, exact: true }).tap();
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            const row = page.locator('tbody tr').first();
+            for (const [label, value] of [['Standort', 'Garmisch-Partenkirchen '.repeat(12).trim()], ['Tags', 'Schnee']]) {
+                const button = row.getByRole('button', { name: new RegExp(`^${label}:`) });
+                await button.evaluate(el => el.scrollIntoView({ inline: 'start', block: 'center' }));
+                await button.tap({ position: { x: 15, y: 10 } });
+                const detail = page.locator('[popover]:popover-open');
+                await expect(detail).toContainText(value);
+                await expect(detail).toBeInViewport({ ratio: .99 });
+                await detail.getByRole('button', { name: 'Schließen' }).tap();
+                await expect(detail).toHaveCount(0);
+            }
+            expect(await page.evaluate(() => (window as any).fixture.navigation)).toEqual([]);
+            await expect(row.locator('input')).not.toBeChecked();
+        });
+
         test('holding a column at the menu edge scrolls to the last row and back', async ({ page, browserName }) => {
             test.skip(browserName !== 'chromium', 'Touch drag synthesis uses Chromium DevTools');
             await page.setViewportSize({ width: 480, height: 260 });
@@ -614,7 +692,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
             const panel = page.getByRole('group', { name: 'Spalten' });
             await expect(panel).toBeInViewport({ ratio: .99 });
             await expect(panel.locator('.fa-arrow-up, .fa-arrow-down')).toHaveCount(0);
-            for (const checkbox of await panel.locator('input:enabled').all()) await checkbox.tap();
+            for (const checkbox of await panel.locator('li:nth-child(-n+8) input:enabled').all()) await checkbox.tap();
             await expect(page.locator('th')).toHaveCount(2);
             await expect(page.locator('tbody tr:first-child td')).toHaveCount(2);
             await expect(page.getByRole('separator')).toHaveCount(1);
