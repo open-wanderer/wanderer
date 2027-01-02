@@ -147,6 +147,10 @@
         opacity: 1;
         background: rgb(var(--content), .55);
     }
+    /* The divider itself indicates focus. Keep the native outline in forced colors. */
+    @media (forced-colors: none) {
+        .resize:focus { outline: none; }
+    }
     .resize:is(:focus-visible, .dragging)::after {
         opacity: 1;
         inset-block: 0;
