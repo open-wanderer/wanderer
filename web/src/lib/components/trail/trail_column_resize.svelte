@@ -91,9 +91,15 @@
         position: absolute;
         inset: 25% 1px 25% auto;
         width: 1px;
+        opacity: 0;
         background: rgb(var(--content), .3);
     }
+    :global(thead:hover th:not(:last-child)) .resize::after { opacity: 1; }
+    @media (hover: none) {
+        :global(th:not(:last-child)) .resize::after { opacity: 1; }
+    }
     .resize:is(:hover, :focus-visible, .dragging)::after {
+        opacity: 1;
         inset-block: 0;
         width: 2px;
         background: rgb(var(--content));

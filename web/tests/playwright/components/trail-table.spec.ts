@@ -319,6 +319,20 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
     });
 
+    test('header hover reveals only inner dividers until the last handle is targeted', async ({ page }) => {
+        const handles = page.getByRole('separator');
+        const opacity = () => handles.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::after').opacity));
+        await page.mouse.move(1, 1);
+        expect(await opacity()).toEqual(Array(8).fill('0'));
+        await page.locator('thead th').nth(1).hover();
+        expect(await opacity()).toEqual([...Array(7).fill('1'), '0']);
+        await handles.last().hover();
+        await expect.poll(async () => (await opacity()).at(-1)).toBe('1');
+        await page.mouse.move(1, 1);
+        await handles.last().press('ArrowLeft');
+        await expect.poll(async () => (await opacity()).at(-1)).toBe('1');
+    });
+
     test('keyboard resizing keeps the active divider reachable on a narrow screen', async ({ page }) => {
         const last = page.getByRole('separator').last();
         await last.press('ArrowRight');
@@ -337,6 +351,10 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         test.use({ hasTouch: true });
         test('tap fits the column without invoking the sort button', async ({ page }) => {
             const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+            if (await page.evaluate(() => matchMedia('(hover: none)').matches)) {
+                expect(await distance.evaluate(el => getComputedStyle(el, '::after').opacity)).toBe('1');
+                expect(await page.getByRole('separator').last().evaluate(el => getComputedStyle(el, '::after').opacity)).toBe('0');
+            }
             await distance.tap();
             await expect(distance).not.toHaveAttribute('aria-valuenow', '128');
             expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
