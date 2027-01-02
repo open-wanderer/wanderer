@@ -49,8 +49,8 @@ export async function buildListsPageFixture(dev: boolean) {
                     export async function lists_search_page(filter, page, _size, fetcher = fetch, ids) {
                         return (await fetcher('/list-results', { method: 'POST', body: JSON.stringify({ filter, page, ids }) })).json();
                     }
-                    export function lists_map_preview(filter, signal, viewport) {
-                        return new Promise((resolve, reject) => window.fixture.previews.push({ filter, viewport, signal, reject,
+                    export function lists_map_preview(filter, signal, viewport, view) {
+                        return new Promise((resolve, reject) => window.fixture.previews.push({ filter, viewport, view, signal, reject,
                             resolve: result => {
                                 const { lon, lat } = result.trails[0] ?? {};
                                 resolve({

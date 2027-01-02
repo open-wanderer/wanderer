@@ -133,14 +133,80 @@ function overviewFixture() {
         points: { [a]: { lat: 47, lon: 8, hasLine: true }, [b]: { lat: 46, lon: 7, hasLine: false } },
     });
     const search = vi.fn().mockResolvedValue({ hits: [{ id: two }, { id: one }] });
-    const post = (viewport?: unknown) => POST({
+    const post = (viewport?: unknown, view = {}) => POST({
         request: new Request("http://localhost/", { method: "POST", body: JSON.stringify({
-            q: "Alps", filter: "public = true", sort: ["name:asc"], viewport,
+            q: "Alps", filter: "public = true", sort: ["name:asc"], viewport, ...view,
         }) }),
         locals: { pb: { ...pb, send }, ms: { index: () => ({ search }) } },
     } as unknown as RequestEvent);
     return { post, send, search, calls };
 }
+
+it("clusters only distinct readable markers, retaining the line and all list memberships on expansion", async () => {
+    const c = key(8);
+    for (const zoom of [10, 17]) {
+        const { send, post } = overviewFixture();
+        send.mockResolvedValue({
+            lists: { [one]: [b, c, privateTrail], [two]: [a, b], [hidden]: [privateTrail] },
+            points: { [a]: { lat: 47, lon: 8, hasLine: true }, [b]: { lat: 47, lon: 8 }, [c]: { lat: 47, lon: 8 } },
+        });
+        const data = await (await post(undefined, { zoom })).json();
+        expect(data.mappedListIds).toEqual([two, one]);
+        expect(data.trails[0].polyline).toBe("abcd");
+        if (zoom === 10) {
+            expect(data.trails).toHaveLength(1);
+            expect(data.clusters).toMatchObject([{ count: 2, expansionZoom: 17 }]);
+        } else {
+            expect(data.clusters).toEqual([]);
+            expect(data.trails.map((t: { listIds: string[] }) => t.listIds)).toEqual([[two], [two, one], [one]]);
+        }
+    }
+});
+
+it("estimates the initial fit without fetching geometry twice and rejects invalid views", async () => {
+    const { send, post, calls } = overviewFixture();
+    send.mockResolvedValue({
+        lists: { [one]: [a, b] }, points: { [a]: { lat: 47, lon: 8 }, [b]: { lat: 47, lon: 8.001 } },
+    });
+    const data = await (await post(undefined, { fit: [900, 600] })).json();
+    expect(data.clusterZoom).toBe(6);
+    expect(data.clusters[0].count).toBe(2);
+    expect(calls).toEqual([]);
+    for (const view of [{ zoom: 31 }, { fit: [0, 100] }, { zoom: "9" }]) {
+        expect((await post(undefined, view)).status).toBe(400);
+    }
+});
+
+it("filters marker starts across the dateline and excludes omitted lists from counts", async () => {
+    const { send, post } = overviewFixture();
+    const c = key(8), d = key(9);
+    send.mockResolvedValue({
+        lists: { [one]: [a, b, c], [two]: [d, privateTrail] },
+        points: {
+            [a]: { lat: 1, lon: 179 }, [b]: { lat: 1, lon: -179 }, [c]: { lat: 1, lon: 0 },
+            [d]: { lat: 1, lon: 179 }, [privateTrail]: { lat: 0, lon: 0 },
+        },
+    });
+    const data = await (await post({ southWest: { lat: 0, lng: 170 }, northEast: { lat: 2, lng: -170 } }, { zoom: 5 })).json();
+    expect(data.omittedLists).toBe(true);
+    expect(data.mappedListIds).toEqual([one]);
+    expect(data.clusters).toEqual([]);
+    expect(data.trails.map((t: { id: string }) => t.id)).toEqual([a, b]);
+});
+
+it("groups starts without reading lines when map polylines are disabled", async ({ onTestFinished }) => {
+    config.MAP_MAX_POLYLINES = 0;
+    onTestFinished(() => { config.MAP_MAX_POLYLINES = 1; });
+    const { send, post, calls } = overviewFixture();
+    const point = { lat: 47, lon: 8, hasLine: true };
+    send.mockResolvedValue({
+        lists: { [one]: [a, b], [two]: [a] }, points: { [a]: point, [b]: point },
+    });
+    const data = await (await post(undefined, { zoom: 14 })).json();
+    expect(data.trails).toEqual([]);
+    expect(data.clusters).toMatchObject([{ count: 2 }]);
+    expect(calls).toEqual([]);
+});
 
 it("filters authorized candidates before ranking and projects only ranked lists", async () => {
     const { post, send, search, calls } = overviewFixture();
