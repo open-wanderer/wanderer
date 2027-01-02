@@ -14,10 +14,12 @@ async function expectTrails(page: Page, first: number, count: number) {
 for (const dev of [true, false]) {
     test.describe(dev ? 'development' : 'production', () => {
         let bundle: string;
+        let allViewsBundle: string;
         const runtimeErrors: string[] = [];
 
         test.beforeAll(async () => {
             bundle = await buildPaginationFixture(dev);
+            allViewsBundle = await buildPaginationFixture(dev, true);
         });
 
         test.beforeEach(async ({ page }) => {
@@ -36,7 +38,7 @@ for (const dev of [true, false]) {
         });
 
         test('updates profile page count and loading when changing items per page', async ({ page }) => {
-            const { requests, response } = await mountPaginationFixture(page, bundle);
+            const { requests, response } = await mountPaginationFixture(page, allViewsBundle);
             await expect(page.getByRole('button', { name: '10', exact: true }).first()).toBeVisible();
 
             let release!: () => void;
@@ -59,7 +61,7 @@ for (const dev of [true, false]) {
         });
 
         test('refreshes profile pagination metadata after a filter update', async ({ page }) => {
-            const { response } = await mountPaginationFixture(page, bundle);
+            const { response } = await mountPaginationFixture(page, allViewsBundle);
             response.total = 24;
             await page.getByRole('button', { name: 'Change sort order' }).click();
             await expect(page.getByRole('button', { name: '10', exact: true })).toHaveCount(0);
@@ -73,7 +75,7 @@ for (const dev of [true, false]) {
             ['cards', 24, 'list', 25],
         ] as const) {
             test(`reloads page one when switching ${from} ${oldSize} to ${to} ${newSize}`, async ({ page }) => {
-                const { requests } = await mountPaginationFixture(page, bundle, from, oldSize);
+                const { requests } = await mountPaginationFixture(page, allViewsBundle, from, oldSize);
                 await page.getByRole('button', { name: '2', exact: true }).first().click();
                 await expectTrails(page, oldSize + 1, oldSize);
                 const beforeSwitch = requests.length;
@@ -93,8 +95,15 @@ for (const dev of [true, false]) {
             });
         }
 
+        test('does not offer or restore table view on profile trails', async ({ page }) => {
+            await mountPaginationFixture(page, bundle, 'table', 25);
+            await page.getByRole('button', { name: /^trail-results-view/ }).click();
+            await expect(page.locator('input[value="table"]')).toHaveCount(0);
+            await expect(page.locator('input[value="cards"]')).toBeChecked();
+        });
+
         test('keeps the current page when switching list and table with the same size', async ({ page }) => {
-            const { requests } = await mountPaginationFixture(page, bundle, 'list', 25);
+            const { requests } = await mountPaginationFixture(page, allViewsBundle, 'list', 25);
             await page.getByRole('button', { name: '2', exact: true }).first().click();
             await expectTrails(page, 26, 25);
             const beforeSwitch = requests.length;

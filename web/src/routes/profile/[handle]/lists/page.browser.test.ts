@@ -52,7 +52,7 @@ function show(first: Result | null) {
 }
 
 const names = () => [...document.querySelectorAll("h5")].map((e) => e.textContent?.trim());
-const button = () => document.querySelector("button");
+const button = () => document.querySelector<HTMLButtonElement>(".profile-lists-more button");
 
 function click() {
     button()!.click();

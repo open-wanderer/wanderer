@@ -13,11 +13,12 @@
 
     interface Props {
         filter: ListFilter;
+        showAuthor?: boolean;
         wide?: boolean;
         onwidthtoggle?: () => void;
         onapply: () => void;
     }
-    let { filter = $bindable(), wide = true, onwidthtoggle, onapply }: Props = $props();
+    let { filter = $bindable(), showAuthor = true, wide = true, onwidthtoggle, onapply }: Props = $props();
     const id = $props.id();
     const defaults = { q: "", author: "", public: true, shared: true };
     let draft = $state<ListSearchDraft>(toDraft(filter));
@@ -39,6 +40,10 @@
         { text: $_("alphabetical"), value: "name" },
         { text: $_("creation-date"), value: "created" },
     ]);
+
+    $effect(() => {
+        if (!showAuthor && activeEditor === "author") activeEditor = "visibility";
+    });
 
     $effect(() => {
         if (!expanded || composing) return;
@@ -99,7 +104,7 @@
     }
     function summary(value: ListSearchDraft) {
         const result: SearchFilterChip[] = [];
-        if ($currentUser && value.author) result.push({ key: "author", label: `${$_("author")}: ${authorNames[value.author] ?? value.author}`, text: authorNames[value.author] ?? value.author, icon: "fa-user" });
+        if ($currentUser && showAuthor && value.author) result.push({ key: "author", label: `${$_("author")}: ${authorNames[value.author] ?? value.author}`, text: authorNames[value.author] ?? value.author, icon: "fa-user" });
         if ($currentUser && (value.public !== defaults.public || value.shared !== defaults.shared)) {
             const visibility = [value.public && $_("public"), value.shared && $_("shared")].filter(Boolean).join(", ") || "–";
             result.push({ key: "visibility", label: `${$_("visibilty-status")}: ${visibility}`, text: visibility, icon: "fa-eye" });
@@ -194,19 +199,21 @@
                     {#if $currentUser}
                         <p class="filter-caption">{$_("trail-search-filter-by")}</p>
                         <div class="filter-chips" role="group" aria-label={$_("trail-search-filter-by")}>
+                            {#if showAuthor}
                             <button type="button" class="filter-chip" class:editing={activeEditor === "author"} class:selected={Boolean(draft.author)}
                                 aria-pressed={activeEditor === "author"} aria-controls={`${id}-editor`} onclick={() => activeEditor = "author"}>
                                 <i class="fa fa-user" aria-hidden="true"></i><span>{$_("author")}</span>
                                 {#if draft.author}<i class="fa fa-check" aria-hidden="true"></i>{/if}
                             </button>
+                            {/if}
                             <button type="button" class="filter-chip" class:editing={activeEditor === "visibility"} class:selected={draft.public !== defaults.public || draft.shared !== defaults.shared}
                                 aria-pressed={activeEditor === "visibility"} aria-controls={`${id}-editor`} onclick={() => activeEditor = "visibility"}>
                                 <i class="fa fa-eye" aria-hidden="true"></i><span>{$_("visibilty-status")}</span>
                                 {#if draft.public !== defaults.public || draft.shared !== defaults.shared}<i class="fa fa-check" aria-hidden="true"></i>{/if}
                             </button>
                         </div>
-                        <section id={`${id}-editor`} class="editor" class:author-editor={activeEditor === "author"} class:author-suggestions={activeEditor === "author" && Boolean(authorQuery.trim()) && authorQuery !== authorNames[draft.author ?? ""]} aria-label={$_(activeEditor === "author" ? "author" : "visibilty-status")}>
-                            {#if activeEditor === "author"}
+                        <section id={`${id}-editor`} class="editor" class:author-editor={showAuthor && activeEditor === "author"} class:author-suggestions={showAuthor && activeEditor === "author" && Boolean(authorQuery.trim()) && authorQuery !== authorNames[draft.author ?? ""]} aria-label={$_(showAuthor && activeEditor === "author" ? "author" : "visibilty-status")}>
+                            {#if showAuthor && activeEditor === "author"}
                                 <ActorSearch bind:value={authorQuery} label={$_("author")} placeholder={$_("trail-search-author-placeholder")} clearAfterSelect={false}
                                     onclick={selectAuthor} onclear={() => draft.author = ""} />
                             {:else}

@@ -37,6 +37,8 @@
         fullWidth?: boolean;
         onwidthtoggle?: () => void;
         display?: string;
+        /** Views offered in the display menu. Defaults to all of them. */
+        views?: string[];
         managed?: boolean;
         incremental?: boolean;
         searchBar?: Snippet;
@@ -71,6 +73,7 @@
         fullWidth = false,
         onwidthtoggle,
         display = $bindable("cards"),
+        views = ["cards", "list", "table"],
         managed = false,
         incremental = false,
         searchBar,
@@ -90,7 +93,7 @@
         { text: $_("card", { values: { n: 2 } }), value: "cards" },
         { text: $_("list", { values: { n: 1 } }), value: "list" },
         { text: $_("table"), value: "table" },
-    ]);
+    ].filter((option) => views.includes(String(option.value))));
 
     const perPageOptions: SelectItem[] = [
         { text: "10", value: 10 },
@@ -147,7 +150,7 @@
         const storedSortOrder = localStorage.getItem("sort_order");
         const paginationItems = localStorage.getItem("paginationItems");
 
-        if (storedDisplayOption) {
+        if (storedDisplayOption && views.includes(storedDisplayOption)) {
             display = storedDisplayOption;
         }
         if (filter) {

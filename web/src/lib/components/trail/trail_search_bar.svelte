@@ -41,14 +41,15 @@
         layout?: "overlay" | "push" | "sidebar";
         filterPanelTarget?: HTMLDivElement;
         filterSections?: TrailSearchFilterSections;
+        showAuthor?: boolean;
         onplaceselect?: (location: LocationSearchResult) => void | Promise<void>;
         trailSuggestions?: boolean;
         onapply: (filter: TrailFilter, resetBounds?: boolean) => void;
     }
-    let { categories, subcategories, filter = $bindable(), defaults, onapply, inlineControls = false, layout = "overlay", filterPanelTarget, filterSections, onplaceselect, trailSuggestions = false }: Props = $props();
+    let { categories, subcategories, filter = $bindable(), defaults, onapply, inlineControls = false, layout = "overlay", filterPanelTarget, filterSections, showAuthor = true, onplaceselect, trailSuggestions = false }: Props = $props();
     const id = $props.id();
     let sections = $derived(normalizeTrailSearchFilterSections(filterSections));
-    let availableEditors = $derived(trailSearchFilters.filter(editor => !("requiresUser" in editor) || Boolean($currentUser)));
+    let availableEditors = $derived(trailSearchFilters.filter(editor => (!("requiresUser" in editor) || Boolean($currentUser)) && (showAuthor || editor.id !== "author")));
     let generalEditors = $derived(availableEditors.filter(editor => sections[editor.id] === "general"));
     let advancedEditors = $derived(availableEditors.filter(editor => sections[editor.id] === "advanced"));
     let draft = $state<TrailSearchDraft>(toDraft(filter));
@@ -89,7 +90,7 @@
         editor.id === (chip.key.startsWith("category:") || chip.key.startsWith("subcategory:") ? "activity" : chip.key))).length);
 
     $effect(() => {
-        if (!$currentUser) return;
+        if (!$currentUser || !showAuthor) return;
         const authors = [...new Set([filter.author, draft.author].filter((id): id is string => Boolean(id)))];
         const missing = untrack(() => authors.filter(id => !(id in authorLabels)));
         for (const authorId of missing) {
@@ -419,7 +420,7 @@
     }
     function resetDraft() {
         resetBounds = true;
-        draft = { ...toDraft(defaults), q: "", category: [], subcategory: [], author: "", near: { radius: defaults.near.radius } };
+        draft = { ...toDraft(defaults), q: "", category: [], subcategory: [], author: showAuthor ? "" : defaults.author, near: { radius: defaults.near.radius } };
         activeCategoryId = null;
     }
     function compactRange(min: number, max: number, limit: number, format: (value: number) => string) {
@@ -464,7 +465,7 @@
         const difficulty = difficultyLabel(value);
         if (difficulty) chips.push({ key: "difficulty", label: difficulty });
         if (value.tags.length) chips.push({ key: "tags", label: `${$_("tags")}: ${value.tags.join(", ")}`, text: value.tags.join(", ") });
-        if (value.author) chips.push({ key: "author", label: authorLabels[value.author] ? `${$_("author")}: ${authorLabels[value.author]}` : $_("author"), text: authorLabels[value.author] || $_("author") });
+        if (showAuthor && value.author) chips.push({ key: "author", label: authorLabels[value.author] ? `${$_("author")}: ${authorLabels[value.author]}` : $_("author"), text: authorLabels[value.author] || $_("author") });
         if (value.public !== defaults.public || value.private !== defaults.private || value.shared !== defaults.shared) chips.push({ key: "visibility", label: `${$_("visibilty-status")}: ${visibilityText(value)}`, text: visibilityText(value) });
         if (value.elevationGainMin > 0 || value.elevationGainMax < value.elevationGainLimit) chips.push({ key: "gain", label: `${$_("elevation-gain")}: ${formatElevation(value.elevationGainMin)} – ${formatElevation(value.elevationGainMax)}`, text: compactRange(value.elevationGainMin, value.elevationGainMax, value.elevationGainLimit, formatElevation) });
         if (value.elevationLossMin > 0 || value.elevationLossMax < value.elevationLossLimit) chips.push({ key: "loss", label: `${$_("elevation-loss")}: ${formatElevation(value.elevationLossMin)} – ${formatElevation(value.elevationLossMax)}`, text: compactRange(value.elevationLossMin, value.elevationLossMax, value.elevationLossLimit, formatElevation) });
@@ -607,7 +608,7 @@
 {#snippet directSuggestions()}
     <div hidden={suggestionsDismissed}>
     <TrailSearchShortcuts bind:this={shortcuts} id={`${id}-shortcuts`} filter={draft}
-        caret={queryCaret} selectionEnd={querySelectionEnd} preserveInputFocus={pinned}
+        caret={queryCaret} selectionEnd={querySelectionEnd} preserveInputFocus={pinned} {showAuthor}
         onselect={captureShortcut} onremove={removeShortcut} onfocusinput={focusInput} />
     <TrailSearchSuggestions bind:this={suggestions} id={`${id}-suggestions`} query={draft.q}
         caret={queryCaret} selectionEnd={querySelectionEnd} preserveInputFocus={pinned}

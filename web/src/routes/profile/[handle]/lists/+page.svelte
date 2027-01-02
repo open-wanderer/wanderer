@@ -2,8 +2,12 @@
     import { page } from "$app/state";
     import LoadMoreButton from "#lib/components/base/load_more_button.svelte";
     import ListCard from "#lib/components/list/list_card.svelte";
-    import type { List } from "#lib/models/list.ts";
+    import ListSearchBar from "#lib/components/list/list_search_bar.svelte";
+    import type { List, ListFilter } from "#lib/models/list.ts";
+    import { buildSearchFilterText } from "#lib/stores/list_store.ts";
     import { profile_lists_index } from "#lib/stores/profile_store.ts";
+    import { currentUser } from "#lib/stores/user_store.ts";
+    import { untrack } from "svelte";
     import { _ } from "svelte-i18n";
 
     let { data } = $props();
@@ -15,14 +19,61 @@
     let totalPages = $derived(data.lists?.totalPages ?? 0);
     let failed = $derived(data.lists === null);
     let loading = $state(false);
+    let filter: ListFilter = $state(untrack(() => ({ ...data.filter })));
+    let loadRevision = 0;
+
+    function listFilterText(current: ListFilter) {
+        return $currentUser ? buildSearchFilterText($currentUser, { ...current, author: "" }) : undefined;
+    }
+
+    // A search replaces the loaded pages, so it starts again at page 1.
+    async function load() {
+        const revision = ++loadRevision;
+        const requested = $state.snapshot(filter);
+        loading = true;
+        failed = false;
+        try {
+            const found = await profile_lists_index(
+                page.params.handle!,
+                requested,
+                1,
+                data.perPage,
+                fetch,
+                listFilterText(requested),
+            );
+            if (revision !== loadRevision) {
+                return;
+            }
+            lists = found.items;
+            pageNumber = found.page;
+            totalPages = found.totalPages;
+        } catch (e) {
+            console.error(e);
+            if (revision === loadRevision) {
+                failed = true;
+            }
+        } finally {
+            if (revision === loadRevision) {
+                loading = false;
+            }
+        }
+    }
 
     async function loadMore() {
         // A page requested before a new load must not be added to its lists.
         const current = lists;
+        const requested = $state.snapshot(filter);
         loading = true;
         failed = false;
         try {
-            const next = await profile_lists_index(page.params.handle!, data.filter, pageNumber + 1, data.perPage);
+            const next = await profile_lists_index(
+                page.params.handle!,
+                requested,
+                pageNumber + 1,
+                data.perPage,
+                fetch,
+                listFilterText(requested),
+            );
             if (lists !== current) {
                 return;
             }
@@ -43,6 +94,10 @@
 <svelte:head>
     <title>{$_("profile")} | wanderer</title>
 </svelte:head>
+
+<div class="profile-lists-search">
+    <ListSearchBar bind:filter showAuthor={false} onapply={() => load()} />
+</div>
 
 {#if lists.length > 0}
     <ul class="profile-lists">
@@ -71,6 +126,10 @@
 {/if}
 
 <style>
+    .profile-lists-search {
+        margin-bottom: 1rem;
+    }
+
     .profile-lists {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
