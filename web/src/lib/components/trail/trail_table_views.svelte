@@ -67,8 +67,7 @@
 <section class="views border-b border-input-border" aria-label={$_("table-views")}>
     <Select bind:this={selector} {id} label={$_("table-views")} {items} fullWidth
         disabled={model.busy || !!mode} bind:value={selected} onchange={choose} />
-    {#if model.busy}<p role="status">{$_("loading")}</p>
-    {:else if model.dirty}<p role="status">{$_("table-unsaved")}</p>{/if}
+    {#if model.busy}<p role="status">{$_("loading")}</p>{/if}
     {#if model.switchInterrupted}<p role="status">{$_("table-switch-interrupted")}</p>{/if}
     {#if model.problem}
         <p role="alert">{$_(`table-view-${model.problem}`)}</p>

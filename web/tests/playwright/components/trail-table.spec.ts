@@ -211,6 +211,7 @@ test('named layouts keep drafts on cancelled retries and keyboard focus after wr
     await expect(select.locator('option')).toHaveText(['Nicht ausgewählt', 'A', 'B']);
     await select.selectOption('A');
     await expect(select).toHaveValue('A');
+    await expect(button('Speichern')).toBeDisabled();
     await distance.uncheck();
     failRead = true;
     await select.selectOption('B');
@@ -221,8 +222,9 @@ test('named layouts keep drafts on cancelled retries and keyboard focus after wr
     await expect(menu.getByRole('alert')).toHaveCount(0);
     await expect(select).toHaveValue('A');
     await expect(distance).not.toBeChecked();
-    await expect(menu.getByText('Ungespeicherte Änderungen')).toBeVisible();
+    await expect(button('Speichern')).toBeEnabled();
     await button('Speichern').press('Enter');
+    await expect(button('Speichern')).toBeDisabled();
     await expect(select).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
@@ -315,7 +317,7 @@ test.describe('named layouts on touch screens', () => {
         await expect(page.getByRole('separator', { name: 'Distanz: Breite' })).toHaveAttribute('aria-valuenow', '190');
         const distance = page.getByRole('checkbox', { name: 'Distanz', exact: true });
         await distance.tap();
-        await expect(page.getByText('Ungespeicherte Änderungen')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
         const reload = async () => {
             await page.reload();
             await page.addScriptTag({ content: app });
