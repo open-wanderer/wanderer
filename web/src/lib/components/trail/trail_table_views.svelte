@@ -13,12 +13,14 @@
     let editor = $state<HTMLInputElement>();
     let cancelButton = $state<HTMLButtonElement>();
     const current = $derived(model.active);
+    const recovery = $derived(model.problem === "missing" || model.problem === "conflict");
     let selected = $derived(current?.id ?? "");
     const items = $derived([
         { value: "", text: $_("table-unnamed") },
         ...model.views.map(view => ({ value: view.id, text: view.name })),
     ]);
-    const nameTaken = $derived(model.views.some(v => v.name === name.trim() && (mode !== "rename" || v.id !== current?.id)));
+    const invalidName = $derived([...name.trim()].length > 100 ||
+        model.views.some(v => v.name === name.trim() && (mode !== "rename" || v.id !== current?.id)));
 
     async function edit(action: typeof mode, initial = "") {
         if (mode === "switch") model.cancelSwitch();
@@ -50,17 +52,31 @@
         }
     }
 
+    async function finish(ok: boolean, fallback?: HTMLElement) {
+        await tick();
+        const restore = document.activeElement === document.body;
+        if (ok) {
+            mode = undefined;
+            await tick();
+            if (restore || document.activeElement === document.body) selector?.focus();
+        } else if (restore) {
+            if (fallback?.isConnected) fallback.focus();
+            else (editor ?? cancelButton ?? retryButton ?? selector)?.focus();
+        }
+    }
+
+    let retryButton = $state<HTMLButtonElement>();
     async function submit() {
-        if (!name.trim() || nameTaken || model.busy) return;
+        if (!name.trim() || invalidName || model.busy) return;
         const ok = mode === "rename" && current
             ? await model.rename(name.trim())
             : await model.create(name.trim());
-        if (ok) edit(undefined);
+        await finish(ok, editor);
     }
 
     async function switchView(save: boolean) {
-        if (save && (!await model.save() || model.dirty)) return;
-        if (await model.select(target)) edit(undefined);
+        if (save && (!await model.save() || model.dirty)) return finish(false, cancelButton);
+        await finish(await model.select(target), cancelButton);
     }
 </script>
 
@@ -68,7 +84,7 @@
     <div class="mb-1 flex min-h-8 flex-wrap items-center justify-between gap-x-1">
         <label for={id} class="text-sm">{$_("table-views")}</label>
         <fieldset class="ms-auto flex" disabled={model.busy}>
-            {#if model.canSaveAs && (!mode || mode === "switch")}
+            {#if (model.canSaveAs && (!mode || mode === "switch")) || (recovery && mode !== "create")}
                 <button type="button" class="btn-icon" title={$_("table-save-as")} aria-label={$_("table-save-as")} onclick={() => edit("create")}>
                     <i class="fa fa-plus" aria-hidden="true"></i>
                 </button>
@@ -94,9 +110,10 @@
     {#if model.problem}
         <p role="alert">{$_(`table-view-${model.problem}`)}</p>
         {#if model.problem === "load"}
-            <button type="button" disabled={model.busy} onclick={async () => { if (await model.retry()) edit(undefined); }}>{$_("trail-search-retry")}</button>
-        {:else if model.problem === "conflict" || model.problem === "missing"}
-            <button type="button" disabled={model.busy} onclick={async () => { if (await model.load(true)) edit(undefined); }}>
+            <button type="button" disabled={model.busy} bind:this={retryButton}
+                onclick={async () => finish(await model.retry(), retryButton)}>{$_("trail-search-retry")}</button>
+        {:else if recovery}
+            <button type="button" disabled={model.busy} onclick={async () => finish(await model.load(true), editor ?? cancelButton)}>
                 {$_("trail-send-reload")}
             </button>
         {/if}
@@ -105,11 +122,11 @@
         {#if mode === "create" || mode === "rename"}
             <form onsubmit={event => { event.preventDefault(); submit(); }}>
                 <label>{mode === "rename" ? $_("table-rename") : $_("table-save-as")}
-                    <input bind:this={editor} bind:value={name} maxlength="100" required
-                        class="border border-input-border rounded-lg" aria-invalid={nameTaken} />
+                    <input bind:this={editor} bind:value={name} required
+                        class="border border-input-border rounded-lg" aria-invalid={invalidName} />
                 </label>
-                {#if nameTaken}<p role="alert">{$_("table-view-invalid")}</p>{/if}
-                <button type="submit" disabled={!name.trim() || nameTaken}>{$_("save")}</button>
+                {#if invalidName}<p role="alert">{$_("table-view-invalid")}</p>{/if}
+                <button type="submit" disabled={!name.trim() || invalidName}>{$_("save")}</button>
                 <button type="button" onclick={() => edit(undefined)}>{$_("cancel")}</button>
             </form>
         {:else if mode}
@@ -118,7 +135,7 @@
                 <button type="button" onclick={() => switchView(true)}>{$_("save")}</button>
                 <button type="button" onclick={() => switchView(false)}>{$_("table-discard")}</button>
             {:else}
-                <button type="button" onclick={async () => { if (await model.remove()) edit(undefined); }}>{$_("delete")}</button>
+                <button type="button" onclick={async () => finish(await model.remove(), cancelButton)}>{$_("delete")}</button>
             {/if}
             <button type="button" bind:this={cancelButton} onclick={() => edit(undefined)}>{$_("cancel")}</button>
         {/if}

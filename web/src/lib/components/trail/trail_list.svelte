@@ -100,7 +100,12 @@
         if (!managed) return;
         const account = new TableViews(tableUserId);
         views = account;
-        return () => account.dispose();
+        const sync = (event: StorageEvent) => account.syncLocal(event);
+        window.addEventListener("storage", sync);
+        return () => {
+            window.removeEventListener("storage", sync);
+            account.dispose();
+        };
     });
     $effect(() => {
         const account = views;

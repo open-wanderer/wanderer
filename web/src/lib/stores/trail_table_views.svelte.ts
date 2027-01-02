@@ -14,6 +14,8 @@ export class TableViews {
     problem = $state<Problem>();
     switchInterrupted = $state(false);
     private retrySelection?: { id: string; before: TableLayout };
+    private retryDiscard?: TableLayout;
+    private creating = false;
     private listComplete = false;
     canSaveAs = $derived(JSON.stringify(this.layout) !== JSON.stringify(
         this.active ? normalizeLayout(this.active.layout) : defaultLayout(),
@@ -39,6 +41,12 @@ export class TableViews {
         this.controller.abort();
     }
 
+    syncLocal(event: StorageEvent) {
+        if (event.key !== this.key || event.storageArea !== localStorage) return;
+        this.local = readLayout(this.key);
+        if (!this.active && !this.creating) this.layout = this.local;
+    }
+
     start() {
         if (this.started || !this.user) return;
         this.started = true;
@@ -48,7 +56,7 @@ export class TableViews {
     change(layout: TableLayout) {
         this.switchInterrupted = false;
         this.layout = layout;
-        if (!this.active) {
+        if (!this.active && !this.creating) {
             this.local = layout;
             saveLayout(this.key, layout);
             this.remember("");
@@ -63,6 +71,7 @@ export class TableViews {
 
     private activate(view?: TrailTableView) {
         this.retrySelection = undefined;
+        this.retryDiscard = undefined;
         this.switchInterrupted = false;
         this.active = view;
         this.layout = view ? normalizeLayout(view.layout) : this.local;
@@ -72,8 +81,11 @@ export class TableViews {
 
     private async request<T>(path = "", method = "GET", data?: unknown): Promise<T> {
         const { signal } = this.controller;
+        const headers = new Headers({ "Content-Type": "application/json" });
+        // A new record has no owner yet. Reject a stale tab before creating it.
+        if (method === "POST" && this.user) headers.set("X-Expected-User", this.user);
         const response = await this.send(endpoint + path, {
-            method, signal, headers: { "Content-Type": "application/json" },
+            method, signal, headers,
             body: JSON.stringify(data),
         });
         if (!response.ok) throw response.status;
@@ -84,6 +96,8 @@ export class TableViews {
 
     private async run(action: () => Promise<void>, fallback: Problem) {
         if (this.busy || !this.user || this.controller.signal.aborted) return false;
+        // A different operation ends the previous retry's discard permission.
+        this.retryDiscard = undefined;
         this.busy = true;
         try {
             await action();
@@ -112,7 +126,9 @@ export class TableViews {
         const before = this.layout;
         return this.run(async () => {
             this.retrySelection = undefined;
+            this.retryDiscard = discard ? before : undefined;
             const views = await this.list();
+            this.retryDiscard = undefined;
             this.views = views;
             this.problem = undefined;
             if (this.layout !== before || (this.dirty && !discard)) return;
@@ -133,7 +149,9 @@ export class TableViews {
             }
             const views = await this.list();
             this.views = views;
-            if (this.layout === before) this.activate(views.find(view => view.id === id));
+            const target = views.find(view => view.id === id);
+            if (!target) throw 404;
+            if (this.layout === before) this.activate(target);
             else {
                 this.problem = undefined;
                 this.switchInterrupted = true;
@@ -143,15 +161,25 @@ export class TableViews {
 
     retry() {
         const retry = this.retrySelection;
-        return retry && retry.before === this.layout && !this.dirty ? this.select(retry.id) : this.load();
+        return retry && retry.before === this.layout && !this.dirty
+            ? this.select(retry.id) : this.load(this.retryDiscard === this.layout);
     }
 
     cancelSwitch() {
         this.retrySelection = undefined;
     }
 
-    create(name: string) {
-        return this.write(name);
+    async create(name: string) {
+        if (this.busy) return false;
+        // Edits during creation belong to the new draft, unless creation fails.
+        this.creating = true;
+        const before = this.layout;
+        try {
+            return await this.write(name);
+        } finally {
+            this.creating = false;
+            if (!this.active && this.layout !== before && !this.controller.signal.aborted) this.change(this.layout);
+        }
     }
 
     save() {

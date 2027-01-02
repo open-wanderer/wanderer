@@ -185,6 +185,46 @@ it("does not overwrite edits made during initial loading or a save", async () =>
     const save = state.create("Alps");
     state.change(layout(405));
     await save;
+    expect(new Headers(send.mock.calls.at(-1)?.[1]?.headers).get("X-Expected-User")).toBe("a");
+    expect(readLayout(layoutKey("a"))).toEqual(layout(340));
     expect(state.layout).toEqual(layout(405));
     expect(state.dirty).toBe(true);
+});
+
+it("keeps the active draft when the requested view disappeared", async () => {
+    const state = await open();
+    state.change(layout(385));
+    send.mockResolvedValueOnce(Response.json([first]));
+    expect(await state.select(second.id)).toBe(false);
+    expect(state.problem).toBe("missing");
+    expect(state.active).toEqual(first);
+    expect(state.layout).toEqual(layout(385));
+    expect(state.views).toEqual([first]);
+});
+
+it.each([true, false])("retries explicit reload only for the confirmed draft (edited: %s)", async edited => {
+    const state = await open();
+    state.change(layout(360));
+    send.mockRejectedValueOnce(Error());
+    await state.load(true);
+    if (edited) state.change(layout(370));
+    send.mockResolvedValueOnce(Response.json([{ ...first, revision: 2 }]));
+    await state.retry();
+    expect(state.active?.revision).toBe(edited ? 1 : 2);
+    expect(state.layout).toEqual(layout(edited ? 370 : 310));
+});
+
+it("synchronizes local changes across tabs without replacing a named draft", async () => {
+    const state = await open();
+    state.change(layout(355));
+    const key = layoutKey("a");
+    const sync = () => state.syncLocal({ key, storageArea: localStorage } as StorageEvent);
+    saveLayout(key, layout(275));
+    sync();
+    expect(state.layout).toEqual(layout(355));
+    await state.select("");
+    expect(state.layout).toEqual(layout(275));
+    saveLayout(key, layout(295));
+    sync();
+    expect(state.layout).toEqual(layout(295));
 });

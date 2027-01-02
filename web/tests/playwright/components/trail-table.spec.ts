@@ -291,6 +291,53 @@ test('creating after a failed read restores the full list and conflict reload us
     expect(saved[2].revision).toBe(3);
 });
 
+test('a late selection cancels a drag and failed renaming restores keyboard focus', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    const view = {
+        id: 'view00000000001', user: 'alice', name: 'Alpen', revision: 1,
+        layout: { version: 1, columns: [{ id: 'name', visible: true }, { id: 'duration', visible: true }] },
+    };
+    let release!: () => void;
+    const delay = new Promise<void>(resolve => { release = resolve; });
+    let initial = true;
+    await page.route('**/api/v1/trail-table-views**', async route => {
+        if (route.request().method() === 'PUT') return route.fulfill({ status: 409 });
+        if (!initial) await delay;
+        initial = false;
+        await route.fulfill({ json: [view] });
+    });
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    const select = menu.getByRole('combobox');
+    await select.selectOption(view.id);
+    await expect(select).toBeDisabled();
+    const grip = menu.locator('.grip').first();
+    const box = (await grip.boundingBox())!;
+    await page.mouse.move(box.x + 10, box.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 10, box.y + 50);
+    await expect(menu.locator('li.dragging')).toHaveCount(1);
+    release();
+    await expect(select).toHaveValue(view.id);
+    await page.mouse.up();
+    await expect(grip).toHaveAccessibleName(/^Dauer:/);
+    await expect(menu.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+    await menu.getByRole('button', { name: 'Umbenennen' }).click();
+    const input = menu.getByRole('textbox');
+    await input.fill('🌲'.repeat(101));
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await input.fill('🌲'.repeat(100));
+    await expect(input).toHaveAttribute('aria-invalid', 'false');
+    await input.fill('Winter');
+    await input.press('Enter');
+    await expect(menu.getByRole('alert')).toBeVisible();
+    await expect(input).toBeFocused();
+    await expect(menu.getByRole('button', { name: 'Als neue Ansicht speichern' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+});
+
 test('the view selector and fit button stay above the scrolling column list', async ({ page }) => {
     const app = await buildTrailsPageFixture(false, true);
     await page.setViewportSize({ width: 390, height: 900 });
@@ -813,6 +860,27 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await page.reload();
         await page.addScriptTag({ content: app });
         await expect.poll(() => page.locator('th').nth(2).evaluate(el => el.getBoundingClientRect().width)).toBe(118);
+    });
+
+    test('an external layout change cancels a resize in progress', async ({ page }) => {
+        const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+        const box = (await distance.boundingBox())!;
+        await page.mouse.move(box.x + 5, box.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(box.x - 15, box.y + 10);
+        await expect(distance).toHaveAttribute('aria-valuenow', '108');
+        await page.evaluate(() => {
+            const key = 'trailTableLayout:guest';
+            const value = JSON.stringify({ version: 1, columns: [
+                { id: 'name', visible: true }, { id: 'distance', visible: true, width: 140 },
+            ] });
+            localStorage.setItem(key, value);
+            window.dispatchEvent(new StorageEvent('storage', { key, newValue: value, storageArea: localStorage }));
+        });
+        await expect(distance).toHaveAttribute('aria-valuenow', '140');
+        await page.mouse.move(box.x + 15, box.y + 10);
+        await page.mouse.up();
+        await expect(distance).toHaveAttribute('aria-valuenow', '140');
     });
 
     test('tabbing between pinned checkboxes preserves horizontal position', async ({ page }) => {

@@ -154,9 +154,13 @@
             <div class="menu-anchor column-anchor">
                 <button type="button" class="btn-icon control-button" bind:this={columnButton}
                     aria-label={$_("table-columns")} title={columnStatus ?? $_("table-columns")}
+                    aria-describedby={columnStatus ? `${id}-column-status` : undefined}
                     aria-expanded={open === "columns"} aria-controls={`${id}-columns`} onclick={() => toggle("columns")}>
                     <i class="fa fa-table-columns" aria-hidden="true"></i>
-                    {#if columnStatus}<span class="status bg-primary" aria-hidden="true"></span>{/if}
+                    {#if columnStatus}
+                        <span class="status bg-primary" aria-hidden="true"></span>
+                        <span id={`${id}-column-status`} class="sr-only">{columnStatus}</span>
+                    {/if}
                 </button>
                 {#if open === "columns"}
                     <div id={`${id}-columns`} class={["result-menu column-menu", { above, "scroll-columns": maxHeight >= 360 }]} role="group"
