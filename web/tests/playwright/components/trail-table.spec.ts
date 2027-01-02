@@ -189,6 +189,8 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect(trigger).toBeFocused();
         await expect.poll(async () => (await trigger.boundingBox())!.y).toBeGreaterThan(50);
         await expect(page.locator('ul:popover-open')).toBeVisible();
+        await trigger.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 5));
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     });
 
     test.describe('touch selection', () => {

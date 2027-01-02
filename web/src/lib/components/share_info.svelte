@@ -49,20 +49,30 @@
         position();
         const dismiss = () => { showInfo = false; };
         const escape = (event: KeyboardEvent) => { if (event.key === "Escape") dismiss(); };
-        function onScroll() {
-            // Keyboard focus can scroll a trigger out from under the sticky header.
-            if (trigger && document.activeElement === trigger) {
-                const rect = trigger.getBoundingClientRect();
-                if (rect.bottom > 0 && rect.top < innerHeight) return position();
-            }
-            dismiss();
+        let frame: number;
+        function checkVisibility() {
+            if (!trigger) return;
+            const rect = trigger.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            if (!trigger.contains(hit)) dismiss();
         }
-        window.addEventListener("scroll", onScroll);
-        window.addEventListener("resize", position);
+        function followTrigger() {
+            if (!trigger || document.activeElement !== trigger) return dismiss();
+            cancelAnimationFrame(frame);
+            // Focus correction can scroll both axes and move the fallback header
+            // in the next frame. Hit-test only after those updates have settled.
+            frame = requestAnimationFrame(() => {
+                position();
+                frame = requestAnimationFrame(checkVisibility);
+            });
+        }
+        window.addEventListener("scroll", followTrigger);
+        window.addEventListener("resize", followTrigger);
         window.addEventListener("keydown", escape);
         return () => {
-            window.removeEventListener("scroll", onScroll);
-            window.removeEventListener("resize", position);
+            cancelAnimationFrame(frame);
+            window.removeEventListener("scroll", followTrigger);
+            window.removeEventListener("resize", followTrigger);
             window.removeEventListener("keydown", escape);
         };
     }
