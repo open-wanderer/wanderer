@@ -98,7 +98,11 @@
     @media (hover: none) {
         :global(th:not(:last-child)) .resize::after { opacity: 1; }
     }
-    .resize:is(:hover, :focus-visible, .dragging)::after {
+    .resize:hover::after {
+        opacity: 1;
+        background: rgb(var(--content), .55);
+    }
+    .resize:is(:focus-visible, .dragging)::after {
         opacity: 1;
         inset-block: 0;
         width: 2px;
