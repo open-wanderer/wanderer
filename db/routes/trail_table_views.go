@@ -84,8 +84,10 @@ func parseTableView(r *http.Request) (tableViewInput, error) {
 		return input, nil
 	}
 	var body map[string]any
-	decoder := json.NewDecoder(r.Body)
-	if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF {
+	// PocketBase rewinds at EOF. Read the size-limited body once so a
+	// trailing-data check cannot accidentally decode the same object twice.
+	raw, err := io.ReadAll(r.Body)
+	if err != nil || json.Unmarshal(raw, &body) != nil {
 		return input, invalid
 	}
 	if r.Method == http.MethodPut {

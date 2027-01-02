@@ -227,3 +227,29 @@ func TestTrailTableViewsValidation(t *testing.T) {
 		api.expect(t, token, "POST", viewWrites, strings.Replace(body, pair[0], pair[1], 1), 400)
 	}
 }
+
+// Unlike strings.Reader, net/http can return the last bytes and EOF together.
+// PocketBase rewinds request bodies on EOF.
+func TestTrailTableViewsHTTPBody(t *testing.T) {
+	app := newRemoteRealSchemaApp(t)
+	_, token := viewUser(t, app, "alice")
+	server := httptest.NewServer(newViewAPI(t, app))
+	defer server.Close()
+	body := viewBody("Winter", false, 0)
+	for payload, want := range map[string]int{body: 200, body + "{}": 400} {
+		req, err := http.NewRequest("POST", server.URL+viewWrites, strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", token)
+		response, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("got %d, want %d", response.StatusCode, want)
+		}
+	}
+}
