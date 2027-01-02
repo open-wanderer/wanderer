@@ -291,7 +291,7 @@ test('creating after a failed read restores the full list and conflict reload us
     expect(saved[2].revision).toBe(3);
 });
 
-test('only the column list scrolls between the view selector and layout actions', async ({ page }) => {
+test('the view selector and fit button stay above the scrolling column list', async ({ page }) => {
     const app = await buildTrailsPageFixture(false, true);
     await page.setViewportSize({ width: 390, height: 900 });
     await page.route('**/api/v1/trail-table-views**', route => route.fulfill({ json: [] }));
@@ -300,10 +300,12 @@ test('only the column list scrolls between the view selector and layout actions'
     const menu = page.locator('.column-menu');
     const selector = menu.getByRole('combobox');
     await expect(selector).toBeEnabled();
-    const footer = menu.locator('.actions');
+    const fit = menu.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' });
+    await expect(fit).toBeDisabled();
     const list = menu.locator('ol');
     const top = await selector.boundingBox();
-    const bottom = await footer.boundingBox();
+    const fitBox = await fit.boundingBox();
+    expect(fitBox!.y + fitBox!.height).toBeLessThanOrEqual((await list.boundingBox())!.y);
     expect(await list.evaluate(el => el.clientHeight / el.children[0].clientHeight)).toBeCloseTo(11);
     const grip = menu.getByRole('button', { name: /^Distanz:/ });
     await grip.focus();
@@ -312,11 +314,11 @@ test('only the column list scrolls between the view selector and layout actions'
     await expect(grip).toBeInViewport({ ratio: .99 });
     expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     expect(await selector.boundingBox()).toEqual(top);
-    expect(await footer.boundingBox()).toEqual(bottom);
+    expect(await fit.boundingBox()).toEqual(fitBox);
     await page.setViewportSize({ width: 480, height: 300 });
     await expect.poll(() => list.evaluate(el => el.scrollHeight === el.clientHeight)).toBe(true);
-    await footer.scrollIntoViewIfNeeded();
-    await expect(footer).toBeInViewport({ ratio: .99 });
+    await grip.scrollIntoViewIfNeeded();
+    await expect(grip).toBeInViewport({ ratio: .99 });
     expect(await menu.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
 });
 
@@ -675,7 +677,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect(page.locator('th')).toHaveCount(7);
         await expect(page.locator('th[aria-sort]')).toHaveCount(0);
         await expect(row.locator('input')).toBeChecked();
-        await panel.getByText('Alle Spalten an Inhalt anpassen').click();
+        await panel.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' }).press('Enter');
         await expect(panel).toBeVisible();
         await page.getByRole('button', { name: /^Sortieren:/ }).click();
         await expect(panel).toBeHidden();
@@ -685,11 +687,9 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await panel.getByText('Distanz', { exact: true }).click();
         await expect(distance).toHaveAttribute('aria-valuenow', '138');
         await expect(page.locator('th').nth(3)).toHaveText('Distanz');
-        await panel.getByText('Spaltenbreiten zurücksetzen').click();
-        await expect(distance).toHaveAttribute('aria-valuenow', '128');
-        await expect(page.locator('th').nth(3)).toHaveText('Distanz');
         await expect(page.locator('th')).toHaveCount(8);
-        await panel.getByText('Standardlayout wiederherstellen').click();
+        await panel.getByText('Erstellungsdatum', { exact: true }).click();
+        await handle.press('ArrowUp');
         await expect(panel).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(trigger).toBeFocused();
@@ -780,7 +780,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await distance.press('Enter');
         expect((await widths())[2]).toBe(fit);
         await page.getByRole('button', { name: 'Spalten', exact: true }).click();
-        await page.getByText('Alle Spalten an Inhalt anpassen').click();
+        await page.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' }).click();
         await page.keyboard.press('Escape');
         const fitted = await widths();
         expect(fitted[1]).toBeGreaterThan(280);
@@ -793,10 +793,6 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect(page.locator('tbody tr')).toHaveCount(49);
         expect(await widths()).toEqual(fitted);
         await page.evaluate(() => scrollTo(0, 0));
-        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
-        await page.getByText('Spaltenbreiten zurücksetzen').click();
-        await page.keyboard.press('Escape');
-        expect((await widths()).slice(1, 4)).toEqual([280, 128, 128]);
         await page.getByRole('button', { name: 'Distanz', exact: true }).press('Enter');
         await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.at(-1).body.filter.sort)).toBe('distance');
     });
@@ -1038,8 +1034,8 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
             await expect(page.locator('th')).toHaveCount(2);
             await expect(page.locator('tbody tr:first-child td')).toHaveCount(2);
             await expect(page.getByRole('separator')).toHaveCount(1);
-            await panel.getByText('Standardlayout wiederherstellen').tap();
-            await expect(page.locator('th')).toHaveCount(9);
+            await panel.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' }).tap();
+            await expect(page.locator('th')).toHaveCount(2);
             await expect(panel).toBeVisible();
             await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
             await expect(panel).toBeHidden();

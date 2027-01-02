@@ -159,7 +159,7 @@
                     {#if columnStatus}<span class="status bg-primary" aria-hidden="true"></span>{/if}
                 </button>
                 {#if open === "columns"}
-                    <div id={`${id}-columns`} class={["result-menu column-menu", { above, "scroll-columns": maxHeight >= 440 }]} role="group"
+                    <div id={`${id}-columns`} class={["result-menu column-menu", { above, "scroll-columns": maxHeight >= 360 }]} role="group"
                         aria-label={$_("table-columns")} style:max-height="{maxHeight}px" style:max-width="{columnMenuWidth}px">
                         {@render columnOptions()}
                     </div>

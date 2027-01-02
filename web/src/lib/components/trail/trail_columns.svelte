@@ -1,14 +1,13 @@
 <script lang="ts">
     import { onDestroy, tick } from "svelte";
     import { _ } from "svelte-i18n";
-    import { defaultLayout, trailColumns, type TableLayout } from "#lib/models/trail_table.ts";
+    import { trailColumns, type TableLayout } from "#lib/models/trail_table.ts";
 
-    let { layout, onchange, canFit, fit, resetWidths }: {
+    let { layout, onchange, canFit, fit }: {
         layout: TableLayout;
         onchange: (layout: TableLayout) => void;
         canFit: boolean;
         fit: () => void;
-        resetWidths: () => void;
     } = $props();
 
     let list: HTMLOListElement;
@@ -75,7 +74,6 @@
         const bounds = panel.getBoundingClientRect();
         const direction = y < bounds.top + 32 ? -1 : y > bounds.bottom - 32 ? 1 : 0;
         if (!direction) return;
-        if (panel !== list && direction > 0 && list.getBoundingClientRect().bottom <= bounds.bottom - 4) return;
         const previous = panel.scrollTop;
         panel.scrollTop += direction * 6;
         if (panel.scrollTop === previous) return;
@@ -93,7 +91,13 @@
 </script>
 
 <div class="panel">
-    <div class="heading">{$_("table-columns")}</div>
+    <div class="flex items-center justify-between px-[.45rem]">
+        <span class="text-sm font-medium">{$_("table-columns")}</span>
+        <button type="button" class="btn-icon" title={$_("table-fit-all")} aria-label={$_("table-fit-all")}
+            disabled={!canFit} onclick={() => fit()}>
+            <i class="fa fa-arrows-left-right" aria-hidden="true"></i>
+        </button>
+    </div>
     <span class="sr-only" role="status" aria-atomic="true">{announcement}</span>
     <ol bind:this={list}>
         {#each layout as item, index (item.id)}
@@ -135,17 +139,6 @@
             </li>
         {/each}
     </ol>
-    <div class="actions border-t border-input-border">
-        <button type="button" disabled={!canFit} onclick={() => fit()}>
-            <i class="fa fa-arrows-left-right" aria-hidden="true"></i>{$_("table-fit-all")}
-        </button>
-        <button type="button" onclick={() => resetWidths()}>
-            <i class="fa fa-rotate-left" aria-hidden="true"></i>{$_("table-reset-widths")}
-        </button>
-        <button type="button" onclick={() => onchange(defaultLayout())}>
-            <i class="fa fa-table" aria-hidden="true"></i>{$_("table-reset-layout")}
-        </button>
-    </div>
 </div>
 
 <style>
@@ -165,21 +158,18 @@
             linear-gradient(var(--edge), transparent) top / 100% .5rem no-repeat,
             linear-gradient(transparent, var(--edge)) bottom / 100% .5rem no-repeat;
     }
-    .heading { color: rgba(var(--content), .55); font-size: .7rem; font-weight: 500; padding: .35rem .55rem .4rem; }
-    button, label, li { display: flex; align-items: center; }
-    button, label { cursor: pointer; gap: .6rem; min-height: 2.25rem; }
-    button { justify-content: center; border-radius: .45rem; }
+    .btn-icon { font-size: inherit; }
+    .btn-icon:enabled { cursor: pointer; }
+    .grip, label, li { display: flex; align-items: center; }
+    .grip, label { cursor: pointer; gap: .6rem; min-height: 2.25rem; }
     button:disabled { opacity: .35; cursor: default; }
-    button:enabled:hover, li:has(label:hover) { background: rgb(var(--secondary-hover)); }
-    button:focus-visible { outline: 2px solid rgba(var(--input-border-focus)); outline-offset: 1px; }
+    .grip:hover, li:has(label:hover) { background: rgb(var(--secondary-hover)); }
     label { flex: 1; overflow-wrap: anywhere; }
     label:has(:disabled) { cursor: default; }
     .grip, .lock { width: 2rem; text-align: center; opacity: .6; }
-    .grip { cursor: grab; padding-block: .55rem; touch-action: none; user-select: none; }
-    .grip:focus-visible { outline-offset: -2px; }
+    .grip { justify-content: center; border-radius: .45rem; cursor: grab; padding-block: .55rem; touch-action: none; user-select: none; }
+    .grip:focus-visible { outline: 2px solid rgba(var(--input-border-focus)); outline-offset: -2px; }
     .dragging { opacity: .5; }
     .before { box-shadow: inset 0 2px currentColor; }
     .after { box-shadow: inset 0 -2px currentColor; }
-    .actions { margin-top: .4rem; padding-top: .4rem; }
-    .actions button { width: 100%; padding: .4rem .55rem; justify-content: flex-start; text-align: left; }
 </style>

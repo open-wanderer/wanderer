@@ -736,8 +736,6 @@
   "table-view-missing": "Vue supprimée. Enregistrez une copie ou rechargez pour revenir à la vue locale.",
   "table-move-up": "Monter",
   "table-move-down": "Descendre",
-  "table-reset-layout": "Rétablir la disposition par défaut",
-  "table-reset-widths": "Réinitialiser la largeur des colonnes",
   "table-scroll-horizontal": "Faire défiler le tableau horizontalement",
   "tags": "Étiquettes",
   "terms-of-service": "Conditions d'utilisation",

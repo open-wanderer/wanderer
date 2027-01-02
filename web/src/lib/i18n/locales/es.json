@@ -736,8 +736,6 @@
   "table-view-missing": "Vista eliminada. Guarda una copia o recarga para volver a la vista local.",
   "table-move-up": "Subir",
   "table-move-down": "Bajar",
-  "table-reset-layout": "Restaurar diseño predeterminado",
-  "table-reset-widths": "Restablecer anchos de columna",
   "table-scroll-horizontal": "Desplazar la tabla horizontalmente",
   "tags": "Etiquetas",
   "terms-of-service": "Terms of service",
