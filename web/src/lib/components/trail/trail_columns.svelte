@@ -41,6 +41,7 @@
         onchange(next);
         await tick();
         button?.focus();
+        button?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
 
     function start(event: PointerEvent & { currentTarget: HTMLElement }, from: number) {
@@ -48,7 +49,8 @@
         dragged = false;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag = { pointer: event.pointerId, from, to: from, y: event.clientY, panel: list.closest<HTMLElement>(".result-menu")! };
+        const panel = list.scrollHeight > list.clientHeight ? list : list.closest<HTMLElement>(".result-menu")!;
+        drag = { pointer: event.pointerId, from, to: from, y: event.clientY, panel };
     }
 
     function preview(event: PointerEvent) {
@@ -72,7 +74,8 @@
         const { panel, y } = drag;
         const bounds = panel.getBoundingClientRect();
         const direction = y < bounds.top + 32 ? -1 : y > bounds.bottom - 32 ? 1 : 0;
-        if (!direction || (direction > 0 && list.getBoundingClientRect().bottom <= bounds.bottom - 4)) return;
+        if (!direction) return;
+        if (panel !== list && direction > 0 && list.getBoundingClientRect().bottom <= bounds.bottom - 4) return;
         const previous = panel.scrollTop;
         panel.scrollTop += direction * 6;
         if (panel.scrollTop === previous) return;
@@ -147,6 +150,21 @@
 
 <style>
     .panel { font-size: .8rem; }
+    :global(.scroll-columns) .panel { display: flex; flex-direction: column; min-height: 0; }
+    :global(.scroll-columns) ol {
+        max-height: calc(11 * 2.25rem);
+        min-height: 6.75rem;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        /* Covers move with the list, hiding each shadow at its scroll limit. */
+        --surface: rgb(var(--menu-background));
+        --edge: rgba(var(--content), .12);
+        background:
+            linear-gradient(var(--surface) 50%, transparent) top / 100% 1rem local no-repeat,
+            linear-gradient(transparent, var(--surface) 50%) bottom / 100% 1rem local no-repeat,
+            linear-gradient(var(--edge), transparent) top / 100% .5rem no-repeat,
+            linear-gradient(transparent, var(--edge)) bottom / 100% .5rem no-repeat;
+    }
     .heading { color: rgba(var(--content), .55); font-size: .7rem; font-weight: 500; padding: .35rem .55rem .4rem; }
     button, label, li { display: flex; align-items: center; }
     button, label { cursor: pointer; gap: .6rem; min-height: 2.25rem; }
@@ -158,6 +176,7 @@
     label:has(:disabled) { cursor: default; }
     .grip, .lock { width: 2rem; text-align: center; opacity: .6; }
     .grip { cursor: grab; padding-block: .55rem; touch-action: none; user-select: none; }
+    .grip:focus-visible { outline-offset: -2px; }
     .dragging { opacity: .5; }
     .before { box-shadow: inset 0 2px currentColor; }
     .after { box-shadow: inset 0 -2px currentColor; }

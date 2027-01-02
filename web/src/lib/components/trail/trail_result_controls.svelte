@@ -159,7 +159,7 @@
                     {#if columnStatus}<span class="status bg-primary" aria-hidden="true"></span>{/if}
                 </button>
                 {#if open === "columns"}
-                    <div id={`${id}-columns`} class={["result-menu column-menu", { above }]} role="group"
+                    <div id={`${id}-columns`} class={["result-menu column-menu", { above, "scroll-columns": maxHeight >= 440 }]} role="group"
                         aria-label={$_("table-columns")} style:max-height="{maxHeight}px" style:max-width="{columnMenuWidth}px">
                         {@render columnOptions()}
                     </div>
@@ -259,6 +259,7 @@
     .buttons-only .result-menu:not(.view-menu) { right: var(--result-sort-menu-offset, -3rem); }
     .buttons-only .column-anchor { position: static; }
     .buttons-only .result-menu.column-menu { right: 0; overscroll-behavior: contain; }
+    .column-menu.scroll-columns { display: flex; flex-direction: column; }
     .menu-anchor { position: relative; }
     button { cursor: pointer; font: inherit; }
     .result-controls :global(:where(.control-button)) { align-items: center; aspect-ratio: auto; border-radius: .5rem; display: inline-flex; height: auto; font-size: .8rem; gap: .55rem; min-height: 2.5rem; padding: .5rem .7rem; }

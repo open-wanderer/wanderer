@@ -291,6 +291,35 @@ test('creating after a failed read restores the full list and conflict reload us
     expect(saved[2].revision).toBe(3);
 });
 
+test('only the column list scrolls between the view selector and layout actions', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.route('**/api/v1/trail-table-views**', route => route.fulfill({ json: [] }));
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    const selector = menu.getByRole('combobox');
+    await expect(selector).toBeEnabled();
+    const footer = menu.locator('.actions');
+    const list = menu.locator('ol');
+    const top = await selector.boundingBox();
+    const bottom = await footer.boundingBox();
+    expect(await list.evaluate(el => el.clientHeight / el.children[0].clientHeight)).toBeCloseTo(11);
+    const grip = menu.getByRole('button', { name: /^Distanz:/ });
+    await grip.focus();
+    for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowDown');
+    await expect(grip).toBeFocused();
+    await expect(grip).toBeInViewport({ ratio: .99 });
+    expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    expect(await selector.boundingBox()).toEqual(top);
+    expect(await footer.boundingBox()).toEqual(bottom);
+    await page.setViewportSize({ width: 480, height: 300 });
+    await expect.poll(() => list.evaluate(el => el.scrollHeight === el.clientHeight)).toBe(true);
+    await footer.scrollIntoViewIfNeeded();
+    await expect(footer).toBeInViewport({ ratio: .99 });
+    expect(await menu.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+});
+
 test.describe('named layouts on touch screens', () => {
     test.use({ hasTouch: true });
     test('a fresh browser starts locally; reload restores the chosen view until deletion', async ({ page }) => {
@@ -958,12 +987,12 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
             await expect(row.locator('input')).not.toBeChecked();
         });
 
-        test('holding a column at the menu edge scrolls to the last row and back', async ({ page, browserName }) => {
+        for (const height of [260, 700]) test(`holding a column at the scroll edge moves to the last row and back at ${height}px`, async ({ page, browserName }) => {
             test.skip(browserName !== 'chromium', 'Touch drag synthesis uses Chromium DevTools');
-            await page.setViewportSize({ width: 480, height: 260 });
+            await page.setViewportSize({ width: 480, height });
             await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
             const menu = page.locator('.column-menu');
-            const box = (await menu.boundingBox())!;
+            const box = (await (height === 260 ? menu : menu.locator('ol')).boundingBox())!;
             const handle = menu.getByRole('button', { name: /^Distanz:/ });
             const client = await page.context().newCDPSession(page);
             for (const down of [true, false]) {
