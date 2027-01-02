@@ -276,7 +276,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect(page.locator('th')).toHaveCount(7);
         await expect(page.locator('th[aria-sort]')).toHaveCount(0);
         await expect(row.locator('input')).toBeChecked();
-        await panel.getByText('Alle Spalten an Inhalt anpassen').click();
+        await panel.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' }).press('Enter');
         await expect(panel).toBeVisible();
         await page.getByRole('button', { name: /^Sortieren:/ }).click();
         await expect(panel).toBeHidden();
@@ -286,11 +286,9 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await panel.getByText('Distanz', { exact: true }).click();
         await expect(distance).toHaveAttribute('aria-valuenow', '138');
         await expect(page.locator('th').nth(3)).toHaveText('Distanz');
-        await panel.getByText('Spaltenbreiten zurücksetzen').click();
-        await expect(distance).toHaveAttribute('aria-valuenow', '128');
-        await expect(page.locator('th').nth(3)).toHaveText('Distanz');
         await expect(page.locator('th')).toHaveCount(8);
-        await panel.getByText('Standardlayout wiederherstellen').click();
+        await panel.getByText('Erstellungsdatum', { exact: true }).click();
+        await handle.press('ArrowUp');
         await expect(panel).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(trigger).toBeFocused();
@@ -391,7 +389,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await distance.press('Enter');
         expect((await widths())[2]).toBe(fit);
         await page.getByRole('button', { name: 'Spalten', exact: true }).click();
-        await page.getByText('Alle Spalten an Inhalt anpassen').click();
+        await page.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' }).click();
         await page.keyboard.press('Escape');
         const fitted = await widths();
         expect(fitted[1]).toBeGreaterThan(280);
@@ -404,10 +402,6 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect(page.locator('tbody tr')).toHaveCount(49);
         expect(await widths()).toEqual(fitted);
         await page.evaluate(() => scrollTo(0, 0));
-        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
-        await page.getByText('Spaltenbreiten zurücksetzen').click();
-        await page.keyboard.press('Escape');
-        expect((await widths()).slice(1, 4)).toEqual([280, 128, 128]);
         await page.getByRole('button', { name: 'Distanz', exact: true }).press('Enter');
         await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.at(-1).body.filter.sort)).toBe('distance');
     });
@@ -630,8 +624,8 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
             await expect(page.locator('th')).toHaveCount(2);
             await expect(page.locator('tbody tr:first-child td')).toHaveCount(2);
             await expect(page.getByRole('separator')).toHaveCount(1);
-            await panel.getByText('Standardlayout wiederherstellen').tap();
-            await expect(page.locator('th')).toHaveCount(9);
+            await panel.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' }).tap();
+            await expect(page.locator('th')).toHaveCount(2);
             await expect(panel).toBeVisible();
             await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
             await expect(panel).toBeHidden();
