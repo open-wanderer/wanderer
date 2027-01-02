@@ -90,6 +90,485 @@ test('compact tables used by profile and map keep their narrow layout', async ({
     await expect(page.locator('tbody tr:first-child td:visible')).toHaveCount(7);
 });
 
+test('named layouts preserve sorting and local visibility, prompt before switching and recover conflicts', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    await page.setViewportSize({ width: 390, height: 800 });
+    const saved: any[] = [];
+    await page.route('**/api/v1/trail-table-views**', route => {
+        const request = route.request();
+        const method = request.method();
+        if (method === 'GET') return route.fulfill({ json: saved });
+        const body = request.postDataJSON();
+        if (method === 'POST') {
+            const item = { ...body, user: 'alice', id: `view${saved.length}`, revision: 1 };
+            saved.push(item);
+            return route.fulfill({ json: item, status: 201 });
+        }
+        const index = saved.findIndex(item => request.url().endsWith('/' + item.id));
+        if (saved[index].revision !== body.revision) return route.fulfill({ status: 409 });
+        Object.assign(saved[index], body, { revision: body.revision + 1 });
+        return route.fulfill({ json: saved[index] });
+    });
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    const resolve = () => page.evaluate(() => (window as any).fixture.requests.at(-1).resolve({
+        items: [{ id: 'one', name: 'Alps' }], page: 1, totalPages: 1,
+    }));
+    await resolve();
+    const sort = async (label: string, key: string) => {
+        await page.locator('th').getByRole('button', { name: label, exact: true }).press('Enter');
+        await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.at(-1).body.filter.sort)).toBe(key);
+        await resolve();
+        await expect(page.locator('tbody input')).toHaveCount(1);
+    };
+    await sort('Distanz', 'distance');
+    const toggle = page.getByRole('button', { name: 'Spalten', exact: true });
+    await toggle.click();
+    const menu = page.locator('.column-menu');
+    const select = menu.getByRole('combobox');
+    const column = (name: string) => menu.getByRole('checkbox', { name, exact: true });
+    const action = (name: string) => menu.getByRole('button', { name, exact: true }).click();
+    const create = async (name: string) => {
+        await action('Als neue Ansicht speichern');
+        await menu.getByRole('textbox').fill(name);
+        await action('Speichern');
+        await expect(menu.getByRole('textbox')).toHaveCount(0);
+    };
+    const saveAs = menu.getByRole('button', { name: 'Als neue Ansicht speichern' });
+    await expect(saveAs).toHaveCount(0);
+    await column('Datum').uncheck();
+    await expect(saveAs).toBeVisible();
+    await create('Alpen');
+    await expect(select).toHaveValue('view0');
+    expect(saved[0].layout).not.toHaveProperty('sort');
+    await expect(saveAs).toHaveCount(0);
+    await expect(menu.getByRole('button', { name: 'Duplizieren' })).toHaveCount(0);
+    await column('Datum').check();
+    await expect(saveAs).toBeVisible();
+    await select.selectOption('');
+    await action('Abbrechen');
+    await expect(select).toHaveValue('view0');
+    await expect(column('Datum')).toBeChecked();
+    await select.selectOption('');
+    await action('Verwerfen');
+    await expect(column('Datum')).not.toBeChecked();
+    await column('Datum').check();
+    await page.keyboard.press('Escape');
+    await sort('Datum', 'date');
+    const direction = await page.locator('th[aria-sort]').getAttribute('aria-sort');
+    const last = await page.evaluate(() => (window as any).fixture.requests.length);
+    await toggle.click();
+    await select.selectOption('view0');
+    await expect(column('Datum')).not.toBeChecked();
+    await column('Tags').check();
+    await select.selectOption('');
+    await action('Speichern');
+    await expect(select).toHaveValue('');
+    await expect(column('Tags')).not.toBeChecked();
+    await select.selectOption('view0');
+    await expect(column('Tags')).toBeChecked();
+    await column('Tags').uncheck();
+    saved[0].revision++;
+    await action('Speichern');
+    await expect(menu.getByRole('alert')).toContainText('wurde geändert');
+    await expect(column('Tags')).not.toBeChecked();
+    await create('Kopie');
+    await expect(select).toHaveValue('view1');
+    await select.selectOption('');
+    await expect(page.locator('th[aria-sort]')).toContainText('Datum');
+    await expect(page.locator('th[aria-sort]')).toHaveAttribute('aria-sort', direction!);
+    expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(last);
+    expect(await page.evaluate(() => JSON.stringify((window as any).fixture.capture()))).not.toContain('Kopie');
+});
+
+test('named layouts keep drafts on cancelled retries and keyboard focus after writes', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    const views = ['A', 'B', 'C'].map(id => ({
+        id, name: id, user: 'alice', revision: 1,
+        layout: { version: 1, columns: [{ id: 'name', visible: true }] },
+    }));
+    let failRead = false;
+    await page.route('**/api/v1/trail-table-views**', route => {
+        const request = route.request();
+        if (request.method() === 'GET') {
+            if (failRead) {
+                failRead = false;
+                return route.fulfill({ status: 503 });
+            }
+            return route.fulfill({ json: views });
+        }
+        const saved = views.find(view => request.url().endsWith('/' + view.id))!;
+        const body = request.postDataJSON();
+        Object.assign(saved, body, { revision: body.revision + 1 });
+        return route.fulfill({ json: saved });
+    });
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    const toggle = page.getByRole('button', { name: 'Spalten', exact: true });
+    await toggle.click();
+    const menu = page.locator('.column-menu');
+    const select = menu.getByRole('combobox');
+    const button = (name: string) => menu.getByRole('button', { name, exact: true });
+    const distance = menu.getByRole('checkbox', { name: 'Distanz', exact: true });
+    await expect(select.locator('option')).toHaveText(['Nicht ausgewählt', 'A', 'B', 'C']);
+    await select.selectOption('A');
+    await expect(select).toHaveValue('A');
+    await expect(button('Speichern')).toBeDisabled();
+    await distance.uncheck();
+    failRead = true;
+    await select.selectOption('B');
+    await button('Verwerfen').click();
+    await expect(menu.getByRole('alert')).toBeVisible();
+    await button('Abbrechen').click();
+    await expect(button('Erneut versuchen')).toHaveCount(0);
+    failRead = true;
+    await select.selectOption('B');
+    await button('Verwerfen').click();
+    await expect(button('Erneut versuchen')).toBeEnabled();
+    await button('Erneut versuchen').press('Escape');
+    await expect(menu).toBeHidden();
+    await toggle.click();
+    await select.selectOption('C');
+    await expect(button('Verwerfen')).toBeVisible();
+    await expect(button('Erneut versuchen')).toHaveCount(0);
+    await button('Abbrechen').click();
+    await expect(menu.getByRole('alert')).toHaveCount(0);
+    await expect(select).toHaveValue('A');
+    await expect(distance).not.toBeChecked();
+    await expect(button('Speichern')).toBeEnabled();
+    await button('Speichern').press('Enter');
+    await expect(button('Speichern')).toBeDisabled();
+    await expect(select).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await toggle.click();
+    await select.selectOption('B');
+    await expect(select).toHaveValue('B');
+    await expect(select.locator('option')).toHaveText(['Nicht ausgewählt', 'A', 'B', 'C']);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+});
+
+test('creating after a failed read restores the full list and conflict reload uses the new revision', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    const saved = ['A', 'B'].map(id => ({
+        id, name: id, user: 'alice', revision: 1,
+        layout: { version: 1, columns: [{ id: 'name', visible: true, width: 280 }] },
+    }));
+    let first = true;
+    await page.route('**/api/v1/trail-table-views**', route => {
+        const request = route.request();
+        if (first) {
+            first = false;
+            return route.fulfill({ status: 503 });
+        }
+        if (request.method() === 'GET') return route.fulfill({ json: saved });
+        const body = request.postDataJSON();
+        if (request.method() === 'POST') {
+            const view = { ...body, user: 'alice', id: 'C', revision: 1 };
+            saved.push(view);
+            return route.fulfill({ json: view, status: 201 });
+        }
+        const current = saved[2];
+        if (body.revision !== current.revision) return route.fulfill({ status: 409 });
+        Object.assign(current, body, { revision: body.revision + 1 });
+        return route.fulfill({ json: current });
+    });
+    await page.setViewportSize({ width: 1024, height: 750 });
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    await page.evaluate(() => (window as any).fixture.requests[0].resolve({
+        items: [{ id: 'one', name: 'Alps' }], page: 1, totalPages: 1,
+    }));
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    const action = (name: string) => menu.getByRole('button', { name, exact: true }).click();
+    const select = menu.getByRole('combobox');
+    await expect(menu.getByRole('alert')).toBeVisible();
+    await menu.getByRole('checkbox', { name: 'Tags', exact: true }).check();
+    await action('Als neue Ansicht speichern');
+    await menu.getByRole('textbox').fill('C');
+    await action('Speichern');
+    await expect(select.locator('option')).toHaveText(['Nicht ausgewählt', 'A', 'B', 'C']);
+    await expect(select).toHaveValue('C');
+    await expect(menu.getByRole('alert')).toHaveCount(0);
+    saved[2].revision++;
+    saved[2].layout.columns[0].width = 361;
+    await menu.getByRole('checkbox', { name: 'Distanz', exact: true }).uncheck();
+    await action('Speichern');
+    await action('Neu laden');
+    await expect(page.getByRole('separator', { name: 'Name: Breite' })).toHaveAttribute('aria-valuenow', '361');
+    await action('Umbenennen');
+    await menu.getByRole('textbox').fill('Winter');
+    await action('Speichern');
+    await expect(select).toContainText('Winter');
+    expect(saved[2].revision).toBe(3);
+});
+
+test('a late selection cancels a drag and failed renaming restores keyboard focus', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    const view = {
+        id: 'view00000000001', user: 'alice', name: 'Alpen', revision: 1,
+        layout: { version: 1, columns: [{ id: 'name', visible: true }, { id: 'duration', visible: true }] },
+    };
+    let release!: () => void;
+    const delay = new Promise<void>(resolve => { release = resolve; });
+    let initial = true;
+    await page.route('**/api/v1/trail-table-views**', async route => {
+        if (route.request().method() === 'PUT') return route.fulfill({ status: 409 });
+        if (!initial) await delay;
+        initial = false;
+        await route.fulfill({ json: [view] });
+    });
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    const select = menu.getByRole('combobox');
+    await select.selectOption(view.id);
+    await expect(select).toBeDisabled();
+    const grip = menu.locator('.grip').first();
+    const box = (await grip.boundingBox())!;
+    await page.mouse.move(box.x + 10, box.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 10, box.y + 50);
+    await expect(menu.locator('li.dragging')).toHaveCount(1);
+    release();
+    await expect(select).toHaveValue(view.id);
+    await page.mouse.up();
+    await expect(grip).toHaveAccessibleName(/^Dauer:/);
+    await expect(menu.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+    await menu.getByRole('button', { name: 'Umbenennen' }).click();
+    const input = menu.getByRole('textbox');
+    await input.fill('🌲'.repeat(101));
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await input.fill('🌲'.repeat(100));
+    await expect(input).toHaveAttribute('aria-invalid', 'false');
+    await input.fill('Winter');
+    await input.press('Enter');
+    await expect(menu.getByRole('alert')).toBeVisible();
+    await expect(input).toBeFocused();
+    await expect(menu.getByRole('button', { name: 'Als neue Ansicht speichern' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+});
+
+test('a missing switch target keeps the active draft and a deleted active view offers recovery only', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    const views = ['Alpen', 'Winter', 'Sommer'].map((name, i) => ({
+        id: `view0000000000${i}`, name, user: 'alice', revision: 1,
+        layout: { version: 1, columns: [{ id: 'name', visible: true }] },
+    }));
+    let remaining = views;
+    await page.route('**/api/v1/trail-table-views**', route => route.fulfill({ json: remaining }));
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    const select = menu.getByRole('combobox');
+    const action = (name: string) => menu.getByRole('button', { name, exact: true });
+    await select.selectOption(views[0].id);
+    await expect(select).toHaveValue(views[0].id);
+    const distance = menu.getByRole('checkbox', { name: 'Distanz', exact: true });
+    await distance.uncheck();
+    remaining = [views[0], views[2]];
+    await select.selectOption(views[1].id);
+    await action('Verwerfen').click();
+    await expect(menu.getByRole('alert')).toContainText('nicht mehr verfügbar');
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue(views[0].id);
+    await expect(distance).not.toBeChecked();
+    await expect(action('Neu laden')).toHaveCount(0);
+    await expect(action('Verwerfen')).toHaveCount(0);
+    remaining = [];
+    await select.selectOption(views[2].id);
+    await action('Verwerfen').click();
+    await expect(select.locator('option:checked')).toContainText('Alpen');
+    await expect(select).toBeDisabled();
+    await expect(distance).not.toBeChecked();
+    for (const name of ['Speichern', 'Umbenennen', 'Löschen']) await expect(action(name)).toHaveCount(0);
+    await expect(action('Als neue Ansicht speichern')).toBeEnabled();
+    await action('Verwerfen').click();
+    await expect(select).toHaveValue('');
+    await expect(distance).toBeChecked();
+});
+
+test('a failed POST with full browser storage preserves the layout for a retry', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    let attempts = 0;
+    const other = await page.context().newPage();
+    await other.route('http://trails-page.test/**', route => route.fulfill({ contentType: 'text/html', body: '<body></body>' }));
+    await other.goto('http://trails-page.test/');
+    await page.bringToFront();
+    await page.route('**/api/v1/trail-table-views**', async route => {
+        if (route.request().method() === 'GET') return route.fulfill({ json: [] });
+        if (++attempts === 1) {
+            await other.evaluate(() => localStorage.setItem('trailTableLayout:user:alice', JSON.stringify({
+                version: 1, columns: [{ id: 'duration', visible: false }],
+            })));
+            return route.fulfill({ status: 503 });
+        }
+        return route.fulfill({ json: { ...route.request().postDataJSON(), user: 'alice', id: 'A', revision: 1 } });
+    });
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    await expect(menu.getByRole('combobox')).toBeEnabled();
+    await page.evaluate(() => {
+        Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+    });
+    const distance = menu.getByRole('checkbox', { name: 'Distanz', exact: true });
+    await distance.uncheck();
+    await menu.getByRole('button', { name: 'Als neue Ansicht speichern' }).click();
+    await menu.getByRole('textbox').fill('Alpen');
+    const save = menu.getByRole('button', { name: 'Speichern', exact: true });
+    await save.click();
+    await expect(menu.getByRole('alert')).toContainText('anderen Tab');
+    await expect(distance).not.toBeChecked();
+    await save.click();
+    await expect(menu.getByRole('combobox')).toHaveValue('A');
+    await expect(distance).not.toBeChecked();
+    await menu.getByRole('combobox').selectOption('');
+    await expect(distance).toBeChecked();
+    await expect(menu.getByRole('checkbox', { name: 'Dauer', exact: true })).not.toBeChecked();
+    await other.close();
+});
+
+test('a failed creation keeps an in-flight draft separate from another tab’s newer layout', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    const other = await page.context().newPage();
+    let release!: () => void;
+    const delay = new Promise<void>(resolve => { release = resolve; });
+    for (const tab of [page, other]) {
+        await tab.route('**/api/v1/trail-table-views**', async route => {
+            if (route.request().method() === 'GET') return route.fulfill({ json: [] });
+            await delay;
+            await route.fulfill({ status: 503 });
+        });
+        await mountTrailsPageFixture(tab, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+        await tab.getByRole('button', { name: 'Spalten', exact: true }).click();
+        await expect(tab.locator('.column-menu select')).toBeEnabled();
+    }
+    const menu = page.locator('.column-menu');
+    const checkbox = (name: string) => menu.getByRole('checkbox', { name, exact: true });
+    await checkbox('Datum').uncheck();
+    await expect(other.locator('.column-menu').getByRole('checkbox', { name: 'Datum', exact: true })).not.toBeChecked();
+    await menu.getByRole('button', { name: 'Als neue Ansicht speichern' }).click();
+    await menu.getByRole('textbox').fill('Alpen');
+    await menu.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(menu.getByRole('textbox')).toBeDisabled();
+    await checkbox('Distanz').uncheck();
+    await other.locator('.column-menu').getByRole('checkbox', { name: 'Dauer', exact: true }).uncheck();
+    release();
+    await expect(menu.getByRole('alert')).toContainText('anderen Tab');
+    await expect(checkbox('Distanz')).not.toBeChecked();
+    await expect(checkbox('Dauer')).toBeChecked();
+    await menu.getByRole('button', { name: 'Abbrechen' }).click();
+    await menu.getByRole('button', { name: 'Verwerfen' }).click();
+    await expect(checkbox('Distanz')).toBeChecked();
+    await expect(checkbox('Dauer')).not.toBeChecked();
+    await other.close();
+});
+
+test('a stale account reports the change instead of suggesting a retry', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    await page.route('**/api/v1/trail-table-views**', route =>
+        route.fulfill({ status: route.request().headers()['x-expected-user'] === 'alice' ? 412 : 500 }));
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    await expect(menu.getByRole('alert')).toContainText('Konto wurde gewechselt');
+    await menu.getByRole('checkbox', { name: 'Distanz', exact: true }).uncheck();
+    expect(await page.evaluate(() => localStorage.getItem('trailTableLayout:user:alice'))).toBeNull();
+    await expect(menu.getByRole('button', { name: 'Erneut versuchen' })).toHaveCount(0);
+    await expect(menu.getByRole('button', { name: 'Neu laden' })).toBeVisible();
+});
+
+test('a session ending during save preserves the draft and explains how to sign in again', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    const view = { id: 'A', name: 'Alpen', user: 'alice', revision: 1, layout: { version: 1, columns: [] } };
+    await page.route('**/api/v1/trail-table-views**', route =>
+        route.fulfill(route.request().method() === 'GET' ? { json: [view] } : { status: 401 }));
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table', 'trailTableView:alice': 'A' } });
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    await expect(menu.getByRole('combobox')).toHaveValue('A');
+    const distance = menu.getByRole('checkbox', { name: 'Distanz', exact: true });
+    await distance.uncheck();
+    await menu.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(menu.getByRole('alert')).toContainText('nicht mehr angemeldet');
+    await expect(menu.getByRole('button', { name: 'Neu laden' })).toBeVisible();
+    await expect(distance).not.toBeChecked();
+});
+
+test('the view selector and fit button stay above the scrolling column list', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.route('**/api/v1/trail-table-views**', route => route.fulfill({ json: [] }));
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    const selector = menu.getByRole('combobox');
+    await expect(selector).toBeEnabled();
+    const fit = menu.getByRole('button', { name: 'Alle Spalten an Inhalt anpassen' });
+    await expect(fit).toBeDisabled();
+    const list = menu.locator('ol');
+    const top = await selector.boundingBox();
+    const fitBox = await fit.boundingBox();
+    expect(fitBox!.y + fitBox!.height).toBeLessThanOrEqual((await list.boundingBox())!.y);
+    expect(await list.evaluate(el => el.clientHeight / el.children[0].clientHeight)).toBeCloseTo(11);
+    const grip = menu.getByRole('button', { name: /^Distanz:/ });
+    await grip.focus();
+    for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowDown');
+    await expect(grip).toBeFocused();
+    await expect(grip).toBeInViewport({ ratio: .99 });
+    expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    expect(await selector.boundingBox()).toEqual(top);
+    expect(await fit.boundingBox()).toEqual(fitBox);
+    await page.setViewportSize({ width: 480, height: 300 });
+    await expect.poll(() => list.evaluate(el => el.scrollHeight === el.clientHeight)).toBe(true);
+    await grip.scrollIntoViewIfNeeded();
+    await expect(grip).toBeInViewport({ ratio: .99 });
+    expect(await menu.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+});
+
+test.describe('named layouts on touch screens', () => {
+    test.use({ hasTouch: true });
+    test('a fresh browser starts locally; reload restores the chosen view until deletion', async ({ page }) => {
+        const app = await buildTrailsPageFixture(false, true);
+        await page.setViewportSize({ width: 390, height: 700 });
+        const saved = [{
+            id: 'one', name: 'Alpen', user: 'alice', revision: 1,
+            layout: { version: 1, columns: [{ id: 'name', visible: true }, { id: 'distance', width: 190, visible: true }] },
+        }];
+        await page.route('**/api/v1/trail-table-views**', route => route.fulfill({ json: saved }));
+        await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+        const open = async () => {
+            await page.evaluate(() => {
+                document.documentElement.classList.add('dark');
+                (window as any).fixture.requests[0].resolve({ items: [{ id: '1', name: 'Tour' }], page: 1, totalPages: 1 });
+            });
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            await expect(page.getByRole('combobox')).toBeEnabled();
+        };
+        await open();
+        await expect(page.getByRole('combobox')).toHaveValue('');
+        await expect(page.getByRole('separator', { name: 'Distanz: Breite' })).toHaveAttribute('aria-valuenow', '128');
+        await page.getByRole('combobox').selectOption('one');
+        await expect(page.getByRole('separator', { name: 'Distanz: Breite' })).toHaveAttribute('aria-valuenow', '190');
+        const distance = page.getByRole('checkbox', { name: 'Distanz', exact: true });
+        await distance.tap();
+        await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+        const reload = async () => {
+            await page.reload();
+            await page.addScriptTag({ content: app });
+            await open();
+        };
+        await reload();
+        await expect(distance).toBeChecked();
+        await expect(page.getByRole('combobox')).toHaveValue('one');
+        saved.pop();
+        await reload();
+        await expect(page.getByRole('combobox')).toHaveValue('');
+        await expect(page.getByRole('separator', { name: 'Distanz: Breite' })).toHaveAttribute('aria-valuenow', '128');
+    });
+});
+
 test.describe('real trails page with search, table, shares and Tailwind', () => {
     let app: string;
     test.beforeAll(async () => { app = await buildTrailsPageFixture(false, true); });
@@ -553,6 +1032,58 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await page.reload();
         await page.addScriptTag({ content: app });
         await expect.poll(() => page.locator('th').nth(2).evaluate(el => el.getBoundingClientRect().width)).toBe(118);
+    });
+
+    test('a second tab reordering or hiding the focused column preserves keyboard navigation', async ({ page }) => {
+        const other = await page.context().newPage();
+        await other.route('http://trails-page.test/**', route => route.fulfill({ contentType: 'text/html', body: '<body></body>' }));
+        await other.goto('http://trails-page.test/');
+        await page.bringToFront();
+        const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+        await distance.press('ArrowRight');
+        const update = (visible: boolean) => other.evaluate(visible => {
+            const columns = ['name', 'duration', 'difficulty', 'distance'].map(id =>
+                ({ id, visible: id !== 'distance' || visible }));
+            localStorage.setItem('trailTableLayout:guest', JSON.stringify({ version: 1, columns }));
+        }, visible);
+        await update(true);
+        await expect(page.locator('th').nth(4).getByRole('separator')).toHaveAccessibleName('Distanz: Breite');
+        await expect(distance).toBeFocused();
+        await expect(distance).toBeInViewport();
+        await update(false);
+        await expect(distance).toHaveCount(0);
+        await expect(page.locator('.viewport')).toBeFocused();
+        await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+        const checkbox = page.locator('.column-menu').getByRole('checkbox', { name: 'Distanz', exact: true });
+        await checkbox.focus();
+        await other.evaluate(() => localStorage.removeItem('trailTableLayout:guest'));
+        await expect(checkbox).toBeChecked();
+        await expect(checkbox).toBeFocused();
+        await update(true);
+        await expect(page.locator('th').nth(4).getByRole('separator')).toHaveAccessibleName('Distanz: Breite');
+        await expect(checkbox).toBeFocused();
+        await other.close();
+    });
+
+    test('an external layout change cancels a resize in progress', async ({ page }) => {
+        const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+        const box = (await distance.boundingBox())!;
+        await page.mouse.move(box.x + 5, box.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(box.x - 15, box.y + 10);
+        await expect(distance).toHaveAttribute('aria-valuenow', '108');
+        await page.evaluate(() => {
+            const key = 'trailTableLayout:guest';
+            const value = JSON.stringify({ version: 1, columns: [
+                { id: 'name', visible: true }, { id: 'distance', visible: true, width: 140 },
+            ] });
+            localStorage.setItem(key, value);
+            window.dispatchEvent(new StorageEvent('storage', { key, newValue: value, storageArea: localStorage }));
+        });
+        await expect(distance).toHaveAttribute('aria-valuenow', '140');
+        await page.mouse.move(box.x + 15, box.y + 10);
+        await page.mouse.up();
+        await expect(distance).toHaveAttribute('aria-valuenow', '140');
     });
 
     test('tabbing between pinned checkboxes preserves horizontal position', async ({ page }) => {

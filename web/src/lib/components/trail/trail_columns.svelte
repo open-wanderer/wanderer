@@ -25,6 +25,15 @@
 
     onDestroy(cancel);
 
+    // A view change can replace the rows between pointerdown and pointerup.
+    $effect(() => {
+        if (drag && layout !== origin) {
+            dragged = true;
+            cancel();
+        }
+    });
+    let origin: TableLayout;
+
     function handleKey(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, index: number) {
         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
         event.preventDefault();
@@ -46,6 +55,7 @@
     function start(event: PointerEvent & { currentTarget: HTMLElement }, from: number) {
         if (event.button !== 0 || !event.isPrimary || drag) return;
         dragged = false;
+        origin = layout;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         const panel = list.scrollHeight > list.clientHeight ? list : list.closest<HTMLElement>(".result-menu")!;

@@ -53,10 +53,12 @@
 
     let element: HTMLTableElement;
     let available = $state(0);
-    let preview = $state<ColumnWidths>({});
+    // A replacement layout invalidates any preview from the previous view.
+    let preview = $state.raw<{ source: ColumnWidths; id: ColumnId; width: number }>();
     // Apply drag previews after distributing space so the grabbed edge follows the pointer.
     const settled = $derived(renderedWidths(widths, available, columns));
-    const sizes = $derived(columns.map(({ id }, index) => preview[id] ?? settled[index]));
+    const sizes = $derived(columns.map(({ id }, index) =>
+        preview?.source === widths && preview.id === id ? preview.width : settled[index]));
     const nameLimit = $derived(Math.max(settled[0], Math.min(trailColumns[0].max, Math.floor(available * .45))));
     const nameFill = $derived(available - settled.slice(1).reduce((sum, width) => sum + width, selectionWidth));
     const total = $derived(sizes.reduce((a, b) => a + b, selectionWidth));
@@ -105,7 +107,7 @@
     }
 
     function resize(id: ColumnId, width?: number, commit = false) {
-        preview = width !== undefined && !commit ? { [id]: width } : {};
+        preview = width !== undefined && !commit ? { source: widths, id, width } : undefined;
         if (commit && width !== undefined) {
             if (id === "name" && width > trailColumns[0].max) return;
             onwidths?.({ ...widths, [id]: width });
@@ -272,7 +274,7 @@
                             <span class="static-label block truncate p-4" title={column.text}>{column.text}</span>
                         {/if}
                         {#if pageScroll && onwidths}
-                            <TrailColumnResize column={columns[index]} width={sizes[index]}
+                            <TrailColumnResize column={columns[index]} width={sizes[index]} {widths}
                                 limit={index === 0 ? nameLimit : columns[index].max}
                                 fill={index === 0 ? nameFill : 0}
                                 resize={(width, commit) => resize(column.value, width, commit)}

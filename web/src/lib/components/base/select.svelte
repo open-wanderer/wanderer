@@ -32,6 +32,12 @@
         onchange
     }: Props = $props();
 
+    let element: HTMLSelectElement;
+
+    export function focus() {
+        element.focus();
+    }
+
     function onChange(target: any) {
         onchange?.(target?.value);
     }
@@ -44,6 +50,7 @@
         </label>
     {/if}
     <select
+        bind:this={element}
         {id}
         {name}
         class="block bg-input-background h-10 px-4 border-r-8 border-transparent outline-1 outline-input-border rounded-md focus:outline-input-border-focus transition-colors"

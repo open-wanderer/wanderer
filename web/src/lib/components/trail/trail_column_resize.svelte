@@ -1,9 +1,10 @@
 <script lang="ts">
     import { _ } from "svelte-i18n";
     import { tick } from "svelte";
-    import type { TrailColumn } from "#lib/models/trail_table.ts";
+    import type { ColumnWidths, TrailColumn } from "#lib/models/trail_table.ts";
 
-    let { column, width, limit, fill = 0, resize, fit }: {
+    let { column, widths, width, limit, fill = 0, resize, fit }: {
+        widths: ColumnWidths;
         column: TrailColumn;
         width: number;
         limit: number;
@@ -18,12 +19,20 @@
     }>();
     let clickType = "";
     let firstClick = false;
+    let origin: ColumnWidths;
+    $effect(() => {
+        if (drag && widths !== origin) {
+            drag = undefined;
+            firstClick = false;
+        }
+    });
     let minimum = $derived(Math.min(Math.max(column.min, fill), limit));
     let label = $derived(`${$_(column.label)}: ${$_("width")}`);
 
     function start(event: PointerEvent & { currentTarget: HTMLElement }) {
         if (event.button !== 0 || !event.isPrimary || drag) return;
         clickType = "";
+        origin = widths;
         event.preventDefault();
         event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
