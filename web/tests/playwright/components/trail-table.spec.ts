@@ -224,6 +224,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
             const row = page.locator('li:has(.grip[aria-expanded=true])');
             await row.locator('button:has(.fa-arrow-down)').tap();
             await expect(grips.nth(1)).toHaveAccessibleName(/^Distanz:/);
+            await expect(page.locator('.column-menu [role=status]')).toHaveText(/^Distanz: 3 \//);
             await row.locator('button:has(.fa-arrow-up)').tap();
             await expect(grips.first()).toHaveAccessibleName(/^Distanz:/);
         });

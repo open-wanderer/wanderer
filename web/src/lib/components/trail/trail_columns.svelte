@@ -15,6 +15,7 @@
     let drag = $state<{ pointer: number; from: number; to: number; y: number; panel: HTMLElement }>();
     let frame: number | undefined;
     let expanded = $state<string>();
+    let announcement = $state("");
     let dragged = false;
 
     function cancel() {
@@ -35,6 +36,8 @@
         if (from === to || to < 1 || to >= layout.length) return;
         const next = layout.slice();
         next.splice(to, 0, ...next.splice(from, 1));
+        const column = trailColumns.find(column => column.id === next[to].id)!;
+        announcement = `${$_(column.label)}: ${to + 1} / ${next.length}`;
         onchange(next);
         await tick();
         button?.focus();
@@ -88,6 +91,7 @@
 
 <div class="panel">
     <div class="heading">{$_("table-columns")}</div>
+    <span class="sr-only" role="status" aria-atomic="true">{announcement}</span>
     <ol bind:this={list}>
         {#each layout as item, index (item.id)}
             {const label = $derived($_(trailColumns.find(column => column.id === item.id)!.label))}
