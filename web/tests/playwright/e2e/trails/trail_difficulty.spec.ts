@@ -125,6 +125,7 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
         await expect(info.locator('h3').filter({ has: page.locator('.fa-gauge') })).toHaveText('Easy');
 
         await page.goto('/lists/edit/new');
+        await expect(page.locator('#trail-map canvas.maplibregl-canvas')).toBeAttached();
         const listSearch = page.getByPlaceholder('Search trails...');
         const listSearchResponse = (q: string) => page.waitForResponse(response =>
             new URL(response.url()).pathname === '/api/v1/search/trails'
