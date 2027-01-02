@@ -13,6 +13,9 @@ export type TrailColumn = typeof trailColumns[number];
 export type ColumnId = TrailColumn["id"];
 export type ColumnWidths = Partial<Record<ColumnId, number>>;
 export const selectionWidth = 48;
+// Compute the flexible name from the default layout. A manual resize must
+// move the grabbed edge, even when the table previously filled the viewport.
+const defaultOtherWidth = trailColumns.slice(1).reduce((sum, column) => sum + column.width, selectionWidth);
 
 export function clampWidth(column: TrailColumn, width: number) {
     return Math.max(column.min, Math.min(column.max, Math.round(width)));
@@ -23,7 +26,7 @@ export function clampWidth(column: TrailColumn, width: number) {
 export function renderedWidths(widths: ColumnWidths, available: number) {
     const result = trailColumns.map(column => widths[column.id] ?? column.width);
     if (available > 0) {
-        const remaining = available - selectionWidth - result.slice(1).reduce((a, b) => a + b, 0);
+        const remaining = available - defaultOtherWidth;
         const name = widths.name ?? Math.min(trailColumns[0].max, Math.max(result[0], remaining));
         result[0] = Math.min(name, Math.floor(available * 0.45));
     }

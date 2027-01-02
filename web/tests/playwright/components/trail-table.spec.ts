@@ -297,11 +297,47 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect.poll(() => page.locator('th').nth(2).evaluate(el => el.getBoundingClientRect().width)).toBe(118);
     });
 
+    test('dragging on a wide screen moves the grabbed edge without shrinking the name', async ({ page }) => {
+        await page.setViewportSize({ width: 1900, height: 700 });
+        await page.getByRole('button', { name: /^Ansicht:/ }).click();
+        await page.getByRole('switch', { name: 'Ganze Breite' }).click();
+        await page.keyboard.press('Escape');
+        const name = page.locator('th').nth(1);
+        await expect.poll(async () => (await name.boundingBox())!.width).toBeGreaterThan(280);
+        const before = (await name.boundingBox())!.width;
+        const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+        const grip = (await distance.boundingBox())!;
+        await page.mouse.move(grip.x + 5, grip.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(grip.x + 65, grip.y + 10);
+        await expect.poll(async () => (await distance.boundingBox())!.x).toBeCloseTo(grip.x + 60, 0);
+        await page.mouse.up();
+        expect((await distance.boundingBox())!.x).toBeCloseTo(grip.x + 60, 0);
+        expect((await name.boundingBox())!.width).toBe(before);
+    });
+
     test('cancels a resize and synchronizes the scrollbar at the right edge', async ({ page }) => {
         const viewport = page.locator('.viewport');
+        // Leave room to drag past the table edge without leaving the browser window.
+        await page.setViewportSize({ width: 900, height: 700 });
+        await page.locator('.frame').evaluate(el => el.style.maxWidth = '502px');
+        await expect(page.getByRole('separator').first()).toHaveAttribute('aria-valuenow', '225');
         await viewport.evaluate(el => el.scrollLeft = el.scrollWidth);
         const last = page.getByRole('separator').last();
         const grip = (await last.boundingBox())!;
+        const start = await viewport.evaluate(el => el.scrollLeft);
+        await page.mouse.move(grip.x + 5, grip.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(grip.x + 36, grip.y + 10);
+        await expect(last).toHaveAttribute('aria-valuenow', '171');
+        await expect(last).toBeInViewport({ ratio: 0.9 });
+        await page.mouse.move(grip.x - 19, grip.y + 10);
+        await expect(last).toHaveAttribute('aria-valuenow', '116');
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+        await expect(last).toHaveAttribute('aria-valuenow', '140');
+        await expect.poll(() => viewport.evaluate(el => el.scrollLeft)).toBe(start);
+        await expect(last).toBeInViewport({ ratio: 0.9 });
         await page.mouse.move(grip.x + 5, grip.y + 10);
         await page.mouse.down();
         await page.mouse.move(grip.x - 19, grip.y + 10);
@@ -349,6 +385,33 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
 
     test.describe('touch', () => {
         test.use({ hasTouch: true });
+        test('the visible sort arrow belongs to the sort button, not the grip', async ({ page }) => {
+            const arrow = page.locator('th[aria-sort] .fa-arrow-up');
+            await arrow.evaluate(el => el.scrollIntoView({ inline: 'end', block: 'nearest' }));
+            expect(await arrow.evaluate(el => {
+                const r = el.getBoundingClientRect();
+                return document.elementFromPoint(r.right - 1, r.top + r.height / 2)?.closest('button') === el.closest('button');
+            })).toBe(true);
+            await arrow.tap();
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.length)).toBe(2);
+            expect(await page.evaluate(() => localStorage.getItem('trailTableLayout:guest'))).toBeNull();
+        });
+
+        test('two short touch drags preserve both manual adjustments', async ({ page, browserName }) => {
+            test.skip(browserName !== 'chromium', 'Touch drag synthesis uses Chromium DevTools');
+            const client = await page.context().newCDPSession(page);
+            const grip = page.getByRole('separator', { name: 'Distanz: Breite' });
+            for (const width of [133, 138]) {
+                const box = (await grip.boundingBox())!;
+                const x = box.x + box.width / 2, y = box.y + box.height / 2;
+                await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+                await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 5, y }] });
+                await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                await expect(grip).toHaveAttribute('aria-valuenow', String(width));
+            }
+            expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
+        });
+
         test('tap fits the column without invoking the sort button', async ({ page }) => {
             const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
             if (await page.evaluate(() => matchMedia('(hover: none)').matches)) {

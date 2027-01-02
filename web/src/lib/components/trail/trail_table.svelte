@@ -211,7 +211,7 @@
                 {#each tableHeader as column, index}
                     <th
                         aria-sort={filter?.sort === column.value ? (filter?.sortOrder === "-" ? "descending" : "ascending") : undefined}
-                        class="relative text-left text-sm font-medium {getColumnWidth(
+                        class="relative text-left text-sm font-medium {pageScroll ? 'resizable' : ''} {getColumnWidth(
                             column.value,
                         )}"
                     >
@@ -333,6 +333,10 @@
 {/snippet}
 
 <style>
+    /* Keep the grip outside the sort button, including during intrinsic measurement. */
+    th.resizable { --grip-width: 14px; padding-right: var(--grip-width); }
+    th.resizable button { padding-right: 2px; }
+    @media (pointer: coarse) { th.resizable { --grip-width: 24px; } }
     table:global(.measuring) { table-layout: auto !important; width: max-content !important; }
     table:global(.measuring) col { width: auto !important; }
     table:global(.measuring) .name-text { flex: none; white-space: nowrap; }

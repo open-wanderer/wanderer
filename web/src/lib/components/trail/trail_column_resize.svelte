@@ -11,42 +11,68 @@
         fit: () => void;
     } = $props();
 
-    let drag = $state<{ pointer: number; x: number; start: number; moved: boolean }>();
-    let tapped = false;
+    let drag = $state<{
+        pointer: number; x: number; start: number; moved: boolean;
+        viewport: HTMLElement; scroll: number; rightGap: number;
+    }>();
+    let clickType = "";
+    let firstClick = false;
     let minimum = $derived(Math.min(column.min, limit));
     let label = $derived(`${$_(column.label)}: ${$_("width")}`);
 
     function start(event: PointerEvent & { currentTarget: HTMLElement }) {
         if (event.button !== 0 || !event.isPrimary || drag) return;
-        tapped = false;
+        clickType = "";
         event.preventDefault();
         event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag = { pointer: event.pointerId, x: event.clientX, start: width, moved: false };
+        const viewport = event.currentTarget.closest<HTMLElement>(".viewport")!;
+        drag = {
+            pointer: event.pointerId, x: event.clientX, start: width, moved: false,
+            viewport, scroll: viewport.scrollLeft,
+            rightGap: viewport.getBoundingClientRect().right - event.currentTarget.getBoundingClientRect().right,
+        };
     }
 
-    function move(event: PointerEvent) {
+    async function move(event: PointerEvent) {
         if (drag?.pointer !== event.pointerId) return;
         const delta = event.clientX - drag.x;
         if (!drag.moved && Math.abs(delta) < 3) return;
         drag.moved = true;
-        resize(Math.min(limit, Math.max(minimum, Math.round(drag.start + delta))));
+        firstClick = false;
+        const next = Math.min(limit, Math.max(minimum, Math.round(drag.start + delta)));
+        const current = drag;
+        resize(next);
+        await tick();
+        if (drag !== current) return;
+        // Anchor to the initial position so reversing a drag also reverses
+        // any automatic scrolling (including the browser's own clamping).
+        current.viewport.scrollLeft = current.scroll + Math.max(0, next - current.start - current.rightGap);
     }
 
     function finish(event: PointerEvent) {
         if (drag?.pointer !== event.pointerId) return;
-        const { moved, start: dragStart } = drag;
+        if (drag.moved && width === drag.start) { cancel(); return; }
+        if (drag.moved) resize(width, true);
+        else clickType = event.pointerType;
         drag = undefined;
-        if (moved && width === dragStart) resize();
-        else if (moved) resize(width, true);
-        // Moving the divider on pointerup can retarget the synthesized touch
-        // click to the neighbouring sort button. Wait for that click first.
-        else tapped = event.pointerType === "touch";
     }
 
-    function cancel() {
-        if (drag) resize();
+    function click(event: MouseEvent) {
+        // Browsers can synthesize dblclick after two short touch drags.
+        // Only accept two completed mouse clicks or a single stationary tap.
+        if (clickType === "touch" || (clickType === "mouse" && firstClick && event.detail === 2)) fit();
+        firstClick = clickType === "mouse" && event.detail === 1;
+    }
+
+    async function cancel() {
+        if (!drag) return;
+        const { viewport, scroll } = drag;
         drag = undefined;
+        firstClick = false;
+        resize();
+        await tick();
+        viewport.scrollLeft = scroll;
     }
 
     async function keydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
@@ -74,14 +100,14 @@
     title={`${label} · ${$_("table-fit-column")}`}
     onpointerdown={start} onpointermove={move} onpointerup={finish}
     onlostpointercapture={cancel} onpointercancel={cancel}
-    onclick={() => { if (tapped) fit(); }} ondblclick={fit} onkeydown={keydown}>
+    onclick={click} onkeydown={keydown}>
 </div>
 
 <style>
     .resize {
         position: absolute;
         inset: 0 0 0 auto;
-        width: 14px;
+        width: var(--grip-width);
         cursor: col-resize;
         touch-action: none;
         user-select: none;
@@ -109,5 +135,4 @@
         background: rgb(var(--content));
     }
     .resize.dragging::after { height: 100vh; pointer-events: none; }
-    @media (pointer: coarse) { .resize { width: 24px; } }
 </style>
