@@ -101,16 +101,17 @@
             {/if}
             <button type="button" bind:this={cancelButton} onclick={() => edit(undefined)}>{$_("cancel")}</button>
         {:else if current}
-            <div class="tools">
+            <div class="flex flex-wrap items-center justify-between">
                 <button type="button" disabled={!model.dirty} onclick={event => write(event.currentTarget, model.save())}>{$_("save")}</button>
-                <button type="button" title={$_("table-rename")} aria-label={$_("table-rename")} onclick={() => edit("rename", current.name)}>
+                <button type="button" class="btn-icon" title={$_("table-rename")} aria-label={$_("table-rename")} onclick={() => edit("rename", current.name)}>
                     <i class="fa fa-pen" aria-hidden="true"></i>
                 </button>
-                <button type="button" title={$_("table-default")} aria-label={$_("table-default")} aria-pressed={current.is_default}
+                <button type="button" class={["btn-icon", current.is_default ? "bg-secondary-hover" : "opacity-50"]}
+                    title={$_("table-default")} aria-label={$_("table-default")} aria-pressed={current.is_default}
                     onclick={event => write(event.currentTarget, model.metadata(current.name, !current.is_default))}>
                     <i class="fa fa-star" aria-hidden="true"></i>
                 </button>
-                <button type="button" title={$_("delete")} aria-label={$_("delete")} onclick={() => edit("delete")}>
+                <button type="button" class="btn-icon" title={$_("delete")} aria-label={$_("delete")} onclick={() => edit("delete")}>
                     <i class="fa fa-trash" aria-hidden="true"></i>
                 </button>
             </div>
@@ -125,11 +126,10 @@
     .views { font-size: .8rem; padding: 0 .45rem .45rem; margin-bottom: .35rem; overflow-wrap: anywhere; }
     label { display: block; font-weight: 500; }
     input { display: block; width: 100%; padding: .45rem; margin: .25rem 0; font-weight: 400; }
-    .tools { display: flex; flex-wrap: wrap; justify-content: space-between; }
-    button { min-width: 2.25rem; min-height: 2.25rem; padding: .35rem; border-radius: .45rem; cursor: pointer; }
-    button:enabled:hover, button[aria-pressed=true] { background: rgb(var(--secondary-hover)); }
-    button[aria-pressed=false] { opacity: .5; }
+    button:not(.btn-icon) { min-width: 2.25rem; min-height: 2.25rem; padding: .35rem; border-radius: .45rem; }
+    button:not(.btn-icon):enabled:hover { background: rgb(var(--secondary-hover)); }
+    button:enabled { cursor: pointer; }
     button:disabled { opacity: .4; cursor: default; }
-    button:focus-visible { outline: 2px solid rgb(var(--input-border-focus)); }
+    button:not(.btn-icon):focus-visible { outline: 2px solid rgb(var(--input-border-focus)); }
     p { margin-block: .35rem; }
 </style>

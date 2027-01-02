@@ -237,7 +237,7 @@ test('named layouts keep drafts on cancelled retries and keyboard focus after wr
     const star = button('Standardansicht');
     await star.press('Enter');
     await expect(menu.getByRole('alert')).toBeVisible();
-    await expect(select.locator('option')).toHaveText(['Lokale Ansicht', 'A', '★ B']);
+    await expect(select.locator('option')).toHaveText(['Dieser Browser', 'A', '★ B']);
     await expect(star).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
@@ -282,7 +282,7 @@ test('creating after a failed read restores the full list and conflict reload us
     await action('Als neue Ansicht speichern');
     await menu.getByRole('textbox').fill('C');
     await action('Speichern');
-    await expect(select.locator('option')).toHaveText(['Lokale Ansicht', '★ A', 'B', 'C']);
+    await expect(select.locator('option')).toHaveText(['Dieser Browser', '★ A', 'B', 'C']);
     await expect(select).toHaveValue('C');
     await expect(menu.getByRole('alert')).toHaveCount(0);
     saved[2].revision++;
