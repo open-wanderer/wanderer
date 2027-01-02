@@ -101,12 +101,15 @@
             {/if}
             <button type="button" bind:this={cancelButton} onclick={() => edit(undefined)}>{$_("cancel")}</button>
         {:else if current}
-            <div class="mt-2 flex flex-wrap items-center gap-2">
-                <button type="button" class="me-auto" disabled={!model.dirty} onclick={event => save(event.currentTarget)}>{$_("save")}</button>
+            <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
+                <button type="button" class="btn-icon" title={$_("save")} aria-label={$_("save")}
+                    disabled={!model.dirty} onclick={event => save(event.currentTarget)}>
+                    <i class="fa fa-save" aria-hidden="true"></i>
+                </button>
                 <button type="button" class="btn-icon" title={$_("table-rename")} aria-label={$_("table-rename")} onclick={() => edit("rename", current.name)}>
                     <i class="fa fa-pen" aria-hidden="true"></i>
                 </button>
-                <button type="button" class="btn-icon" title={$_("delete")} aria-label={$_("delete")} onclick={() => edit("delete")}>
+                <button type="button" class="btn-icon hover:text-red-500" title={$_("delete")} aria-label={$_("delete")} onclick={() => edit("delete")}>
                     <i class="fa fa-trash" aria-hidden="true"></i>
                 </button>
             </div>
