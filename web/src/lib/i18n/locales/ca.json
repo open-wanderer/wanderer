@@ -717,6 +717,7 @@
   "summit-log": "{n, plural, =1 {Diari d'ascensions} other {Diaris d'ascensions}}",
   "summit-log-photos": "Fotos del diari d'ascensions",
   "table": "Taula",
+  "table-fit-column": "Fes doble clic, toca o prem Retorn per ajustar al contingut",
   "table-scroll-horizontal": "Desplaça la taula horitzontalment",
   "tags": "Etiquetes",
   "terms-of-service": "Terms of service",

@@ -10,6 +10,7 @@
     import TrailCard from "./trail_card.svelte";
     import TrailListItem from "./trail_list_item.svelte";
     import TrailTable from "./trail_table.svelte";
+    import { layoutKey, readWidths, saveWidths, trailColumns, type ColumnWidths } from "#lib/models/trail_table.ts";
     import SkeletonCard from "../base/skeleton_card.svelte";
     import SkeletonListItem from "../base/skeleton_list_item.svelte";
     import { onMount, tick } from "svelte";
@@ -38,6 +39,7 @@
         onwidthtoggle?: () => void;
         display?: string;
         managed?: boolean;
+        tableUserId?: string;
         incremental?: boolean;
         searchBar?: Snippet;
         resultActions?: Snippet;
@@ -72,6 +74,7 @@
         onwidthtoggle,
         display = $bindable("cards"),
         managed = false,
+        tableUserId,
         incremental = false,
         searchBar,
         resultActions,
@@ -85,6 +88,16 @@
     }: Props = $props();
 
     const effectiveSort = $derived(filter?.sort === "relevance" && !filter.q.trim() ? "created" : filter?.sort);
+    let widths = $state.raw<ColumnWidths>({});
+    const storageKey = $derived(layoutKey(tableUserId));
+    $effect(() => {
+        if (managed) widths = readWidths(storageKey);
+    });
+
+    function updateWidths(next: ColumnWidths) {
+        widths = next;
+        saveWidths(storageKey, next);
+    }
 
     const displayOptions: SelectItem[] = $derived([
         { text: $_("card", { values: { n: 2 } }), value: "cards" },
@@ -139,6 +152,10 @@
         { text: $_("creation-date"), value: "created" },
         { text: $_("date"), value: "date" },
     ]);
+
+    const tableHeader = $derived(managed
+        ? trailColumns.map(column => ({ value: column.id, text: $_(column.label) }))
+        : sortOptions.filter(option => option.value !== "elevation_loss" && option.value !== "relevance"));
 
     onMount(() => {
         if (managed) return;
@@ -467,7 +484,7 @@
                     pageScroll={managed}
                     trails={null}
                     selection={new Set<Trail>()}
-                    tableHeader={sortOptions.filter(option => option.value !== "elevation_loss" && option.value !== "relevance")}
+                    {tableHeader} {widths}
                     items={pagination.items}
                 ></TrailTable>
             {:else}
@@ -492,9 +509,7 @@
                     pageScroll={managed}
                     {trails}
                     {selection}
-                    tableHeader={sortOptions.filter(
-                        (option) => option.value !== "elevation_loss" && option.value !== "relevance",
-                    )}
+                    {tableHeader} {widths} onwidths={updateWidths}
                     filter={filter ? { ...filter, sort: effectiveSort! } : filter}
                     items={pagination.items}
                     onsort={handleSortUpdate}

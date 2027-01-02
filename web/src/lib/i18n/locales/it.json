@@ -717,6 +717,7 @@
   "summit-log": "{n, plural, =1 {Summit log} other {Summit logs}}",
   "summit-log-photos": "Summit log photos",
   "table": "Tabella",
+  "table-fit-column": "Fai doppio clic, tocca o premi Invio per adattare al contenuto",
   "table-scroll-horizontal": "Scorri la tabella orizzontalmente",
   "tags": "Tags",
   "terms-of-service": "Terms of service",
