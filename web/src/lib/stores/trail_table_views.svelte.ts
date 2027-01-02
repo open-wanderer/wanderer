@@ -12,7 +12,9 @@ export class TableViews {
     active = $state.raw<TrailTableView>();
     busy = $state(false);
     problem = $state<Problem>();
-    private retryLoad?: () => Promise<boolean>;
+    switchInterrupted = $state(false);
+    private retrySelection?: { id: string; before: TableLayout };
+    private listComplete = false;
     dirty = $derived(!!this.active && JSON.stringify(this.layout) !== JSON.stringify(normalizeLayout(this.active.layout)));
     private local = defaultLayout();
     private started = false;
@@ -41,6 +43,7 @@ export class TableViews {
     }
 
     change(layout: TableLayout) {
+        this.switchInterrupted = false;
         this.layout = layout;
         if (!this.active) {
             this.local = layout;
@@ -56,9 +59,11 @@ export class TableViews {
     }
 
     private activate(view?: TrailTableView) {
+        this.retrySelection = undefined;
+        this.switchInterrupted = false;
         this.active = view;
         this.layout = view ? normalizeLayout(view.layout) : this.local;
-        this.problem = undefined;
+        this.problem = this.listComplete ? undefined : "load";
         this.remember(view?.id ?? "");
     }
 
@@ -94,6 +99,7 @@ export class TableViews {
     private async list() {
         const views = await this.request<TrailTableView[]>();
         if (!Array.isArray(views) || views.some(view => view.user !== this.user)) throw Error();
+        this.listComplete = true;
         return views;
     }
 
@@ -101,8 +107,8 @@ export class TableViews {
     // request is in flight always take precedence over a late response.
     load(discard = false) {
         const before = this.layout;
-        this.retryLoad = () => this.load(discard && this.layout === before);
         return this.run(async () => {
+            this.retrySelection = undefined;
             const views = await this.list();
             this.views = views;
             this.problem = undefined;
@@ -117,8 +123,10 @@ export class TableViews {
     // The caller confirms discarding any unsaved edits before switching.
     select(id: string) {
         const before = this.layout;
-        this.retryLoad = () => this.layout === before ? this.select(id) : this.load();
         return this.run(async () => {
+            // Permission to discard a draft is valid for this attempt only.
+            this.retrySelection = this.dirty ? undefined : { id, before };
+            this.switchInterrupted = false;
             if (!id) {
                 this.activate();
                 return;
@@ -126,11 +134,20 @@ export class TableViews {
             const views = await this.list();
             this.views = views;
             if (this.layout === before) this.activate(views.find(view => view.id === id));
+            else {
+                this.problem = undefined;
+                this.switchInterrupted = true;
+            }
         }, "load");
     }
 
     retry() {
-        return this.retryLoad?.() ?? this.load();
+        const retry = this.retrySelection;
+        return retry && retry.before === this.layout && !this.dirty ? this.select(retry.id) : this.load();
+    }
+
+    cancelSwitch() {
+        this.retrySelection = undefined;
     }
 
     create(name: string) {
@@ -157,16 +174,19 @@ export class TableViews {
             });
             if (saved.user !== this.user) throw Error();
             const pending = this.layout;
-            this.views = [...this.views.filter(view => view.id !== saved.id), saved]
+            const others = this.views.filter(view => view.id !== saved.id)
+                .map(view => saved.is_default && view.is_default ? { ...view, is_default: false } : view);
+            this.views = [...others, saved]
                 .sort((a, b) => a.name.localeCompare(b.name));
             this.activate(saved);
             if (metadataOnly || before !== pending) this.layout = pending;
-            if (isDefault && !existing?.is_default) {
-                // The old default has also received a new revision.
+            if (!this.listComplete || (isDefault && !existing?.is_default)) {
+                // Recover a failed initial read or fetch the old default's new revision.
+                this.listComplete = false;
                 try {
                     this.views = await this.list();
+                    this.problem = undefined;
                 } catch {
-                    this.retryLoad = () => this.load();
                     this.problem = "load";
                 }
             }

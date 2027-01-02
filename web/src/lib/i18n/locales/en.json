@@ -721,6 +721,7 @@
   "table-fit-column": "Double-click, tap or press Enter to fit content",
   "table-columns": "Columns",
   "table-views": "Table views",
+  "table-switch-interrupted": "View switch cancelled. Your latest edits were kept.",
   "table-unnamed": "Unnamed (local)",
   "table-unsaved": "Unsaved changes",
   "table-rename": "Rename",

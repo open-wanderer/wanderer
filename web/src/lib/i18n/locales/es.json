@@ -721,6 +721,7 @@
   "table-fit-column": "Haz doble clic, toca o pulsa Intro para ajustar al contenido",
   "table-columns": "Columnas",
   "table-views": "Vistas de tabla",
+  "table-switch-interrupted": "Cambio de vista cancelado. Se conservaron tus últimos cambios.",
   "table-unnamed": "Sin nombre (local)",
   "table-unsaved": "Cambios sin guardar",
   "table-rename": "Cambiar nombre",

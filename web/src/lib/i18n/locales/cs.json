@@ -721,6 +721,7 @@
   "table-fit-column": "Dvojklikem, klepnutím nebo klávesou Enter přizpůsobíte šířku obsahu",
   "table-columns": "Sloupce",
   "table-views": "Zobrazení tabulky",
+  "table-switch-interrupted": "Přepnutí zobrazení bylo zrušeno. Poslední změny zůstaly zachovány.",
   "table-unnamed": "Bez názvu (místní)",
   "table-unsaved": "Neuložené změny",
   "table-rename": "Přejmenovat",

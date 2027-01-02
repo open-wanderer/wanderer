@@ -721,6 +721,7 @@
   "table-fit-column": "Fes doble clic, toca o prem Retorn per ajustar al contingut",
   "table-columns": "Columnes",
   "table-views": "Vistes de taula",
+  "table-switch-interrupted": "S’ha cancel·lat el canvi de vista. Es conserven els darrers canvis.",
   "table-unnamed": "Sense nom (local)",
   "table-unsaved": "Canvis sense desar",
   "table-rename": "Canvia el nom",

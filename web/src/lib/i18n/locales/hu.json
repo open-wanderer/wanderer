@@ -721,6 +721,7 @@
   "table-fit-column": "Dupla kattintás, érintés vagy Enter a tartalomhoz igazításhoz",
   "table-columns": "Oszlopok",
   "table-views": "Táblázatnézetek",
+  "table-switch-interrupted": "A nézetváltás megszakadt. A legutóbbi módosítások megmaradtak.",
   "table-unnamed": "Névtelen (helyi)",
   "table-unsaved": "Nem mentett módosítások",
   "table-rename": "Átnevezés",

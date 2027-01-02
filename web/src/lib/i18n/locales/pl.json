@@ -721,6 +721,7 @@
   "table-fit-column": "Kliknij dwukrotnie, dotknij lub naciśnij Enter, aby dopasować do zawartości",
   "table-columns": "Kolumny",
   "table-views": "Widoki tabeli",
+  "table-switch-interrupted": "Anulowano zmianę widoku. Zachowano ostatnie zmiany.",
   "table-unnamed": "Bez nazwy (lokalny)",
   "table-unsaved": "Niezapisane zmiany",
   "table-rename": "Zmień nazwę",

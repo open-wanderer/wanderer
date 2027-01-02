@@ -721,6 +721,7 @@
   "table-fit-column": "双击、轻触或按回车键以适应内容",
   "table-columns": "列",
   "table-views": "表格视图",
+  "table-switch-interrupted": "已取消切换视图，保留了最新更改。",
   "table-unnamed": "未命名（本地）",
   "table-unsaved": "有未保存的更改",
   "table-rename": "重命名",

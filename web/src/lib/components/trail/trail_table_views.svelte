@@ -14,11 +14,22 @@
     const duplicate = $derived(model.views.some(v => v.name === name.trim() && (mode !== "rename" || v.id !== current?.id)));
 
     async function edit(action: typeof mode, initial = "") {
+        if (mode === "switch") model.cancelSwitch();
         mode = action;
         name = initial;
         await tick();
         if (editor) { editor.focus(); editor.select(); }
         else (cancelButton ?? selector)?.focus();
+    }
+
+    // Disabling the fieldset during a write can move focus to the body.
+    // Leave it alone if the user moved to a different control meanwhile.
+    async function write(button: HTMLButtonElement, result: Promise<boolean> | false) {
+        await result;
+        await tick();
+        if (!button.isConnected || (document.activeElement !== document.body && document.activeElement !== button)) return;
+        if (button.matches(":enabled")) button.focus();
+        else selector?.focus();
     }
 
     async function choose() {
@@ -66,6 +77,7 @@
     </label>
     {#if model.busy}<p role="status">{$_("loading")}</p>
     {:else if model.dirty}<p role="status">{$_("table-unsaved")}</p>{/if}
+    {#if model.switchInterrupted}<p role="status">{$_("table-switch-interrupted")}</p>{/if}
     {#if model.problem}
         <p role="alert">{$_(`table-view-${model.problem}`)}</p>
         {#if model.problem === "load"}
@@ -98,7 +110,7 @@
             <button type="button" bind:this={cancelButton} onclick={() => edit(undefined)}>{$_("cancel")}</button>
         {:else if current}
             <div class="tools">
-                <button type="button" disabled={!model.dirty} onclick={() => model.save()}>{$_("save")}</button>
+                <button type="button" disabled={!model.dirty} onclick={event => write(event.currentTarget, model.save())}>{$_("save")}</button>
                 <button type="button" title={$_("table-rename")} aria-label={$_("table-rename")} onclick={() => edit("rename", current.name)}>
                     <i class="fa fa-pen" aria-hidden="true"></i>
                 </button>
@@ -106,7 +118,7 @@
                     <i class="fa fa-copy" aria-hidden="true"></i>
                 </button>
                 <button type="button" title={$_("table-default")} aria-label={$_("table-default")} aria-pressed={current.is_default}
-                    onclick={() => model.metadata(current.name, !current.is_default)}>
+                    onclick={event => write(event.currentTarget, model.metadata(current.name, !current.is_default))}>
                     <i class="fa fa-star" aria-hidden="true"></i>
                 </button>
                 <button type="button" title={$_("delete")} aria-label={$_("delete")} onclick={() => edit("delete")}>
