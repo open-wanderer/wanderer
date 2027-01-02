@@ -11,6 +11,7 @@
     import type { Settings } from "#lib/models/settings.ts";
     import type { Trail, TrailBoundingBox, TrailFilter } from "#lib/models/trail.ts";
     import type { TrailSearchBounds } from "#lib/util/trail_search_util.ts";
+    import type { TrackRefinement } from "#lib/util/track_refinement.ts";
     import { ResetViewControl } from "#lib/vendor/maplibre-reset-view/reset-view-control.ts";
     import SkeletonCard from "../base/skeleton_card.svelte";
     import SkeletonListItem from "../base/skeleton_list_item.svelte";
@@ -29,6 +30,7 @@
         onenlarge?: () => void;
         trails: Trail[];
         mapTrails: Trail[];
+        refinement?: TrackRefinement;
         clusters?: FeatureCollection;
         loading: boolean;
         showMap?: boolean;
@@ -49,7 +51,7 @@
         moreResults: Snippet;
     }
     let { expanded = false, onenlarge, trails, mapTrails, clusters, loading, showMap = $bindable(true), display = "cards", tableHeader = [], filter, onsort, onupdate, active = true, mapLoading = false, initialBounds, initialCenter,
-        boundingBox, settings, near, onviewport, moreResults, initialCamera }: Props = $props();
+        boundingBox, settings, near, onviewport, moreResults, initialCamera, refinement }: Props = $props();
     const id = $props.id();
     let root: HTMLDivElement;
     let mapElement: HTMLDivElement;
@@ -576,6 +578,7 @@
             <MapWithElevationMaplibre onmoveend={handleMoveEnd} oninit={handleMapInit}
                 scalePosition={wideViewport && !expanded ? "top-left" : "bottom-right"}
                 trails={mapTrails} serverClusters={clusters} showElevation={false} showTerrain={true}
+                refinement={active && mapVisible() ? refinement : undefined}
                 showInfoPopup={true} showClusterPopups={true} activeTrail={-1} fitBounds="off" clusterTrails={true}
                 bind:map bind:this={mapWithElevation} />
         </div>

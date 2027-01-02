@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TrailFilter } from "#lib/models/trail.ts";
 import { sanitizeTrailFilter, selectedTrailDifficultyOptions } from "#lib/util/trail_filter_util.ts";
-import { trails_search_bounds, trails_search_filter, trails_search_filter_pages, trails_search_map_data } from "./trail_store";
+import { resetMapTrailCache, trails_search_bounds, trails_search_filter, trails_search_filter_pages, trails_search_map_data } from "./trail_store";
 import { LngLat } from "maplibre-gl";
 import { profile_trails_index } from "./profile_store";
 
@@ -174,6 +174,28 @@ describe("trail difficulty search", () => {
         expect(options.attributesToRetrieve).toContain("difficulty");
         expect(options.attributesToRetrieve).not.toContain("difficulty_grade");
         expect(options).not.toHaveProperty("filter");
+    });
+
+    it("does not let a late map detail response restore a replaced GPX file", async () => {
+        const old = Promise.withResolvers<Response>();
+        const started = Promise.withResolvers<void>();
+        const details = (gpx: string) => Response.json({ results: [{ hits: [
+            { id: "replaced", _geo: { lat: 47, lng: 8 }, gpx },
+        ] }] });
+        const search = (response: Promise<Response>) => trails_search_map_data(new LngLat(11, 49), new LngLat(5, 45), defaults, 15, async url => {
+            if (url === "/api/v1/search/trails/cluster") return Response.json({ features: [
+                { geometry: { coordinates: [8, 47] }, properties: { id: "replaced", is_large: true } },
+            ] });
+            started.resolve();
+            return response;
+        });
+        const pending = search(old.promise);
+        await started.promise;
+        resetMapTrailCache();
+        await search(Promise.resolve(details("new.gpx")));
+        old.resolve(details("old.gpx"));
+        await pending;
+        expect((await search(Promise.resolve(details("unexpected.gpx")))).mapTrails[0].gpx).toBe("new.gpx");
     });
 
     it("does not invent grades for map details or markers without details", async () => {

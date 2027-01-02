@@ -152,6 +152,12 @@ export async function buildMapPageFixture(dev: boolean, realMapResults = false, 
                         return response.json();
                     }
                     export function buildFilterText() { return "fixture"; }
+                    export function resetMapTrailCache() {}
+                    export async function fetchDisplayGPX() { throw Error("Unexpected GPX fallback"); }
+                    export async function fetchTrackWithSize(record, _, fetcher) {
+                        const response = await fetcher('/track/' + record.id);
+                        return response.ok ? { track: await response.json(), bytes: 500 } : undefined;
+                    }
                     export async function trails_upload() {}
                     export function trails_search_filter(filter, page, perPage, fetcher, bounds) {
                         return query('results', { filter, page, perPage, bounds }, fetcher);

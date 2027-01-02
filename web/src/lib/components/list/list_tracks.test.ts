@@ -3,8 +3,9 @@ import type { Map as TrailMap } from "maplibre-gl";
 import type { Trail } from "#lib/models/trail.ts";
 import type { TrackCollection } from "#lib/util/track_util.ts";
 import { fetchDisplayGPX, fetchTrackWithSize } from "#lib/stores/trail_store.ts";
-import { detailData, type DetailRoute } from "./list_map";
-import { candidates, ListTracks, prepareListRoute, refinedData } from "./list_tracks";
+import { detailData } from "./list_map";
+import { ListTracks, prepareListRoute } from "./list_tracks";
+import { candidates, refinedData, TrackRefinement, type DetailRoute } from "#lib/util/track_refinement.ts";
 
 vi.mock("#lib/stores/trail_store.ts", () => ({
     fetchTrackWithSize: vi.fn(),
@@ -87,6 +88,38 @@ function fixture(count = 1, budget?: number) {
         events.get("moveend")!();
     } };
 }
+
+it("refines only plotted search lines and reuses the same file across pans", async () => {
+    const { map, stop } = fixture();
+    stop();
+    const loader = new TrackRefinement();
+    const render = vi.fn();
+    load.mockResolvedValue(entry);
+    const watch = (gpx: string, visible = true) => loader.watchSearch(map, [
+        { ...member("a"), gpx }, member("clustered"), member("point"), member("offscreen"), { ...member("b"), gpx: "" },
+    ], {
+        type: "FeatureCollection",
+        features: (visible ? ["a", "point", "offscreen", "b"] : []).map(trail => ({
+            type: "Feature", properties: { trail, color: "red" },
+            geometry: trail === "point" ? { type: "Point", coordinates: [1, 0] } : {
+                type: "LineString", coordinates: trail === "offscreen" ? [[4, 0], [5, 0]] : [[1, 0], [1, 1]],
+            },
+        })),
+    }, render);
+    const first = watch("original");
+    expect(load).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(render.mock.lastCall![0].features[0]).toMatchObject({
+        properties: { trail: "a", color: "red" }, geometry: { type: "MultiLineString" },
+    });
+    first();
+    watch("original", false)();
+    watch("original")();
+    expect(load).toHaveBeenCalledTimes(1);
+    watch("replacement")();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(fetchDisplayGPX).not.toHaveBeenCalled();
+});
 
 it("waits for the map to settle and bounds requests at three concurrent and twenty per view", async () => {
     const { stop, events, pan } = fixture(1000);

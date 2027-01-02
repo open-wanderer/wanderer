@@ -29,17 +29,16 @@ export class PreviewLayer implements BaseLayer {
 
         const startPoints: GeoJSON.FeatureCollection = {
             type: "FeatureCollection",
-            features: geojson.features.map((f, i) => ({
-                type: "Feature",
-                properties: {
-                    ...f.properties,
-                    id: i
-                },
-                geometry: {
-                    type: "Point",
-                    coordinates: (f.geometry as any).coordinates[0]
-                }
-            }))
+            features: geojson.features.flatMap((f, i): GeoJSON.Feature<GeoJSON.Point>[] => {
+                const start = f.geometry.type === "MultiLineString" ? f.geometry.coordinates[0]?.[0]
+                    : f.geometry.type === "LineString" ? f.geometry.coordinates[0] : undefined;
+                if (!start) return [];
+                return [{
+                    type: "Feature",
+                    properties: { ...f.properties, id: i },
+                    geometry: { type: "Point", coordinates: start }
+                }];
+            })
         };
 
         this.spec = {

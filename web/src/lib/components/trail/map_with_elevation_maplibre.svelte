@@ -14,6 +14,7 @@
     import { decodePolyline } from "#lib/util/polyline_util.ts";
     import { mapColor } from "#lib/util/map_color.ts";
     import { trackShowsElevation } from "#lib/util/track_util.ts";
+    import type { TrackRefinement } from "#lib/util/track_refinement.ts";
     import type { ElevationProfileControl } from "#lib/vendor/maplibre-elevation-profile/elevationprofile-control.ts";
     import { FullscreenControl } from "#lib/vendor/maplibre-fullscreen/fullscreen-control.ts";
     import MaplibreGraticule from "#lib/vendor/maplibre-graticule/maplibre-graticule.ts";
@@ -37,6 +38,7 @@
     interface Props {
         trails?: Trail[];
         serverClusters?: GeoJSON.FeatureCollection;
+        refinement?: TrackRefinement;
         gpx?: GPX;
         waypoints?: Waypoint[];
         markers?: M.Marker[];
@@ -89,6 +91,7 @@
     let {
         trails = [],
         serverClusters = undefined,
+        refinement,
         waypoints = [],
         markers = $bindable([]),
         map = $bindable(),
@@ -168,7 +171,25 @@
     let mapData = $derived(getData(trails, serverClusters));
     let gpxDataMap = $derived(mapData[0]);
     let clusterData = $derived(mapData[1]);
-    let previewData = $derived(mapData[2]);
+    let previewData: FeatureCollection = $state.raw({ type: "FeatureCollection", features: [] });
+
+    // Keep refinement separate from the detail layers, camera and elevation effects.
+    $effect(() => {
+        if (!map || !mapLoaded || !clusterTrails) return;
+        const base = mapData[2];
+        const target = map;
+        const draw = (data: FeatureCollection) => {
+            previewData = data;
+            void addPreviewLayer(data);
+        };
+        if (!refinement || !base.features.length) {
+            untrack(() => draw(base));
+            return;
+        }
+        const loader = refinement;
+        const members = trails;
+        return untrack(() => loader.watchSearch(target, members, base, draw));
+    });
 
     $effect(() => {
         // Track dependencies for Svelte 5
@@ -342,7 +363,6 @@
         });
 
         if (clusterTrails) {
-            addPreviewLayer(previewData);
             addClusterLayer(clusterData);
         }
 

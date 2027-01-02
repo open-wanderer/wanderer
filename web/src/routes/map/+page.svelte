@@ -7,7 +7,8 @@
     import TrailMapResults, { type MapCamera } from "#lib/components/trail/trail_map_results.svelte";
     import type { Trail, TrailFilter } from "#lib/models/trail.ts";
     import { loadSearchLayout, searchLayout, updateSearchLayout } from "#lib/stores/search_layout_store.ts";
-    import { trails_search_filter, trails_search_map_data } from "#lib/stores/trail_store.ts";
+    import { resetMapTrailCache, trails_search_filter, trails_search_map_data } from "#lib/stores/trail_store.ts";
+    import { TrackRefinement } from "#lib/util/track_refinement.ts";
     import { sanitizeTrailFilter } from "#lib/util/trail_filter_util.ts";
     import { isTrailSearchBounds, trailSearchBoundsFromUrl, type TrailSearchBounds } from "#lib/util/trail_search_util.ts";
     import type { Snapshot } from "@sveltejs/kit";
@@ -45,6 +46,20 @@
     let resultDisplay = $state<"cards" | "list" | "table">("cards");
     let trails: Trail[] = $state([]);
     let mapTrails: Trail[] = $state([]);
+    let refinement = $state.raw(new TrackRefinement());
+    let viewer = untrack(() => page.data.user?.id);
+    $effect(() => {
+        if (viewer !== page.data.user?.id) {
+            viewer = page.data.user?.id;
+            refinement = new TrackRefinement();
+            mapTrails = [];
+            trails = [];
+            clusters = undefined;
+            loadedSearchKey = "";
+            loadedMapKey = "";
+            untrack(() => { abortRequests(); refresh(); });
+        }
+    });
     let clusters = $state<FeatureCollection>();
     let pagination = $state({ page: 1, totalPages: 1 });
     let loading = $state(true);
@@ -320,6 +335,8 @@
         else refresh();
     }
     function handleTrailsUpdated(updatedTrails: Trail[] = []) {
+        refinement = new TrackRefinement();
+        resetMapTrailCache();
         if (updatedTrails.length) {
             const updates = new Map(updatedTrails.filter(trail => trail.id).map(trail => [trail.id, trail]));
             const mergeUpdated = (trail: Trail) => {
@@ -383,6 +400,7 @@
         <div class="map-results-container" aria-busy={loading || refreshing}>
             <TrailMapResults bind:this={mapResults} bind:showMap
                 {trails} {mapTrails} {clusters} {loading} {mapLoading}
+                refinement={scheduled === undefined && !mapLoading && !markerError ? refinement : undefined}
                 expanded={expandedLayout} onenlarge={toggleExpanded}
                 initialBounds={viewport} initialCamera={restoredCamera} {initialCenter} boundingBox={page.data.boundingBox}
                 settings={page.data.settings} display={resultDisplay} near={filter.near} onviewport={onViewport}
