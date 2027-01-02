@@ -15,11 +15,11 @@
     import ConfirmModal from "#lib/components/confirm_modal.svelte";
     import MapWithElevationMaplibre from "#lib/components/trail/map_with_elevation_maplibre.svelte";
     import {
-        detailData, fitDetail, highlightPreview, hitTrails, watchPreview, watchTrailHover,
+        detailData, fitDetail, highlightPreview, hitTrails, watchTrailHover,
     } from "#lib/components/list/list_map.ts";
+    import { ListTracks, prepareListRoute } from "#lib/components/list/list_tracks.ts";
     import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
     import type { Map as TrailMap, MapMouseEvent } from "maplibre-gl";
-    import GPX from "#lib/models/gpx/gpx.ts";
     import { ListCreateSchema } from "#lib/models/api/list_schema.ts";
     import { TrailCreateSchema } from "#lib/models/api/trail_schema.ts";
     import type { Trail, TrailSearchResult } from "#lib/models/trail.ts";
@@ -32,7 +32,7 @@
         trail_share_create,
         trail_share_index,
     } from "#lib/stores/trail_share_store.ts";
-    import { fetchDisplayRoute, trails_show, trails_update } from "#lib/stores/trail_store.ts";
+    import { trails_show, trails_update } from "#lib/stores/trail_store.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
     import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
     import { getFileURL } from "#lib/util/file_util.ts";
@@ -80,14 +80,10 @@
 
     let trailsOnMap = $state.raw<Trail[]>(untrack(() => data.list.expand?.trails ?? []));
     const detail = $derived(detailData(trailsOnMap, MAP_MAX_POLYLINES));
-    // Keep the preview until the full route is ready, then draw it only once.
-    const preview = $derived(focusedTrail ? {
-        ...detail.data,
-        features: detail.data.features.filter(f => f.properties?.id !== activeTrailId),
-    } : detail.data);
+    const tracks = new ListTracks();
     let cameraBounds = $state.raw(untrack(() => detail.bounds));
     $effect(() => {
-        if (map) return watchPreview(map, preview);
+        if (map) return tracks.watch(map, detail, focusedTrail ? activeTrailId : undefined);
     });
     $effect(() => {
         if (map && cameraBounds) return fitDetail(map, cameraBounds);
@@ -254,21 +250,18 @@
             // all metadata needed for the track endpoint and its GPX fallback.
             const full = trail.iri
                 ? await trails_show(trail.iri.slice(-15), handleFromRecordWithIRI(trail),
-                    undefined, "track", fetch, signal)
+                    undefined, tracks.selectionLoader(trail, signal), fetch, signal)
                 : {
                     ...trail,
-                    expand: withDisplayRoute(trail.expand, await fetchDisplayRoute(
-                        trail, "trails", (url, options) => fetch(url, { ...options, signal }),
-                    )),
+                    expand: withDisplayRoute(trail.expand, await tracks.select(trail, signal)),
                 };
             if (signal.aborted) return;
-            if (full.expand?.gpx_data && !full.expand.track) {
-                full.expand.gpx = GPX.parse(full.expand.gpx_data);
-            }
-            if (!full.expand?.track && !full.expand?.gpx) throw new Error("Missing route");
+            prepareListRoute(full.expand);
             focusedTrail = full;
         } catch {
             if (!signal.aborted) {
+                selection?.abort();
+                selection = undefined;
                 show_toast({ type: "error", icon: "close", text: $_("list-trail-open-error") });
             }
         } finally {

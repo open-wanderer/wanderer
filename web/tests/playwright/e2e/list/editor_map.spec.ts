@@ -1,5 +1,53 @@
 import { expect, test } from '../../fixtures';
 
+test('refines a short route after initial fit and reuses it on selection in both list views', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.route('**/styles/ofm.json', route => route.fulfill({
+        json: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background' }] },
+    }));
+    await page.route('https://api.dicebear.com/**', route => route.fulfill({
+        contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }));
+    const { actor } = await (await page.request.get('/api/v1/profile/@Test')).json();
+    const buffer = Buffer.from(`<gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
+        <trk><trkseg><trkpt lat="47" lon="8"><ele>500</ele></trkpt>
+        <trkpt lat="47" lon="8.0005"><ele>520</ele></trkpt>
+        <trkpt lat="47" lon="8.001"><ele>510</ele></trkpt></trkseg></trk></gpx>`);
+    const created = await page.request.put('/api/v1/trail/form', { multipart: {
+        name: 'Short trail', author: actor.id, public: 'false', lat: '47', lon: '8',
+        gpx: { name: 'short.gpx', mimeType: 'application/gpx+xml', buffer },
+    } });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const { id } = await created.json();
+    let listId: string | undefined;
+    try {
+        const list = await page.request.put('/api/v1/list', {
+            data: { name: 'Short routes', author: actor.id, public: false, trails: [id] },
+        });
+        expect(list.ok(), await list.text()).toBeTruthy();
+        listId = (await list.json()).id;
+        const path = `/api/v1/trail/${id}/track`;
+        let requests = 0;
+        page.on('request', request => {
+            if (new URL(request.url()).pathname === path) requests++;
+        });
+        for (const view of ['@Test', 'edit']) {
+            const before = requests;
+            const loaded = page.waitForResponse(r => new URL(r.url()).pathname === path && r.ok());
+            await page.goto(`/lists/${view}/${listId}`, { waitUntil: 'domcontentloaded' });
+            await (await loaded).finished();
+            const chart = page.locator('#elevation-profile-chart');
+            await expect(chart).toBeHidden();
+            await page.locator('#trail-map canvas.maplibregl-canvas').click();
+            await expect(chart).toBeVisible();
+            expect(requests - before).toBe(1);
+        }
+    } finally {
+        if (listId) await page.request.delete(`/api/v1/list/${listId}`);
+        await page.request.delete(`/api/v1/trail/${id}`);
+    }
+});
+
 test('focuses one editor track on demand and keeps the zoom when reordering', async ({ page }) => {
     test.setTimeout(60_000);
     await page.setViewportSize({ width: 1440, height: 950 });

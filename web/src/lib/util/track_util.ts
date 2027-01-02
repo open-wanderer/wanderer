@@ -66,6 +66,13 @@ function isTrackCollection(value: unknown): value is TrackCollection {
  * and anything that is not a wanderer track FeatureCollection.
  */
 export async function readTrack(response: Response, cap: number = MAX_TRACK_BYTES): Promise<TrackCollection> {
+  return (await readTrackWithSize(response, cap)).track;
+}
+
+/** Uncompressed bytes let map caches budget routes without serializing them again. */
+export async function readTrackWithSize(response: Response, cap: number | (() => number) = MAX_TRACK_BYTES) {
+  // A speculative request may become an explicit selection during download or decoding.
+  const limit = typeof cap === "function" ? cap : () => cap;
   if (!response.ok) {
     throw new Error(`track request failed with status ${response.status}`);
   }
@@ -76,7 +83,7 @@ export async function readTrack(response: Response, cap: number = MAX_TRACK_BYTE
   // Reading the compressed body as a whole lets SvelteKit inline the bytes of a
   // server-side fetch in load, so hydration does not request the track again.
   const compressed = await response.arrayBuffer();
-  if (compressed.byteLength > cap) {
+  if (compressed.byteLength > limit()) {
     throw new Error("track body is larger than the cap");
   }
 
@@ -84,7 +91,7 @@ export async function readTrack(response: Response, cap: number = MAX_TRACK_BYTE
   const counter = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       total += chunk.byteLength;
-      if (total > cap) {
+      if (total > limit()) {
         controller.error(new Error("track is larger than the cap once decompressed"));
         return;
       }
@@ -98,7 +105,7 @@ export async function readTrack(response: Response, cap: number = MAX_TRACK_BYTE
   if (!isTrackCollection(parsed)) {
     throw new Error("body is not a wanderer track");
   }
-  return parsed;
+  return { track: parsed, bytes: total };
 }
 
 /** False only for a track the server marked as carrying no elevation; a GPX-derived collection shows its chart. */

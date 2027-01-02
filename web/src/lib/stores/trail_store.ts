@@ -8,7 +8,7 @@ import type { Waypoint } from "#lib/models/waypoint.ts";
 import { APIError } from "#lib/util/api_util.ts";
 import { deepEqual } from "#lib/util/deep_util.ts";
 import { attachShareToken, getFileURL, objectToFormData } from "#lib/util/file_util.ts";
-import { readTrack, type DisplayRoute, type TrackCollection } from "#lib/util/track_util.ts";
+import { readTrackWithSize, type DisplayRoute, type TrackCollection } from "#lib/util/track_util.ts";
 import { activeTrailDifficultyOptions, noSubcategoryFilterCategory, trailFilterDateBoundary } from "#lib/util/trail_filter_util.ts";
 import { TRAIL_SEARCH_LIMIT } from "#lib/config/search.ts";
 import { buildTrailSearchBoundsFilter, type TrailSearchBounds } from "#lib/util/trail_search_util.ts";
@@ -394,10 +394,10 @@ export async function trails_search_map_data(
  * What trails_show loads besides the record. "gpx": the full GPX of the trail
  * and of every summit log, for the editor and the GPX download. "track": the
  * server's track of the trail, or its GPX text when the track can't be read,
- * for the display views. "none": the
- * record only.
+ * for the display views. "none": the record only. A route loader lets the
+ * list map reuse a track after the trail's current metadata has been read.
  */
-export type TrailLoad = "none" | "gpx" | "track";
+export type TrailLoad = "none" | "gpx" | "track" | ((trail: Trail) => Promise<DisplayRoute>);
 
 export async function trails_show(
     id: string, handle?: string, share?: string, load: TrailLoad = "none",
@@ -429,11 +429,12 @@ export async function trails_show(
         ], share);
     }
 
-    if (load === "track") {
+    if (load === "track" || typeof load === "function") {
         if (!response.expand) {
             response.expand = {}
         }
-        Object.assign(response.expand, await fetchDisplayRoute(response, "trails", f, share));
+        Object.assign(response.expand, typeof load === "function"
+            ? await load(response) : await fetchDisplayRoute(response, "trails", f, share));
     } else if (load === "gpx") {
         if (!response.expand) {
             response.expand = {}
@@ -844,6 +845,16 @@ export async function fetchTrack(
     f: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response> = fetch,
     share?: string,
 ): Promise<TrackCollection | undefined> {
+    return (await fetchTrackWithSize(record, collection, f, share))?.track;
+}
+
+export async function fetchTrackWithSize(
+    record: { id?: string; gpx?: string },
+    collection: "trails" | "summit_logs",
+    f: typeof fetch = fetch,
+    share?: string,
+    cap?: () => number,
+) {
     if (!record.id || !record.gpx) {
         return undefined;
     }
@@ -854,9 +865,9 @@ export async function fetchTrack(
         if (response.status === 404) {
             return undefined;
         }
-        return await readTrack(response);
+        return await readTrackWithSize(response, cap);
     } catch (e) {
-        console.warn("Could not read the track", e);
+        if (!(e instanceof DOMException && e.name === "AbortError")) console.warn("Could not read the track", e);
         return undefined;
     }
 }
@@ -882,6 +893,14 @@ export async function fetchDisplayRoute(
     if (track) {
         return { track };
     }
+    return fetchDisplayGPX(record, f);
+}
+
+export async function fetchDisplayGPX(
+    record: { id?: string; gpx?: string; collectionId?: string },
+    f: typeof fetch,
+): Promise<DisplayRoute> {
+    if (!record.gpx) return {};
     try {
         const response = await f(getFileURL(record, record.gpx));
         if (!response.ok) {

@@ -56,6 +56,43 @@ for (const dev of [true, false]) {
             await page.getByText("Back to list").click();
             await expect.poll(count).toBeGreaterThan(0);
             expect(await page.evaluate(() => (window as any).fixture.trailLoads)).toBe(1);
+            await page.evaluate(() => (window as any).missingRoute = true);
+            await page.locator("canvas.maplibregl-canvas").click();
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.trailLoads)).toBe(2);
+            await expect(page.getByText("Back to list")).toBeHidden();
+            await expect.poll(count).toBeGreaterThan(0);
+        });
+
+        test("refines short routes after fitting the list, but never on the overview", async ({ page }) => {
+            await page.addInitScript(() => {
+                (window as any).realMap = true;
+                (window as any).detailTrails = [{
+                    id: "route", gpx: "short.gpx", lon: 8, lat: 47, min_lon: 8, max_lon: 8.001,
+                    min_lat: 47, max_lat: 47, bounding_box_diagonal: 76,
+                }];
+            });
+            await mountListsPageFixture(page, bundle);
+            await page.evaluate(() => (window as any).fixture.previews[0].resolve({
+                trails: [{ id: "route", listIds: ["initial-0"], lat: 47, lon: 8 }], omittedLists: false,
+            }));
+            await expect.poll(() => page.evaluate(() => (window as any).fixture.map.queryRenderedFeatures().length)).toBeGreaterThan(0);
+            const loads = () => page.evaluate(() => (window as any).fixture.tracks ?? []);
+            expect(await loads()).toEqual([]);
+            await page.getByText("Initial list 0", { exact: true }).click();
+            const kind = () => page.evaluate(() => {
+                const map = (window as any).fixture.map;
+                return map.loaded() && !map.isMoving() && map.queryRenderedFeatures()[0]?.layer.type;
+            });
+            await expect.poll(kind).toBe("line");
+            expect(await loads()).toEqual(["route"]);
+            expect(await page.evaluate(() => (window as any).fixture.map.getZoom())).toBe(16);
+            await page.evaluate(() => (window as any).fixture.map.jumpTo({ zoom: 10 }));
+            await expect.poll(kind).toBe("circle");
+            await page.evaluate(() => (window as any).fixture.map.jumpTo({ zoom: 16 }));
+            await expect.poll(kind).toBe("line");
+            expect(await loads()).toEqual(["route"]);
+            await page.getByText("Back to overview").click();
+            await expect.poll(kind).toBe("circle");
         });
 
         test("highlights and selects a fallback marker after opening a list card", async ({ page }) => {
