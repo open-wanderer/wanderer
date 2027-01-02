@@ -13,22 +13,18 @@ export type TrailColumn = typeof trailColumns[number];
 export type ColumnId = TrailColumn["id"];
 export type ColumnWidths = Partial<Record<ColumnId, number>>;
 export const selectionWidth = 48;
-// Compute the flexible name from the default layout. A manual resize must
-// move the grabbed edge, even when the table previously filled the viewport.
-const defaultOtherWidth = trailColumns.slice(1).reduce((sum, column) => sum + column.width, selectionWidth);
 
 export function clampWidth(column: TrailColumn, width: number) {
     return Math.max(column.min, Math.min(column.max, Math.round(width)));
 }
 
-// Only an unsized name can absorb unused space. Explicit sizes are preferences:
-// narrowing the viewport should never overwrite the desktop layout.
+// Cap the preferred name while scrolling. When everything fits, the name
+// can safely fill the remaining space without changing the saved preference.
 export function renderedWidths(widths: ColumnWidths, available: number) {
     const result = trailColumns.map(column => widths[column.id] ?? column.width);
     if (available > 0) {
-        const remaining = available - defaultOtherWidth;
-        const name = widths.name ?? Math.min(trailColumns[0].max, Math.max(result[0], remaining));
-        result[0] = Math.min(name, Math.floor(available * 0.45));
+        const remaining = available - result.slice(1).reduce((sum, width) => sum + width, selectionWidth);
+        result[0] = Math.max(remaining, Math.min(result[0], Math.floor(available * 0.45)));
     }
     return result;
 }

@@ -297,7 +297,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect.poll(() => page.locator('th').nth(2).evaluate(el => el.getBoundingClientRect().width)).toBe(118);
     });
 
-    test('dragging on a wide screen moves the grabbed edge without shrinking the name', async ({ page }) => {
+    test('wide tables redistribute space to the name only after releasing the grip', async ({ page }) => {
         await page.setViewportSize({ width: 1900, height: 700 });
         await page.getByRole('button', { name: /^Ansicht:/ }).click();
         await page.getByRole('switch', { name: 'Ganze Breite' }).click();
@@ -311,9 +311,18 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await page.mouse.down();
         await page.mouse.move(grip.x + 65, grip.y + 10);
         await expect.poll(async () => (await distance.boundingBox())!.x).toBeCloseTo(grip.x + 60, 0);
-        await page.mouse.up();
-        expect((await distance.boundingBox())!.x).toBeCloseTo(grip.x + 60, 0);
         expect((await name.boundingBox())!.width).toBe(before);
+        await page.mouse.up();
+        await expect(distance).toHaveAttribute('aria-valuenow', '188');
+        expect((await name.boundingBox())!.width).toBe(before - 60);
+        await page.mouse.move(grip.x + 5, grip.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(grip.x - 75, grip.y + 10);
+        expect((await name.boundingBox())!.width).toBe(before - 60);
+        await page.mouse.up();
+        await expect(distance).toHaveAttribute('aria-valuenow', '108');
+        expect((await name.boundingBox())!.width).toBe(before + 20);
+        expect(await page.locator('.viewport').evaluate(el => el.clientWidth === el.querySelector('table')!.offsetWidth)).toBe(true);
     });
 
     test('cancels a resize and synchronizes the scrollbar at the right edge', async ({ page }) => {

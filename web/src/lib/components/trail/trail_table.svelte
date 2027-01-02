@@ -50,7 +50,10 @@
     let element: HTMLTableElement;
     let available = $state(0);
     let preview = $state<ColumnWidths>({});
-    const sizes = $derived(renderedWidths({ ...widths, ...preview }, available));
+    // Apply drag previews after distributing space so the grabbed edge follows the pointer.
+    const settled = $derived(renderedWidths(widths, available));
+    const sizes = $derived(trailColumns.map(({ id }, index) => preview[id] ?? settled[index]));
+    const nameLimit = $derived(Math.max(settled[0], Math.min(trailColumns[0].max, Math.floor(available * .45))));
     const total = $derived(sizes.reduce((a, b) => a + b, selectionWidth));
     const dataColumns = $derived(tableHeader.slice(1));
 
@@ -73,7 +76,10 @@
 
     function resize(id: ColumnId, width?: number, commit = false) {
         preview = width !== undefined && !commit ? { [id]: width } : {};
-        if (commit && width !== undefined) onwidths?.({ ...widths, [id]: width });
+        if (commit && width !== undefined) {
+            if (id === "name" && width > trailColumns[0].max) return;
+            onwidths?.({ ...widths, [id]: width });
+        }
     }
 
     export function fitColumns(only?: ColumnId) {
@@ -237,7 +243,7 @@
                         </button>
                         {#if pageScroll && onwidths}
                             <TrailColumnResize column={trailColumns[index]} width={sizes[index]}
-                                limit={index === 0 && available ? Math.min(trailColumns[index].max, Math.floor(available * .45)) : trailColumns[index].max}
+                                limit={index === 0 ? nameLimit : trailColumns[index].max}
                                 resize={(width, commit) => resize(column.value, width, commit)}
                                 fit={() => fitColumns(column.value)} />
                         {/if}

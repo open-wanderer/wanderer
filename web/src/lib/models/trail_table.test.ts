@@ -6,7 +6,10 @@ afterEach(() => vi.unstubAllGlobals());
 it("keeps the name preference when a narrow viewport caps its rendered width", () => {
     const widths = { name: 490, distance: 217 };
     expect(renderedWidths(widths, 320).slice(0, 2)).toEqual([144, 217]);
-    expect(renderedWidths(widths, 1600).slice(0, 2)).toEqual([490, 217]);
+    expect(renderedWidths(widths, 1400).slice(0, 2)).toEqual([490, 217]);
+    expect(renderedWidths(widths, 1600).slice(0, 2)).toEqual([527, 217]);
+    expect(renderedWidths(widths, 2200).slice(0, 2)).toEqual([1127, 217]);
+    expect(widths.name).toBe(490);
 });
 
 it("persists the versioned layout separately for guests and each account", () => {
