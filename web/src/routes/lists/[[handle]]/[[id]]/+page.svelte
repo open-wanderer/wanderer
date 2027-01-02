@@ -5,7 +5,10 @@
     import SkeletonCard from "#lib/components/base/skeleton_card.svelte";
     import LoadMoreButton from "#lib/components/base/load_more_button.svelte";
     import Modal from "#lib/components/base/modal.svelte";
-    import { hitLists, overviewData, watchOverview } from "#lib/components/list/list_map.ts";
+    import {
+        detailData, fitDetail, highlightPreview, hitLists, hitTrails,
+        overviewData, watchPreview, watchTrailHover,
+    } from "#lib/components/list/list_map.ts";
     import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
     import type { ListMapOverview } from "#lib/models/list_map.ts";
     import type { TrailSearchBounds } from "#lib/util/trail_search_util.ts";
@@ -49,7 +52,6 @@
     let listsFullWidth = $state(true);
     let resultsElement: HTMLDivElement;
     let map: M.Map | undefined = $state();
-    let mapWithElevation: MapWithElevationMaplibre | undefined = $state();
     let markers: M.Marker[] = $state([]);
 
     let selectedList: List | null = $state(
@@ -137,11 +139,21 @@
         scheduled = setTimeout(() => void updateFilter(), 200);
     }
 
+    const detail = $derived(detailData(selectedList?.expand?.trails ?? [], MAP_MAX_POLYLINES));
     $effect(() => {
         const target = overviewMap;
         if (!target) return;
-        const data = selectedList ? { type: "FeatureCollection" as const, features: [] } : overview.data;
-        return watchOverview(target, data);
+        const data = selectedTrail ? { type: "FeatureCollection" as const, features: [] }
+            : selectedList ? detail.data : overview.data;
+        return watchPreview(target, data);
+    });
+
+    $effect(() => {
+        if (overviewMap && !selectedTrail && detail.bounds) return fitDetail(overviewMap, detail.bounds);
+    });
+
+    $effect(() => {
+        if (overviewMap && selectedList && !selectedTrail) return watchTrailHover(overviewMap);
     });
 
     $effect(() => {
@@ -179,7 +191,13 @@
     });
 
     function selectFromMap(event: M.MapMouseEvent) {
-        if (selectedList || opening) return;
+        if (selectedTrail || opening) return;
+        if (selectedList) {
+            const [id] = hitTrails(event);
+            const trail = id && selectedList.expand?.trails?.find(t => t.id === id);
+            if (trail) void selectTrail(trail);
+            return;
+        }
         const ids = hitLists(event, overview.trails);
         const matches = preview?.hits.filter(item => ids.has(item.id)) ?? [];
         if (matches.length === 1) void setCurrentList(matches[0]);
@@ -368,19 +386,11 @@
             );
             if (signal.aborted) return;
             selectedTrail = fullTrail;
-            mapWithElevation?.unHighlightTrail(trail.id!);
+            highlightPreview(overviewMap);
             window.scrollTo({ top: 0 });
         } catch {
             if (!signal.aborted) trailFailed = true;
         }
-    }
-
-    function highlightTrail(trail: Trail) {
-        mapWithElevation?.highlightTrail(trail.id!);
-    }
-
-    function unHighlightTrail(trail: Trail) {
-        mapWithElevation?.unHighlightTrail(trail.id!);
     }
 
     function onListScroll(e: Event) {
@@ -515,8 +525,8 @@
                     <ListPanel
                         list={selectedList}
                         onback={back}
-                        onmouseenter={(data) => highlightTrail(data.trail)}
-                        onmouseleave={(data) => unHighlightTrail(data.trail)}
+                        onmouseenter={(data) => highlightPreview(overviewMap, data.trail.id)}
+                        onmouseleave={() => highlightPreview(overviewMap)}
                         onchange={(item) => handleDropdownClick(item)}
                         onclick={(data) => selectTrail(data.trail)}
                     ></ListPanel>
@@ -548,19 +558,12 @@
             <MapWithElevationMaplibre
                 oninit={(instance) => overviewMap = instance}
                 onclick={selectFromMap}
-                trails={selectedTrail
-                    ? [selectedTrail]
-                    : (selectedList?.expand?.trails ?? [])}
+                trails={selectedTrail ? [selectedTrail] : []}
                 waypoints={selectedTrailWaypoints}
                 bind:map
-                bind:this={mapWithElevation}
                 bind:markers
                 activeTrail={selectedTrailIndex}
-                fitBounds={selectedList ? "animate" : "off"}
-                onselect={(trail) => {
-                    // Focusing the loaded detail also emits onselect.
-                    if (selectedList && !selectedTrail) void selectTrail(trail);
-                }}
+                fitBounds={selectedTrail ? "animate" : "off"}
                 showInfoPopup={true}
                 showTerrain={true}
             ></MapWithElevationMaplibre>
