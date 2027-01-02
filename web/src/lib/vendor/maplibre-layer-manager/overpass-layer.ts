@@ -381,7 +381,7 @@ function boundsToPolygonFeature(bounds: M.LngLatBounds): GeoJSON.Feature<GeoJSON
 }
 
 function transformFontAwesomeIcon(svgText: string): string {
-    const viewBoxMatch = svgText.match(/viewBox="0 0 (\d+) (\d+)"/);
+    const viewBoxMatch = svgText.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
     if (!viewBoxMatch) throw new Error("SVG viewBox not found");
 
     const originalWidth = parseFloat(viewBoxMatch[1]);
@@ -397,7 +397,7 @@ function transformFontAwesomeIcon(svgText: string): string {
     const dy = (24 - scaledHeight) / 2;
 
     let innerContent = svgText
-        .replace(/<svg[^>]*>/, '')
+        .replace(/^[\s\S]*?<svg[^>]*>/, '')
         .replace(/<\/svg>/, '')
         .trim();
 
