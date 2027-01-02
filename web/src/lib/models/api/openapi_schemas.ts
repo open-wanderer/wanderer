@@ -277,7 +277,6 @@
  *       required: [name, layout]
  *       properties:
  *         name: {type: string, minLength: 1, maxLength: 100, description: Unique within the account after trimming}
- *         is_default: {type: boolean, description: Setting true clears the previous default and increments its revision}
  *         layout:
  *           type: object
  *           additionalProperties: false
@@ -302,7 +301,7 @@
  *       allOf:
  *         - $ref: '#/components/schemas/TrailTableViewInput'
  *         - type: object
- *           required: [revision, is_default]
+ *           required: [revision]
  *           properties:
  *             revision: {type: integer, minimum: 1}
  *     TrailTableView:

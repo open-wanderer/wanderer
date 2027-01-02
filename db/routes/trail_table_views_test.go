@@ -33,12 +33,12 @@ func TestTrailTableViewsWidths(t *testing.T) {
 	}
 }
 
-func viewBody(name string, isDefault bool, revision int) string {
+func viewBody(name string, revision int) string {
 	extra := ""
 	if revision > 0 {
 		extra = fmt.Sprintf(`,"revision":%d`, revision)
 	}
-	return fmt.Sprintf(`{"name":%q,"layout":%s,"is_default":%t%s}`, name, viewLayout, isDefault, extra)
+	return fmt.Sprintf(`{"name":%q,"layout":%s%s}`, name, viewLayout, extra)
 }
 
 func viewUser(t *testing.T, app core.App, name string) (*core.Record, string) {
@@ -106,30 +106,20 @@ func TestTrailTableViewsPrivacyAndPersistence(t *testing.T) {
 	api := newViewAPI(t, app)
 	alice, a := viewUser(t, app, "alice")
 	bob, b := viewUser(t, app, "bob")
-	body := viewBody("  Alps  ", true, 0)
+	body := viewBody("  Alps  ", 0)
 	view := api.expect(t, a, "POST", viewWrites, body, 200)
 	if view["name"] != "Alps" || view["user"] != alice.Id || view["revision"] != float64(1) {
 		t.Fatalf("unexpected view: %v", view)
 	}
 	id := view["id"].(string)
-	api.expect(t, a, "POST", viewWrites, viewBody("Alps", false, 0), 400)
-	replacement := strings.Replace(viewBody("Winter", false, 1), `"width":280`, `"width":390`, 1)
+	api.expect(t, a, "POST", viewWrites, viewBody("Alps", 0), 400)
+	replacement := strings.Replace(viewBody("Winter", 1), `"width":280`, `"width":390`, 1)
 	updated := api.expect(t, a, "PUT", viewWrites+"/"+id, replacement, 200)
-	if updated["revision"] != float64(2) || updated["is_default"] != false {
-		t.Fatal("clearing the default must advance the revision")
+	if updated["revision"] != float64(2) {
+		t.Fatal("saving must advance the revision")
 	}
-	other := api.expect(t, b, "POST", viewWrites, body, 200)
-	api.expect(t, a, "POST", viewWrites, viewBody("Summer", true, 0), 200)
-	api.expect(t, a, "POST", viewWrites, viewBody("Autumn", true, 0), 200)
-	defaults, err := app.FindRecordsByFilter(tableViews, "is_default = true", "", 0, 0)
-	if err != nil || len(defaults) != 2 {
-		t.Fatalf("defaults: %v, %v", defaults, err)
-	}
-	for _, d := range defaults {
-		if d.Id != other["id"] && (d.GetString("name") != "Autumn" || d.GetString("user") != alice.Id) {
-			t.Fatalf("unexpected default: %s", d.Id)
-		}
-	}
+	api.expect(t, b, "POST", viewWrites, body, 200)
+	api.expect(t, a, "POST", viewWrites, viewBody("Summer", 0), 200)
 	for _, token := range []string{"", b} {
 		list := api.expect(t, token, "GET", viewRecords, "", 200)
 		items := list["items"].([]any)
@@ -142,7 +132,7 @@ func TestTrailTableViewsPrivacyAndPersistence(t *testing.T) {
 			status = 401
 			api.expect(t, token, "POST", viewWrites, body, 401)
 		}
-		api.expect(t, token, "PUT", viewWrites+"/"+id, viewBody("Other", true, 1), status)
+		api.expect(t, token, "PUT", viewWrites+"/"+id, viewBody("Other", 1), status)
 		api.expect(t, token, "DELETE", viewWrites+"/"+id+"?revision=1", "", status)
 	}
 	api.expect(t, a, "POST", viewRecords, body, 403)
@@ -158,7 +148,7 @@ func TestTrailTableViewsPrivacyAndPersistence(t *testing.T) {
 	got := api.expect(t, a, "GET", viewRecords+"/"+id, "", 200)
 	layout := got["layout"].(map[string]any)
 	columns := layout["columns"].([]any)
-	if got["name"] != "Winter" || got["is_default"] != false || layout["version"] != float64(1) ||
+	if got["name"] != "Winter" || layout["version"] != float64(1) ||
 		columns[0].(map[string]any)["width"] != float64(390) || columns[1].(map[string]any)["visible"] != false {
 		t.Fatalf("lost view on restart: %v", got)
 	}
@@ -175,33 +165,17 @@ func TestTrailTableViewsTransactions(t *testing.T) {
 	app := newRemoteRealSchemaApp(t)
 	api := newViewAPI(t, app)
 	_, token := viewUser(t, app, "alice")
-	create := func(name string, def bool) string {
-		return api.expect(t, token, "POST", viewWrites, viewBody(name, def, 0), 200)["id"].(string)
-	}
-	first, second, third := create("A", true), create("B", false), create("C", false)
-	api.expect(t, token, "PUT", viewWrites+"/"+second, viewBody("C", true, 1), 400)
-	if view := api.expect(t, token, "GET", viewRecords+"/"+first, "", 200); view["is_default"] != true || view["revision"] != float64(1) {
-		t.Fatal("failed switch changed previous default")
-	}
-	results := make(chan int, 2)
-	for name, id := range map[string]string{"B": second, "C": third} {
-		go func() {
-			results <- api.request(token, "PUT", viewWrites+"/"+id, viewBody(name, true, 1)).Code
-		}()
-	}
-	if x, y := <-results, <-results; x != 200 || y != 200 {
-		t.Fatalf("default changes: %d %d", x, y)
-	}
-	defaults, err := app.FindRecordsByFilter(tableViews, "is_default = true", "", 0, 0)
-	if err != nil || len(defaults) != 1 || defaults[0].Id == first {
-		t.Fatalf("defaults: %v, %v", defaults, err)
-	}
+	first := api.expect(t, token, "POST", viewWrites, viewBody("A", 0), 200)["id"].(string)
+	api.expect(t, token, "POST", viewWrites, viewBody("B", 0), 200)
 	path := viewWrites + "/" + first
-	api.expect(t, token, "PUT", path, viewBody("Old", true, 1), 409)
+	api.expect(t, token, "PUT", path, viewBody("B", 1), 400)
+	api.expect(t, token, "PUT", path, viewBody("C", 1), 200)
+	api.expect(t, token, "PUT", path, viewBody("Old", 1), 409)
 	api.expect(t, token, "DELETE", path+"?revision=1", "", 409)
+	results := make(chan int, 2)
 	for _, name := range []string{"New", "Other"} {
 		go func() {
-			results <- api.request(token, "PUT", path, viewBody(name, false, 2)).Code
+			results <- api.request(token, "PUT", path, viewBody(name, 2)).Code
 		}()
 	}
 	if x, y := <-results, <-results; !(x == 200 && y == 409 || x == 409 && y == 200) {
@@ -215,14 +189,14 @@ func TestTrailTableViewsValidation(t *testing.T) {
 	app := newRemoteRealSchemaApp(t)
 	api := newViewAPI(t, app)
 	_, token := viewUser(t, app, "alice")
-	body := viewBody("Test", false, 0)
+	body := viewBody("Test", 0)
 	for _, pair := range [][2]string{
 		{`"Test"`, `"   "`}, {`"Test"`, `null`}, {`"Test"`, `"` + strings.Repeat("x", 101) + `"`},
 		{`"name":`, `"user":"someone","name":`}, {`"version":1`, `"version":2`},
 		{`"columns"`, `"sort":"name","columns"`}, {`"width":280`, `"filter":{}`},
 		{`"distance"`, `"name"`}, {`"distance"`, `"unknown"`}, {`"name","visible"`, `"tags","visible"`},
 		{`true`, `false`}, {`true`, `null`}, {`true`, `"true"`}, {`280`, `127`}, {`280`, `641`},
-		{`280`, `200.5`}, {`280`, `null`}, {`280`, `"200"`}, {`"is_default":false`, `"is_default":1`},
+		{`280`, `200.5`}, {`280`, `null`}, {`280`, `"200"`},
 	} {
 		api.expect(t, token, "POST", viewWrites, strings.Replace(body, pair[0], pair[1], 1), 400)
 	}
@@ -235,7 +209,7 @@ func TestTrailTableViewsHTTPBody(t *testing.T) {
 	_, token := viewUser(t, app, "alice")
 	server := httptest.NewServer(newViewAPI(t, app))
 	defer server.Close()
-	body := viewBody("Winter", false, 0)
+	body := viewBody("Winter", 0)
 	for payload, want := range map[string]int{body: 200, body + "{}": 400} {
 		req, err := http.NewRequest("POST", server.URL+viewWrites, strings.NewReader(payload))
 		if err != nil {

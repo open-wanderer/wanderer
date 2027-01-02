@@ -9,7 +9,7 @@ import { GET, PUT, DELETE } from "./[id]/+server";
 const id = "view00000000001";
 const layout = { version: 1, columns: defaultLayout() };
 const input = { name: "Alps", layout };
-const update = { ...input, revision: 1, is_default: true };
+const update = { ...input, revision: 1 };
 const view = { ...update, id, user: "alice" };
 
 function fixture(method: string, body?: unknown, response = Response.json(view)) {
@@ -58,7 +58,7 @@ it("sends a trimmed name, full layout and user token to the transactional route"
     const [url, options] = fetch.mock.calls[0];
     expect(String(url)).toBe("https://pb.test/trail-table-views");
     expect(new Headers(options?.headers).get("Authorization")).toBe("test-token");
-    expect(JSON.parse(String(options?.body))).toEqual({ ...input, is_default: false });
+    expect(JSON.parse(String(options?.body))).toEqual(input);
 });
 
 it("passes the revision on replacement and deletion and preserves conflicts", async () => {
@@ -87,7 +87,7 @@ it("rejects malformed or out-of-scope data before contacting PocketBase", async 
     expect(form.fetch).not.toHaveBeenCalled();
     const name = layout.columns[0];
     for (const patch of [
-        { user: "bob" }, { name: " " }, { revision: 0 }, { revision: undefined }, { is_default: undefined },
+        { user: "bob" }, { name: " " }, { revision: 0 }, { revision: undefined },
         { layout: { ...layout, version: 2 } }, { layout: { ...layout, sort: "name" } },
         ...[[], [name, name], [{ ...name, visible: false }], [{ ...name, width: 641 }],
             [{ ...name, filter: {} }], [name, { id: "unknown", visible: true }],

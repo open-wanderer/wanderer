@@ -22,11 +22,9 @@ export const createView = z.strictObject({
             new Set(columns.map(c => c.id)).size === columns.length,
         ),
     }),
-    is_default: z.boolean().default(false),
 });
 
-// PUT replaces the complete view; never silently clear the default flag.
-export const replaceView = createView.extend({ revision, is_default: z.boolean() });
+export const replaceView = createView.extend({ revision });
 export type TrailTableViewInput = z.input<typeof createView>;
 export type TrailTableViewUpdate = z.output<typeof replaceView>;
 export type TrailTableView = TrailTableViewUpdate & {

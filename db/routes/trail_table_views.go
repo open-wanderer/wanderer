@@ -11,7 +11,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/router"
@@ -66,10 +65,9 @@ func validTableLayout(value any) bool {
 }
 
 type tableViewInput struct {
-	name      string
-	layout    any
-	isDefault bool
-	revision  int
+	name     string
+	layout   any
+	revision int
 }
 
 func parseTableView(r *http.Request) (tableViewInput, error) {
@@ -101,11 +99,9 @@ func parseTableView(r *http.Request) (tableViewInput, error) {
 	name, _ := body["name"].(string)
 	input.name = strings.TrimSpace(name)
 	input.layout = body["layout"]
-	isDefault, ok := body["is_default"].(bool)
-	if len(body) != 3 || !ok || input.name == "" || utf8.RuneCountInString(input.name) > 100 || !validTableLayout(input.layout) {
+	if len(body) != 2 || input.name == "" || utf8.RuneCountInString(input.name) > 100 || !validTableLayout(input.layout) {
 		return input, invalid
 	}
-	input.isDefault = isDefault
 	return input, nil
 }
 
@@ -141,22 +137,8 @@ func writeTableView(e *core.RequestEvent) error {
 			}
 			view = current
 		}
-		if input.isDefault {
-			prev, err := tx.FindFirstRecordByFilter(tableViews, "user = {:user} && is_default = true", dbx.Params{"user": user})
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			if prev != nil && prev.Id != view.Id {
-				prev.Set("is_default", false)
-				prev.Set("revision", prev.GetInt("revision")+1)
-				if err := tx.Save(prev); err != nil {
-					return err
-				}
-			}
-		}
 		view.Set("name", input.name)
 		view.Set("layout", input.layout)
-		view.Set("is_default", input.isDefault)
 		view.Set("revision", input.revision+1)
 		if err := tx.Save(view); err != nil {
 			return apis.NewBadRequestError("Cannot save table view", err)
