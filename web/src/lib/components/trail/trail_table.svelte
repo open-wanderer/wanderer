@@ -83,7 +83,7 @@
         }
     }
 
-    export function fitColumns(only?: ColumnId) {
+    function fitColumns(only: ColumnId) {
         if (!pageScroll || !trails?.length) return;
         // Let the browser measure the loaded cells, including localized text,
         // icons and padding, in one layout pass. Restore the scroll offset if
@@ -95,7 +95,7 @@
         try {
             const cells = element.tHead!.rows[0].cells;
             trailColumns.forEach((column, i) => {
-                if (!only || column.id === only) {
+                if (column.id === only) {
                     next[column.id] = clampWidth(column, Math.ceil(cells[i + 1].getBoundingClientRect().width));
                 }
             });

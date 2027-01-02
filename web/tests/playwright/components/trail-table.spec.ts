@@ -271,8 +271,8 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect((await widths())[2]).toBe(fit + 10);
         await distance.press('Enter');
         expect((await widths())[2]).toBe(fit);
-        await page.getByRole('button', { name: /^Ansicht:/ }).click();
-        await page.getByText('Alle Spalten an Inhalt anpassen').click();
+        await page.getByRole('separator', { name: 'Name: Breite' }).press('Enter');
+        await duration.press('Enter');
         const fitted = await widths();
         expect(fitted[1]).toBeGreaterThan(280);
         expect(fitted[3]).toBeLessThan(138);
@@ -284,9 +284,6 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect(page.locator('tbody tr')).toHaveCount(49);
         expect(await widths()).toEqual(fitted);
         await page.evaluate(() => scrollTo(0, 0));
-        await page.getByRole('button', { name: /^Ansicht:/ }).click();
-        await page.getByText('Spaltenbreiten zurücksetzen').click();
-        expect((await widths()).slice(1, 4)).toEqual([280, 128, 128]);
         await page.getByRole('button', { name: 'Distanz', exact: true }).press('Enter');
         await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.at(-1).body.filter.sort)).toBe('distance');
     });

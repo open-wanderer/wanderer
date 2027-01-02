@@ -88,7 +88,6 @@
     }: Props = $props();
 
     const effectiveSort = $derived(filter?.sort === "relevance" && !filter.q.trim() ? "created" : filter?.sort);
-    let activeTable = $state<TrailTable>();
     let widths = $state.raw<ColumnWidths>({});
     const storageKey = $derived(layoutKey(tableUserId));
     $effect(() => {
@@ -391,7 +390,7 @@
             <div class:search-field={Boolean(searchBar)}>
                 {#if searchBar}{@render searchBar()}{/if}
                 <TrailResultControls
-                    actions={resultActions} viewActions={managed && display === "table" ? tableActions : resultViewActions}
+                    actions={resultActions} viewActions={resultViewActions}
                     buttonsOnly={inlineControls}
                     sort={effectiveSort}
                     order={filter?.sortOrder}
@@ -507,7 +506,6 @@
             {/if}
             {#if display === "table"}
                 <TrailTable
-                    bind:this={activeTable}
                     pageScroll={managed}
                     {trails}
                     {selection}
@@ -570,21 +568,7 @@
 
 <MergeDialog />
 
-{#snippet tableActions({ close }: { close: () => void })}
-    <button class="table-action" type="button" disabled={!activeTable || !trails.length}
-        onclick={() => { activeTable?.fitColumns(); close(); }}>
-        <i class="fa fa-arrows-left-right" aria-hidden="true"></i>{$_("table-fit-all")}
-    </button>
-    <button class="table-action" type="button" onclick={() => { updateWidths({}); close(); }}>
-        <i class="fa fa-rotate-left" aria-hidden="true"></i>{$_("table-reset-widths")}
-    </button>
-    {@render resultViewActions?.({ close })}
-{/snippet}
-
 <style>
-    .table-action { display: flex; align-items: center; gap: .65rem; width: 100%; padding: .5rem .55rem; font-size: .8rem; text-align: left; border-radius: .45rem; }
-    .table-action:hover { background: rgb(var(--secondary-hover)); }
-    .table-action:disabled { opacity: .5; }
     .result-content { min-width: 0; }
     .result-content[aria-busy="true"] { opacity: .55; }
     .search-side { display: grid; grid-template-columns: clamp(18rem, 26vw, 23rem) minmax(0, 1fr); align-items: start; gap: 1rem; }
