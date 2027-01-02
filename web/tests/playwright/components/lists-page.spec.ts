@@ -36,12 +36,66 @@ for (const dev of [true, false]) {
             await expect(last).toBeInViewport();
         });
 
-        test("loads full trail details once for a map selection followed by programmatic focus", async ({ page }) => {
+        test("opens a direct list with a preview and loads details only on a map click", async ({ page }) => {
+            await page.addInitScript(() => {
+                (window as any).realMap = true;
+                (window as any).detailTrails = [
+                    { id: "trail", polyline: "???_ibE", expand: { author: { preferred_username: "tester" } } },
+                ];
+            });
             await mountListsPageFixture(page, bundle, true);
-            await page.evaluate(() => (window as any).fixture.select());
+            const count = () => page.evaluate(() => {
+                const map = (window as any).fixture.map;
+                return map.loaded() && !map.isMoving() ? map.queryRenderedFeatures(map.project([0.5, 0])).length : -1;
+            });
+            await expect.poll(count).toBeGreaterThan(0);
+            expect(await page.evaluate(() => (window as any).fixture.trailLoads ?? 0)).toBe(0);
+            await page.locator("canvas.maplibregl-canvas").click();
             await expect(page.getByText("Back to list")).toBeVisible();
-            await page.evaluate(() => (window as any).fixture.select());
+            await expect.poll(count).toBe(0);
+            await page.getByText("Back to list").click();
+            await expect.poll(count).toBeGreaterThan(0);
             expect(await page.evaluate(() => (window as any).fixture.trailLoads)).toBe(1);
+        });
+
+        test("highlights and selects a fallback marker after opening a list card", async ({ page }) => {
+            await page.addInitScript(() => {
+                (window as any).realMap = true;
+                (window as any).detailTrails = [
+                    { id: "missing" },
+                    { id: "trail", lon: 8, lat: 47, expand: { author: { preferred_username: "tester" } } },
+                ];
+            });
+            await mountListsPageFixture(page, bundle);
+            await page.getByText("Initial list 0", { exact: true }).click();
+            await expect.poll(() => page.evaluate(() => {
+                const map = (window as any).fixture.map;
+                return map.loaded() && !map.isMoving() && map.queryRenderedFeatures().length > 0;
+            })).toBe(true);
+            const canvas = page.locator("canvas.maplibregl-canvas");
+            await page.evaluate(() => {
+                const f = (window as any).fixture;
+                f.previewEvents = 0;
+                f.map.on("sourcedata", (event: { sourceId: string }) => {
+                    if (event.sourceId === "list-overview") f.previewEvents++;
+                });
+            });
+            await canvas.hover();
+            await expect.poll(() => page.evaluate(() => {
+                const map = (window as any).fixture.map;
+                return map.queryRenderedFeatures()[0]?.layer.paint["circle-radius"];
+            })).toBe(10);
+            expect(await page.evaluate(() => (window as any).fixture.previewEvents)).toBe(0);
+            await page.evaluate(() => {
+                const map = (window as any).fixture.map;
+                map.setStyle({ version: 8, sources: {}, layers: [] }, { diff: false });
+            });
+            await expect.poll(() => page.evaluate(() => {
+                const map = (window as any).fixture.map;
+                return map.loaded() && map.queryRenderedFeatures()[0]?.state.highlight;
+            })).toBe(true);
+            await canvas.click();
+            await expect(page.getByText("Back to list")).toBeVisible();
         });
 
         test("ignores a late trail after returning to the overview and opening another list", async ({ page }) => {

@@ -7,7 +7,6 @@ import type { Hits } from "meilisearch";
 import { type AuthRecord, type ListResult, type RecordModel } from "pocketbase";
 import { get, writable, type Writable } from "svelte/store";
 import type { ListSearchResult } from "./search_store";
-import { fetchDisplayRoute } from "./trail_store";
 import { currentUser } from "./user_store";
 import { objectToFormData } from "#lib/util/file_util.ts";
 
@@ -134,11 +133,6 @@ export async function lists_show(id: string, handle?: string, fetcher: typeof fe
     }
 
     const response = await r.json()
-
-    for (const trail of response.expand?.trails ?? []) {
-        signal?.throwIfAborted();
-        trail.expand = { ...(trail.expand ?? {}), ...(await fetchDisplayRoute(trail, "trails", f)) };
-    }
 
     signal?.throwIfAborted();
     list.set(response);

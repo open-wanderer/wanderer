@@ -14,6 +14,12 @@
     import Toggle from "#lib/components/base/toggle.svelte";
     import ConfirmModal from "#lib/components/confirm_modal.svelte";
     import MapWithElevationMaplibre from "#lib/components/trail/map_with_elevation_maplibre.svelte";
+    import {
+        detailData, fitDetail, highlightPreview, hitTrails, watchPreview, watchTrailHover,
+    } from "#lib/components/list/list_map.ts";
+    import { MAP_MAX_POLYLINES } from "#lib/config/map.ts";
+    import type { Map as TrailMap, MapMouseEvent } from "maplibre-gl";
+    import GPX from "#lib/models/gpx/gpx.ts";
     import { ListCreateSchema } from "#lib/models/api/list_schema.ts";
     import { TrailCreateSchema } from "#lib/models/api/trail_schema.ts";
     import type { Trail, TrailSearchResult } from "#lib/models/trail.ts";
@@ -26,9 +32,11 @@
         trail_share_create,
         trail_share_index,
     } from "#lib/stores/trail_share_store.ts";
-    import { trails_show, trails_update } from "#lib/stores/trail_store.ts";
+    import { fetchDisplayRoute, trails_show, trails_update } from "#lib/stores/trail_store.ts";
     import { currentUser } from "#lib/stores/user_store.ts";
+    import { handleFromRecordWithIRI } from "#lib/util/activitypub_util.ts";
     import { getFileURL } from "#lib/util/file_util.ts";
+    import { withDisplayRoute } from "#lib/util/track_util.ts";
     import {
         formatDistance,
         formatElevation,
@@ -37,16 +45,19 @@
     import { validator } from "#lib/vendor/felte-validator-zod/index.ts";
     import { createForm } from "felte";
     import { z } from "zod";
-    import { onMount, untrack } from "svelte";
+    import { onDestroy, untrack } from "svelte";
 
     let { data } = $props();
 
     let previewURL = $state(untrack(() => data.previewUrl ?? ""));
     let searchDropdownItems: SearchItem[] = $state([]);
 
-    let activeTrailIndex: number = $state(-1);
+    let activeTrailId = $state<string>();
+    let focusedTrail = $state.raw<Trail>();
+    let selection: AbortController | undefined;
+    onDestroy(() => selection?.abort());
 
-    let map: MapWithElevationMaplibre | undefined = $state();
+    let map = $state<TrailMap>();
 
     let loading: boolean = $state(false);
 
@@ -67,7 +78,23 @@
     let shareConfirmModal: ConfirmModal;
     let publishConfirmModal: ConfirmModal;
 
-    let trailsOnMap: Trail[] = $state([]);
+    let trailsOnMap = $state.raw<Trail[]>(untrack(() => data.list.expand?.trails ?? []));
+    const detail = $derived(detailData(trailsOnMap, MAP_MAX_POLYLINES));
+    // Keep the preview until the full route is ready, then draw it only once.
+    const preview = $derived(focusedTrail ? {
+        ...detail.data,
+        features: detail.data.features.filter(f => f.properties?.id !== activeTrailId),
+    } : detail.data);
+    let cameraBounds = $state.raw(untrack(() => detail.bounds));
+    $effect(() => {
+        if (map) return watchPreview(map, preview);
+    });
+    $effect(() => {
+        if (map && cameraBounds) return fitDetail(map, cameraBounds);
+    });
+    $effect(() => {
+        if (map) return watchTrailHover(map, () => activeTrailId);
+    });
 
     const ClientListCreateSchema = ListCreateSchema.extend({
         _photos: z.array(z.instanceof(File)).optional(),
@@ -109,10 +136,6 @@
                 await saveList();
             }
         },
-    });
-
-    onMount(() => {
-        trailsOnMap = [...(data.list.expand?.trails ?? [])];
     });
 
     async function checkPrerequisites() {
@@ -198,24 +221,86 @@
         }
     }
 
+    function clearSelection() {
+        selection?.abort();
+        selection = undefined;
+        activeTrailId = undefined;
+        focusedTrail = undefined;
+        highlightPreview(map);
+    }
+
+    async function selectRoute(event: MapMouseEvent) {
+        if (event.originalEvent.button !== 0) return;
+        const [id] = hitTrails(event);
+        if (!id) {
+            if (focusedTrail?.id && map?.getLayer(focusedTrail.id) &&
+                map.queryRenderedFeatures(event.point, { layers: [focusedTrail.id] }).length) return;
+            clearSelection();
+            return;
+        }
+        if (activeTrailId === id && (selection || focusedTrail)) return;
+        const trail = trailsOnMap.find(t => t.id === id);
+        if (!trail) return;
+
+        clearSelection();
+        activeTrailId = id;
+        highlightPreview(map, id);
+        if (!trail.gpx && !trail.iri) return;
+
+        selection = new AbortController();
+        const { signal } = selection;
+        try {
+            // Remote references can lack a local GPX. Local members already have
+            // all metadata needed for the track endpoint and its GPX fallback.
+            const full = trail.iri
+                ? await trails_show(trail.iri.slice(-15), handleFromRecordWithIRI(trail),
+                    undefined, "track", fetch, signal)
+                : {
+                    ...trail,
+                    expand: withDisplayRoute(trail.expand, await fetchDisplayRoute(
+                        trail, "trails", (url, options) => fetch(url, { ...options, signal }),
+                    )),
+                };
+            if (signal.aborted) return;
+            if (full.expand?.gpx_data && !full.expand.track) {
+                full.expand.gpx = GPX.parse(full.expand.gpx_data);
+            }
+            if (!full.expand?.track && !full.expand?.gpx) throw new Error("Missing route");
+            focusedTrail = full;
+        } catch {
+            if (!signal.aborted) {
+                show_toast({ type: "error", icon: "close", text: $_("list-trail-open-error") });
+            }
+        } finally {
+            if (!signal.aborted) selection = undefined;
+        }
+    }
+
+    function updateMembership() {
+        trailsOnMap = [...($formData.expand?.trails ?? [])];
+        const next = detail.bounds;
+        if (next?.join() !== cameraBounds?.join()) cameraBounds = next;
+    }
+
     async function handleSearchClick(item: SearchItem) {
-        const trail = await trails_show(item.value, undefined, undefined, "track");
+        const trail = await trails_show(item.value);
         $formData.trails?.push(trail.id!);
         $formData.expand = {
             trails: [...($formData.expand?.trails ?? []), trail],
             list_share_via_list: $formData.expand?.list_share_via_list,
         };
 
-        trailsOnMap = [...($formData.expand?.trails ?? [])];
+        updateMembership();
     }
 
     function deleteTrail(trail: Trail) {
+        if (activeTrailId === trail.id) clearSelection();
         $formData.trails = $formData.trails?.filter((id) => id !== trail.id);
         $formData.expand!.trails = $formData.expand!.trails!.filter(
             (t) => t.id !== trail.id,
         );
 
-        trailsOnMap = [...($formData.expand?.trails ?? [])];
+        updateMembership();
     }
 
     async function findNewTrailShares() {
@@ -286,6 +371,8 @@
 
         $formData.trails[index] = previousTrailId;
         $formData.trails[index + direction] = trail.id!;
+        // Re-evaluate the line budget in the new order without moving the camera.
+        trailsOnMap = [...$formData.expand.trails];
     }
 </script>
 
@@ -367,10 +454,10 @@
             {#each $formData.expand?.trails ?? [] as trail, i}
                 <div
                     class="flex gap-4 p-4 rounded-xl border border-input-border cursor-pointer hover:bg-secondary-hover transition-colors items-center"
-                    class:bg-secondary-hover={i == activeTrailIndex}
+                    class:bg-secondary-hover={trail.id === activeTrailId}
                     role="presentation"
-                    onmouseenter={() => map?.highlightTrail(trail.id ?? "")}
-                    onmouseleave={() => map?.unHighlightTrail(trail.id ?? "")}
+                    onmouseenter={() => highlightPreview(map, trail.id)}
+                    onmouseleave={() => highlightPreview(map, activeTrailId)}
                 >
                     <div class="shrink-0">
                         <img
@@ -470,10 +557,11 @@
     </form>
     <div id="trail-map" class="max-h-full">
         <MapWithElevationMaplibre
-            fitBounds="animate"
-            trails={trailsOnMap}
-            bind:activeTrail={activeTrailIndex}
-            bind:this={map}
+            trails={focusedTrail ? [focusedTrail] : []}
+            activeTrail={focusedTrail ? 0 : null}
+            fitBounds={focusedTrail ? "animate" : "off"}
+            oninit={(instance) => map = instance}
+            onclick={selectRoute}
         ></MapWithElevationMaplibre>
     </div>
 </main>

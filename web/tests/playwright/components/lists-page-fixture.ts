@@ -29,6 +29,7 @@ export async function buildListsPageFixture(dev: boolean) {
                     import Page from ${JSON.stringify(resolve(root, 'src/routes/lists/[[handle]]/[[id]]/+page.svelte'))};
                     import { page, data } from 'fixture:state';
                     window.fixture = { requests: [], previews: [], opened: [], items: data.lists.items };
+                    if (window.detailTrails) data.lists.items[0].expand.trails = window.detailTrails;
                     if (window.remoteList) data.lists.items[0].iri = 'https://remote.example/list/initial-0';
                     window.fetch = (url, options) => new Promise((resolve, reject) => window.fixture.requests.push({
                         reject,
@@ -60,7 +61,10 @@ export async function buildListsPageFixture(dev: boolean) {
                             }
                         }));
                     }
-                    export function lists_show(id) { window.fixture.opened.push(id); return { id }; }
+                    export function lists_show(id) {
+                        window.fixture.opened.push(id);
+                        return { id, expand: { trails: window.detailTrails ?? [] } };
+                    }
                     export function lists_delete() {}
                 `;
                 if (id === resolve(root, 'src/lib/stores/trail_store.ts')) return `
@@ -85,8 +89,7 @@ export async function buildListsPageFixture(dev: boolean) {
                     <script>
                         import { onMount } from 'svelte';
                         import { Map, setWorkerUrl } from 'maplibre-gl';
-                        let { map = $bindable(), oninit, onclick, onselect } = $props();
-                        window.fixture.select = () => onselect({ id: "trail", expand: { author: { preferred_username: "tester" } } });
+                        let { map = $bindable(), oninit, onclick } = $props();
                         let container;
                         onMount(() => {
                             if (!window.realMap) return;

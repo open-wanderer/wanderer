@@ -1,8 +1,26 @@
 import { expect, it } from "vitest";
-import { overviewData } from "./list_map";
+import { detailData, overviewData } from "./list_map";
 import { mapColor } from "#lib/util/map_color.ts";
 
 const trail = { id: "A", lat: 47, lon: 8, listIds: ["one"], polyline: "???_ibE" };
+
+it("fits the full bounds of capped trails and skips only members without geometry", () => {
+    const { data, bounds } = detailData([
+        { id: "missing" }, { id: "broken", polyline: "???_", lon: -1, lat: 2 },
+        trail, { ...trail, id: "capped", min_lon: 7, min_lat: 46, max_lon: 9, max_lat: 48 },
+    ], 1);
+    expect(data.features.map(f => [f.properties?.id, f.geometry.type])).toEqual([
+        ["broken", "Point"], ["A", "LineString"], ["capped", "Point"],
+    ]);
+    expect(bounds).toEqual([-1, 0, 9, 48]);
+});
+
+it("uses decoded lines or start markers for invalid or missing bounds", () => {
+    expect(detailData([], 1).bounds).toBeUndefined();
+    expect(detailData([{ ...trail, min_lon: 8, max_lon: 7, min_lat: 46, max_lat: 47 }], 1).bounds)
+        .toEqual([0, 0, 1, 0]);
+    expect(detailData([trail], 0).bounds).toEqual([8, 47, 8, 47]);
+});
 const preview = { omittedLists: false, trails: [
     { ...trail, listIds: ["one", "two"] }, { ...trail, id: "B" }, { ...trail, id: "C", listIds: ["two"] },
 ] };
