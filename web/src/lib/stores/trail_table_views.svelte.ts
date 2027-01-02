@@ -116,10 +116,7 @@ export class TableViews {
             this.views = views;
             this.problem = undefined;
             if (this.layout !== before || (this.dirty && !discard)) return;
-            const selected = this.remembered === null
-                ? views.find(view => view.is_default)
-                : views.find(view => view.id === this.remembered);
-            this.activate(selected);
+            this.activate(views.find(view => view.id === this.remembered));
         }, "load");
     }
 
@@ -154,38 +151,35 @@ export class TableViews {
     }
 
     create(name: string) {
-        return this.write(name, false);
+        return this.write(name);
     }
 
     save() {
         if (!this.active) return false;
-        return this.write(this.active.name, this.active.is_default, this.active);
+        return this.write(this.active.name, this.active);
     }
 
-    // Renaming and default changes must not save a pending layout edit.
-    metadata(name: string, isDefault: boolean) {
+    // Renaming must not save a pending layout edit.
+    rename(name: string) {
         if (!this.active) return false;
-        return this.write(name, isDefault, this.active, true);
+        return this.write(name, this.active, true);
     }
 
-    private write(name: string, isDefault: boolean, existing?: TrailTableView, metadataOnly = false) {
+    private write(name: string, existing?: TrailTableView, renameOnly = false) {
         const before = this.layout;
         return this.run(async () => {
             const saved = await this.request<TrailTableView>(existing ? `/${existing.id}` : "", existing ? "PUT" : "POST", {
-                name, is_default: isDefault, revision: existing?.revision,
-                layout: metadataOnly ? existing?.layout : { version: 1, columns: before },
+                name, revision: existing?.revision,
+                layout: renameOnly ? existing?.layout : { version: 1, columns: before },
             });
             if (saved.user !== this.user) throw Error();
             const pending = this.layout;
-            const others = this.views.filter(view => view.id !== saved.id)
-                .map(view => saved.is_default && view.is_default ? { ...view, is_default: false } : view);
-            this.views = [...others, saved]
+            this.views = [...this.views.filter(view => view.id !== saved.id), saved]
                 .sort((a, b) => a.name.localeCompare(b.name));
             this.activate(saved);
-            if (metadataOnly || before !== pending) this.layout = pending;
-            if (!this.listComplete || (isDefault && !existing?.is_default)) {
-                // Recover a failed initial read or fetch the old default's new revision.
-                this.listComplete = false;
+            if (renameOnly || before !== pending) this.layout = pending;
+            if (!this.listComplete) {
+                // Recover a failed initial read.
                 try {
                     this.views = await this.list();
                     this.problem = undefined;

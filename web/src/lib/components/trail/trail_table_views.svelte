@@ -16,7 +16,7 @@
     let selected = $derived(current?.id ?? "");
     const items = $derived([
         { value: "", text: $_("table-unnamed") },
-        ...model.views.map(view => ({ value: view.id, text: `${view.is_default ? "★ " : ""}${view.name}` })),
+        ...model.views.map(view => ({ value: view.id, text: view.name })),
     ]);
     const nameTaken = $derived(model.views.some(v => v.name === name.trim() && (mode !== "rename" || v.id !== current?.id)));
 
@@ -31,8 +31,8 @@
 
     // Disabling the fieldset during a write can move focus to the body.
     // Leave it alone if the user moved to a different control meanwhile.
-    async function write(button: HTMLButtonElement, result: Promise<boolean> | false) {
-        await result;
+    async function save(button: HTMLButtonElement) {
+        await model.save();
         await tick();
         if (!button.isConnected || (document.activeElement !== document.body && document.activeElement !== button)) return;
         if (button.matches(":enabled")) button.focus();
@@ -53,7 +53,7 @@
     async function submit() {
         if (!name.trim() || nameTaken || model.busy) return;
         const ok = mode === "rename" && current
-            ? await model.metadata(name.trim(), current.is_default)
+            ? await model.rename(name.trim())
             : await model.create(name.trim());
         if (ok) edit(undefined);
     }
@@ -101,15 +101,10 @@
             {/if}
             <button type="button" bind:this={cancelButton} onclick={() => edit(undefined)}>{$_("cancel")}</button>
         {:else if current}
-            <div class="mt-2 flex flex-wrap items-center justify-between">
-                <button type="button" disabled={!model.dirty} onclick={event => write(event.currentTarget, model.save())}>{$_("save")}</button>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+                <button type="button" class="me-auto" disabled={!model.dirty} onclick={event => save(event.currentTarget)}>{$_("save")}</button>
                 <button type="button" class="btn-icon" title={$_("table-rename")} aria-label={$_("table-rename")} onclick={() => edit("rename", current.name)}>
                     <i class="fa fa-pen" aria-hidden="true"></i>
-                </button>
-                <button type="button" class={["btn-icon", current.is_default ? "bg-secondary-hover" : "opacity-50"]}
-                    title={$_("table-default")} aria-label={$_("table-default")} aria-pressed={current.is_default}
-                    onclick={event => write(event.currentTarget, model.metadata(current.name, !current.is_default))}>
-                    <i class="fa fa-star" aria-hidden="true"></i>
                 </button>
                 <button type="button" class="btn-icon" title={$_("delete")} aria-label={$_("delete")} onclick={() => edit("delete")}>
                     <i class="fa fa-trash" aria-hidden="true"></i>

@@ -726,7 +726,6 @@
   "table-unsaved": "Unsaved changes",
   "table-rename": "Rename",
   "table-save-as": "Save as new view",
-  "table-default": "Default view",
   "table-switch": "Save changes before switching?",
   "table-discard": "Discard",
   "table-delete": "Delete this view?",

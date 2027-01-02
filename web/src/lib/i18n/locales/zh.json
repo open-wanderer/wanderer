@@ -726,7 +726,6 @@
   "table-unsaved": "有未保存的更改",
   "table-rename": "重命名",
   "table-save-as": "另存为新视图",
-  "table-default": "默认视图",
   "table-switch": "切换前保存更改吗？",
   "table-discard": "放弃",
   "table-delete": "删除此视图吗？",

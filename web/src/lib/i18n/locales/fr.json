@@ -726,7 +726,6 @@
   "table-unsaved": "Modifications non enregistrées",
   "table-rename": "Renommer",
   "table-save-as": "Enregistrer comme nouvelle vue",
-  "table-default": "Vue par défaut",
   "table-switch": "Enregistrer les modifications avant de changer de vue ?",
   "table-discard": "Ignorer",
   "table-delete": "Supprimer cette vue ?",

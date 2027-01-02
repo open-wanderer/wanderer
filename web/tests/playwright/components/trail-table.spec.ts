@@ -142,8 +142,6 @@ test('named layouts preserve sorting and local visibility, prompt before switchi
     expect(saved[0].layout).not.toHaveProperty('sort');
     await expect(saveAs).toHaveCount(0);
     await expect(menu.getByRole('button', { name: 'Duplizieren' })).toHaveCount(0);
-    await action('Standardansicht');
-    await expect(menu.getByRole('button', { name: 'Standardansicht' })).toHaveAttribute('aria-pressed', 'true');
     await column('Datum').check();
     await expect(saveAs).toBeVisible();
     await select.selectOption('');
@@ -175,7 +173,6 @@ test('named layouts preserve sorting and local visibility, prompt before switchi
     await expect(column('Tags')).not.toBeChecked();
     await create('Kopie');
     await expect(select).toHaveValue('view1');
-    expect(saved[1].is_default).toBe(false);
     await select.selectOption('');
     await expect(page.locator('th[aria-sort]')).toContainText('Datum');
     await expect(page.locator('th[aria-sort]')).toHaveAttribute('aria-sort', direction!);
@@ -186,7 +183,7 @@ test('named layouts preserve sorting and local visibility, prompt before switchi
 test('named layouts keep drafts on cancelled retries and keyboard focus after writes', async ({ page }) => {
     const app = await buildTrailsPageFixture(false, true);
     const views = ['A', 'B'].map(id => ({
-        id, name: id, user: 'alice', revision: 1, is_default: id === 'A',
+        id, name: id, user: 'alice', revision: 1,
         layout: { version: 1, columns: [{ id: 'name', visible: true }] },
     }));
     let failRead = false;
@@ -201,10 +198,6 @@ test('named layouts keep drafts on cancelled retries and keyboard focus after wr
         }
         const saved = views.find(view => request.url().endsWith('/' + view.id))!;
         const body = request.postDataJSON();
-        if (body.is_default && !saved.is_default) {
-            views[0].is_default = false;
-            failRead = true;
-        }
         Object.assign(saved, body, { revision: body.revision + 1 });
         return route.fulfill({ json: saved });
     });
@@ -215,6 +208,8 @@ test('named layouts keep drafts on cancelled retries and keyboard focus after wr
     const select = menu.getByRole('combobox');
     const button = (name: string) => menu.getByRole('button', { name, exact: true });
     const distance = menu.getByRole('checkbox', { name: 'Distanz', exact: true });
+    await expect(select.locator('option')).toHaveText(['Nicht ausgewählt', 'A', 'B']);
+    await select.selectOption('A');
     await expect(select).toHaveValue('A');
     await distance.uncheck();
     failRead = true;
@@ -234,11 +229,7 @@ test('named layouts keep drafts on cancelled retries and keyboard focus after wr
     await toggle.click();
     await select.selectOption('B');
     await expect(select).toHaveValue('B');
-    const star = button('Standardansicht');
-    await star.press('Enter');
-    await expect(menu.getByRole('alert')).toBeVisible();
-    await expect(select.locator('option')).toHaveText(['Nicht ausgewählt', 'A', '★ B']);
-    await expect(star).toBeFocused();
+    await expect(select.locator('option')).toHaveText(['Nicht ausgewählt', 'A', 'B']);
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
 });
@@ -246,7 +237,7 @@ test('named layouts keep drafts on cancelled retries and keyboard focus after wr
 test('creating after a failed read restores the full list and conflict reload uses the new revision', async ({ page }) => {
     const app = await buildTrailsPageFixture(false, true);
     const saved = ['A', 'B'].map(id => ({
-        id, name: id, user: 'alice', revision: 1, is_default: id === 'A',
+        id, name: id, user: 'alice', revision: 1,
         layout: { version: 1, columns: [{ id: 'name', visible: true, width: 280 }] },
     }));
     let first = true;
@@ -282,7 +273,7 @@ test('creating after a failed read restores the full list and conflict reload us
     await action('Als neue Ansicht speichern');
     await menu.getByRole('textbox').fill('C');
     await action('Speichern');
-    await expect(select.locator('option')).toHaveText(['Nicht ausgewählt', '★ A', 'B', 'C']);
+    await expect(select.locator('option')).toHaveText(['Nicht ausgewählt', 'A', 'B', 'C']);
     await expect(select).toHaveValue('C');
     await expect(menu.getByRole('alert')).toHaveCount(0);
     saved[2].revision++;
@@ -300,11 +291,11 @@ test('creating after a failed read restores the full list and conflict reload us
 
 test.describe('named layouts on touch screens', () => {
     test.use({ hasTouch: true });
-    test('a fresh browser loads the default; reload discards edits and a deleted view falls back locally', async ({ page }) => {
+    test('a fresh browser starts locally; reload restores the chosen view until deletion', async ({ page }) => {
         const app = await buildTrailsPageFixture(false, true);
         await page.setViewportSize({ width: 390, height: 700 });
         const saved = [{
-            id: 'one', name: 'Alpen', user: 'alice', revision: 1, is_default: true,
+            id: 'one', name: 'Alpen', user: 'alice', revision: 1,
             layout: { version: 1, columns: [{ id: 'name', visible: true }, { id: 'distance', width: 190, visible: true }] },
         }];
         await page.route('**/api/v1/trail-table-views**', route => route.fulfill({ json: saved }));
@@ -318,6 +309,9 @@ test.describe('named layouts on touch screens', () => {
             await expect(page.getByRole('combobox')).toBeEnabled();
         };
         await open();
+        await expect(page.getByRole('combobox')).toHaveValue('');
+        await expect(page.getByRole('separator', { name: 'Distanz: Breite' })).toHaveAttribute('aria-valuenow', '128');
+        await page.getByRole('combobox').selectOption('one');
         await expect(page.getByRole('separator', { name: 'Distanz: Breite' })).toHaveAttribute('aria-valuenow', '190');
         const distance = page.getByRole('checkbox', { name: 'Distanz', exact: true });
         await distance.tap();

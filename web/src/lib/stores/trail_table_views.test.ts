@@ -4,16 +4,17 @@ import { TableViews } from "./trail_table_views.svelte";
 
 const layout = (width: number) => [{ id: "name" as const, visible: true, width }, ...defaultLayout().slice(1)];
 const first = {
-    user: "a", id: "first", name: "Alps", is_default: true, revision: 1,
+    user: "a", id: "first", name: "Alps", revision: 1,
     layout: { version: 1, columns: layout(310) },
 };
-const second = { ...first, name: "B", id: "second", is_default: false };
+const second = { ...first, name: "B", id: "second" };
 const send = vi.fn<typeof fetch>();
 beforeEach(() => {
     const storage = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: storage.set.bind(storage) });
     send.mockReset();
     saveLayout(layoutKey("a"), layout(202));
+    localStorage.setItem("trailTableView:a", first.id);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -38,7 +39,7 @@ it("offers save as for local customizations or changes to a named view", async (
     expect(state.canSaveAs).toBe(false);
 });
 
-it("keeps drafts in memory and remembers an explicit unnamed selection over the default", async () => {
+it("keeps drafts in memory and remembers an explicit unnamed selection", async () => {
     const state = await open();
     expect(state.layout).toEqual(layout(310));
     state.change(layout(350));
@@ -52,7 +53,7 @@ it("keeps drafts in memory and remembers an explicit unnamed selection over the 
     expect((await open()).layout).toEqual(layout(220));
 });
 
-it("retains a draft on conflict and can save a new non-default copy", async () => {
+it("retains a draft on conflict and can save a new copy", async () => {
     const state = await open();
     state.change(layout(400));
     send.mockResolvedValueOnce(new Response(null, { status: 409 }));
@@ -62,7 +63,7 @@ it("retains a draft on conflict and can save a new non-default copy", async () =
     send.mockResolvedValueOnce(Response.json({ ...second, layout: { version: 1, columns: layout(400) } }));
     await state.create("B");
     expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body))).toEqual({
-        name: "B", is_default: false, layout: { version: 1, columns: layout(400) },
+        name: "B", layout: { version: 1, columns: layout(400) },
     });
     expect(state.dirty).toBe(false);
 });
@@ -71,7 +72,7 @@ it("keeps layout edits separate from renaming, retries reads and handles deletio
     const state = await open();
     state.change(layout(420));
     send.mockResolvedValueOnce(Response.json({ ...first, revision: 2, name: "New" }));
-    await state.metadata("New", true);
+    await state.rename("New");
     expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).layout).toEqual(first.layout);
     expect(state.dirty).toBe(true);
     send.mockRejectedValueOnce(Error());
@@ -101,21 +102,14 @@ it("recovers the full list after creating a view following an initial load failu
     expect(state.problem).toBeUndefined();
 });
 
-it("shows only the new default when refreshing revisions fails, then retries", async () => {
-    const state = await open();
-    const saved = { ...second, is_default: true, revision: 2 };
-    send.mockResolvedValueOnce(Response.json([first, second]));
-    await state.select(second.id);
-    send.mockResolvedValueOnce(Response.json(saved)).mockRejectedValueOnce(Error());
-    await state.metadata(second.name, true);
-    expect(state.views.filter(view => view.is_default)).toEqual([saved]);
-    expect(state.problem).toBe("load");
-    const previous = { ...first, is_default: false, revision: 2 };
-    send.mockResolvedValueOnce(Response.json([previous, saved]));
-    await state.retry();
-    expect(state.views).toEqual([previous, saved]);
-    expect(state.active).toEqual(saved);
-    expect(state.problem).toBeUndefined();
+it("uses the local layout until a view is selected for this account", async () => {
+    saveLayout(layoutKey("b"), layout(245));
+    const state = new TableViews("b", send);
+    send.mockResolvedValueOnce(Response.json([{ ...first, user: "b" }]));
+    await state.start();
+    expect(state.views).toHaveLength(1);
+    expect(state.active).toBeUndefined();
+    expect(state.layout).toEqual(layout(245));
 });
 
 it("reports an interrupted switch when edits arrive during the request", async () => {
