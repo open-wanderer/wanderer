@@ -142,8 +142,8 @@ test('named layouts preserve sorting and local visibility, prompt before switchi
     expect(saved[0].layout).not.toHaveProperty('sort');
     await expect(saveAs).toHaveCount(0);
     await expect(menu.getByRole('button', { name: 'Duplizieren' })).toHaveCount(0);
-    await action('Auf neuen Geräten verwenden');
-    await expect(menu.getByRole('button', { name: 'Auf neuen Geräten verwenden' })).toHaveAttribute('aria-pressed', 'true');
+    await action('Standardansicht');
+    await expect(menu.getByRole('button', { name: 'Standardansicht' })).toHaveAttribute('aria-pressed', 'true');
     await column('Datum').check();
     await expect(saveAs).toBeVisible();
     await select.selectOption('');
@@ -234,10 +234,10 @@ test('named layouts keep drafts on cancelled retries and keyboard focus after wr
     await toggle.click();
     await select.selectOption('B');
     await expect(select).toHaveValue('B');
-    const star = button('Auf neuen Geräten verwenden');
+    const star = button('Standardansicht');
     await star.press('Enter');
     await expect(menu.getByRole('alert')).toBeVisible();
-    await expect(select.locator('option')).toHaveText(['Standard', 'A', '★ B']);
+    await expect(select.locator('option')).toHaveText(['Lokale Ansicht', 'A', '★ B']);
     await expect(star).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
@@ -282,7 +282,7 @@ test('creating after a failed read restores the full list and conflict reload us
     await action('Als neue Ansicht speichern');
     await menu.getByRole('textbox').fill('C');
     await action('Speichern');
-    await expect(select.locator('option')).toHaveText(['Standard', '★ A', 'B', 'C']);
+    await expect(select.locator('option')).toHaveText(['Lokale Ansicht', '★ A', 'B', 'C']);
     await expect(select).toHaveValue('C');
     await expect(menu.getByRole('alert')).toHaveCount(0);
     saved[2].revision++;
