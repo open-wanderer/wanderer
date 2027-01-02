@@ -170,7 +170,7 @@ test('an unrated GPX trail stays unrated after editing and has its own search fi
         const difficultyHeader = results.getByRole('columnheader', { name: 'Difficulty', exact: true });
         await expect(difficultyHeader).toBeVisible();
         const difficultyColumn = await difficultyHeader.evaluate((cell: HTMLTableCellElement) => cell.cellIndex);
-        await expect(row(updatedName).getByRole('cell').nth(difficultyColumn)).toHaveText('');
+        await expect(row(updatedName).getByRole('cell').nth(difficultyColumn)).toHaveText('–');
         await expect(row(easy.name).getByRole('cell').nth(difficultyColumn)).toHaveText('Easy');
         await expect(row(moderate.name).getByRole('cell').nth(difficultyColumn)).toHaveText('Moderate');
 
