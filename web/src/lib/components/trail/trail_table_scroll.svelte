@@ -160,7 +160,10 @@
     .fallback :global(th) { transform: translateY(var(--header-offset, 0px)); background: inherit; }
     .viewport :global(thead th:nth-child(-n+2)) { z-index: 2; }
     .viewport :global(tbody td) { border-top: 1px solid rgb(var(--input-border)); }
-    .viewport :global(tbody tr:not(.animate-pulse):not(:hover)) { background: rgb(var(--background)); }
+    .viewport :global(tbody tr:not(.animate-pulse)) { background: rgb(var(--background)); }
+    @media (hover: hover) {
+        .viewport :global(tbody tr:not(.animate-pulse):hover) { background: rgb(var(--secondary-hover)); }
+    }
     .viewport :global(tr > :is(:first-child, :nth-child(2))) {
         position: sticky;
         left: 0;

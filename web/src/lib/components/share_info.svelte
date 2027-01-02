@@ -49,11 +49,19 @@
         position();
         const dismiss = () => { showInfo = false; };
         const escape = (event: KeyboardEvent) => { if (event.key === "Escape") dismiss(); };
-        window.addEventListener("scroll", dismiss);
+        function onScroll() {
+            // Keyboard focus can scroll a trigger out from under the sticky header.
+            if (trigger && document.activeElement === trigger) {
+                const rect = trigger.getBoundingClientRect();
+                if (rect.bottom > 0 && rect.top < innerHeight) return position();
+            }
+            dismiss();
+        }
+        window.addEventListener("scroll", onScroll);
         window.addEventListener("resize", position);
         window.addEventListener("keydown", escape);
         return () => {
-            window.removeEventListener("scroll", dismiss);
+            window.removeEventListener("scroll", onScroll);
             window.removeEventListener("resize", position);
             window.removeEventListener("keydown", escape);
         };

@@ -181,6 +181,26 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         }
     });
 
+    test('revealing a focused share trigger keeps its popover open', async ({ page }) => {
+        const trigger = page.locator('.trail-share-info button').first();
+        await page.locator('tbody input').nth(16).focus();
+        await trigger.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 15));
+        await page.keyboard.press('Shift+Tab');
+        await expect(trigger).toBeFocused();
+        await expect.poll(async () => (await trigger.boundingBox())!.y).toBeGreaterThan(50);
+        await expect(page.locator('ul:popover-open')).toBeVisible();
+    });
+
+    test.describe('touch selection', () => {
+        test.use({ hasTouch: true });
+        test('frozen cells stay opaque after tapping a checkbox', async ({ page }) => {
+            await page.evaluate(() => document.documentElement.classList.add('light'));
+            await page.locator('.viewport').evaluate(el => el.scrollLeft = 150);
+            await page.locator('tbody input').first().tap();
+            await expect(page.locator('tbody td:nth-child(2)').first()).toHaveCSS('background-color', /^rgb\(/);
+        });
+    });
+
     test('sidebar and failed load followed by retry preserve table position', async ({ page }) => {
         await page.setViewportSize({ width: 1100, height: 700 });
         await expect(page.locator('.search-side .filter-sidebar')).toBeVisible();
