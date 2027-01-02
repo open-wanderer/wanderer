@@ -717,6 +717,7 @@
   "summit-log": "{n, plural, =1 {Záznam o výstupu} few {Záznamy o výstupu} other {Záznamů o výstupu}}",
   "summit-log-photos": "Fotografie záznamů o výstupu",
   "table": "Tabulka",
+  "table-scroll-horizontal": "Posunout tabulku vodorovně",
   "tags": "Štítky",
   "terms-of-service": "Podmínky používání",
   "text": "Text",

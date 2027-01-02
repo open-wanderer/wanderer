@@ -717,6 +717,7 @@
   "summit-log": "{n, plural, =1 {Compte rendu de sortie} other {Comptes rendus de sortie}}",
   "summit-log-photos": "Photos du compte rendu de sortie",
   "table": "Tableau",
+  "table-scroll-horizontal": "Faire défiler le tableau horizontalement",
   "tags": "Étiquettes",
   "terms-of-service": "Conditions d'utilisation",
   "text": "Texte",

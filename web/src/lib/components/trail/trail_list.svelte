@@ -464,6 +464,7 @@
         {#if loading}
             {#if display === "table"}
                 <TrailTable
+                    pageScroll={managed}
                     trails={null}
                     selection={new Set<Trail>()}
                     tableHeader={sortOptions.filter(option => option.value !== "elevation_loss" && option.value !== "relevance")}
@@ -488,6 +489,7 @@
             {/if}
             {#if display === "table"}
                 <TrailTable
+                    pageScroll={managed}
                     {trails}
                     {selection}
                     tableHeader={sortOptions.filter(

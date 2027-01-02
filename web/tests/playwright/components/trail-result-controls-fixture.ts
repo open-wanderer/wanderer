@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 
 // Keep the actual TrailList, result controls and pagination; replace only trail
 // presentations and the parent data request so each callback can be observed.
-export async function buildTrailResultControlsFixture(dev: boolean) {
+export async function buildTrailResultControlsFixture(dev: boolean, realTable = false) {
     const result = await build({
         root, configFile: false, logLevel: 'error',
         resolve: { conditions: ['browser', dev ? 'development' : 'production'] },
@@ -30,6 +30,10 @@ export async function buildTrailResultControlsFixture(dev: boolean) {
                     document.body.dataset.resultFixtureReady = 'true';
                 `;
                 if (id === '\0fixture:navigation') return 'export function goto() {}';
+                if (realTable && id.endsWith('/format_util.ts')) return `
+                    export const formatDistance = () => '12.3 km', formatElevation = () => '1234 m',
+                        formatTimeHHMM = () => '03:30', trailDisplayDuration = () => 12600;
+                `;
                 if (id.endsWith('.svelte.ts')) return compileModule((await transformWithOxc(await readFile(id, 'utf8'), id, { lang: 'ts', target: 'esnext' })).code, { filename: id, generate: 'client', dev }).js.code;
                 if (id === '\0fixture:i18n') return `export const _ = { subscribe(fn) { fn((key, options) => key === 'trail-results-select-trail' ? 'Select ' + options.values.name : key); return () => {}; } };`;
                 let source: string;
@@ -44,7 +48,7 @@ export async function buildTrailResultControlsFixture(dev: boolean) {
                         let trails = $state([]);
                         let pagination = $state({ page: incremental ? 1 : 3, totalPages: 10, items: incremental ? 48 : 12 });
                         let loading = $state(true);
-                        let display = $state('cards');
+                        let display = $state('${realTable ? 'table' : 'cards'}');
                         let wide = $state(false);
                         let searchPosition = $state('top');
                         let searchExpansion = $state('overlay');
@@ -53,7 +57,7 @@ export async function buildTrailResultControlsFixture(dev: boolean) {
                         $effect(() => { window.resultSnapshot = JSON.parse(JSON.stringify({ filter, pagination, display, wide, searchPosition, searchExpansion })); });
                         function record(type, extra = {}) { window.resultEvents.push(JSON.parse(JSON.stringify({ type, ...extra }))); }
                         async function load(page, items) {
-                            loading = true;
+                            loading = !incremental || page === 1;
                             const query = new URLSearchParams({ page, items, sort: filter.sort, order: filter.sortOrder });
                             const response = await (await fetch('/fixture/trails?' + query)).json();
                             pagination = { page, totalPages: response.totalPages, items };
@@ -98,9 +102,11 @@ export async function buildTrailResultControlsFixture(dev: boolean) {
                         source = `<script>let { trail, hovered } = $props();</script><h4>{trail.name}</h4><span>Trail details</span><span data-testid="trail-id" data-hovered={hovered} data-view="${basename(id) === 'trail_card.svelte' ? 'cards' : 'list'}">{trail.id}</span>`;
                         break;
                     case 'trail_table.svelte':
+                        if (realTable) { source = await readFile(id, 'utf8'); break; }
                         source = '<script>let { trails, filter, onsort } = $props();</script><output data-testid="table-filter">{JSON.stringify(filter)}</output><button data-testid="created-sort" onclick={() => onsort?.("created")}>Created</button><div data-testid="table-view">{#each trails ?? [] as trail}<span data-testid="trail-id">{trail.id}</span>{/each}</div>';
                         break;
                     case 'skeleton_card.svelte':
+                    case 'share_info.svelte':
                     case 'skeleton_list_item.svelte': source = '<span data-testid="loading"></span>'; break;
                     case 'empty_state_search.svelte': source = '<span data-testid="empty"></span>'; break;
                     case 'trail_dropdown.svelte': source = '<script>let { mode, onDelete, onMerge, trails, showMergeDialog } = $props(); $effect(() => { if (mode === "multi-select") { window.resultSelectedIds = [...trails].map(trail => trail.id); window.resultShowMergeDialog = showMergeDialog; window.resultBulkDelete = onDelete; window.resultBulkMerge = onMerge; } });</script><span data-testid="selection-actions"></span>'; break;
@@ -118,7 +124,7 @@ export async function buildTrailResultControlsFixture(dev: boolean) {
 }
 
 export async function mountTrailResultControlsFixture(page: Page, bundle: string, options: {
-    display?: string; items?: number; sort?: string; order?: '+' | '-'; widths?: Record<string, boolean>; incremental?: boolean; query?: string; searchLayout?: boolean; viewActions?: boolean;
+    display?: string; items?: number; sort?: string; order?: '+' | '-'; widths?: Record<string, boolean>; incremental?: boolean; query?: string; searchLayout?: boolean; viewActions?: boolean; realTable?: boolean;
 } = {}) {
     const requests: { page: number; items: number; sort: string; order: string }[] = [];
     await page.route('http://trail-results.test/**', async route => {
@@ -151,6 +157,6 @@ export async function mountTrailResultControlsFixture(page: Page, bundle: string
         localStorage.setItem('fixtureIncremental', String(incremental ?? false));
     }, options);
     await page.addScriptTag({ content: bundle });
-    await expect(page.getByTestId('trail-id')).toHaveCount(options.incremental ? 48 : options.items ?? 12);
+    await expect(options.realTable ? page.locator('tbody input') : page.getByTestId('trail-id')).toHaveCount(options.incremental ? 48 : options.items ?? 12);
     return requests;
 }

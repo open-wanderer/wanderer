@@ -10,8 +10,10 @@
     import { _ } from "svelte-i18n";
     import type { SelectItem } from "../base/select.svelte";
     import ShareInfo from "../share_info.svelte";
+    import TrailTableScroll from "./trail_table_scroll.svelte";
 
     interface Props {
+        pageScroll?: boolean;
         tableHeader: SelectItem[];
         trails?: Trail[] | null;
         selection: Set<Trail> | undefined;
@@ -24,6 +26,7 @@
     }
 
     let {
+        pageScroll = false,
         tableHeader,
         trails = null,
         selection,
@@ -36,6 +39,7 @@
     }: Props = $props();
 
     function getColumnWidth(columnValue: string): string {
+        if (pageScroll) return "";
         switch (columnValue) {
             case "select":
                 return "w-[2%]";
@@ -109,9 +113,15 @@
     }
 </script>
 
-<div
-    class="table-container w-full border border-input-border rounded-xl overflow-x-auto overflow-y-clip"
->
+{#if pageScroll}
+    <TrailTableScroll>{@render table()}</TrailTableScroll>
+{:else}
+    <div class="table-container w-full border border-input-border rounded-xl overflow-x-auto overflow-y-clip">
+        {@render table()}
+    </div>
+{/if}
+
+{#snippet table()}
     <table class="w-full">
         <thead>
             <tr class="bg-secondary-hover">
@@ -168,7 +178,10 @@
                 {#each trails as trail}
                     <tr
                         class="border-t border-input-border cursor-pointer hover:bg-secondary-hover transition-colors"
-                        onclick={() => handleTrailClick(trail)}
+                        onclick={(event) => {
+                            if (event.target instanceof Element && event.target.closest(".trail-share-info")) return;
+                            handleTrailClick(trail);
+                        }}
                         onmouseenter={() => onhover?.(trail)}
                         onmouseleave={() => onhover?.()}
                     >
@@ -184,9 +197,8 @@
                                 />
                             </div>
                         </td>
-                        <td
-                            class="flex justify-between items-center text-sm relative"
-                        >
+                        <td>
+                          <div class="flex justify-between items-center text-sm relative">
                             <div
                                 class="p-4 w-[75%] line-clamp-2 wrap-anywhere"
                                 title={trail.name}
@@ -215,11 +227,12 @@
                                         </div>
                                     {/if}
                                     {#if trail.expand?.trail_share_via_trail?.length}
-                                        <ShareInfo type="trail" subject={trail}
+                                        <ShareInfo type="trail" subject={trail} floating={pageScroll}
                                         ></ShareInfo>
                                     {/if}
                                 </div>
                             </div>
+                          </div>
                         </td>
                         <td class="p-4 text-sm">
                             {formatDistance(trail.distance)}
@@ -269,7 +282,7 @@
                     <tr
                         class="border-t border-input-border cursor-pointer bg-secondary-hover transition-colors animate-pulse"
                     >
-                        {#each { length: tableHeader.length } as _, index}
+                        {#each { length: tableHeader.length + 1 } as _, index}
                             <td class="p-4 text-sm"
                                 ><div
                                     class="h-4 bg-menu-item-background-focus rounded w-3/4"
@@ -281,7 +294,7 @@
             {/if}
         </tbody>
     </table>
-</div>
+{/snippet}
 
 <style>
     .rotated { transform: rotate(180deg); }
@@ -290,8 +303,8 @@
     }
 
     @container (max-width: 660px) {
-        th:nth-last-child(-n + 2),
-        td:nth-last-child(-n + 2) {
+        .table-container th:nth-last-child(-n + 2),
+        .table-container td:nth-last-child(-n + 2) {
             display: none;
         }
     }
