@@ -12,15 +12,25 @@
     let selector: Select;
     let editor = $state<HTMLInputElement>();
     let cancelButton = $state<HTMLButtonElement>();
+    let copyButton = $state<HTMLButtonElement>();
+    let reloadButton = $state<HTMLButtonElement>();
     const current = $derived(model.active);
-    const recovery = $derived(model.problem === "missing" || model.problem === "conflict");
-    let selected = $derived(current?.id ?? "");
+    const recovery = $derived(model.detached || model.problem === "conflict");
+    const accountChanged = $derived(model.problem === "account");
+    let selected = $derived(model.detached ? "draft" : current?.id ?? "");
     const items = $derived([
+        ...(model.detached ? [{ value: "draft", text: `${current ? current.name + " · " : ""}${$_("table-unsaved")}` }] : []),
         { value: "", text: $_("table-unnamed") },
         ...model.views.map(view => ({ value: view.id, text: view.name })),
     ]);
     const invalidName = $derived([...name.trim()].length > 100 ||
         model.views.some(v => v.name === name.trim() && (mode !== "rename" || v.id !== current?.id)));
+
+    function focusView() {
+        if (accountChanged) reloadButton?.focus();
+        else if (model.detached) copyButton?.focus();
+        else selector?.focus();
+    }
 
     async function edit(action: typeof mode, initial = "") {
         if (mode === "switch") model.cancelSwitch();
@@ -28,7 +38,8 @@
         name = initial;
         await tick();
         if (editor) { editor.focus(); editor.select(); }
-        else (cancelButton ?? selector)?.focus();
+        else if (cancelButton) cancelButton.focus();
+        else focusView();
     }
 
     // Disabling the fieldset during a write can move focus to the body.
@@ -36,9 +47,9 @@
     async function save(button: HTMLButtonElement) {
         await model.save();
         await tick();
-        if (!button.isConnected || (document.activeElement !== document.body && document.activeElement !== button)) return;
-        if (button.matches(":enabled")) button.focus();
-        else selector?.focus();
+        if (document.activeElement !== document.body && document.activeElement !== button) return;
+        if (button.isConnected && button.matches(":enabled")) button.focus();
+        else focusView();
     }
 
     async function choose(value: string) {
@@ -48,17 +59,17 @@
         else {
             await model.select(target);
             await tick();
-            if (document.activeElement === document.body) selector?.focus();
+            if (document.activeElement === document.body) focusView();
         }
     }
 
     async function finish(ok: boolean, fallback?: HTMLElement) {
         await tick();
         const restore = document.activeElement === document.body;
-        if (ok) {
+        if (ok || model.problem === "target" || model.problem === "missing" || accountChanged) {
             mode = undefined;
             await tick();
-            if (restore || document.activeElement === document.body) selector?.focus();
+            if (document.activeElement === document.body) focusView();
         } else if (restore) {
             if (fallback?.isConnected) fallback.focus();
             else (editor ?? cancelButton ?? retryButton ?? selector)?.focus();
@@ -83,13 +94,13 @@
 <section class="views border-b border-input-border" aria-label={$_("table-views")}>
     <div class="mb-1 flex min-h-8 flex-wrap items-center justify-between gap-x-1">
         <label for={id} class="text-sm">{$_("table-views")}</label>
-        <fieldset class="ms-auto flex" disabled={model.busy}>
+        <fieldset class="ms-auto flex" disabled={model.busy || accountChanged}>
             {#if (model.canSaveAs && (!mode || mode === "switch")) || (recovery && mode !== "create")}
-                <button type="button" class="btn-icon" title={$_("table-save-as")} aria-label={$_("table-save-as")} onclick={() => edit("create")}>
+                <button type="button" bind:this={copyButton} class="btn-icon" title={$_("table-save-as")} aria-label={$_("table-save-as")} onclick={() => edit("create")}>
                     <i class="fa fa-plus" aria-hidden="true"></i>
                 </button>
             {/if}
-            {#if current && !mode}
+            {#if current && !mode && !model.detached}
                 <button type="button" class="btn-icon" title={$_("save")} aria-label={$_("save")}
                     disabled={!model.dirty} onclick={event => save(event.currentTarget)}>
                     <i class="fa fa-save" aria-hidden="true"></i>
@@ -104,15 +115,21 @@
         </fieldset>
     </div>
     <Select bind:this={selector} {id} {items} fullWidth
-        disabled={model.busy || !!mode} bind:value={selected} onchange={choose} />
+        disabled={model.busy || !!mode || model.detached || accountChanged} bind:value={selected} onchange={choose} />
     {#if model.busy}<p role="status">{$_("loading")}</p>{/if}
     {#if model.switchInterrupted}<p role="status">{$_("table-switch-interrupted")}</p>{/if}
     {#if model.problem}
         <p role="alert">{$_(`table-view-${model.problem}`)}</p>
-        {#if model.problem === "load"}
+        {#if accountChanged}
+            <button type="button" bind:this={reloadButton} onclick={() => window.location.reload()}>{$_("trail-send-reload")}</button>
+        {:else if model.detached && !mode}
+            <button type="button" disabled={model.busy} onclick={async () => finish(await model.select(""))}>
+                {$_("table-discard")}
+            </button>
+        {:else if model.problem === "load"}
             <button type="button" disabled={model.busy} bind:this={retryButton}
                 onclick={async () => finish(await model.retry(), retryButton)}>{$_("trail-search-retry")}</button>
-        {:else if recovery}
+        {:else if model.problem === "conflict"}
             <button type="button" disabled={model.busy} onclick={async () => finish(await model.load(true), editor ?? cancelButton)}>
                 {$_("trail-send-reload")}
             </button>

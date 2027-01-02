@@ -100,7 +100,18 @@
         if (!managed) return;
         const account = new TableViews(tableUserId);
         views = account;
-        const sync = (event: StorageEvent) => account.syncLocal(event);
+        const sync = async (event: StorageEvent) => {
+            const focused = document.activeElement;
+            const viewport = focused?.closest<HTMLElement>(".viewport");
+            const before = account.layout;
+            account.syncLocal(event);
+            if (account.layout === before || !viewport || !(focused instanceof HTMLElement)) return;
+            // Reordering keyed cells may detach the focused node for one update.
+            await tick();
+            if (document.activeElement === document.body && viewport.isConnected) {
+                (focused.isConnected ? focused : viewport).focus({ preventScroll: true });
+            }
+        };
         window.addEventListener("storage", sync);
         return () => {
             window.removeEventListener("storage", sync);

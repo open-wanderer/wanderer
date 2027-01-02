@@ -338,6 +338,93 @@ test('a late selection cancels a drag and failed renaming restores keyboard focu
     await expect(menu).toBeHidden();
 });
 
+test('a missing switch target keeps the active draft and a deleted active view offers recovery only', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    const views = ['Alpen', 'Winter', 'Sommer'].map((name, i) => ({
+        id: `view0000000000${i}`, name, user: 'alice', revision: 1,
+        layout: { version: 1, columns: [{ id: 'name', visible: true }] },
+    }));
+    let remaining = views;
+    await page.route('**/api/v1/trail-table-views**', route => route.fulfill({ json: remaining }));
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    const select = menu.getByRole('combobox');
+    const action = (name: string) => menu.getByRole('button', { name, exact: true });
+    await select.selectOption(views[0].id);
+    await expect(select).toHaveValue(views[0].id);
+    const distance = menu.getByRole('checkbox', { name: 'Distanz', exact: true });
+    await distance.uncheck();
+    remaining = [views[0], views[2]];
+    await select.selectOption(views[1].id);
+    await action('Verwerfen').click();
+    await expect(menu.getByRole('alert')).toContainText('nicht mehr verfügbar');
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue(views[0].id);
+    await expect(distance).not.toBeChecked();
+    await expect(action('Neu laden')).toHaveCount(0);
+    await expect(action('Verwerfen')).toHaveCount(0);
+    remaining = [];
+    await select.selectOption(views[2].id);
+    await action('Verwerfen').click();
+    await expect(select.locator('option:checked')).toContainText('Alpen');
+    await expect(select).toBeDisabled();
+    await expect(distance).not.toBeChecked();
+    for (const name of ['Speichern', 'Umbenennen', 'Löschen']) await expect(action(name)).toHaveCount(0);
+    await expect(action('Als neue Ansicht speichern')).toBeEnabled();
+    await action('Verwerfen').click();
+    await expect(select).toHaveValue('');
+    await expect(distance).toBeChecked();
+});
+
+test('a failed creation keeps an in-flight draft separate from another tab’s newer layout', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    const other = await page.context().newPage();
+    let release!: () => void;
+    const delay = new Promise<void>(resolve => { release = resolve; });
+    for (const tab of [page, other]) {
+        await tab.route('**/api/v1/trail-table-views**', async route => {
+            if (route.request().method() === 'GET') return route.fulfill({ json: [] });
+            await delay;
+            await route.fulfill({ status: 503 });
+        });
+        await mountTrailsPageFixture(tab, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+        await tab.getByRole('button', { name: 'Spalten', exact: true }).click();
+        await expect(tab.locator('.column-menu select')).toBeEnabled();
+    }
+    const menu = page.locator('.column-menu');
+    const checkbox = (name: string) => menu.getByRole('checkbox', { name, exact: true });
+    await checkbox('Datum').uncheck();
+    await expect(other.locator('.column-menu').getByRole('checkbox', { name: 'Datum', exact: true })).not.toBeChecked();
+    await menu.getByRole('button', { name: 'Als neue Ansicht speichern' }).click();
+    await menu.getByRole('textbox').fill('Alpen');
+    await menu.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(menu.getByRole('textbox')).toBeDisabled();
+    await checkbox('Distanz').uncheck();
+    await other.locator('.column-menu').getByRole('checkbox', { name: 'Dauer', exact: true }).uncheck();
+    release();
+    await expect(menu.getByRole('alert')).toContainText('anderen Tab');
+    await expect(checkbox('Distanz')).not.toBeChecked();
+    await expect(checkbox('Dauer')).toBeChecked();
+    await menu.getByRole('button', { name: 'Abbrechen' }).click();
+    await menu.getByRole('button', { name: 'Verwerfen' }).click();
+    await expect(checkbox('Distanz')).toBeChecked();
+    await expect(checkbox('Dauer')).not.toBeChecked();
+    await other.close();
+});
+
+test('a stale account reports the change instead of suggesting a retry', async ({ page }) => {
+    const app = await buildTrailsPageFixture(false, true);
+    await page.route('**/api/v1/trail-table-views**', route =>
+        route.fulfill({ status: route.request().headers()['x-expected-user'] === 'alice' ? 412 : 500 }));
+    await mountTrailsPageFixture(page, app, { query: 'account=alice', storage: { displayOption: 'table' } });
+    await page.getByRole('button', { name: 'Spalten', exact: true }).click();
+    const menu = page.locator('.column-menu');
+    await expect(menu.getByRole('alert')).toContainText('Konto wurde gewechselt');
+    await expect(menu.getByRole('button', { name: 'Erneut versuchen' })).toHaveCount(0);
+    await expect(menu.getByRole('button', { name: 'Neu laden' })).toBeVisible();
+});
+
 test('the view selector and fit button stay above the scrolling column list', async ({ page }) => {
     const app = await buildTrailsPageFixture(false, true);
     await page.setViewportSize({ width: 390, height: 900 });
@@ -860,6 +947,28 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await page.reload();
         await page.addScriptTag({ content: app });
         await expect.poll(() => page.locator('th').nth(2).evaluate(el => el.getBoundingClientRect().width)).toBe(118);
+    });
+
+    test('a second tab reordering or hiding the focused column preserves keyboard navigation', async ({ page }) => {
+        const other = await page.context().newPage();
+        await other.route('http://trails-page.test/**', route => route.fulfill({ contentType: 'text/html', body: '<body></body>' }));
+        await other.goto('http://trails-page.test/');
+        await page.bringToFront();
+        const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
+        await distance.press('ArrowRight');
+        const update = (visible: boolean) => other.evaluate(visible => {
+            const columns = ['name', 'duration', 'difficulty', 'distance'].map(id =>
+                ({ id, visible: id !== 'distance' || visible }));
+            localStorage.setItem('trailTableLayout:guest', JSON.stringify({ version: 1, columns }));
+        }, visible);
+        await update(true);
+        await expect(page.locator('th').nth(4).getByRole('separator')).toHaveAccessibleName('Distanz: Breite');
+        await expect(distance).toBeFocused();
+        await expect(distance).toBeInViewport();
+        await update(false);
+        await expect(distance).toHaveCount(0);
+        await expect(page.locator('.viewport')).toBeFocused();
+        await other.close();
     });
 
     test('an external layout change cancels a resize in progress', async ({ page }) => {

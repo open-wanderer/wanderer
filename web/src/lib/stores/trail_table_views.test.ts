@@ -196,10 +196,72 @@ it("keeps the active draft when the requested view disappeared", async () => {
     state.change(layout(385));
     send.mockResolvedValueOnce(Response.json([first]));
     expect(await state.select(second.id)).toBe(false);
-    expect(state.problem).toBe("missing");
+    expect(state.problem).toBe("target");
     expect(state.active).toEqual(first);
     expect(state.layout).toEqual(layout(385));
     expect(state.views).toEqual([first]);
+});
+
+it.each([true, false])("preserves newer local changes when creation fails (edited: %s)", async edited => {
+    const state = await open();
+    await state.select("");
+    send.mockRejectedValueOnce(Error());
+    const pending = state.create("Winter");
+    if (edited) state.change(layout(399));
+    const key = layoutKey("a");
+    saveLayout(key, layout(440));
+    localStorage.setItem("trailTableView:a", second.id);
+    state.syncLocal({ key, storageArea: localStorage } as StorageEvent);
+    expect(await pending).toBe(false);
+    expect(readLayout(key)).toEqual(layout(440));
+    expect(localStorage.getItem("trailTableView:a")).toBe(second.id);
+    expect(state.layout).toEqual(layout(edited ? 399 : 440));
+    expect(state.detached).toBe(edited);
+    if (edited) {
+        state.change(layout(390));
+        expect(readLayout(key)).toEqual(layout(440));
+        await state.select("");
+        expect(state.layout).toEqual(layout(440));
+    }
+});
+
+it("keeps an explicit or remembered selection when another tab edits the local layout", async () => {
+    const state = new TableViews("a", send);
+    const key = layoutKey("a");
+    for (const id of [first.id, second.id]) {
+        send.mockResolvedValueOnce(Response.json([first, second]));
+        const pending = id === first.id ? state.start() : state.select(id);
+        saveLayout(key, layout(440));
+        state.syncLocal({ key, storageArea: localStorage } as StorageEvent);
+        await pending;
+        expect(state.active?.id).toBe(id);
+        await state.select("");
+        expect(state.layout).toEqual(layout(440));
+    }
+});
+
+it.each([true, false])("retries a confirmed switch only for the original draft (edited: %s)", async edited => {
+    const state = await open();
+    state.change(layout(390));
+    send.mockRejectedValueOnce(Error());
+    await state.select(second.id);
+    if (edited) state.change(layout(410));
+    send.mockResolvedValueOnce(Response.json([first, second]));
+    await state.retry();
+    expect(state.active?.id).toBe(edited ? first.id : second.id);
+    expect(state.switchInterrupted).toBe(edited);
+    expect(state.layout).toEqual(layout(edited ? 410 : 310));
+});
+
+it("keeps the selected ID and draft when the list request belongs to a stale account", async () => {
+    const state = await open();
+    state.change(layout(380));
+    send.mockResolvedValueOnce(new Response(null, { status: 412 }));
+    await state.load(true);
+    expect(new Headers(send.mock.calls.at(-1)?.[1]?.headers).get("X-Expected-User")).toBe("a");
+    expect(state.problem).toBe("account");
+    expect(state.layout).toEqual(layout(380));
+    expect(localStorage.getItem("trailTableView:a")).toBe(first.id);
 });
 
 it.each([true, false])("retries explicit reload only for the confirmed draft (edited: %s)", async edited => {
