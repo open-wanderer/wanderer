@@ -717,6 +717,7 @@
   "summit-log": "{n, plural, =1 {Summit log} other {Summit logs}}",
   "summit-log-photos": "Summit log photos",
   "table": "表格",
+  "table-scroll-horizontal": "水平滚动表格",
   "tags": "标签",
   "terms-of-service": "Terms of service",
   "text": "文本",

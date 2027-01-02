@@ -178,7 +178,10 @@
                 {#each trails as trail}
                     <tr
                         class="border-t border-input-border cursor-pointer hover:bg-secondary-hover transition-colors"
-                        onclick={() => handleTrailClick(trail)}
+                        onclick={(event) => {
+                            if (event.target instanceof Element && event.target.closest(".trail-share-info")) return;
+                            handleTrailClick(trail);
+                        }}
                         onmouseenter={() => onhover?.(trail)}
                         onmouseleave={() => onhover?.()}
                     >
@@ -224,7 +227,7 @@
                                         </div>
                                     {/if}
                                     {#if trail.expand?.trail_share_via_trail?.length}
-                                        <ShareInfo type="trail" subject={trail}
+                                        <ShareInfo type="trail" subject={trail} floating={pageScroll}
                                         ></ShareInfo>
                                     {/if}
                                 </div>

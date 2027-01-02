@@ -4,17 +4,18 @@ import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile, compileModule } from 'svelte/compiler';
 import { build } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
 import { expect, type Page } from '@playwright/test';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
 // Keep the real list-page orchestration; resolve requests in any order,
 // including after cancellation, without mounting a map or querying its viewport.
-export async function buildTrailsPageFixture(dev: boolean) {
+export async function buildTrailsPageFixture(dev: boolean, table = false) {
     const result = await build({
         root, configFile: false, logLevel: 'error',
         resolve: { conditions: ['browser', dev ? 'development' : 'production'] },
-        plugins: [{
+        plugins: [table && tailwindcss(), {
             name: 'trails-page-fixture', enforce: 'pre',
             resolveId(id) {
                 if (id.startsWith('fixture:')) return `\0${id}`;
@@ -29,6 +30,7 @@ export async function buildTrailsPageFixture(dev: boolean) {
             },
             async load(id) {
                 if (id === '\0fixture:entry') return `
+                    ${table ? `import '${root}src/css/app.css'; import '${root}src/css/components.css'; import '${root}src/css/theme.css';` : ''}
                     import { mount, unmount } from 'svelte';
                     import Page from ${JSON.stringify(resolve(root, 'src/routes/trails/+page.svelte'))};
                     window.fixture = { requests: [], navigation: [] };
@@ -59,8 +61,24 @@ export async function buildTrailsPageFixture(dev: boolean) {
                     export function beforeNavigate(callback) { window.fixture.beforeNavigate = callback; }
                     export async function goto(url, options) { window.fixture.navigation.push({ url, ...options }); }
                 `;
+                if (table) {
+                    if (id === '\0fixture:i18n') return `
+                        import { writable } from 'svelte/store';
+                        import de from '${root}src/lib/i18n/locales/de.json';
+                        export const locale = writable('de');
+                        export const _ = writable((key, options) => (de[key] ?? key).replace(/\\{(\\w+)\\}/g, (_, name) => options?.values?.[name] ?? name));
+                    `;
+                    if (id.endsWith('/user_store.ts')) return `import { writable } from 'svelte/store'; export const currentUser = writable({actor:'tester'});`;
+                    if (id.endsWith('/subcategory_preference_store.ts')) return `import { writable } from 'svelte/store'; export const subcategoryPreferences = writable([]);`;
+                    if (id.endsWith('/category_preference_store.ts')) return `import { writable } from 'svelte/store'; export const categoryPreferences = writable([]);`;
+                    if (id.endsWith('/tag_store.ts')) return 'export const tags_index = async () => [];';
+                    if (id.endsWith('/search_store.ts')) return 'export const searchActorById = async () => null, searchLocations = async () => [], searchTrails = searchLocations, searchLists = searchLocations, searchActors = searchLocations;';
+                    if (id.endsWith('/toast_store.svelte.ts')) return 'export function show_toast() {}';
+                    if (/\/trail_(card|list_item|dropdown|merge_dialog)\.svelte$/.test(id)) return compile('', { generate: 'client', dev }).js.code;
+                }
                 if (id === '\0fixture:i18n') return `import { writable } from 'svelte/store'; export const _ = writable(key => key);`;
                 if (id === resolve(root, 'src/lib/stores/trail_store.ts')) return `
+                    export function buildFilterText() { return ''; }
                     async function query(channel, body, fetcher) {
                         const response = await fetcher(channel, { method: 'POST', body: JSON.stringify(body) });
                         if (!response.ok) throw new Error('Search failed');
@@ -76,7 +94,7 @@ export async function buildTrailsPageFixture(dev: boolean) {
                     export function trails_search_bounds(filter, fetcher) { return query('extent', { filter }, fetcher); }
                 `;
                 let component: string;
-                if (id === resolve(root, 'src/lib/components/trail/trail_list.svelte')) component = `
+                if (!table && id === resolve(root, 'src/lib/components/trail/trail_list.svelte')) component = `
                     <script>
                         let { filter = $bindable(), trails, pagination, display = $bindable(), loading,
                             onupdate, onresultsupdate, ondisplaychange, searchBar, moreResults, resultActions, busy } = $props();
@@ -94,7 +112,7 @@ export async function buildTrailsPageFixture(dev: boolean) {
                     </div>
                     {@render moreResults()}
                 `;
-                else if (id === resolve(root, 'src/lib/components/trail/trail_search_bar.svelte')) component = `
+                else if (!table && id === resolve(root, 'src/lib/components/trail/trail_search_bar.svelte')) component = `
                     <script>
                         let { filter = $bindable(), onapply } = $props();
                         $effect(() => { window.fixture.apply = change => { filter = { ...filter, ...change }; onapply(filter); }; });
@@ -106,16 +124,21 @@ export async function buildTrailsPageFixture(dev: boolean) {
                 return compile(component, { filename: id, generate: 'client', dev, css: 'injected' }).js.code;
             },
         }],
-        build: { write: false, minify: false, rolldownOptions: { input: 'fixture:entry', output: { format: 'iife' } } },
+        build: { write: false, minify: false, assetsInlineLimit: 1000000, rolldownOptions: { input: 'fixture:entry', output: { format: 'iife' } } },
     });
     if (Array.isArray(result) || !('output' in result)) throw new Error('Expected a single bundle');
     const chunk = result.output.find(output => output.type === 'chunk');
     if (!chunk) throw new Error('Missing fixture bundle');
-    return chunk.code;
+    const css = result.output.flatMap(output => output.type === 'asset' && output.fileName.endsWith('.css') ? [String(output.source)] : []).join('\n');
+    return `document.head.appendChild(Object.assign(document.createElement('style'), {textContent:${JSON.stringify(css)}}));\n${chunk.code}`;
 }
 
 export async function mountTrailsPageFixture(page: Page, bundle: string, options: { query?: string; storage?: Record<string, unknown> } = {}) {
-    await page.route('http://trails-page.test/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }));
+    await page.route('http://trails-page.test/**', route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.startsWith('/fonts/')) return route.fulfill({ path: resolve(root, 'static', path.slice(1)) });
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
+    });
     await page.goto(`http://trails-page.test/trails?${options.query ?? ''}`);
     await page.evaluate(storage => {
         for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));

@@ -5,6 +5,7 @@
     let { children }: { children: Snippet } = $props();
     let viewport: HTMLDivElement;
     let bar: HTMLDivElement;
+    let slider: HTMLInputElement | undefined = $state();
     let contentWidth = $state(0);
     let overflow = $state(0);
     let position = $state(0);
@@ -27,12 +28,31 @@
             header.style.transform = `translateY(${offset}px)`;
         }
 
+        // Native focus scrolling does not account for the translated header or
+        // the sticky scrollbar. Measure after the browser has scrolled to focus.
+        let focusFrame: number;
+        function revealFocus(event: FocusEvent) {
+            const target = event.target;
+            if (!(target instanceof HTMLElement) || !target.closest("tbody")) return;
+            cancelAnimationFrame(focusFrame);
+            focusFrame = requestAnimationFrame(() => {
+                if (document.activeElement !== target) return;
+                pinHeader();
+                const bounds = target.getBoundingClientRect();
+                const top = header.getBoundingClientRect().bottom + 4;
+                const bottom = (slider ?? bar).getBoundingClientRect().top - 4;
+                if (bounds.top < top) window.scrollBy(0, bounds.top - top);
+                else if (bounds.bottom > bottom) window.scrollBy(0, bounds.bottom - bottom);
+            });
+        }
+
         async function measure() {
             contentWidth = viewport.scrollWidth;
             overflow = contentWidth - viewport.clientWidth;
             pinHeader();
             // A scroll can precede the proxy's first layout or a change of width.
             await tick();
+            if (!table.isConnected) return;
             sync(viewport, bar);
         }
 
@@ -46,15 +66,25 @@
         // Changes above the table (e.g. expanded filters) can shift its top.
         observer.observe(document.body);
         window.addEventListener("scroll", pinHeader, { passive: true });
+        viewport.addEventListener("focusin", revealFocus);
+        const container = viewport;
         return () => {
             observer.disconnect();
             cancelAnimationFrame(frame);
+            cancelAnimationFrame(focusFrame);
+            container.removeEventListener("focusin", revealFocus);
             window.removeEventListener("scroll", pinHeader);
         };
     });
 </script>
 
 <div class={["frame border border-input-border rounded-xl", { left: position > 0, right: position < overflow - 1 }]}>
+    <!-- Overlay scrollbars reserve no height. Keep the alternative before the rows in tab order. -->
+    {#if overflow > 0 && barHeight <= 1}
+        <input bind:this={slider} class="slider accent-primary" type="range" aria-label={$_("table-scroll-horizontal")}
+            min="0" max={overflow} value={position}
+            oninput={event => viewport.scrollLeft = event.currentTarget.valueAsNumber} />
+    {/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard scrolling) -->
     <div class="viewport" role="region" aria-label={$_("table")} tabindex="0"
         bind:this={viewport} onscroll={() => sync(viewport, bar)}>
@@ -64,16 +94,12 @@
         bind:offsetHeight={barHeight} onscroll={() => sync(bar, viewport)}>
         <div style:width="{contentWidth}px"></div>
     </div>
-    <!-- Overlay scrollbars reserve no height and can be impossible to grab. -->
-    {#if overflow > 0 && barHeight <= 1}
-        <input class="slider accent-primary" type="range" aria-label={$_("table")}
-            min="0" max={overflow} value={position}
-            oninput={event => viewport.scrollLeft = event.currentTarget.valueAsNumber} />
-    {/if}
 </div>
 
 <style>
     .frame {
+        display: flex;
+        flex-direction: column;
         position: relative;
         isolation: isolate;
         container-type: inline-size;
@@ -95,6 +121,8 @@
         background: rgb(var(--background));
     }
     .bar div { height: 1px; }
+    .slider { order: 1; height: 2rem; }
+    @media (pointer: coarse) { .slider { height: 2.75rem; } }
     .viewport :global(table) { border-collapse: separate; border-spacing: 0; width: 100%; }
     .viewport :global(thead) { position: relative; z-index: 2; }
     .viewport :global(tbody td) { border-top: 1px solid rgb(var(--input-border)); }
