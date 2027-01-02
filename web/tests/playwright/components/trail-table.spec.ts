@@ -85,7 +85,7 @@ test('compact tables used by profile and map keep their narrow layout', async ({
     await page.setViewportSize({ width: 390, height: 700 });
     await mountTrailResultControlsFixture(page, bundle, { display: 'table', items: 10, realTable: true });
     await expect(page.locator('.frame')).toHaveCount(0);
-    await expect(page.locator('button[popovertarget]')).toHaveCount(0);
+    await expect(page.locator('.fa-table-columns')).toHaveCount(0);
     await expect(page.locator('th:visible')).toHaveCount(7);
     await expect(page.locator('tbody tr:first-child td:visible')).toHaveCount(7);
 });
@@ -248,11 +248,15 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         const original = await row.locator('td').allTextContents();
         await distance.press('ArrowRight');
         await row.locator('input').check();
-        await trigger.press('Enter');
+        await trigger.press('ArrowDown');
+        await expect(panel.getByLabel('Distanz', { exact: true })).toBeFocused();
         await expect(panel.getByLabel('Name', { exact: true })).toBeDisabled();
-        const down = panel.getByRole('button', { name: 'Distanz: Nach unten verschieben' });
-        await down.press('Enter');
-        await expect(down).toBeFocused();
+        const handle = panel.getByRole('button', { name: /^Distanz:/ });
+        await handle.press('ArrowDown');
+        await expect(handle).toBeFocused();
+        await handle.press('ArrowUp');
+        await expect(page.locator('th').nth(2)).toHaveText('Distanz');
+        await handle.press('ArrowDown');
         await expect(page.locator('th').nth(2)).toHaveText('Dauer');
         await expect(row.locator('td').nth(2)).toHaveText(original[3]);
         await expect(row.locator('td').nth(3)).toHaveText(original[2]);
@@ -262,8 +266,9 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect(page.locator('th[aria-sort]')).toHaveCount(0);
         await expect(row.locator('input')).toBeChecked();
         await panel.getByText('Alle Spalten an Inhalt anpassen').click();
-        await expect(trigger).toBeFocused();
+        await expect(panel).toBeVisible();
         await page.getByRole('button', { name: /^Sortieren:/ }).click();
+        await expect(panel).toBeHidden();
         await expect(page.getByRole('radio', { name: 'Erstellungsdatum' })).toBeChecked();
         await page.keyboard.press('Escape');
         await trigger.click();
@@ -274,8 +279,10 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await expect(distance).toHaveAttribute('aria-valuenow', '128');
         await expect(page.locator('th').nth(3)).toHaveText('Distanz');
         await expect(page.locator('th')).toHaveCount(8);
-        await trigger.click();
         await panel.getByText('Standardlayout wiederherstellen').click();
+        await expect(panel).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(trigger).toBeFocused();
         await expect(page.locator('th')).toHaveCount(9);
         await expect(page.locator('th').nth(2)).toHaveText('Distanz');
         expect(await page.evaluate(() => (window as any).fixture.requests.length)).toBe(1);
@@ -363,6 +370,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         expect((await widths())[2]).toBe(fit);
         await page.getByRole('button', { name: 'Spalten', exact: true }).click();
         await page.getByText('Alle Spalten an Inhalt anpassen').click();
+        await page.keyboard.press('Escape');
         const fitted = await widths();
         expect(fitted[1]).toBeGreaterThan(280);
         expect(fitted[3]).toBeLessThan(138);
@@ -376,6 +384,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         await page.evaluate(() => scrollTo(0, 0));
         await page.getByRole('button', { name: 'Spalten', exact: true }).click();
         await page.getByText('Spaltenbreiten zurücksetzen').click();
+        await page.keyboard.press('Escape');
         expect((await widths()).slice(1, 4)).toEqual([280, 128, 128]);
         await page.getByRole('button', { name: 'Distanz', exact: true }).press('Enter');
         await expect.poll(() => page.evaluate(() => (window as any).fixture.requests.at(-1).body.filter.sort)).toBe('distance');
@@ -545,19 +554,41 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
 
     test.describe('touch', () => {
         test.use({ hasTouch: true });
+        test('the inline columns button opens a menu with touch drag handles', async ({ page, browserName }) => {
+            test.skip(browserName !== 'chromium', 'Touch drag synthesis uses Chromium DevTools');
+            const trigger = page.getByRole('button', { name: 'Spalten', exact: true });
+            const heading = (await page.locator('.search-heading').boundingBox())!;
+            const icon = (await trigger.boundingBox())!;
+            expect(icon.y).toBeGreaterThanOrEqual(heading.y);
+            expect(icon.y + icon.height).toBeLessThanOrEqual(heading.y + heading.height);
+            expect(await trigger.innerText()).toBe('');
+            await trigger.tap();
+            const handles = page.locator('.column-menu .grip');
+            const first = (await handles.first().boundingBox())!;
+            const second = (await handles.nth(1).boundingBox())!;
+            const client = await page.context().newCDPSession(page);
+            const x = first.x + first.width / 2;
+            await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: first.y + 10 }] });
+            await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: second.y + 10 }] });
+            await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+            await expect(handles.first()).toBeVisible();
+        });
+
         test('columns menu fits a small screen and can reduce the table to pinned cells', async ({ page }) => {
             await page.setViewportSize({ width: 320, height: 480 });
             await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
             const panel = page.getByRole('group', { name: 'Spalten' });
             await expect(panel).toBeInViewport({ ratio: .99 });
-            await panel.getByRole('button', { name: 'Dauer: Nach oben verschieben' }).tap();
-            await expect(page.locator('th').nth(2)).toHaveText('Dauer');
+            await expect(panel.locator('.fa-arrow-up, .fa-arrow-down')).toHaveCount(0);
             for (const checkbox of await panel.locator('input:enabled').all()) await checkbox.tap();
             await expect(page.locator('th')).toHaveCount(2);
             await expect(page.locator('tbody tr:first-child td')).toHaveCount(2);
             await expect(page.getByRole('separator')).toHaveCount(1);
             await panel.getByText('Standardlayout wiederherstellen').tap();
             await expect(page.locator('th')).toHaveCount(9);
+            await expect(panel).toBeVisible();
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
             await expect(panel).toBeHidden();
         });
 

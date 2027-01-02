@@ -398,6 +398,7 @@
                 {#if searchBar}{@render searchBar()}{/if}
                 <TrailResultControls
                     actions={resultActions} viewActions={resultViewActions}
+                    columnOptions={managed && display === "table" ? columnOptions : undefined}
                     buttonsOnly={inlineControls}
                     sort={effectiveSort}
                     order={filter?.sortOrder}
@@ -484,10 +485,6 @@
 
     <div class="filter-sidebar" bind:this={filterPanelTarget} hidden={searchPosition === "top" || !searchBar}></div>
     <div class="result-content" aria-busy={busy}>
-    {#if managed && display === "table"}
-        <TrailColumns {layout} onchange={updateLayout} canFit={!!activeTable && !!trails.length}
-            fit={() => activeTable?.fitColumns()} resetWidths={() => updateWidths({})} />
-    {/if}
     <div id="trails" class="flex items-start flex-wrap gap-8 py-8 max-w-full" class:compact-results={compactControls} class:inline-results={inlineControls} class:card-results={managed && display === "cards"} class:list-results={managed && display === "list"}>
         {#if loading}
             {#if display === "table"}
@@ -579,6 +576,11 @@
 </div>
 
 <MergeDialog />
+
+{#snippet columnOptions()}
+    <TrailColumns {layout} onchange={updateLayout} canFit={!!activeTable && !!trails.length}
+        fit={() => activeTable?.fitColumns()} resetWidths={() => updateWidths({})} />
+{/snippet}
 
 <style>
     .result-content { min-width: 0; }
