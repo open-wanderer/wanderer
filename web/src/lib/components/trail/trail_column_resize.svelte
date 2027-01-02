@@ -51,11 +51,13 @@
         current.viewport.scrollLeft = current.scroll + Math.max(0, next - current.start - current.rightGap);
     }
 
-    function finish(event: PointerEvent) {
+    function finish(event: PointerEvent & { currentTarget: HTMLElement }) {
         if (drag?.pointer !== event.pointerId) return;
         if (drag.moved && width === drag.start) { cancel(); return; }
-        if (drag.moved) resize(width, true);
-        else clickType = event.pointerType;
+        if (drag.moved) {
+            resize(width, true);
+            if (width < drag.start) void reveal(event.currentTarget);
+        } else clickType = event.pointerType;
         drag = undefined;
     }
 

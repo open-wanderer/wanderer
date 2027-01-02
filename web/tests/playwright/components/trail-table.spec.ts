@@ -311,11 +311,19 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         const distance = page.getByRole('separator', { name: 'Distanz: Breite' });
         for (let i = 0; i < 28; i++) await distance.press('ArrowRight');
         await page.locator('.viewport').evaluate(el => el.scrollLeft = 280);
+        const box = (await distance.boundingBox())!;
+        await page.mouse.move(box.x + 5, box.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(box.x - 155, box.y + 10);
+        await page.mouse.up();
+        await expect(distance).toHaveAttribute('aria-valuenow', '240');
+        await expect.poll(() => distance.evaluate(el => el.getBoundingClientRect().left >=
+            document.querySelector('th:nth-child(2)')!.getBoundingClientRect().right)).toBe(true);
         await distance.dblclick();
         await expect.poll(() => distance.evaluate(el => {
             const box = el.getBoundingClientRect();
             return box.left >= document.querySelector('th:nth-child(2)')!.getBoundingClientRect().right &&
-                Number(el.getAttribute('aria-valuenow')) < 400;
+                Number(el.getAttribute('aria-valuenow')) < 240;
         })).toBe(true);
     });
 
