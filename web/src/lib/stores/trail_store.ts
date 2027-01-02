@@ -940,6 +940,11 @@ export async function searchResultToTrailList(hits: Hits<TrailSearchResult>): Pr
             thumbnail: 0,
             like_count: h.like_count,
             expand: {
+                searchLabels: {
+                    tags: h.tags ?? [],
+                    category: h.federated_category_name ?? undefined,
+                    subcategory: h.federated_subcategory_name ?? undefined,
+                },
                 category: category ?? (h.category
                     ? {
                           id: h.category_id ?? "",

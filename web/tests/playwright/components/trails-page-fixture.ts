@@ -74,7 +74,10 @@ export async function buildTrailsPageFixture(dev: boolean, table = false) {
                     if (id.endsWith('/tag_store.ts')) return 'export const tags_index = async () => [];';
                     if (id.endsWith('/search_store.ts')) return 'export const searchActorById = async () => null, searchLocations = async () => [], searchTrails = searchLocations, searchLists = searchLocations, searchActors = searchLocations;';
                     if (id.endsWith('/toast_store.svelte.ts')) return 'export function show_toast() {}';
-                    if (/\/trail_(card|list_item|dropdown|merge_dialog)\.svelte$/.test(id)) return compile('', { generate: 'client', dev }).js.code;
+                    if (id.endsWith('/trail_dropdown.svelte')) return compile(`
+                        <script>let { onUpdate } = $props(); $effect(() => { window.fixture.updateTrails = onUpdate; });</script>
+                    `, { generate: 'client', dev }).js.code;
+                    if (/\/trail_(card|list_item|merge_dialog)\.svelte$/.test(id)) return compile('', { generate: 'client', dev }).js.code;
                 }
                 if (id === '\0fixture:i18n') return `import { writable } from 'svelte/store'; export const _ = writable(key => key);`;
                 if (id === resolve(root, 'src/lib/stores/trail_store.ts')) return `

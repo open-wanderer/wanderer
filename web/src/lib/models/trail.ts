@@ -59,6 +59,8 @@ class Trail {
     min_lon?: number;
     max_lon?: number;
     expand?: {
+        // Search results carry display names where records normally contain relation IDs.
+        searchLabels?: { tags: string[]; category?: string; subcategory?: string };
         tags?: Tag[]
         category?: Category;
         subcategory?: Subcategory;

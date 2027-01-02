@@ -84,6 +84,17 @@ describe("trail search radius", () => {
 });
 
 describe("searchResultToTrailList", () => {
+    it("keeps search tag names and unmapped federated labels separate from relation IDs", async () => {
+        const { searchResultToTrailList } = await import("./trail_store");
+        const [trail] = await searchResultToTrailList([{
+            _geo: { lat: 47, lng: 11 }, tags: ["Alpine", "Snow"],
+            category_id: "missing", subcategory_id: "unknown",
+            federated_category_name: "Hiking", federated_subcategory_name: "Winter",
+        }] as any);
+        expect(trail.expand?.searchLabels).toEqual({ tags: ["Alpine", "Snow"], category: "Hiking", subcategory: "Winter" });
+        expect(trail.expand?.subcategory).toBeUndefined();
+    });
+
     it.each([
         [{ difficulty: 0 }, "easy"],
         [{ difficulty: 1 }, "moderate"],

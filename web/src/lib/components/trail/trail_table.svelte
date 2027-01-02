@@ -7,13 +7,15 @@
         formatTimeHHMM,
         trailDisplayDuration,
     } from "#lib/util/format_util.ts";
-    import { _ } from "svelte-i18n";
+    import { _, locale } from "svelte-i18n";
+    import { displayCategoryName, displayCategoryIcon } from "#lib/util/category_util.ts";
+    import TrailTableDetail from "./trail_table_detail.svelte";
     import type { SelectItem } from "../base/select.svelte";
     import ShareInfo from "../share_info.svelte";
     import TrailTableScroll from "./trail_table_scroll.svelte";
     import TrailColumnResize from "./trail_column_resize.svelte";
     import {
-        clampWidth, renderedWidths, selectionWidth, trailColumns,
+        clampWidth, renderedWidths, selectionWidth, trailColumns, defaultColumns,
         type ColumnId, type ColumnWidths, type TrailColumn,
     } from "#lib/models/trail_table.ts";
 
@@ -35,7 +37,7 @@
 
     let {
         pageScroll = false,
-        columns = trailColumns,
+        columns = defaultColumns,
         widths = {},
         onwidths,
         tableHeader: compactHeader = [],
@@ -62,20 +64,42 @@
         ? columns.map(column => ({ value: column.id, text: $_(column.label) }))
         : compactHeader);
     const dataColumns = $derived(tableHeader.slice(1));
+    const showAuthor = $derived(pageScroll && columns.some(column => column.id === "author"));
+    const showVisibility = $derived(pageScroll && columns.some(column => column.id === "visibility"));
+
+    function authorName(trail: Trail) {
+        const actor = trail.expand?.author;
+        if (!actor?.preferred_username) return "";
+        const domain = actor.is_local ? "" : actor.domain || trail.domain;
+        return `@${actor.preferred_username}${domain ? `@${domain}` : ""}`;
+    }
+
+    function tagNames(trail: Trail) {
+        return (trail.expand?.tags?.map(tag => tag.name) ?? trail.expand?.searchLabels?.tags ?? []).filter(Boolean);
+    }
 
     function cellText(trail: Trail, id: Exclude<ColumnId, "name">) {
         switch (id) {
-            case "distance": return formatDistance(trail.distance);
+            case "distance": return formatDistance(trail.distance ?? undefined);
             case "duration": return formatTimeHHMM(trailDisplayDuration(trail));
             case "difficulty": return trail.difficulty ? $_(trail.difficulty) : "";
-            case "elevation_gain": return formatElevation(trail.elevation_gain);
+            case "elevation_gain":
+            case "elevation_loss": return formatElevation(trail[id] ?? undefined);
+            case "category":
+            case "subcategory": return displayCategoryName(trail.expand?.[id], $locale) || trail.expand?.searchLabels?.[id] || "";
+            case "author": return authorName(trail);
+            case "location": return trail.location ?? "";
+            case "completed": return trail.completed == null ? "" : $_(trail.completed ? "completed" : "not-completed");
+            case "tags":
+            case "visibility": return "";
             case "like_count": return String(trail.like_count ?? "");
             case "date":
             case "created": {
                 const date = trail[id];
-                return date ? new Date(date).toLocaleDateString(undefined, {
+                if (!date || (pageScroll && date.startsWith("0001-01-01"))) return "";
+                return new Date(date).toLocaleDateString(undefined, {
                     month: "2-digit", day: "2-digit", year: "numeric", timeZone: "UTC",
-                }) : "";
+                });
             }
         }
     }
@@ -221,33 +245,32 @@
                     </div>
                 </th>
                 {#each tableHeader as column, index (column.value)}
+                    {const sortable = $derived(!pageScroll || columns[index].sortable)}
                     <th
-                        aria-sort={filter?.sort === column.value ? (filter?.sortOrder === "-" ? "descending" : "ascending") : undefined}
+                        aria-sort={sortable && filter?.sort === column.value ? (filter?.sortOrder === "-" ? "descending" : "ascending") : undefined}
                         class="relative text-left text-sm font-medium {pageScroll ? 'resizable' : ''} {getColumnWidth(
                             column.value,
                         )}"
                         aria-label={pageScroll ? column.text : undefined}
                     >
-                        <button type="button" disabled={!onsort} onclick={() => onsort?.(column.value)}
-                            class="flex items-center gap-1 whitespace-nowrap w-full p-4"
-                            title={column.text}
-                        >
-                            {#if column.value === "elevation_gain"}
-                                <i
-                                    class="fa fa-arrow-trend-up text-base"
-                                    aria-hidden="true"
-                                ></i>
-                                <span class="sr-only">{column.text}</span>
-                            {:else}
-                                <span class="truncate">{column.text}</span>
-                            {/if}
-                            {#if pageScroll || filter?.sort === column.value}
-                                <i
-                                    aria-hidden="true"
-                                    class={["fa fa-arrow-up shrink-0", { invisible: filter?.sort !== column.value, rotated: filter?.sortOrder === "-" }]}
-                                ></i>
-                            {/if}
-                        </button>
+                        {#if sortable}
+                            <button type="button" disabled={!onsort} onclick={() => onsort?.(column.value)}
+                                class="flex items-center gap-1 whitespace-nowrap w-full p-4"
+                                title={column.text} aria-label={column.text}>
+                                {#if column.value === "elevation_gain" || column.value === "elevation_loss"}
+                                    <i class="fa {column.value === 'elevation_gain' ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down'} text-base"
+                                        aria-hidden="true"></i>
+                                {:else}
+                                    <span class="truncate">{column.text}</span>
+                                {/if}
+                                {#if pageScroll || filter?.sort === column.value}
+                                    <i aria-hidden="true"
+                                        class={["fa fa-arrow-up shrink-0", { invisible: filter?.sort !== column.value, rotated: filter?.sortOrder === "-" }]}></i>
+                                {/if}
+                            </button>
+                        {:else}
+                            <span class="static-label block truncate p-4" title={column.text}>{column.text}</span>
+                        {/if}
                         {#if pageScroll && onwidths}
                             <TrailColumnResize column={columns[index]} width={sizes[index]}
                                 limit={index === 0 ? nameLimit : columns[index].max}
@@ -265,7 +288,7 @@
                     <tr
                         class="border-t border-input-border cursor-pointer hover:bg-secondary-hover transition-colors"
                         onclick={(event) => {
-                            if (event.target instanceof Element && event.target.closest(".trail-share-info")) return;
+                            if (event.target instanceof Element && event.target.closest("button, [popover], .trail-share-info")) return;
                             handleTrailClick(trail);
                         }}
                         onmouseenter={() => onhover?.(trail)}
@@ -292,10 +315,10 @@
                                 {trail.name}
                             </div>
                             <div class="flex flex-col items-center">
-                                {#if trail.expand && trail.expand.author}
+                                {#if !showAuthor && trail.expand?.author?.preferred_username}
                                     <div class="author-icon">
                                         <img
-                                            title={`${trail.public ? $_("public") + " " : ""}${$_("by")} @${trail.expand.author.preferred_username}${trail.expand.author.is_local ? "" : "@" + trail.expand.author.domain}`}
+                                            title={`${!showVisibility && trail.public ? $_("public") + " " : ""}${$_("by")} ${authorName(trail)}`}
                                             class="rounded-full w-5 aspect-square mx-1 inline"
                                             src={trail.expand.author.icon ||
                                                 `https://api.dicebear.com/7.x/initials/svg?seed=${trail.expand.author.preferred_username}&backgroundType=gradientLinear`}
@@ -303,6 +326,7 @@
                                         />
                                     </div>
                                 {/if}
+                                {#if !showVisibility}
                                 <div class="flex gap-x-1">
                                     {#if trail.public}
                                         <div
@@ -317,13 +341,43 @@
                                         ></ShareInfo>
                                     {/if}
                                 </div>
+                                {/if}
                             </div>
                           </div>
                         </td>
                         {#each dataColumns as column (column.value)}
                             {const text = $derived(cellText(trail, column.value))}
                             <td class={["p-4 text-sm", { "whitespace-nowrap": column.value === "elevation_gain" }]}
-                                title={pageScroll ? text : undefined}>{text}</td>
+                                title={pageScroll && text ? text : undefined}>
+                                {#if column.value === "visibility"}
+                                    <div class="flex items-center gap-2">
+                                        {#if trail.public || (trail.public === false && !trail.expand?.trail_share_via_trail?.length)}
+                                            {const status = $derived($_(trail.public ? "public" : "private"))}
+                                            <i class="fa {trail.public ? 'fa-globe' : 'fa-lock'}" role="img" aria-label={status} title={status}></i>
+                                        {:else if !trail.expand?.trail_share_via_trail?.length}–{/if}
+                                        {#if trail.expand?.trail_share_via_trail?.length}
+                                            <ShareInfo type="trail" subject={trail} floating />
+                                        {/if}
+                                    </div>
+                                {:else if column.value === "tags"}
+                                    {const tags = $derived(tagNames(trail))}
+                                    {#if tags.length}<TrailTableDetail label={column.text} values={tags} />{:else}–{/if}
+                                {:else if column.value === "location" && text}
+                                    <TrailTableDetail label={column.text} values={[text]} />
+                                {:else if pageScroll && (!text || text === "-")}
+                                    –
+                                {:else}
+                                    {#if column.value === "author" && trail.expand?.author}
+                                        <img alt="" class="rounded-full w-5 h-5 inline mr-2"
+                                            src={trail.expand.author.icon || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(trail.expand.author.preferred_username)}&backgroundType=gradientLinear`} />
+                                    {:else if column.value === "category"}
+                                        <i class="fa {displayCategoryIcon(trail.expand?.category)} mr-2" aria-hidden="true"></i>
+                                    {:else if column.value === "completed"}
+                                        <i class="fa {trail.completed ? 'fa-flag-checkered' : 'fa-compass-drafting'} mr-2" aria-hidden="true"></i>
+                                    {/if}
+                                    {text}
+                                {/if}
+                            </td>
                         {/each}
                     </tr>
                 {/each}
@@ -349,7 +403,7 @@
 <style>
     /* Keep the grip outside the sort button, including during intrinsic measurement. */
     th.resizable { --grip-width: 14px; padding-right: var(--grip-width); }
-    th.resizable button { padding-right: 2px; }
+    th.resizable button, th.resizable .static-label { padding-right: 2px; }
     @media (pointer: coarse) { th.resizable { --grip-width: 24px; } }
     table:global(.measuring) { table-layout: auto !important; width: max-content !important; }
     table:global(.measuring) col { width: auto !important; }

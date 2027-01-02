@@ -48,20 +48,18 @@
             if (!(target instanceof HTMLElement) || target === viewport) return;
             cancelAnimationFrame(focusFrame);
             focusFrame = requestAnimationFrame(() => {
-                if (document.activeElement !== target) return;
+                if (document.activeElement !== target || target.closest("[popover]")) return;
                 if (fallback) pinHeader();
                 const bounds = target.getBoundingClientRect();
-                if (header.contains(target)) {
-                    // A header control may already be inside the scrollport but
-                    // hidden behind the pinned cells after backwards tabbing.
-                    if (target.matches(":focus-visible") && target.closest("th:nth-child(n+3)")) {
-                        const frame = viewport.getBoundingClientRect();
-                        const left = frame.left + pinnedWidth;
-                        if (bounds.left < left || bounds.width > frame.right - left) viewport.scrollLeft += bounds.left - left;
-                        else if (bounds.right > frame.right) viewport.scrollLeft += bounds.right - frame.right;
-                    }
-                    return;
+                // Header and detail controls can be inside the scrollport but
+                // hidden behind pinned cells after backwards tabbing.
+                if (target.matches(":focus-visible") && target.closest("th:nth-child(n+3), td:nth-child(n+3)")) {
+                    const frame = viewport.getBoundingClientRect();
+                    const left = frame.left + pinnedWidth;
+                    if (bounds.left < left || bounds.width > frame.right - left) viewport.scrollLeft += bounds.left - left;
+                    else if (bounds.right > frame.right) viewport.scrollLeft += bounds.right - frame.right;
                 }
+                if (header.contains(target)) return;
                 const top = header.rows[0].cells[0].getBoundingClientRect().bottom + 4;
                 const bottom = (slider ?? bar).getBoundingClientRect().top - 4;
                 if (bounds.top < top) window.scrollBy(0, bounds.top - top);
@@ -190,6 +188,7 @@
         background: inherit;
     }
     .viewport :global(tr > :nth-child(2)) { left: var(--selection-width); }
+    .viewport :global(td:nth-child(n+3) button) { scroll-margin-left: var(--pinned-width); }
     .viewport :global(tr > td:nth-child(n+3)) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .left :global(tr > :nth-child(2)) { box-shadow: 6px 0 7px -5px rgb(0 0 0 / 35%); }
     .right::after {
