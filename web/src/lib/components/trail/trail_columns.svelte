@@ -149,14 +149,6 @@
         min-height: 6.75rem;
         overflow-y: auto;
         overscroll-behavior: contain;
-        /* Covers move with the list, hiding each shadow at its scroll limit. */
-        --surface: rgb(var(--menu-background));
-        --edge: rgba(var(--content), .12);
-        background:
-            linear-gradient(var(--surface) 50%, transparent) top / 100% 1rem local no-repeat,
-            linear-gradient(transparent, var(--surface) 50%) bottom / 100% 1rem local no-repeat,
-            linear-gradient(var(--edge), transparent) top / 100% .5rem no-repeat,
-            linear-gradient(transparent, var(--edge)) bottom / 100% .5rem no-repeat;
     }
     .btn-icon { font-size: inherit; }
     .btn-icon:enabled { cursor: pointer; }
