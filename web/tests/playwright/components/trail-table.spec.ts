@@ -393,6 +393,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
     test('restores a manual width after remount and clamps only the visible name on mobile', async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 700 });
         const name = page.getByRole('separator', { name: 'Name: Breite' });
+        await expect(name).toHaveAttribute('aria-valuenow', '280');
         await name.press('ArrowRight');
         await expect(name).toHaveAttribute('aria-valuenow', '290');
         await page.setViewportSize({ width: 390, height: 700 });
@@ -471,6 +472,7 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
     test('hiding and restoring columns fills the viewport without saving the expanded name', async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 700 });
         const name = page.getByRole('separator', { name: 'Name: Breite' });
+        await expect(name).toHaveAttribute('aria-valuenow', '280');
         await name.press('ArrowRight');
         await expect(name).toHaveAttribute('aria-valuenow', '290');
         await page.getByRole('button', { name: 'Spalten', exact: true }).click();
@@ -554,6 +556,26 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
 
     test.describe('touch', () => {
         test.use({ hasTouch: true });
+        test('holding a column at the menu edge scrolls to the last row and back', async ({ page, browserName }) => {
+            test.skip(browserName !== 'chromium', 'Touch drag synthesis uses Chromium DevTools');
+            await page.setViewportSize({ width: 480, height: 260 });
+            await page.getByRole('button', { name: 'Spalten', exact: true }).tap();
+            const menu = page.locator('.column-menu');
+            const box = (await menu.boundingBox())!;
+            const handle = menu.getByRole('button', { name: /^Distanz:/ });
+            const client = await page.context().newCDPSession(page);
+            for (const down of [true, false]) {
+                await handle.scrollIntoViewIfNeeded();
+                const grip = (await handle.boundingBox())!;
+                const x = grip.x + grip.width / 2;
+                await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: grip.y + grip.height / 2 }] });
+                await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: box.y + (down ? box.height - 5 : 5) }] });
+                await expect(menu.locator(down ? 'li:last-child.after' : 'li:nth-child(2).before')).toBeInViewport({ ratio: .99 });
+                await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                await expect(page.locator('th').nth(down ? 8 : 2)).toHaveText('Distanz');
+            }
+        });
+
         test('the inline columns button opens a menu with touch drag handles', async ({ page, browserName }) => {
             test.skip(browserName !== 'chromium', 'Touch drag synthesis uses Chromium DevTools');
             const trigger = page.getByRole('button', { name: 'Spalten', exact: true });

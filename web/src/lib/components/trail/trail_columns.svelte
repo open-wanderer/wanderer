@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { tick } from "svelte";
+    import { onDestroy, tick } from "svelte";
     import { _ } from "svelte-i18n";
     import { defaultLayout, trailColumns, type TableLayout } from "#lib/models/trail_table.ts";
 
@@ -12,7 +12,16 @@
     } = $props();
 
     let list: HTMLOListElement;
-    let drag = $state<{ pointer: number; from: number; to: number }>();
+    let drag = $state<{ pointer: number; from: number; to: number; y: number; panel: HTMLElement }>();
+    let frame: number | undefined;
+
+    function cancel() {
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        frame = undefined;
+        drag = undefined;
+    }
+
+    onDestroy(cancel);
 
     function handleKey(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, index: number) {
         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -30,26 +39,45 @@
     }
 
     function start(event: PointerEvent & { currentTarget: HTMLElement }, from: number) {
-        if (event.button !== 0 || !event.isPrimary) return;
+        if (event.button !== 0 || !event.isPrimary || drag) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag = { pointer: event.pointerId, from, to: from };
+        drag = { pointer: event.pointerId, from, to: from, y: event.clientY, panel: list.closest<HTMLElement>(".result-menu")! };
     }
 
     function preview(event: PointerEvent) {
         if (event.pointerId !== drag?.pointer) return;
-        const panel = list.closest<HTMLElement>(".result-menu")!;
-        const bounds = panel.getBoundingClientRect();
-        if (event.clientY < bounds.top + 32) panel.scrollTop -= 12;
-        if (event.clientY > bounds.bottom - 32) panel.scrollTop += 12;
-        const index = Array.from(list.children).findIndex(row => row.getBoundingClientRect().bottom > event.clientY);
+        drag.y = event.clientY;
+        updateTarget();
+        if (frame === undefined) frame = requestAnimationFrame(scrollAtEdge);
+    }
+
+    function updateTarget() {
+        if (!drag) return;
+        const { y } = drag;
+        const index = Array.from(list.children).findIndex(row => row.getBoundingClientRect().bottom > y);
         drag.to = index < 0 ? layout.length - 1 : Math.max(1, index);
+    }
+
+    // A stationary finger produces no pointermove events while the rows scroll past.
+    function scrollAtEdge() {
+        frame = undefined;
+        if (!drag) return;
+        const { panel, y } = drag;
+        const bounds = panel.getBoundingClientRect();
+        const direction = y < bounds.top + 32 ? -1 : y > bounds.bottom - 32 ? 1 : 0;
+        if (!direction || (direction > 0 && list.getBoundingClientRect().bottom <= bounds.bottom - 4)) return;
+        const previous = panel.scrollTop;
+        panel.scrollTop += direction * 6;
+        if (panel.scrollTop === previous) return;
+        updateTarget();
+        frame = requestAnimationFrame(scrollAtEdge);
     }
 
     function drop(event: PointerEvent) {
         if (event.pointerId !== drag?.pointer) return;
         move(drag.from, drag.to);
-        drag = undefined;
+        cancel();
     }
 </script>
 
@@ -67,7 +95,7 @@
                     {const title = $derived(`${label}: ↑ ${$_("table-move-up")}, ↓ ${$_("table-move-down")}`)}
                     <button type="button" class="grip" {title} aria-label={title} aria-keyshortcuts="ArrowUp ArrowDown"
                         onkeydown={event => handleKey(event, index)} onpointerdown={event => start(event, index)}
-                        onpointermove={preview} onpointerup={drop} onlostpointercapture={() => drag = undefined}>
+                        onpointermove={preview} onpointerup={drop} onpointercancel={cancel} onlostpointercapture={cancel}>
                         <i class="fa fa-grip-vertical" aria-hidden="true"></i>
                     </button>
                 {:else}
