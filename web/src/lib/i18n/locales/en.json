@@ -722,7 +722,7 @@
   "table-columns": "Columns",
   "table-views": "Table views",
   "table-switch-interrupted": "View switch cancelled. Your latest edits were kept.",
-  "table-unnamed": "No saved view selected",
+  "table-unnamed": "Not selected",
   "table-unsaved": "Unsaved changes",
   "table-rename": "Rename",
   "table-save-as": "Save as new view",

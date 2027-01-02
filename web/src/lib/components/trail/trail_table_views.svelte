@@ -15,7 +15,7 @@
     const current = $derived(model.active);
     let selected = $derived(current?.id ?? "");
     const items = $derived([
-        { value: "", text: "", ariaLabel: $_("table-unnamed") },
+        { value: "", text: $_("table-unnamed") },
         ...model.views.map(view => ({ value: view.id, text: `${view.is_default ? "★ " : ""}${view.name}` })),
     ]);
     const nameTaken = $derived(model.views.some(v => v.name === name.trim() && (mode !== "rename" || v.id !== current?.id)));
@@ -101,7 +101,7 @@
             {/if}
             <button type="button" bind:this={cancelButton} onclick={() => edit(undefined)}>{$_("cancel")}</button>
         {:else if current}
-            <div class="flex flex-wrap items-center justify-between">
+            <div class="mt-2 flex flex-wrap items-center justify-between">
                 <button type="button" disabled={!model.dirty} onclick={event => write(event.currentTarget, model.save())}>{$_("save")}</button>
                 <button type="button" class="btn-icon" title={$_("table-rename")} aria-label={$_("table-rename")} onclick={() => edit("rename", current.name)}>
                     <i class="fa fa-pen" aria-hidden="true"></i>
@@ -124,6 +124,7 @@
 
 <style>
     .views { font-size: .8rem; padding: 0 .45rem .45rem; margin-bottom: .35rem; overflow-wrap: anywhere; }
+    .btn-icon { font-size: inherit; }
     label { display: block; font-weight: 500; }
     input { display: block; width: 100%; padding: .45rem; margin: .25rem 0; font-weight: 400; }
     button:not(.btn-icon) { min-width: 2.25rem; min-height: 2.25rem; padding: .35rem; border-radius: .45rem; }
