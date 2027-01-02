@@ -181,6 +181,21 @@ test.describe('real trails page with search, table, shares and Tailwind', () => 
         }
     });
 
+    test('the share popover closes during continuous scrolling, before scrolling stops', async ({ page }) => {
+        const trigger = page.locator('.trail-share-info button').first();
+        await trigger.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await trigger.focus();
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        const state = await trigger.evaluate(async el => {
+            for (let i = 0; i < 30; i++) {
+                await new Promise(requestAnimationFrame);
+                window.scrollBy(0, 20);
+            }
+            return { offscreen: el.getBoundingClientRect().bottom < 0, expanded: el.getAttribute('aria-expanded') };
+        });
+        expect(state).toEqual({ offscreen: true, expanded: 'false' });
+    });
+
     test('revealing a focused share trigger keeps its popover open', async ({ page }) => {
         const trigger = page.locator('.trail-share-info button').first();
         await page.locator('tbody input').nth(16).focus();

@@ -49,18 +49,20 @@
         position();
         const dismiss = () => { showInfo = false; };
         const escape = (event: KeyboardEvent) => { if (event.key === "Escape") dismiss(); };
-        let frame: number;
+        let frame: number | undefined;
         function checkVisibility() {
+            frame = undefined;
             if (!trigger) return;
+            position();
             const rect = trigger.getBoundingClientRect();
             const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
             if (!trigger.contains(hit)) dismiss();
         }
         function followTrigger() {
-            if (!trigger || document.activeElement !== trigger) return dismiss();
-            cancelAnimationFrame(frame);
-            // Focus correction can scroll both axes and move the fallback header
-            // in the next frame. Hit-test only after those updates have settled.
+            if (!trigger || (document.activeElement !== trigger && !trigger.matches(":hover"))) return dismiss();
+            // Give focus scrolling one frame to move the fallback header. Keep
+            // the scheduled check even if more scroll events arrive meanwhile.
+            if (frame !== undefined) return;
             frame = requestAnimationFrame(() => {
                 position();
                 frame = requestAnimationFrame(checkVisibility);
@@ -70,7 +72,7 @@
         window.addEventListener("resize", followTrigger);
         window.addEventListener("keydown", escape);
         return () => {
-            cancelAnimationFrame(frame);
+            if (frame !== undefined) cancelAnimationFrame(frame);
             window.removeEventListener("scroll", followTrigger);
             window.removeEventListener("resize", followTrigger);
             window.removeEventListener("keydown", escape);
